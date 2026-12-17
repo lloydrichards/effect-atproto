@@ -17,5 +17,6 @@
     "**/generated/**",
     "**/.cache/**",
     "**/.turbo/**",
+    "tools/oxlint/anti-slop/**",
   ],
 }

@@ -36,9 +36,26 @@ export default defineConfig({
     "typescript/no-useless-empty-export": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        "allowDefaultCaseForExhaustiveSwitch": true,
+        "considerDefaultExhaustiveForUnions": true
+      }
+    ],
+    "typescript/no-misused-promises": "error",
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
 
     // Keep control flow shallow and avoid patterns with surprising runtime behavior.
     "eslint/no-console": "error",
+    "eslint/eqeqeq": "error",
+    "eslint/prefer-const": "error",
+    "eslint/no-self-compare": "error",
+    "eslint/no-useless-assignment": "error",
+    "eslint/array-callback-return": "error",
+    "eslint/no-empty": "error",
+    "eslint/no-promise-executor-return": "error",
+    "eslint/no-warning-comments": ["error", { "terms": ["@nocommit"] }],
     "eslint/no-var": "error",
     "eslint/no-useless-constructor": "error",
     "unicorn/no-abusive-eslint-disable": "error",
@@ -97,6 +114,84 @@ export default defineConfig({
     "typescript/no-confusing-non-null-assertion": "off"
   },
   "overrides": [
+    {
+      "files": ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      "rules": {
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-return": "error"
+      }
+    },
+    {
+      // Route.redirect takes a tagged route value from the redirect callback.
+      "files": ["apps/client/src/app.ts"],
+      "rules": {
+        "anti-slop-effect/no-manual-tagged-construction": "off"
+      }
+    },
+    {
+      // Existing PDS handlers and fixtures use these patterns.
+      "files": ["apps/pds/**"],
+      "rules": {
+        "anti-slop/no-conditional-empty-object-spread": "off",
+        "anti-slop/require-readable-spacing": "off",
+        "anti-slop-effect/no-manual-tag-comparison": "off",
+        "anti-slop-effect/no-manual-tagged-construction": "off"
+      }
+    },
+    {
+      // Existing codecs and fixtures use structural tags and narrow wire data.
+      "files": ["packages/atproto/**"],
+      "rules": {
+        "anti-slop/no-conditional-empty-object-spread": "off",
+        "anti-slop/no-known-value-widening": "off",
+        "anti-slop/no-runtime-typeof": "off",
+        "anti-slop/no-shape-in-symbol-names": "off",
+        "anti-slop/no-unknown-parameters": "off",
+        "anti-slop/no-unsafe-dictionary-type": "off",
+        "anti-slop/require-readable-spacing": "off",
+        "anti-slop-effect/no-manual-tag-comparison": "off",
+        "anti-slop-effect/no-manual-tagged-construction": "off",
+        "anti-slop-effect/no-manual-tagged-union": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/atproto/src/XrpcServer.ts",
+        "packages/atproto/src/internal/eventStream.ts"
+      ],
+      "rules": {
+        "anti-slop/require-safety-comment-for-type-assertion": "off"
+      }
+    },
+    {
+      // Walkthroughs and reference probes exercise existing wire and Effect APIs directly.
+      "files": ["experiments/**"],
+      "rules": {
+        "anti-slop/no-conditional-empty-object-spread": "off",
+        "anti-slop/no-known-value-widening": "off",
+        "anti-slop/no-runtime-typeof": "off",
+        "anti-slop/no-shape-in-symbol-names": "off",
+        "anti-slop/no-unknown-parameters": "off",
+        "anti-slop/no-unknown-returns": "off",
+        "anti-slop/no-unsafe-dictionary-type": "off",
+        "anti-slop/require-readable-spacing": "off",
+        "anti-slop-effect/no-inline-schema-type-in-exports": "off",
+        "anti-slop-effect/no-manual-tag-comparison": "off",
+        "anti-slop-effect/no-manual-tagged-construction": "off",
+        "anti-slop-effect/no-manual-tagged-union": "off",
+        "anti-slop-effect/require-named-effect-fn": "off"
+      }
+    },
+    {
+      "files": ["experiments/oauth-reference/reference-pds.ts"],
+      "rules": {
+        "eslint/no-promise-executor-return": "off",
+        "typescript/no-misused-promises": "off"
+      }
+    },
     {
       // Tests own their runtime dependencies; production code must keep them explicit.
       "files": ["**/*.test.ts", "**/*.test.tsx"],
