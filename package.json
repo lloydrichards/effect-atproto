@@ -17,7 +17,7 @@
     "lint": "bun run lint:directives && effect-tsgo vp lint",
     "lint:fix": "bun run lint:directives && effect-tsgo vp lint --fix",
     "lint:directives": "bun tools/oxlint/check-directives.mjs",
-    "test": "vp run -r test",
+    "test": "bun run --cwd packages/atproto build && vp run -r test:integration && vp run --filter @repo/atproto test",
     "prepare": "effect-tsgo patch --oxlint"
   },
   "devDependencies": {

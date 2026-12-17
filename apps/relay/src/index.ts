@@ -83,6 +83,7 @@ const main = Effect.gen(function* () {
   const server = BunHttpServer.layer({
     hostname: config.hostname,
     port: config.port,
+    websocket: { closeOnBackpressureLimit: true },
   });
 
   if (Option.isNone(config.sources)) {

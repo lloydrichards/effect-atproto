@@ -102,7 +102,9 @@ const follow = Effect.fn("Relay.follow")(function* (source: RelaySource) {
         failure instanceof XrpcSubscriptionError &&
         (Predicate.isTagged(failure.reason, "Open") ||
           Predicate.isTagged(failure.reason, "Closed") ||
-          Predicate.isTagged(failure.reason, "Read")),
+          Predicate.isTagged(failure.reason, "Read") ||
+          (Predicate.isTagged(failure.reason, "Remote") &&
+            failure.reason.error.code === "InternalServerError")),
     }),
     Effect.catch((failure) =>
       Effect.logError(
