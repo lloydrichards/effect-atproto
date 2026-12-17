@@ -10,21 +10,28 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Record as Rec,
+  Result,
   Schema,
   Scope,
   Stream,
   String as Text,
 } from "effect";
-import {
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-  type HttpServerError,
-} from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { CurrentAccount, RequireAccount } from "./RequireAccount.js";
 import type * as Xrpc from "./Xrpc.js";
 import type * as XrpcGroup from "./XrpcGroup.js";
+import type {
+  Endpoint,
+  ErrorCode,
+  HandlerOutput,
+  HandlerRequest,
+  Operation,
+  ServerServices,
+  SubscriptionServerServices,
+  UploadReadError,
+} from "./XrpcTypes.js";
 import {
   matchContentType,
   outgoingBytes,
@@ -33,14 +40,6 @@ import {
 import { writeError, writeMessage } from "./internal/eventStream.js";
 import { decodeParams } from "./internal/queryParams.js";
 import {
-  type Endpoint,
-  type ErrorCode,
-  type HandlerRequest,
-  type HandlerOutput,
-  type Operation,
-  type SubscriptionServerServices,
-  type UploadReadError,
-  type ServerServices,
   isNsid,
   jsonMediaType,
   path,
@@ -57,6 +56,12 @@ export interface DeclaredError<Code extends string> {
   readonly message?: string;
 }
 
+interface DeclaredErrorConstructor extends Data.TaggedEnum.WithGenerics<1> {
+  readonly taggedEnum: DeclaredError<this["A"] & string>;
+}
+
+const { XrpcDeclaredError } = Data.taggedEnum<DeclaredErrorConstructor>();
+
 /**
  * Construct a failure value for a code declared by the endpoint. Return it
  * from the handler with `Effect.fail`.
@@ -64,10 +69,12 @@ export interface DeclaredError<Code extends string> {
 export const error = <const Code extends string>(
   code: Code,
   options?: { readonly message?: string },
-): DeclaredError<Code> => ({ ...options, _tag: "XrpcDeclaredError", code });
+): DeclaredError<Code> => XrpcDeclaredError<Code>({ ...options, code });
 
 type Request = HttpServerRequest.HttpServerRequest;
+
 type SearchParams = HttpServerRequest.ParsedSearchParams;
+
 type Response = HttpServerResponse.HttpServerResponse;
 
 type UnaryHandler<D extends Endpoint, R, BodyR> = (
@@ -87,6 +94,7 @@ type Handler<D extends Operation, R, BodyR> = D extends Xrpc.Subscription
   : D extends Endpoint
     ? UnaryHandler<D, R, BodyR>
     : never;
+
 type Statuses<D> = D extends Xrpc.Subscription
   ? readonly []
   : [ErrorCode<D>] extends [never]
@@ -94,6 +102,7 @@ type Statuses<D> = D extends Xrpc.Subscription
     : readonly [
         { readonly errorStatus: Readonly<Record<ErrorCode<D>, number>> },
       ];
+
 type RouteServices<D, R> =
   | ServerServices<D>
   | SubscriptionServerServices<D>
@@ -154,14 +163,18 @@ class HandlerBuilder<
   > {
     const mappings: Readonly<Record<string, number>> =
       options[0]?.errorStatus ?? {};
+
     const status = new Map(Rec.toEntries(mappings));
-    if (endpoint._tag !== "Subscription") validateStatuses(endpoint, status);
-    const route =
-      endpoint._tag === "Subscription"
-        ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor selects the subscription signature at the public boundary.
-          bindSubscription(endpoint, fn as ErasedSubscriptionHandler)
-        : // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor selects the unary signature at the public boundary.
-          bind(endpoint, fn as UnaryHandler<Endpoint, HR, BodyR>, status);
+    const subscription = Predicate.isTagged(endpoint, "Subscription");
+
+    if (!subscription) validateStatuses(endpoint, status);
+
+    const route = subscription
+      ? // SAFETY: The descriptor selects the subscription signature at the public boundary.
+        bindSubscription(endpoint, fn as ErasedSubscriptionHandler)
+      : // SAFETY: The descriptor selects the unary signature at the public boundary.
+        bind(endpoint, fn as ErasedUnaryHandler, status);
+
     return new HandlerBuilder<
       Exclude<Remaining, D>,
       Protected,
@@ -169,7 +182,7 @@ class HandlerBuilder<
       MissingAccountMiddleware | UnprotectedAccount<D, Protected, HR | BodyR>
     >([
       ...this[routes],
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The builder tracks the exact requirements of the selected binding.
+      // SAFETY: The builder tracks the requirements of the selected binding separately from request-local services.
       route as Route<
         Exclude<RouteServices<D, HR | BodyR>, Scope.Scope | CurrentAccount>
       >,
@@ -178,13 +191,17 @@ class HandlerBuilder<
 }
 
 type Group = XrpcGroup.Group;
+
 type Protected<G extends Group> = G["protectedEndpoints"][number];
+
 type Middleware<G extends Group> = [Protected<G>] extends [never]
   ? never
   : RequireAccount;
+
 interface GroupHandlers<G extends Group> {
   readonly "@repo/atproto/XrpcServer/Handlers": G;
 }
+
 interface RegisteredGroup {
   readonly group: Group;
   readonly routes: ReadonlyArray<Route<never>>;
@@ -200,10 +217,12 @@ function validateStatuses(
   statuses: ReadonlyMap<string, unknown>,
 ): asserts statuses is ReadonlyMap<string, number> {
   const codes = new Set(endpoint.errors);
+
   for (const code of codes) {
     if (!statuses.has(code))
       throw new TypeError(`Missing HTTP status for ${endpoint.nsid}: ${code}`);
   }
+
   for (const [code, status] of statuses) {
     if (
       !codes.has(code) ||
@@ -225,6 +244,7 @@ function validateGroup(
 ) {
   const names = new Set<string>();
   const descriptors = new Set(group.endpoints);
+
   for (const { endpoint } of registered) {
     if (
       !descriptors.delete(endpoint) ||
@@ -235,8 +255,10 @@ function validateGroup(
         `Invalid or duplicate XRPC binding: ${endpoint.nsid}`,
       );
     }
+
     names.add(endpoint.nsid);
   }
+
   if (descriptors.size > 0)
     throw new TypeError(`Missing XRPC handlers for ${group.name}`);
 }
@@ -256,15 +278,19 @@ export const handlers = <G extends Group, R>(
     groupHandlers(group),
     Effect.gen(function* () {
       const dependencies = yield* Effect.context<R>();
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The builder has already excluded the request-local account and scope from the Layer requirements.
+
+      // SAFETY: The builder has already excluded the request-local account and scope from the Layer requirements.
       const context = Context.omit(
         CurrentAccount,
         Scope.Scope,
       )(dependencies) as Context.Context<R>;
+
       const registered = build(
         new HandlerBuilder<G["endpoints"][number], Protected<G>, never>([]),
       )[routes];
+
       validateGroup(group, registered);
+
       return {
         group,
         routes: Arr.map(registered, ({ endpoint, serve }) => ({
@@ -293,12 +319,14 @@ export const layer = <G extends Group>(
     Effect.gen(function* () {
       const router = yield* HttpRouter.HttpRouter;
       const registered = yield* groupHandlers(group);
+
       if (registered.group !== group)
         return yield* Effect.die(
           `Provided handlers for a different XRPC group: ${group.name}`,
         );
 
       const protectedEndpoints = new Set<Operation>(group.protectedEndpoints);
+
       const requireAccount = yield* protectedEndpoints.size === 0
         ? Effect.undefined
         : Effect.serviceOption(RequireAccount).pipe(
@@ -312,21 +340,27 @@ export const layer = <G extends Group>(
               }),
             ),
           );
+
       yield* Effect.sync(() => {
         const names = mounted.get(router) ?? new Set<string>();
+
         for (const { endpoint } of registered.routes) {
           if (names.has(endpoint.nsid)) {
             throw new TypeError(`Duplicate XRPC route: ${endpoint.nsid}`);
           }
         }
+
         for (const { endpoint } of registered.routes) names.add(endpoint.nsid);
         mounted.set(router, names);
       });
       yield* router.addAll(
         Arr.map(registered.routes, ({ endpoint, serve }) => {
-          const unaryMethod = endpoint._tag === "Procedure" ? "POST" : "GET";
+          const unaryMethod = Predicate.isTagged(endpoint, "Procedure")
+            ? "POST"
+            : "GET";
+
           return HttpRouter.route(
-            endpoint._tag === "Subscription" ? "*" : unaryMethod,
+            Predicate.isTagged(endpoint, "Subscription") ? "*" : unaryMethod,
             path(endpoint.nsid),
             mountRequest(endpoint, serve, protectedEndpoints, requireAccount),
           );
@@ -340,7 +374,7 @@ function mountRequest(
   endpoint: Operation,
   serve: Route<never>["serve"],
   protectedEndpoints: ReadonlySet<Operation>,
-  requireAccount: Context.Service.Shape<typeof RequireAccount> | undefined,
+  requireAccount: typeof RequireAccount.Service | undefined,
 ): (
   request: Request,
 ) => Effect.Effect<Response, never, SearchParams | Scope.Scope> {
@@ -355,7 +389,8 @@ function mountRequest(
         Effect.suspend(() => serve(request)),
       );
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler builder rejects CurrentAccount requirements on public endpoints.
+
+  // SAFETY: The handler builder rejects CurrentAccount requirements on public endpoints.
   return serve as (
     request: Request,
   ) => Effect.Effect<Response, never, SearchParams | Scope.Scope>;
@@ -371,43 +406,64 @@ const internalError = () =>
     { status: 500 },
   );
 
-function bind<D extends Endpoint, R, BodyR>(
-  endpoint: D,
-  fn: UnaryHandler<D, R, BodyR>,
+interface DecodedRequest {
+  params?: unknown;
+  input?: unknown;
+}
+
+type ErasedUnaryHandler = (
+  request: DecodedRequest,
+) => Effect.Effect<
+  unknown,
+  DeclaredError<string> | Stream.Error<Request["stream"]>,
+  unknown
+>;
+
+function bind(
+  endpoint: Endpoint,
+  fn: ErasedUnaryHandler,
   statuses: ReadonlyMap<string, number>,
-): Route<Exclude<ServerServices<D> | R | BodyR, Scope.Scope | CurrentAccount>> {
+): Route<unknown> {
   const { params, output } = endpoint;
-  const input = endpoint._tag === "Procedure" ? endpoint.input : undefined;
+
+  const input = Predicate.isTagged(endpoint, "Procedure")
+    ? endpoint.input
+    : undefined;
+
   const serve = Effect.fnUntraced(
     function* (request: Request) {
-      const fields: { params?: unknown; input?: unknown } = {};
+      const fields: DecodedRequest = {};
+
       if (params) {
         const query = yield* HttpServerRequest.ParsedSearchParams;
         fields.params = yield* decodeParams(params, query).pipe(
           Effect.mapError((cause) => new InvalidRequest({ cause })),
         );
       }
+
       if (input) {
         const contentType = request.headers["content-type"];
-        const accepted =
-          input._tag === "Bytes"
-            ? matchContentType(input.mediaType, contentType)
-            : responseMediaType(contentType) === jsonMediaType;
+        const byteInput = Predicate.isTagged(input, "Bytes");
+
+        const accepted = byteInput
+          ? matchContentType(input.mediaType, contentType)
+          : responseMediaType(contentType) === jsonMediaType;
+
         if (!accepted) {
           return HttpServerResponse.jsonUnsafe(
             { error: "UnsupportedMediaType" },
             { status: 415 },
           );
         }
-        if (input._tag === "Bytes") {
+
+        if (byteInput) {
           const contentLength = reportedContentLength(
             request.headers["content-length"],
           );
-          fields.input = {
-            body: request.stream,
-            contentType,
-            ...(contentLength === undefined ? {} : { contentLength }),
-          };
+
+          const upload = { body: request.stream, contentType };
+          fields.input =
+            contentLength === undefined ? upload : { ...upload, contentLength };
         } else {
           fields.input = yield* request.json.pipe(
             Effect.flatMap(
@@ -417,19 +473,17 @@ function bind<D extends Endpoint, R, BodyR>(
           );
         }
       }
-      const handled: Effect.Effect<
-        HandlerOutput<D, BodyR>,
-        // oxlint-disable-next-line effecttsgo/unstable-api-usage -- This binder adapts the version-pinned Effect HTTP request stream.
-        DeclaredError<ErrorCode<D>> | HttpServerError.HttpServerError,
-        R
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor's body and schema checks populated the corresponding handler fields.
-      > = fn(fields as HandlerRequest<D>);
-      const result = yield* handled;
+
+      const result = yield* fn(fields);
+
       if (!output) return HttpServerResponse.empty({ status: 200 });
-      if (output._tag === "Bytes") {
+
+      if (Predicate.isTagged(output, "Bytes")) {
         const bytes = outgoingBytes(output.mediaType, result);
+
         if (!bytes) return internalError();
         const context = yield* Effect.context<unknown>();
+
         return HttpServerResponse.stream(
           Stream.provideContext(bytes.body, context),
           {
@@ -438,6 +492,7 @@ function bind<D extends Endpoint, R, BodyR>(
           },
         );
       }
+
       return yield* Schema.encodeUnknownEffect(
         Schema.toCodecJson(output.schema),
       )(result).pipe(
@@ -462,25 +517,25 @@ function bind<D extends Endpoint, R, BodyR>(
         ),
       XrpcDeclaredError: ({ code, message }) => {
         const status = statuses.get(code);
+
         if (status === undefined) return Effect.succeed(internalError());
+
         const body =
           message === undefined ? { error: code } : { error: code, message };
+
         return Effect.succeed(HttpServerResponse.jsonUnsafe(body, { status }));
       },
     }),
     Effect.catchDefect(() => Effect.succeed(internalError())),
   );
+
   // The HTTP host keeps the request scope through a streamed response.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler, stream, and erased schemas require exactly the services the builder tracks.
   return {
     endpoint,
-    serve:
-      output?._tag === "Bytes"
-        ? serve
-        : (request: Request) => Effect.scoped(serve(request)),
-  } as Route<
-    Exclude<ServerServices<D> | R | BodyR, Scope.Scope | CurrentAccount>
-  >;
+    serve: Predicate.isTagged(output, "Bytes")
+      ? serve
+      : (request: Request) => Effect.scoped(serve(request)),
+  };
 }
 
 type ErasedSubscriptionHandler = (request: {
@@ -502,6 +557,7 @@ function bindSubscription(
         { status: 405, headers: { allow: "GET" } },
       );
     }
+
     if (Text.toLowerCase(request.headers["upgrade"] ?? "") !== "websocket") {
       return HttpServerResponse.jsonUnsafe(
         { error: "UpgradeRequired" },
@@ -509,25 +565,30 @@ function bindSubscription(
       );
     }
 
-    const fields: { params?: unknown } = {};
+    const fields: DecodedRequest = {};
+
     if (endpoint.params) {
       const query = yield* HttpServerRequest.ParsedSearchParams;
       const params = yield* Effect.result(decodeParams(endpoint.params, query));
-      if (params._tag === "Failure") {
+
+      if (Result.isFailure(params)) {
         return HttpServerResponse.jsonUnsafe(
           { error: "InvalidRequest" },
           { status: 400 },
         );
       }
+
       fields.params = params.success;
     }
 
     const upgraded = yield* Effect.result(request.upgrade);
-    if (upgraded._tag === "Failure") return internalError();
+
+    if (Result.isFailure(upgraded)) return internalError();
     const socket = upgraded.success;
     yield* Effect.gen(function* () {
       const reader = yield* socket.reader;
       const writer = yield* socket.writer;
+
       const send = Stream.suspend(() => fn(fields)).pipe(
         Stream.runForEach((message) =>
           writeMessage(endpoint, message).pipe(Effect.flatMap(writer.write)),
@@ -544,13 +605,16 @@ function bindSubscription(
           writer.write(writeError("InternalServerError")),
         ),
       );
+
       // Drain and ignore incoming messages. Peer close interrupts a waiting handler.
       yield* Effect.raceFirst(send, Effect.forever(reader.pull));
     }).pipe(
       Effect.scoped,
       Effect.catchTag("SocketError", () => Effect.void),
     );
+
     return HttpServerResponse.empty({ status: 200 });
   });
+
   return { endpoint, serve };
 }

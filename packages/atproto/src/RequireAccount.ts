@@ -3,7 +3,7 @@
  * Attach {@link RequireAccount} to an endpoint and yield {@link CurrentAccount}
  * from its handler. Provide the deployment's {@link AccountVerifier} to the middleware Layer.
  */
-import { Context, Data, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer, Predicate } from "effect";
 import { HttpServerResponse } from "effect/http";
 
 /**
@@ -101,8 +101,10 @@ const challengeCodes = {
 
 function renderChallenge(challenge: AccountChallenge) {
   const code = challengeCodes[challenge.reason];
+
   const authenticate =
     code === "AuthenticationRequired" ? "DPoP" : `DPoP error="${code}"`;
+
   return HttpServerResponse.jsonUnsafe(
     { error: code },
     {
@@ -142,6 +144,7 @@ export class RequireAccount extends Context.Service<
     RequireAccount,
     Effect.gen(function* () {
       const verifier = yield* AccountVerifier;
+
       return RequireAccount.of({
         protect: Effect.fn("RequireAccount.protect")(
           <R>(
@@ -156,7 +159,7 @@ export class RequireAccount extends Context.Service<
               Effect.matchEffect({
                 onFailure: (failure) =>
                   Effect.succeed(
-                    failure._tag === "XrpcAccountChallenge"
+                    Predicate.isTagged(failure, "XrpcAccountChallenge")
                       ? renderChallenge(failure)
                       : unavailable(failure.nonce),
                   ),

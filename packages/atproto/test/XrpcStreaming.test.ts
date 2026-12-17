@@ -32,20 +32,25 @@ const fixedPath = "/xrpc/com.example.blobs.replace";
 const downloadPath = "/xrpc/com.example.blobs.download";
 const png = 'Image/PNG; label="test; value"';
 const data = new Uint8Array([1, 2, 3]);
+
 const uploadResult = XrpcBody.json(
   Schema.Struct({ size: Schema.Int, contentType: Schema.String }),
 );
+
 const upload = Xrpc.procedure("com.example.blobs.upload", {
   input: XrpcBody.bytes("image/*"),
   output: uploadResult,
 });
+
 const replace = Xrpc.procedure("com.example.blobs.replace", {
   input: XrpcBody.bytes("image/png"),
   output: uploadResult,
 });
+
 const download = Xrpc.query("com.example.blobs.download", {
   output: XrpcBody.bytes("*/*"),
 });
+
 const Blobs = XrpcGroup.make("blobs", upload, replace, download).middleware(
   download,
   RequireAccount,
@@ -54,13 +59,16 @@ const Blobs = XrpcGroup.make("blobs", upload, replace, download).middleware(
 class UploadData extends Context.Service<UploadData, Uint8Array>()(
   "test/UploadData",
 ) {}
+
 class DownloadLabel extends Context.Service<DownloadLabel, string>()(
   "test/DownloadLabel",
 ) {}
 
 const clientLayer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
 const wait = <A>(deferred: Deferred.Deferred<A>) =>
   Deferred.await(deferred).pipe(Effect.timeout("2 seconds"));
+
 const encodeText = (value: string) => new TextEncoder().encode(value);
 
 function withFetch<A, E, R>(
@@ -83,29 +91,36 @@ const receiveUpload = Effect.fnUntraced(function* <E>({
     () => 0,
     (size, chunk) => size + chunk.length,
   );
+
   return { size, contentType: input.contentType };
 });
 
 function routes(released: Deferred.Deferred<void>) {
   const serveDownload = Effect.fnUntraced(function* () {
     yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined));
+
     const body = Stream.fromEffect(
       Effect.gen(function* () {
         const { did } = yield* CurrentAccount;
+
         return encodeText(`${yield* DownloadLabel} ${did}`);
       }),
     ).pipe(Stream.concat(Stream.never));
+
     return { body, contentType: "text/plain; charset=utf-8" };
   });
+
   const handlers = XrpcServer.handlers(Blobs, (builder) =>
     builder
       .handle(upload, receiveUpload)
       .handle(replace, receiveUpload)
       .handle(download, serveDownload),
   );
+
   expectTypeOf<
     Layer.Services<typeof handlers>
   >().toEqualTypeOf<DownloadLabel>();
+
   const auth = RequireAccount.layer.pipe(
     Layer.provide(
       Layer.succeed(AccountVerifier, {
@@ -115,6 +130,7 @@ function routes(released: Deferred.Deferred<void>) {
               reason: "MissingCredentials",
               nonce: "test-nonce",
             });
+
           return {
             account: { did: "did:plc:fixture", scopes: ["atproto"] },
             nonce: "next-nonce",
@@ -123,6 +139,7 @@ function routes(released: Deferred.Deferred<void>) {
       }),
     ),
   );
+
   return XrpcServer.layer(Blobs).pipe(
     Layer.provide([handlers, auth]),
     Layer.provide(Layer.succeed(DownloadLabel, "download")),
@@ -143,21 +160,27 @@ const withBlobs = <A, E, R>(
       const released = yield* Deferred.make<void>();
       const sent: Array<Request> = [];
       const responses: Array<Response> = [];
+
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes(released))),
         (app) => Effect.promise(() => app.dispose()),
       );
+
       const send = (request: Request) =>
         Effect.promise(() => app.handler(request));
+
       const transport: typeof fetch = (input, init) => {
         const request = new Request(input, init);
         request.headers.set("authorization", "DPoP fixture");
         sent.push(request);
+
         return app.handler(request).then((response) => {
           responses.push(response);
+
           return response;
         });
       };
+
       return yield* withFetch(
         test({ send, sent, responses, released }),
         transport,
@@ -170,6 +193,7 @@ it("streams fixed and wildcard uploads through shared descriptors", () =>
     withBlobs(({ sent }) =>
       Effect.gen(function* () {
         const xrpc = yield* XrpcClient;
+
         const call = xrpc.procedure(upload, {
           origin,
           input: {
@@ -178,6 +202,7 @@ it("streams fixed and wildcard uploads through shared descriptors", () =>
             contentLength: 3,
           },
         });
+
         expectTypeOf<
           Effect.Services<typeof call>
         >().toEqualTypeOf<UploadData>();
@@ -185,10 +210,12 @@ it("streams fixed and wildcard uploads through shared descriptors", () =>
           contentType: png,
           size: 3,
         });
+
         const fixed = yield* xrpc.procedure(replace, {
           origin,
           input: { body: Stream.make(data, data) },
         });
+
         expect(fixed).toEqual({ size: 6, contentType: "image/png" });
         expect(Arr.map(sent, ({ url }) => new URL(url).pathname)).toEqual([
           uploadPath,
@@ -206,11 +233,13 @@ it.each([undefined, "image/*", "image/png; charset", "text/plain"])(
         Effect.gen(function* () {
           const headers =
             contentType === undefined ? {} : { "content-type": contentType };
+
           const request = new Request(origin + uploadPath, {
             method: "POST",
             body: data,
             headers,
           });
+
           const response = yield* send(request);
           expect(response.status).toBe(415);
           expect(yield* Effect.promise(() => response.json())).toEqual({
@@ -229,6 +258,7 @@ it("rejects invalid upload metadata before dispatch or reading the source", () =
         const xrpc = yield* XrpcClient;
         const pull = vi.fn(() => data);
         const body = Stream.fromEffect(Effect.sync(pull));
+
         for (const input of [
           { body, contentType: "text/plain" },
           { body, contentType: "image/*" },
@@ -237,11 +267,13 @@ it("rejects invalid upload metadata before dispatch or reading the source", () =
           const error = yield* Effect.flip(
             xrpc.procedure(upload, { origin, input }),
           );
+
           expect(error).toMatchObject({
             _tag: "XrpcRequestError",
             reason: "input",
           });
         }
+
         expect(sent).toHaveLength(0);
         expect(pull).not.toHaveBeenCalled();
       }),
@@ -307,19 +339,24 @@ function downloadTransport(
 ) {
   let signal: AbortSignal | null | undefined;
   const cancel = vi.fn();
+
   const pull = vi.fn(
     (controller: ReadableStreamDefaultController<Uint8Array>) => {
       Deferred.doneUnsafe(pulled, Effect.void);
+
       if (mode === "fail") controller.error(new Error("fixture body failure"));
+
       if (mode === "done") {
         controller.enqueue(data);
         controller.close();
       }
     },
   );
+
   const transport: typeof fetch = (_input, init) => {
     signal = init?.signal;
     const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+
     return Promise.resolve(
       new Response(body, {
         headers:
@@ -329,6 +366,7 @@ function downloadTransport(
       }),
     );
   };
+
   return { transport, aborted: () => signal?.aborted, cancel, pull };
 }
 
@@ -350,12 +388,14 @@ it.each([
         Effect.gen(function* () {
           const pulled = yield* Deferred.make<void>();
           const fixture = downloadTransport(contentType, pulled, "hold");
+
           const error = yield* withFetch(
             Effect.flatMap(XrpcClient, (xrpc) =>
               Effect.flip(xrpc.query(pngDownload, { origin })),
             ),
             fixture.transport,
           );
+
           expect(error).toMatchObject({
             _tag: "XrpcResponseError",
             reason: "media-type",
@@ -373,6 +413,7 @@ it("opens a download without pulling and aborts it when the owning scope closes 
     Effect.gen(function* () {
       const pulled = yield* Deferred.make<void>();
       const fixture = downloadTransport(png, pulled, "hold");
+
       const opened = yield* Effect.scoped(
         withFetch(
           Effect.gen(function* () {
@@ -383,11 +424,13 @@ it("opens a download without pulling and aborts it when the owning scope closes 
               contentLength: 3,
             });
             expect(fixture.aborted()).toBe(false);
+
             return result;
           }),
           fixture.transport,
         ),
       );
+
       expect(fixture.aborted()).toBe(true);
       const error = yield* Effect.flip(Stream.runDrain(opened.body));
       expect(error).toMatchObject({
@@ -406,12 +449,14 @@ it.each(["done", "fail"] as const)(
         Effect.gen(function* () {
           const pulled = yield* Deferred.make<void>();
           const fixture = downloadTransport(png, pulled, mode);
+
           const opened = yield* withFetch(
             Effect.flatMap(XrpcClient, (xrpc) =>
               xrpc.query(pngDownload, { origin }),
             ),
             fixture.transport,
           );
+
           if (mode === "done") {
             expect(yield* Stream.runCollect(opened.body)).toEqual([data]);
           } else {
@@ -423,6 +468,7 @@ it.each(["done", "fail"] as const)(
               status: 200,
             });
           }
+
           expect(fixture.aborted()).toBe(true);
         }),
       ),
@@ -438,6 +484,7 @@ it.each(["0", "3"])(
           Effect.gen(function* () {
             const xrpc = yield* XrpcClient;
             const opened = yield* xrpc.query(pngDownload, { origin });
+
             if (contentLength === "0") {
               expect(yield* Stream.runCollect(opened.body)).toEqual([]);
             } else {
@@ -469,12 +516,14 @@ it("cancels a pending download read and aborts the attempt when the reader fiber
       Effect.gen(function* () {
         const pulled = yield* Deferred.make<void>();
         const fixture = downloadTransport(png, pulled, "hold");
+
         const opened = yield* withFetch(
           Effect.flatMap(XrpcClient, (xrpc) =>
             xrpc.query(pngDownload, { origin }),
           ),
           fixture.transport,
         );
+
         const reader = yield* Effect.forkChild(Stream.runDrain(opened.body));
         yield* wait(pulled);
         expect(fixture.aborted()).toBe(false);
@@ -490,20 +539,27 @@ function uploadTransport(
   mode: "reject" | "hold",
 ) {
   let signal: AbortSignal | null | undefined;
+
   const transport: typeof fetch = (input, init) => {
     const request = new Request(input, init);
     signal = request.signal;
     const reader = request.body?.getReader();
+
     if (!reader) throw new Error("Expected a streaming request body");
+
     const exchange = Effect.gen(function* () {
       const first = yield* Effect.promise(() => reader.read());
       expect(first.value).toEqual(data);
       yield* Deferred.succeed(entered, undefined);
+
       if (mode === "hold") return yield* Effect.never;
+
       return Response.json({ error: "BlobTooLarge" }, { status: 413 });
     }).pipe(Effect.ensuring(Effect.sync(() => reader.releaseLock())));
+
     return Effect.runPromise(exchange, { signal });
   };
+
   return { transport, aborted: () => signal?.aborted };
 }
 
@@ -527,9 +583,11 @@ it("releases an unfinished upload when the server responds with an early rejecti
       const entered = yield* Deferred.make<void>();
       const released = yield* Deferred.make<void>();
       const fixture = uploadTransport(entered, "reject");
+
       const error = yield* Effect.flip(
         withFetch(uploadCall(released), fixture.transport),
       );
+
       expect(error).toMatchObject({
         _tag: "XrpcRemoteError",
         status: 413,
@@ -546,9 +604,11 @@ it("releases an unfinished upload when the call is interrupted before response h
       const entered = yield* Deferred.make<void>();
       const released = yield* Deferred.make<void>();
       const fixture = uploadTransport(entered, "hold");
+
       const call = yield* Effect.forkChild(
         withFetch(uploadCall(released), fixture.transport),
       );
+
       yield* wait(entered);
       expect(fixture.aborted()).toBe(false);
       yield* Fiber.interrupt(call);

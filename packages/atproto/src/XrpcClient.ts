@@ -9,6 +9,7 @@ import {
   Exit,
   Layer,
   Option,
+  Predicate,
   Result,
   Schema,
   Scope,
@@ -25,6 +26,17 @@ import {
 import { Socket } from "effect/socket";
 import type * as Xrpc from "./Xrpc.js";
 import type * as XrpcBody from "./XrpcBody.js";
+import type {
+  CallOptions,
+  ClientOutput,
+  ClientServices,
+  Endpoint,
+  ErrorCode,
+  Operation,
+  ParamsInput,
+  SubscriptionClientServices,
+  SubscriptionOptions,
+} from "./XrpcTypes.js";
 import {
   matchContentType,
   outgoingBytes,
@@ -38,14 +50,6 @@ import {
 } from "./internal/eventStream.js";
 import { encodeParams } from "./internal/queryParams.js";
 import {
-  type CallOptions,
-  type ClientServices,
-  type Endpoint,
-  type ErrorCode,
-  type ClientOutput,
-  type Operation,
-  type SubscriptionClientServices,
-  type SubscriptionOptions,
   isNsid,
   jsonMediaType,
   path,
@@ -78,17 +82,12 @@ interface ResponseDetails {
   readonly retryAfter: string | undefined;
 }
 
-type RemoteReason<Code extends string> =
-  | {
-      readonly _tag: "Declared";
-      readonly code: Code;
-      readonly message: string | undefined;
-    }
-  | {
-      readonly _tag: "Undeclared";
-      readonly code: string;
-      readonly message: string | undefined;
-    };
+type RemoteReason<Code extends string> = Data.TaggedEnum<{
+  Declared: { readonly code: Code; readonly message: string | undefined };
+  Undeclared: { readonly code: string; readonly message: string | undefined };
+}>;
+
+const remoteReasons = Data.taggedEnum<RemoteReason<string>>();
 
 /**
  * A non-success HTTP response with an XRPC JSON error envelope. A `Declared`
@@ -125,17 +124,16 @@ export type XrpcError<Code extends string = string> =
   | XrpcRemoteError<Code>
   | XrpcResponseError;
 
-type SubscriptionReason<Code extends string> =
-  | { readonly _tag: "Open"; readonly cause: unknown }
-  | { readonly _tag: "Read"; readonly cause: unknown }
-  | { readonly _tag: "Frame"; readonly cause: unknown }
-  | {
-      readonly _tag: "Closed";
-      readonly code: number;
-      readonly closeReason: string | undefined;
-    }
-  | { readonly _tag: "Message"; readonly type: string; readonly cause: unknown }
-  | { readonly _tag: "Remote"; readonly error: RemoteReason<Code> };
+type SubscriptionReason<Code extends string> = Data.TaggedEnum<{
+  Open: { readonly cause: unknown };
+  Read: { readonly cause: unknown };
+  Frame: { readonly cause: unknown };
+  Closed: { readonly code: number; readonly closeReason: string | undefined };
+  Message: { readonly type: string; readonly cause: unknown };
+  Remote: { readonly error: RemoteReason<Code> };
+}>;
+
+const subscriptionReasons = Data.taggedEnum<SubscriptionReason<string>>();
 
 /**
  * A subscription attempt failed. `reason` distinguishes an opening failure,
@@ -175,6 +173,7 @@ function endpointUrl(nsid: string, origin: string) {
           }),
         );
       }
+
       if (!isNsid(nsid)) {
         return Effect.fail(
           new XrpcRequestError({
@@ -184,13 +183,18 @@ function endpointUrl(nsid: string, origin: string) {
           }),
         );
       }
+
       url.pathname = path(nsid);
+
       return Effect.succeed(url);
     }),
   );
 }
 
-function endpointParams(endpoint: Operation, value: unknown) {
+function endpointParams<D extends Operation>(
+  endpoint: D,
+  value: NoInfer<ParamsInput<D>>,
+) {
   return endpoint.params
     ? encodeParams(endpoint.params, value).pipe(
         Effect.mapError(
@@ -270,11 +274,13 @@ export class XrpcClient extends Context.Service<
         request: HttpClientRequest.HttpClientRequest,
       ) {
         const { nsid, errors } = endpoint;
+
         const response = yield* http
           .execute(request)
           .pipe(
             Effect.mapError((cause) => new XrpcTransportError({ nsid, cause })),
           );
+
         const { status, headers } = response;
         const details = { nsid, status, retryAfter: headers["retry-after"] };
         const mediaType = responseMediaType(headers["content-type"]);
@@ -287,6 +293,7 @@ export class XrpcClient extends Context.Service<
             errors,
           );
         }
+
         return { response, details, mediaType };
       });
 
@@ -295,6 +302,7 @@ export class XrpcClient extends Context.Service<
         request: HttpClientRequest.HttpClientRequest,
       ) {
         const { response, details, mediaType } = yield* send(endpoint, request);
+
         if (!endpoint.output) {
           const body = yield* response.text.pipe(
             Effect.mapError(
@@ -307,14 +315,17 @@ export class XrpcClient extends Context.Service<
                 }),
             ),
           );
+
           if (body !== "")
             return yield* new XrpcResponseError({
               ...details,
               reason: "body",
               mediaType,
             });
+
           return undefined;
         }
+
         if (mediaType !== jsonMediaType) {
           return yield* new XrpcResponseError({
             ...details,
@@ -322,6 +333,7 @@ export class XrpcClient extends Context.Service<
             mediaType,
           });
         }
+
         const body = yield* response.json.pipe(
           Effect.mapError(
             (cause) =>
@@ -333,6 +345,7 @@ export class XrpcClient extends Context.Service<
               }),
           ),
         );
+
         return { body, details, mediaType };
       }, Effect.scoped);
 
@@ -344,13 +357,16 @@ export class XrpcClient extends Context.Service<
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
             const attempt = yield* Scope.fork(yield* Effect.scope);
+
             return yield* restore(
               Effect.gen(function* () {
                 const { response, details, mediaType } = yield* send(
                   endpoint,
                   request,
                 );
+
                 const contentType = response.headers["content-type"];
+
                 if (
                   contentType === undefined ||
                   !matchContentType(output.mediaType, contentType)
@@ -361,10 +377,12 @@ export class XrpcClient extends Context.Service<
                     mediaType,
                   });
                 }
+
                 const contentLength = reportedContentLength(
                   response.headers["content-length"],
                 );
-                return {
+
+                const download = {
                   body: downloadBody(
                     response,
                     attempt,
@@ -373,8 +391,11 @@ export class XrpcClient extends Context.Service<
                     contentLength,
                   ),
                   contentType,
-                  ...(contentLength === undefined ? {} : { contentLength }),
                 };
+
+                return contentLength === undefined
+                  ? download
+                  : { ...download, contentLength };
               }),
             ).pipe(
               Scope.provide(attempt),
@@ -408,24 +429,30 @@ export class XrpcClient extends Context.Service<
           const query = yield* endpointParams(endpoint, options.params);
 
           const request = (
-            endpoint._tag === "Query"
+            Predicate.isTagged(endpoint, "Query")
               ? HttpClientRequest.get
               : HttpClientRequest.post
           )(url, {
             headers: {
-              accept:
-                output?._tag === "Bytes" ? output.mediaType : jsonMediaType,
+              accept: Predicate.isTagged(output, "Bytes")
+                ? output.mediaType
+                : jsonMediaType,
             },
             urlParams: query,
           });
-          const input =
-            endpoint._tag === "Procedure" ? endpoint.input : undefined;
+
+          const input = Predicate.isTagged(endpoint, "Procedure")
+            ? endpoint.input
+            : undefined;
+
           const outgoing = yield* input
             ? withInput(request, input, options.input, nsid)
             : Effect.succeed(request);
-          if (output?._tag === "Bytes")
+
+          if (Predicate.isTagged(output, "Bytes"))
             return yield* openDownload(endpoint, outgoing, output);
           const result = yield* read(endpoint, outgoing);
+
           if (!output || !result) return;
 
           return yield* Schema.decodeEffect(Schema.toCodecJson(output.schema))(
@@ -466,35 +493,41 @@ function subscribe(
   options: { readonly origin: string; readonly params?: unknown },
 ): Stream.Stream<unknown, XrpcRequestError | XrpcSubscriptionError, unknown> {
   const { nsid } = endpoint;
+
   return Stream.unwrap(
     Effect.gen(function* () {
       const url = yield* endpointUrl(nsid, options.origin);
       const query = yield* endpointParams(endpoint, options.params);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+
       if (query) url.search = UrlParams.toString(query);
 
       const socket = yield* Socket.makeWebSocket(url.href, {
         highWaterMark: maxFrameBytes * 2,
       });
+
       const openError = (cause: unknown) =>
-        new XrpcSubscriptionError({ nsid, reason: { _tag: "Open", cause } });
+        new XrpcSubscriptionError({
+          nsid,
+          reason: subscriptionReasons.Open({ cause }),
+        });
+
       const reader = yield* socket.reader.pipe(
         Effect.mapError(openError),
         Effect.catchDefect((cause) => Effect.fail(openError(cause))),
       );
+
       return Stream.fromEffectRepeat(reader.pull).pipe(
         Stream.mapError(
           (cause) =>
             new XrpcSubscriptionError({
               nsid,
-              reason:
-                cause.reason._tag === "SocketCloseError"
-                  ? {
-                      _tag: "Closed",
-                      code: cause.reason.code,
-                      closeReason: cause.reason.closeReason,
-                    }
-                  : { _tag: "Read", cause },
+              reason: Predicate.isTagged(cause.reason, "SocketCloseError")
+                ? subscriptionReasons.Closed({
+                    code: cause.reason.code,
+                    closeReason: cause.reason.closeReason,
+                  })
+                : subscriptionReasons.Read({ cause }),
             }),
         ),
         Stream.flattenIterable,
@@ -511,35 +544,45 @@ const decodeMessage = Effect.fnUntraced(function* (
   bytes: Uint8Array | string,
 ) {
   const { nsid } = endpoint;
+
   const frame = yield* readFrame(bytes).pipe(
     Effect.mapError(
       (cause) =>
-        new XrpcSubscriptionError({ nsid, reason: { _tag: "Frame", cause } }),
+        new XrpcSubscriptionError({
+          nsid,
+          reason: subscriptionReasons.Frame({ cause }),
+        }),
     ),
   );
-  if (frame._tag === "None") return Stream.empty;
-  if (frame.value._tag === "Error") {
+
+  if (Predicate.isTagged(frame, "None")) return Stream.empty;
+
+  if (Predicate.isTagged(frame.value, "Error")) {
     const { error, message } = frame.value;
+
     return yield* new XrpcSubscriptionError({
       nsid,
-      reason: {
-        _tag: "Remote",
+      reason: subscriptionReasons.Remote({
         error: remoteReason(endpoint.errors, error, message),
-      },
+      }),
     });
   }
+
   const { type, payload } = frame.value;
   const schema = messageSchema(endpoint.message, type);
+
   if (Option.isNone(schema)) return Stream.empty;
+
   const value = yield* Schema.decodeEffect(schema.value)(payload).pipe(
     Effect.mapError(
       (cause) =>
         new XrpcSubscriptionError({
           nsid,
-          reason: { _tag: "Message", type, cause },
+          reason: subscriptionReasons.Message({ type, cause }),
         }),
     ),
   );
+
   return Stream.make({ _tag: type, payload: value });
 });
 
@@ -549,9 +592,10 @@ function withInput<S extends Schema.Top>(
   input: unknown,
   nsid: string,
 ) {
-  if (descriptor._tag === "Bytes") {
+  if (Predicate.isTagged(descriptor, "Bytes")) {
     return Effect.gen(function* () {
       const bytes = outgoingBytes(descriptor.mediaType, input);
+
       if (!bytes)
         return yield* new XrpcRequestError({
           nsid,
@@ -559,9 +603,11 @@ function withInput<S extends Schema.Top>(
           message:
             "Expected a byte stream with a matching concrete media type and valid length.",
         });
+
       const context = Context.omit(Scope.Scope)(
         yield* Effect.context<unknown>(),
       );
+
       return HttpClientRequest.bodyStream(
         request,
         Stream.provideContext(bytes.body, context),
@@ -569,6 +615,7 @@ function withInput<S extends Schema.Top>(
       );
     });
   }
+
   return Schema.encodeUnknownEffect(Schema.toCodecJson(descriptor.schema))(
     input,
   ).pipe(
@@ -593,17 +640,20 @@ function downloadBody(
   contentLength: number | undefined,
 ) {
   let opened = false;
+
   return Stream.suspend(() => {
-    if (opened || attempt.state._tag === "Closed") {
+    if (opened || Predicate.isTagged(attempt.state, "Closed")) {
       return Stream.fail(
         new XrpcResponseError({ ...details, reason: "body", mediaType }),
       );
     }
+
     opened = true;
+
     return response.stream.pipe(
       Stream.catchIf(
         (error) =>
-          error.reason._tag === "EmptyBodyError" &&
+          Predicate.isTagged(error.reason, "EmptyBodyError") &&
           (contentLength === undefined || contentLength === 0),
         () => Stream.empty,
       ),
@@ -633,9 +683,11 @@ const remoteFailure = Effect.fnUntraced(function* (
       reason: "error-envelope",
       mediaType,
     });
+
   const remote = yield* Effect.result(
     body.pipe(Effect.flatMap(decodeErrorEnvelope)),
   );
+
   if (Result.isFailure(remote))
     return yield* new XrpcResponseError({
       ...details,
@@ -644,6 +696,7 @@ const remoteFailure = Effect.fnUntraced(function* (
       cause: remote.failure,
     });
   const { error: code, message } = remote.success;
+
   return yield* new XrpcRemoteError({
     ...details,
     reason: remoteReason(errors, code, message),
@@ -655,9 +708,9 @@ function remoteReason(
   code: string,
   message: string | undefined,
 ): RemoteReason<string> {
-  return {
-    _tag: errors?.includes(code) ? "Declared" : "Undeclared",
-    code,
-    message,
-  };
+  const fields = { code, message };
+
+  return errors?.includes(code)
+    ? remoteReasons.Declared(fields)
+    : remoteReasons.Undeclared(fields);
 }

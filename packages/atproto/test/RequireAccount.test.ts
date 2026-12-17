@@ -30,6 +30,7 @@ const Notes = XrpcGroup.make("protected-notes", read, write).middleware(
   write,
   RequireAccount,
 );
+
 const PublicNotes = XrpcGroup.make("public-notes", read);
 
 const readJson = (response: Response) => Effect.promise(() => response.json());
@@ -38,6 +39,7 @@ const origin = "https://notes.test";
 const writePath = "/xrpc/com.example.notes.write";
 const readPath = "/xrpc/com.example.notes.status";
 const errorStatus = { NoteAlreadyExists: 409 };
+
 const success = (did: string) => ({
   account: { did, scopes: ["atproto"] },
   nonce: did,
@@ -45,6 +47,7 @@ const success = (did: string) => ({
 
 function verify(request: AccountRequest) {
   const token = request.headers["authorization"];
+
   if (token === undefined) {
     return Effect.fail(
       new AccountChallenge({
@@ -53,16 +56,19 @@ function verify(request: AccountRequest) {
       }),
     );
   }
+
   if (token !== "DPoP alice" && token !== "DPoP bob") {
     return Effect.fail(
       new AccountChallenge({ reason: "InvalidToken", nonce: "test-nonce" }),
     );
   }
+
   if (request.headers["dpop"] !== "fixture-proof") {
     return Effect.fail(
       new AccountChallenge({ reason: "NonceRequired", nonce: "test-nonce" }),
     );
   }
+
   return Effect.succeed(
     success(token === "DPoP alice" ? "did:plc:alice" : "did:plc:bob"),
   );
@@ -80,8 +86,10 @@ const readStatus = () => Effect.succeed({ ready: true });
 
 const resolveAccount: WriteHandler = Effect.fnUntraced(function* ({ input }) {
   const account = yield* CurrentAccount;
+
   if (input.text === "duplicate")
     return yield* Effect.fail(XrpcServer.error("NoteAlreadyExists"));
+
   return { before: account.did, after: account.did };
 });
 
@@ -92,9 +100,11 @@ function routes(
   const handlers = XrpcServer.handlers(Notes, (builder) =>
     builder.handle(read, readStatus).handle(write, run, { errorStatus }),
   );
+
   const auth = RequireAccount.layer.pipe(
     Layer.provide(Layer.succeed(AccountVerifier, { verify: verifyRequest })),
   );
+
   return XrpcServer.layer(Notes).pipe(
     Layer.provide([handlers, auth]),
     Layer.provide(HttpServer.layerServices),
@@ -114,6 +124,7 @@ function withServer<A, E, R>(
         Effect.sync(() => HttpRouter.toWebHandler(routes(run, verifyRequest))),
         (app) => Effect.promise(() => app.dispose()),
       );
+
       return yield* test((request) =>
         Effect.promise(() => app.handler(request)),
       );
@@ -146,11 +157,13 @@ it("checks CurrentAccount per endpoint and requires the verifier layer only for 
       RequireAccount
     >
   >().toEqualTypeOf<never>();
+
   const handlers = XrpcServer.handlers(Notes, (builder) =>
     builder
       .handle(read, readStatus)
       .handle(write, resolveAccount, { errorStatus }),
   );
+
   expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<never>();
 
   const invalid = () =>
@@ -161,6 +174,7 @@ it("checks CurrentAccount per endpoint and requires the verifier layer only for 
         .handle(read, () => Effect.as(CurrentAccount, { ready: true }))
         .handle(write, resolveAccount, { errorStatus }),
     );
+
   expectTypeOf(invalid).toBeFunction();
 });
 
@@ -209,14 +223,17 @@ it.each([
     Effect.runPromise(
       withServer((send) =>
         Effect.gen(function* () {
+          const headers = new Headers({ "content-type": "application/json" });
+
+          if (authorization !== undefined)
+            headers.set("authorization", authorization);
+
           const request = new Request(origin + writePath, {
             method: "POST",
-            headers: {
-              "content-type": "application/json",
-              ...(authorization === undefined ? {} : { authorization }),
-            },
+            headers,
             body: "malformed JSON",
           });
+
           const response = yield* send(request);
           expect(response.status).toBe(401);
           expect(response.headers.get("www-authenticate")).toBe(challenge);
@@ -233,13 +250,17 @@ it("keeps overlapping requests' accounts and response nonces independent", () =>
     Effect.gen(function* () {
       const aliceEntered = yield* Deferred.make<void>();
       const releaseAlice = yield* Deferred.make<void>();
+
       const run = Effect.fnUntraced(function* () {
         const before = yield* CurrentAccount;
+
         if (before.did === "did:plc:alice") {
           yield* Deferred.succeed(aliceEntered, undefined);
           yield* Deferred.await(releaseAlice);
         }
+
         const after = yield* CurrentAccount;
+
         return { before: before.did, after: after.did };
       });
 
@@ -249,6 +270,7 @@ it("keeps overlapping requests' accounts and response nonces independent", () =>
             const alice = yield* Effect.forkChild(
               send(post("DPoP alice", '{"text":"hello"}')),
             );
+
             yield* Deferred.await(aliceEntered).pipe(
               Effect.timeout("2 seconds"),
             );
@@ -289,6 +311,7 @@ it("preserves the nonce on declared and decoding errors and leaves public endpoi
             const declared = yield* send(
               post("DPoP alice", '{"text":"duplicate"}'),
             );
+
             expect(declared.status).toBe(409);
             expect(declared.headers.get("dpop-nonce")).toBe("did:plc:alice");
             expect(declared.headers.has("www-authenticate")).toBe(false);

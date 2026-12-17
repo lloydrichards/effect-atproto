@@ -1,10 +1,12 @@
 import { decodeAll, encode } from "@atproto/lex-cbor";
 import {
   Array as Arr,
+  Data,
   Deferred,
   Effect,
   Fiber,
   Layer,
+  Predicate,
   Ref,
   Schema,
   Stream,
@@ -25,6 +27,7 @@ import {
 const origin = "https://events.test";
 const path = "/xrpc/com.example.repos.events";
 const cursor = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 const feed = Xrpc.subscription("com.example.repos.events", {
   params: Schema.Struct({ cursor: Schema.optionalKey(cursor) }),
   message: {
@@ -33,24 +36,39 @@ const feed = Xrpc.subscription("com.example.repos.events", {
   },
   errors: ["FutureCursor"],
 });
+
 type Message = Xrpc.SubscriptionMessage<typeof feed>;
+
+type ExpectedMessage = Data.TaggedEnum<{
+  "#commit": {
+    readonly payload: { readonly seq: number; readonly blocks: Uint8Array };
+  };
+  "#info": { readonly payload: { readonly name: string } };
+}>;
+
+const messages = Data.taggedEnum<ExpectedMessage>();
+
 type FeedStream = Stream.Stream<
   Message,
   XrpcRequestError | XrpcSubscriptionError<"FutureCursor">,
   Socket.WebSocketConstructor
 >;
+
 type FeedHandler = (request: {
   readonly params: { readonly cursor?: number };
 }) => Stream.Stream<Message, XrpcServer.DeclaredError<"FutureCursor">>;
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
 const wait = <A>(deferred: Deferred.Deferred<A>) =>
   Deferred.await(deferred).pipe(Effect.timeout("2 seconds"));
+
 const blocks = new Uint8Array([1, 2]);
-const commit = (seq: number): Message => ({
-  _tag: "#commit",
-  payload: { seq, blocks },
-});
+
+const commit = (seq: number) =>
+  messages["#commit"]({
+    payload: { seq, blocks },
+  });
 
 type CborValue = Parameters<typeof encode>[0];
 
@@ -60,6 +78,7 @@ function frame(header: CborValue, payload: CborValue) {
   const bytes = new Uint8Array(first.length + second.length);
   bytes.set(first);
   bytes.set(second, first.length);
+
   return bytes;
 }
 
@@ -87,6 +106,7 @@ class TestWebSocket extends EventTarget implements Socket.WebSocketLike {
 
   close(code = 1000) {
     this.clientCloses.push(code);
+
     if (this.readyState !== 3) this.peerClose(code);
     Deferred.doneUnsafe(this.closed, Effect.succeed(code));
   }
@@ -99,6 +119,7 @@ class TestWebSocket extends EventTarget implements Socket.WebSocketLike {
 function scriptedSocket(script: (socket: TestWebSocket, url: URL) => void) {
   const connections: Array<{ socket: TestWebSocket; url: URL }> = [];
   const opened = Deferred.makeUnsafe<TestWebSocket>();
+
   const construct = (url: string) => {
     const socket = new TestWebSocket();
     const target = new URL(url);
@@ -107,8 +128,10 @@ function scriptedSocket(script: (socket: TestWebSocket, url: URL) => void) {
       Deferred.doneUnsafe(opened, Effect.succeed(socket));
       script(socket, target);
     });
+
     return socket;
   };
+
   return { construct, connections, opened };
 }
 
@@ -130,20 +153,12 @@ it("opens a fresh socket per run and closes it after take while the caller stays
     socket.message(commitFrame(7));
     socket.message(frame({ op: -1 }, { error: "FutureCursor" }));
   });
+
   const program = Effect.gen(function* () {
     const xrpc = yield* XrpcClient;
     const stream = xrpc.subscribe(feed, { origin, params: { cursor: 0 } });
     expectTypeOf(stream).toEqualTypeOf<FeedStream>();
-    expectTypeOf<Message>().toEqualTypeOf<
-      | {
-          readonly _tag: "#commit";
-          readonly payload: {
-            readonly seq: number;
-            readonly blocks: Uint8Array;
-          };
-        }
-      | { readonly _tag: "#info"; readonly payload: { readonly name: string } }
-    >();
+    expectTypeOf<Message>().toEqualTypeOf<ExpectedMessage>();
     expect(fixture.connections).toHaveLength(0);
     const first = Stream.runCollect(Stream.take(stream, 1));
     expect(yield* first).toEqual([commit(7)]);
@@ -155,6 +170,7 @@ it("opens a fresh socket per run and closes it after take while the caller stays
       "wss://events.test/xrpc/com.example.repos.events?cursor=0",
     ]);
   });
+
   return Effect.runPromise(
     Effect.scoped(withClient(program, fixture.construct)),
   );
@@ -169,16 +185,20 @@ it.each(["handshake", "read"] as const)(
         socket.message(commitFrame(7));
       }
     });
+
     const program = Effect.gen(function* () {
       const xrpc = yield* XrpcClient;
       const readStarted = yield* Deferred.make<void>();
       const stream = xrpc.subscribe(feed, { origin, params: {} });
+
       const fiber = yield* Effect.forkChild(
         Stream.runForEach(stream, () =>
           Deferred.succeed(readStarted, undefined),
         ),
       );
+
       const socket = yield* wait(fixture.opened);
+
       if (phase === "read") yield* wait(readStarted);
       expect(socket.readyState).toBe(phase === "read" ? 1 : 0);
       yield* Fiber.interrupt(fiber);
@@ -186,6 +206,7 @@ it.each(["handshake", "read"] as const)(
       expect(fixture.connections).toHaveLength(1);
       expect(fixture.connections[0]?.url.search).toBe("");
     });
+
     return Effect.runPromise(withClient(program, fixture.construct));
   },
 );
@@ -196,6 +217,7 @@ it.each(["inclusive", "exclusive"] as const)(
     const fixture = scriptedSocket((socket, url) => {
       const after = Number(url.searchParams.get("cursor"));
       socket.open();
+
       if (after === 0) {
         socket.message(commitFrame(4));
         socket.peerClose(1000, "rotate");
@@ -205,24 +227,29 @@ it.each(["inclusive", "exclusive"] as const)(
         socket.peerClose(1000, "caught up");
       }
     });
+
     const program = Effect.gen(function* () {
       const saved = yield* Ref.make(0);
       const applied: Array<number> = [];
       const xrpc = yield* XrpcClient;
+
       const attempt = Effect.gen(function* () {
         const last = yield* Ref.get(saved);
         let firstSequence = true;
+
         const events = xrpc.subscribe(feed, {
           origin,
           params: { cursor: last },
         });
+
         yield* Stream.runForEach(
           events,
           Effect.fnUntraced(function* (event) {
-            if (event._tag === "#info") return;
+            if (Predicate.isTagged(event, "#info")) return;
             const { seq } = event.payload;
             const boundary = firstSequence && seq === last;
             firstSequence = false;
+
             if (boundary) return;
             expect(seq).toBeGreaterThan(yield* Ref.get(saved));
             applied.push(seq);
@@ -230,6 +257,7 @@ it.each(["inclusive", "exclusive"] as const)(
           }),
         );
       });
+
       const first = yield* Effect.flip(attempt);
       expect(first).toMatchObject({
         _tag: "XrpcSubscriptionError",
@@ -245,6 +273,7 @@ it.each(["inclusive", "exclusive"] as const)(
         "?cursor=4",
       ]);
     });
+
     return Effect.runPromise(withClient(program, fixture.construct));
   },
 );
@@ -257,9 +286,11 @@ it("emits informational messages and preserves a terminal remote code", () => {
       frame({ op: -1 }, { error: "FutureCursor", message: "ahead" }),
     );
   });
+
   const program = Effect.gen(function* () {
     const xrpc = yield* XrpcClient;
     const output: Array<Message> = [];
+
     const error = yield* Effect.flip(
       Stream.runForEach(
         xrpc.subscribe(feed, { origin, params: {} }),
@@ -269,6 +300,7 @@ it("emits informational messages and preserves a terminal remote code", () => {
           }),
       ),
     );
+
     expect(output).toEqual([
       { _tag: "#info", payload: { name: "OutdatedCursor" } },
     ]);
@@ -281,6 +313,7 @@ it("emits informational messages and preserves a terminal remote code", () => {
     });
     expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
   });
+
   return Effect.runPromise(withClient(program, fixture.construct));
 });
 
@@ -305,46 +338,58 @@ it.each([
       socket.open();
       socket.message(bytes);
     });
+
     const program = Effect.gen(function* () {
       const xrpc = yield* XrpcClient;
+
       const error = yield* Effect.flip(
         Stream.runDrain(xrpc.subscribe(feed, { origin, params: {} })),
       );
+
       expect(error).toMatchObject({
         _tag: "XrpcSubscriptionError",
         reason: { _tag: tag },
       });
       expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
     });
+
     return Effect.runPromise(withClient(program, fixture.construct));
   },
 );
 
 it("rejects an invalid cursor before opening the WebSocket", () => {
   const fixture = scriptedSocket((socket) => socket.open());
+
   const program = Effect.gen(function* () {
     const xrpc = yield* XrpcClient;
+
     const error = yield* Effect.flip(
       Stream.runDrain(xrpc.subscribe(feed, { origin, params: { cursor: -1 } })),
     );
+
     expect(error).toMatchObject({ _tag: "XrpcRequestError", reason: "params" });
     expect(fixture.connections).toHaveLength(0);
   });
+
   return Effect.runPromise(withClient(program, fixture.construct));
 });
 
 it("reports a constructor failure through the stream error channel", () => {
   const cause = new Error("socket constructor failed");
+
   const program = Effect.gen(function* () {
     const xrpc = yield* XrpcClient;
+
     const error = yield* Effect.flip(
       Stream.runDrain(xrpc.subscribe(feed, { origin, params: {} })),
     );
+
     expect(error).toMatchObject({
       _tag: "XrpcSubscriptionError",
       reason: { _tag: "Open", cause },
     });
   });
+
   return Effect.runPromise(
     withClient(program, () => {
       throw cause;
@@ -371,6 +416,7 @@ function serverSocket() {
   const peerClosed = Deferred.makeUnsafe<never, Socket.SocketError>();
   const released = Deferred.makeUnsafe<void>();
   const sent = Deferred.makeUnsafe<void>();
+
   const write = (message: Uint8Array | string | Socket.CloseEvent) =>
     Effect.sync(() => {
       if (!(message instanceof Uint8Array))
@@ -378,6 +424,7 @@ function serverSocket() {
       messages.push(Array.from(decodeAll(message)));
       Deferred.doneUnsafe(sent, Effect.void);
     });
+
   const socket = Socket.make({
     reader: Effect.acquireRelease(
       Effect.succeed({
@@ -391,6 +438,7 @@ function serverSocket() {
       writeAll: (frames) => Effect.forEach(frames, write, { discard: true }),
     }),
   });
+
   return { socket, messages, peerClosed, released, sent };
 }
 
@@ -400,10 +448,12 @@ function request(query: string, upgrade?: Socket.Socket) {
       headers: upgrade ? { upgrade: "websocket" } : {},
     }),
   );
+
   if (upgrade)
     Object.defineProperty(incoming, "upgrade", {
       value: Effect.succeed(upgrade),
     });
+
   return incoming;
 }
 
@@ -412,9 +462,11 @@ it("mounts typed subscription handlers and frames their declared failures after 
     Effect.scoped(
       Effect.gen(function* () {
         const fixture = serverSocket();
+
         const app = yield* withRouter(({ params }) => {
           expectTypeOf(params.cursor).toEqualTypeOf<number | undefined>();
           expect(params.cursor).toBe(7);
+
           return Stream.make(commit(8)).pipe(
             Stream.concat(
               Stream.fail(
@@ -423,6 +475,7 @@ it("mounts typed subscription handlers and frames their declared failures after 
             ),
           );
         });
+
         yield* Effect.scoped(
           Effect.provideService(
             app,
@@ -447,31 +500,39 @@ it("rejects requests with the wrong method, no upgrade, or a malformed cursor be
     Effect.scoped(
       Effect.gen(function* () {
         const fixture = serverSocket();
+
         const app = yield* withRouter(() => {
           throw new Error("handler must not run");
         });
+
         const plain = yield* Effect.provideService(
           app,
           HttpServerRequest.HttpServerRequest,
           request(""),
         );
+
         expect(plain.status).toBe(426);
         expect(plain.headers["upgrade"]).toBe("websocket");
+
         const post = HttpServerRequest.fromWeb(
           new Request(origin + path, { method: "POST" }),
         );
+
         const wrongMethod = yield* Effect.provideService(
           app,
           HttpServerRequest.HttpServerRequest,
           post,
         );
+
         expect(wrongMethod.status).toBe(405);
         expect(wrongMethod.headers["allow"]).toBe("GET");
+
         const duplicate = yield* Effect.provideService(
           app,
           HttpServerRequest.HttpServerRequest,
           request("?cursor=1&cursor=2", fixture.socket),
         );
+
         expect(duplicate.status).toBe(400);
         expect(fixture.messages).toEqual([]);
       }),
@@ -484,12 +545,14 @@ it("interrupts a server stream when the peer disconnects while the handler await
       Effect.gen(function* () {
         const fixture = serverSocket();
         const handlerReleased = yield* Deferred.make<void>();
+
         const app = yield* withRouter(() =>
           Stream.make(commit(7)).pipe(
             Stream.concat(Stream.never),
             Stream.ensuring(Deferred.succeed(handlerReleased, undefined)),
           ),
         );
+
         const running = yield* Effect.forkChild(
           Effect.provideService(
             app,
@@ -497,6 +560,7 @@ it("interrupts a server stream when the peer disconnects while the handler await
             request("", fixture.socket),
           ),
         );
+
         yield* wait(fixture.sent);
         yield* Deferred.fail(
           fixture.peerClosed,
