@@ -60,7 +60,9 @@ export type PostCreated = typeof PostCreated.Type;
 
 /**
  * Create a text post on the selected test account's PDS. Supply the account
- * DID as `repo` and authorize the request with that PDS's local write token.
+ * DID as `repo`. Use DPoP with {@link CreatePostScope} for browser OAuth, or
+ * the disposable bearer token configured on a PDS in direct test mode.
+ * The demo PDS requires validation and rejects `validate: false`.
  */
 export const createRecord = Xrpc.procedure("com.atproto.repo.createRecord", {
   input: XrpcBody.json(

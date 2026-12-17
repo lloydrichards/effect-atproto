@@ -178,7 +178,13 @@ const main = Effect.gen(function* () {
   });
 
   return HttpRouter.serve(Layer.mergeAll(Health, Protocol, Cors)).pipe(
-    Layer.provide(BunHttpServer.layer({ hostname, port })),
+    Layer.provide(
+      BunHttpServer.layer({
+        hostname,
+        port,
+        websocket: { closeOnBackpressureLimit: true },
+      }),
+    ),
   );
 }).pipe(Layer.unwrap, Layer.launch);
 
