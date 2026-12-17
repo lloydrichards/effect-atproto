@@ -1,7 +1,7 @@
 ---
 type: Design
 title: Effect SDK design map
-description: Candidate boundaries and dependency flow for an Effect-native AT Protocol client.
+description: Shared protocol boundaries and dependencies for Effect-native AT Protocol clients and servers.
 status: draft
 sources:
   - id: stack
@@ -22,7 +22,9 @@ sources:
 
 The [two-PDS proof of concept](two-pds-proof-of-concept.md) is the first use case for this shared code. This map covers protocol code that a client or service can reuse. The proof of concept also needs server handlers, repository storage, an update stream, a feed index, and a frontend.
 
-The proposed center is a typed XRPC client driven by Lexicon descriptors. Give it an explicit destination and an HTTP transport, then compose the services that resolve accounts, authenticate calls, or consume repository data. The split is a research hypothesis. The [SDK comparison](sdks/sdk-comparison.md) and Effect 4.2.0's [GraphQL](effect/graphql-codegen.md) and [Protobuf/OTLP](effect/protobuf-otlp.md) implementations show precedents at different layers.
+The [first end-to-end XRPC slice](effect/public-xrpc-api.md) implements the shared unary contract, explicit-origin client, and Effect router bindings.
+
+The [agreed XRPC API](effect/xrpc-api-design.md) shares Lexicon descriptors between the explicit-origin client and typed server handlers. The [agreed OAuth client API](effect/oauth-client-api-design.md) binds an authenticated client to a verified PDS and keeps session storage, refresh, and sign-out at that boundary. The [SDK comparison](sdks/sdk-comparison.md) and Effect 4.2.0's [GraphQL](effect/graphql-codegen.md) and [Protobuf/OTLP](effect/protobuf-otlp.md) implementations show precedents at different layers.
 
 ## What a caller connects to
 
@@ -48,12 +50,13 @@ A personal data server (PDS) hosts the account repository and serves account-sco
 | **Subscriptions and sync**              | Decode streamed frames, represent bounded consumption, release sockets on cancellation, and make cursor/replay and recovery explicit. Choose the sync verification level for each use case.                             | [Synchronization](protocol/synchronization.md) and [Effect streams and resources](effect/streams-and-resources.md). A consumer of Jetstream and a replica that verifies signed commits have different inputs and guarantees. |
 | **Application conveniences**            | Compose operations for pagination, record conversions, app-specific lexicons, media, and moderation. Label transport is a protocol capability and applying labels depends on the application's policy.[^labels]         | [Official legacy API](sdks/official-legacy-api.md). Decide which conveniences belong with shared protocol tooling and which belong with an application Lexicon.                                                              |
 
-## Dependencies to try
+## Protocol dependencies
 
 ```mermaid
 flowchart LR
     Lexicon["Lexicon documents"] --> Descriptors["Typed endpoint descriptors"]
     Descriptors --> Unary["XRPC over Effect HttpClient"]
+    Descriptors --> Server["XRPC handlers over Effect HttpRouter"]
     Descriptors --> Streams["Subscriptions over Effect Socket/Stream"]
     Identity["Identity resolution"] --> Routing["Origin and service routing"]
     Identity --> Session["OAuth/session service"]
@@ -65,9 +68,9 @@ flowchart LR
     Streams --> Sync
 ```
 
-For an anonymous request, validate input against the descriptor, send it to the supplied origin, and decode the response as declared by that endpoint. A signed-in request adds identity resolution and authorization where needed.[^xrpc] This is a candidate for keeping dependencies visible in Effect types while allowing functions that only manipulate data to remain pure.
+For an anonymous request, validate input against the descriptor, send it to the supplied origin, and decode the response as declared by that endpoint. A signed-in request uses the account's session-bound client and sends to the verified PDS.[^xrpc]
 
-The [research questions](research-questions.md) describe what would distinguish the alternatives. The API surface, layering, and package boundaries remain design choices.
+The [API questions](research-questions.md#api-decisions-before-implementation) track the remaining design choices. The [research experiments](research-questions.md#research-for-the-two-pds-demo) cover the evidence needed for the full stack.
 
 [^stack]: [AT Protocol network architecture](https://atproto.com/guides/overview#network-architecture)
 

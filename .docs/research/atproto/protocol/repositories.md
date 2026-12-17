@@ -32,6 +32,8 @@ A repository stores an account's public records. A record path is `<collection N
 
 CAR v1 packages a header with root CIDs and a sequence of CID-addressed blocks. A repository CAR puts the relevant commit CID first in the header's roots list. A full export includes the complete tree and record blocks. A [sync](synchronization.md) diff uses a partial CAR slice rooted at the new commit. A parser should tolerate arbitrary block order, duplicate or surplus blocks, and references to external records or blobs absent from the archive. Missing blocks required for the claimed tree or proof are a separate verification failure. [^repo]
 
+The [signed repository export spike](../effect/signed-repo-export.md) exercises this distinction. Its incomplete CAR still has a valid signed commit. The full-tree check and the post lookup detect the missing record block.
+
 Blobs are separate from the repository tree blocks. The client uploads binary content to the PDS and gets a blob object carrying the raw-content CID, MIME type, and size for use in a record. A CID identifies the bytes, while the blob object supplies metadata and the protocol supplies retrieval context. [^blobs] [^data-model]
 
 ## SDK research questions

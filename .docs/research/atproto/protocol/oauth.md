@@ -34,6 +34,8 @@ Treat access and refresh tokens as opaque. Refresh tokens are generally single-u
 
 ## SDK research questions
 
+The [agreed Effect OAuth client API](../effect/oauth-client-api-design.md) applies this flow to XRPC calls, durable refresh recovery, and sign-out.
+
 - The [fake-session comparison](../effect/xrpc-oauth-replay.md) exercises the HTTP handoff, concurrent refresh, and body replay with pre-resolved endpoints. Check what existing AT Protocol OAuth clients expose for dependency injection and where browser and server runtimes require different adapters.
 - The [nonce and rotation comparison](../effect/xrpc-oauth-resilience.md) covers challenges from both servers, interruption, and a failed save. Test issuer or subject mismatch, stale identity after a host change, a reduced scope grant, and recovery after a process restarts with an uncertain refresh outcome.
 - Discovery uses externally supplied URLs and metadata. Preserve the spec's defensive fetching boundary alongside server-specific HTTP configuration, and keep tokens and proof keys confined to the session. [^oauth]
