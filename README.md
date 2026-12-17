@@ -1,6 +1,6 @@
 # Effect × AT Protocol
 
-An exploration of building AT Protocol applications with Effect. Scaffolded with [Stack Effect](https://stack-effect.lloydrichards.dev/) v0.30.0 using Bun, TypeScript 6, React, and Effect 4.2.0.
+An exploration of building AT Protocol applications with Effect. Scaffolded with [Stack Effect](https://stack-effect.lloydrichards.dev/) v0.30.0 using Bun, React, and Effect 4.2.0. TypeScript 7 and Effect TS-Go provide type-aware linting with the strict Effect preset.
 
 ## Layout
 
@@ -32,7 +32,7 @@ For remote development, these are server-local addresses. Use private forwarding
 ## Checks
 
 ```sh
-bun run check         # lint and type-check all apps and packages
+bun run check         # strict, type-aware Effect lint and TypeScript checks
 bun run format:check
 bun run test          # library starter test
 bun run build         # client, server, and compiled library
@@ -40,6 +40,6 @@ bun run build         # client, server, and compiled library
 
 Run `bun run example` inside `packages/atproto` to exercise its compiled public export.
 
-See [project guides](.docs/README.md) and each workspace README for configuration and extension points. `stack.effect.json` retains the generator configuration for future `stack-effect add` commands.
+See [project guides](.docs/README.md), the [lint evaluation](.docs/agents/linting.md), and each workspace README for configuration and extension points. `stack.effect.json` retains the generator configuration for future `stack-effect add` commands.
 
 All packages are private. This is a development scaffold, not a deployed application or an AT Protocol implementation.
