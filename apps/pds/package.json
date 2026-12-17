@@ -11,7 +11,8 @@
     "start": "bun run src/index.ts",
     "dev:a": "PORT=9001 PDS_INSTANCE=a bun --watch run src/index.ts",
     "dev:b": "PORT=9002 PDS_INSTANCE=b bun --watch run src/index.ts",
-    "test": "bun run --cwd ../../packages/atproto build && bun --bun vitest run --pool=threads"
+    "test": "bun run --cwd ../../packages/atproto build && bun run test:integration",
+    "test:integration": "bun --bun vitest run --pool=threads"
   },
   "dependencies": {
     "@atproto/common-web": "0.5.22",
