@@ -4,6 +4,7 @@
 import { TID } from "@atproto/common-web";
 import type { Keypair } from "@atproto/crypto";
 import { decode, encode, type LexValue } from "@atproto/lex-cbor";
+import { Commit } from "@repo/domain/RepoStream";
 import {
   blocksToCarFile,
   MemoryBlockstore,
@@ -22,14 +23,8 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-/* oxlint-disable effecttsgo/unstable-api-usage -- This app owns the pinned Effect SQL client for repository persistence. */
 import { SqlClient } from "effect/sql";
-import {
-  Commit,
-  PostCollection,
-  type PostCreated,
-  type TextPost,
-} from "./Contract.js";
+import { PostCollection, type PostCreated, type TextPost } from "./Contract.js";
 
 class WriteRejected extends Data.TaggedError("PdsWriteRejected")<{
   readonly code: "InvalidSwap" | "RecordAlreadyExists" | "RepoBusy";
@@ -52,6 +47,7 @@ interface Head {
 }
 
 const decodeCommit = Schema.decodeUnknownEffect(Commit);
+
 const operation = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({
     try: run,
@@ -94,9 +90,11 @@ export class PdsRepository extends Context.Service<
         ) STRICT`;
         yield* sql`INSERT INTO pds_repo (id, did, signer) VALUES (1, ${did}, ${signer})
           ON CONFLICT (id) DO NOTHING`;
+
         const [configured] = yield* sql<{ did: string; signer: string }>`
           SELECT did, signer FROM pds_repo WHERE id = 1
         `;
+
         if (configured?.did !== did || configured.signer !== signer) {
           return yield* new RepositoryError({
             cause: new Error(
@@ -113,12 +111,15 @@ export class PdsRepository extends Context.Service<
           ) {
             const [head] =
               yield* sql<Head>`SELECT cid, car FROM pds_repo WHERE id = 1`;
+
             if (!head)
               return yield* new RepositoryError({
                 cause: new Error("Repository head is missing."),
               });
+
             if (swap !== undefined && swap !== head.cid)
               return yield* new WriteRejected({ code: "InvalidSwap" });
+
             const staged = yield* stageCommit(
               did,
               key,
@@ -134,11 +135,13 @@ export class PdsRepository extends Context.Service<
               UPDATE pds_repo SET cid = ${staged.result.commit.cid}, car = ${staged.snapshot}
               WHERE id = 1 AND cid IS ${head.cid} RETURNING cid
             `;
+
                 if (updated.length === 0)
                   return yield* new WriteRejected({ code: "RepoBusy" });
                 yield* sql`INSERT INTO pds_repo_event (body) VALUES (${staged.event})`;
               }),
             );
+
             return staged.result;
           },
           (effect) => writer.withPermit(effect),
@@ -152,13 +155,16 @@ export class PdsRepository extends Context.Service<
             const [row] = yield* sql<{ seq: number; body: Uint8Array }>`
               SELECT seq, body FROM pds_repo_event WHERE seq > ${after} ORDER BY seq LIMIT 1
             `;
+
             if (row !== undefined) {
               const data = yield* Effect.try({
                 try: () => decode<Record<string, LexValue>>(row.body),
                 catch: (cause) => new RepositoryError({ cause }),
               });
+
               return yield* decodeCommit({ ...data, seq: row.seq });
             }
+
             // Read committed rows for both replay and live tailing to avoid a handoff gap.
             yield* Effect.sleep("100 millis");
           }
@@ -170,11 +176,15 @@ export class PdsRepository extends Context.Service<
               const [latest] = yield* sql<{
                 seq: number;
               }>`SELECT COALESCE(MAX(seq), 0) AS seq FROM pds_repo_event`;
+
               const tip = latest?.seq ?? 0;
+
               if (cursor !== undefined && cursor > tip)
                 return yield* new FutureCursor();
+
               const after =
                 cursor === undefined ? tip : Math.max(0, cursor - 1);
+
               return Stream.unfold(after, (seq) =>
                 next(seq).pipe(
                   Effect.map((commit) => [commit, commit.seq] as const),
@@ -197,17 +207,20 @@ export class PdsRepository extends Context.Service<
 const loadHead = Effect.fnUntraced(function* (head: Head) {
   if (head.car === null && head.cid === null) return null;
   const car = head.car;
+
   if (car === null)
     return yield* new RepositoryError({
       cause: new Error("The repository head has no CAR."),
     });
   const { root, blocks } = yield* operation(() => readCarWithRoot(car));
+
   if (root.toString() !== head.cid)
     return yield* new RepositoryError({
       cause: new Error("The repository CAR root differs from the saved head."),
     });
   const storage = new MemoryBlockstore(blocks);
   const repo = yield* operation(() => Repo.load(storage, root));
+
   return { storage, repo };
 });
 
@@ -221,6 +234,7 @@ const stageCommit = Effect.fnUntraced(function* (
   const previous = yield* loadHead(head);
   const storage = previous?.storage ?? new MemoryBlockstore();
   const rkey = requestedKey ?? TID.nextStr(previous?.repo.commit.rev);
+
   if (
     previous &&
     (yield* operation(() => previous.repo.getRecord(PostCollection, rkey))) !==
@@ -228,30 +242,37 @@ const stageCommit = Effect.fnUntraced(function* (
   ) {
     return yield* new WriteRejected({ code: "RecordAlreadyExists" });
   }
+
   const write: RecordCreateOp = {
     action: WriteOpAction.Create,
     collection: PostCollection,
     rkey,
     record: post,
   };
+
   const update = yield* operation(() =>
     previous
       ? previous.repo.formatCommit(write, key)
       : Repo.formatInitCommit(storage, did, key, [write]),
   );
+
   const repo = yield* operation(() => Repo.createFromCommit(storage, update));
   const path = `${PostCollection}/${rkey}`;
   const cid = yield* operation(() => repo.data.get(path));
+
   if (!cid)
     return yield* new RepositoryError({
       cause: new Error("The new record has no CID."),
     });
+
   const snapshot = yield* operation(() =>
     blocksToCarFile(repo.cid, storage.blocks),
   );
+
   const blocks = yield* operation(() =>
     blocksToCarFile(repo.cid, update.relevantBlocks),
   );
+
   if (blocks.byteLength > 2_000_000)
     return yield* new RepositoryError({
       cause: new Error(
@@ -259,23 +280,31 @@ const stageCommit = Effect.fnUntraced(function* (
       ),
     });
   const time = DateTime.formatIso(yield* DateTime.now);
+
   const event = yield* Effect.try({
-    try: () =>
-      encode({
+    try: () => {
+      const payload = {
         repo: did,
         commit: repo.cid,
         rev: repo.commit.rev,
         since: previous?.repo.commit.rev ?? null,
-        ...(previous ? { prevData: previous.repo.commit.data } : {}),
         ops: [{ action: "create", path, cid }],
         blocks,
         time,
         rebase: false,
         tooBig: false,
         blobs: [],
-      }),
+      } satisfies Omit<Commit, "seq">;
+
+      return encode(
+        previous
+          ? { ...payload, prevData: previous.repo.commit.data }
+          : payload,
+      );
+    },
     catch: (cause) => new RepositoryError({ cause }),
   });
+
   return {
     snapshot,
     event,

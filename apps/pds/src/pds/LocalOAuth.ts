@@ -1,0 +1,278 @@
+import { OAuthError } from "@atproto/oauth-provider/errors";
+import { oauthMiddleware } from "@atproto/oauth-provider/middleware";
+import {
+  AccessTokenMode,
+  JoseKey,
+  OAuthProvider,
+} from "@atproto/oauth-provider/provider";
+import { atprotoLoopbackClientMetadata } from "@atproto/oauth-types";
+import type { HandleString } from "@atproto/syntax";
+import {
+  AccountChallenge,
+  AccountVerifier,
+  AccountVerifierUnavailable,
+  XrpcGroup,
+  XrpcServer,
+  type AccountRequest,
+} from "@repo/atproto";
+import { resolveHandle } from "@repo/domain/Identity";
+import { CreatePostScope } from "@repo/domain/Post";
+import {
+  Array as Arr,
+  Data,
+  Effect,
+  Layer,
+  Redacted,
+  String as Text,
+} from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
+import { createServer } from "node:http";
+import { localOAuthStore } from "./OAuthStore.js";
+
+const localHost = "127.0.0.1";
+const Identity = XrpcGroup.make("local-identity", resolveHandle);
+
+interface OAuthConfig {
+  readonly resourcePort: number;
+  readonly issuerPort: number;
+  readonly clientOrigin: string;
+  readonly handle: HandleString;
+  readonly password: Redacted.Redacted;
+  readonly signingKey: string;
+}
+
+class LocalOAuthError extends Data.TaggedError("LocalOAuthError")<{
+  readonly cause: unknown;
+}> {}
+
+/**
+ * Derive the identity for a loopback PDS that hosts exactly one test account.
+ */
+export const localIdentity = (port: number) => ({
+  did: `did:web:localhost%3A${port}` as const,
+  origin: `http://localhost:${port}`,
+});
+
+/**
+ * Start the issuer in the PDS scope and supply identity routes and a verifier.
+ */
+export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
+  config: OAuthConfig,
+) {
+  const { did, origin } = localIdentity(config.resourcePort);
+  const issuer = `http://localhost:${config.issuerPort}`;
+
+  const account = {
+    did,
+    pds: did,
+    handle: config.handle,
+    deactivated: false,
+  };
+
+  const initialize = Effect.tryPromise({
+    try: () =>
+      Promise.all([
+        JoseKey.generate(["ES256"], "local-oauth"),
+        Bun.password.hash(Redacted.value(config.password)),
+      ]),
+    catch: (cause) => new LocalOAuthError({ cause }),
+  });
+
+  const [key, passwordHash] = yield* initialize;
+
+  const requireLocalEndpoint = (input: string | URL) => {
+    const target = new URL(input);
+
+    if (target.origin !== origin && target.origin !== issuer)
+      throw new Error("The local issuer can fetch only its own endpoints.");
+  };
+
+  const safeFetch: typeof fetch = Object.assign(
+    (input: string | Request | URL, init?: RequestInit) => {
+      requireLocalEndpoint(input instanceof Request ? input.url : input);
+
+      return fetch(input, { ...init, redirect: "error" });
+    },
+    {
+      preconnect: ((url, options) => {
+        requireLocalEndpoint(url);
+        fetch.preconnect(url, options);
+      }) satisfies typeof fetch.preconnect,
+    },
+  );
+
+  const provider = new OAuthProvider({
+    issuer,
+    keyset: [key],
+    store: localOAuthStore(account, passwordHash),
+    allowHttp: true,
+    safeFetch,
+    accessTokenMode: AccessTokenMode.stateful,
+    metadata: { protected_resources: [origin] },
+    cookie: { age: null },
+    loopbackMetadata: (id) => {
+      const metadata = atprotoLoopbackClientMetadata(id);
+
+      if (
+        metadata.redirect_uris.length !== 1 ||
+        metadata.redirect_uris[0] !== config.clientOrigin + "/" ||
+        metadata.scope !== "atproto " + CreatePostScope
+      )
+        throw new OAuthError(
+          "invalid_client",
+          "Expected the local demo client.",
+          400,
+        );
+
+      return metadata;
+    },
+  });
+
+  const server = yield* Effect.acquireRelease(
+    Effect.callback<ReturnType<typeof createServer>, LocalOAuthError>(
+      (resume) => {
+        const listener = createServer(oauthMiddleware(provider));
+
+        const onError = (cause: Error) =>
+          resume(Effect.fail(new LocalOAuthError({ cause })));
+
+        listener.once("error", onError);
+        listener.listen(config.issuerPort, localHost, () => {
+          listener.removeListener("error", onError);
+          resume(Effect.succeed(listener));
+        });
+      },
+    ),
+    (listener) =>
+      Effect.callback<void>((resume) => {
+        listener.close(() => resume(Effect.void));
+        listener.closeAllConnections();
+      }),
+  );
+
+  yield* Effect.logInfo("Local OAuth issuer started").pipe(
+    Effect.annotateLogs({
+      issuer,
+      port: server.address(),
+      handle: config.handle,
+    }),
+  );
+
+  const handlers = XrpcServer.handlers(Identity, (builder) =>
+    builder.handle(
+      resolveHandle,
+      ({ params }) =>
+        Text.toLowerCase(params.handle) === config.handle
+          ? Effect.succeed({ did })
+          : Effect.fail(XrpcServer.error("HandleNotFound")),
+      { errorStatus: { HandleNotFound: 400 } },
+    ),
+  );
+
+  const routes = Layer.mergeAll(
+    XrpcServer.layer(Identity).pipe(Layer.provide(handlers)),
+    HttpRouter.add(
+      "GET",
+      "/.well-known/did.json",
+      HttpServerResponse.jsonUnsafe({
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1",
+        ],
+        id: did,
+        alsoKnownAs: ["at://" + config.handle],
+        verificationMethod: [
+          {
+            id: did + "#atproto",
+            type: "Multikey",
+            controller: did,
+            publicKeyMultibase: Text.slice(
+              config.signingKey,
+              "did:key:".length,
+            ),
+          },
+        ],
+        service: [
+          {
+            id: "#atproto_pds",
+            type: "AtprotoPersonalDataServer",
+            serviceEndpoint: origin,
+          },
+        ],
+      }),
+    ),
+    HttpRouter.add(
+      "GET",
+      "/.well-known/oauth-protected-resource",
+      HttpServerResponse.jsonUnsafe({
+        resource: origin,
+        authorization_servers: [issuer],
+        scopes_supported: ["atproto", CreatePostScope],
+        bearer_methods_supported: ["header"],
+      }),
+    ),
+  );
+
+  const verifier = Layer.succeed(AccountVerifier, {
+    verify: Effect.fn("Pds.verifyOAuth")(function* ({
+      method,
+      target,
+      headers,
+    }: AccountRequest) {
+      const nonce = provider.nextDpopNonce();
+
+      if (!nonce) return yield* new AccountVerifierUnavailable({});
+
+      const authorization = headers["authorization"];
+
+      if (!authorization)
+        return yield* new AccountChallenge({
+          reason: "MissingCredentials",
+          nonce,
+        });
+
+      if (!Text.startsWith(authorization, "DPoP "))
+        return yield* new AccountChallenge({ reason: "InvalidToken", nonce });
+
+      const token = yield* Effect.tryPromise({
+        try: () => {
+          const url = new URL(target, origin);
+
+          if (url.origin !== origin)
+            throw new Error("Request target differs from the configured PDS.");
+
+          return provider.authenticateRequest(
+            method,
+            url,
+            { ...headers },
+            {
+              audience: [did],
+              scope: ["atproto"],
+            },
+          );
+        },
+        catch: (cause) =>
+          cause instanceof OAuthError
+            ? new AccountChallenge({
+                reason:
+                  cause.error === "use_dpop_nonce"
+                    ? "NonceRequired"
+                    : "InvalidToken",
+                nonce,
+              })
+            : new AccountVerifierUnavailable({ nonce, cause }),
+      });
+
+      if (token.sub !== did)
+        return yield* new AccountChallenge({ reason: "InvalidToken", nonce });
+
+      const scopes = token.scope
+        ? Text.split(token.scope, " ")
+        : Arr.empty<string>();
+
+      return { account: { did, scopes }, nonce };
+    }),
+  });
+
+  return { routes, verifier };
+});

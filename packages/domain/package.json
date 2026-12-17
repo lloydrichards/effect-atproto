@@ -8,6 +8,8 @@
     "clean": "git clean -xdf .cache .turbo dist node_modules tsconfig.tsbuildinfo"
   },
   "dependencies": {
+    "@atproto/lex-data": "0.1.12",
+    "@repo/atproto": "workspace:*",
     "effect": "4.2.0"
   },
   "devDependencies": {
@@ -15,6 +17,10 @@
     "vitest": "^5.1.0"
   },
   "exports": {
-    "./Api": "./src/Api.ts"
+    "./Api": "./src/Api.ts",
+    "./Identity": "./src/Identity.ts",
+    "./Post": "./src/Post.ts",
+    "./RepoStream": "./src/RepoStream.ts",
+    "./Timeline": "./src/Timeline.ts"
   }
 }

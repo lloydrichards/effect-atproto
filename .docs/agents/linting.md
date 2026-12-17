@@ -8,7 +8,7 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 - Extend the `recommended`, `effectNative`, and `strict` presets; retain correctness, suspicious, and performance categories.
 - Warnings fail lint, and unused disable directives are errors. Keep the existing bans on explicit `any`, non-null assertions, deep nesting, and unassigned non-CSS imports.
 - The compiler plugin has `diagnostics: false`, as in the workshop. Oxlint is the single Effect diagnostic authority; `bun run type-check` alone is not the complete safety gate.
-- Unstable APIs remain checked, with an explicit allowlist for the generated HTTP, React atom, and Bun APIs. Experimental APIs remain checked. Extend the allowlist deliberately rather than disabling either rule globally.
+- Unstable and experimental APIs remain checked. The [shared TypeScript config](../../packages/config-typescript/base.json) lists the pinned unstable APIs the workspace uses, including exact exports for SQLite, WebSockets, and Effect UI.
 - Tests may own their Layers (`strict-effect-provide` is disabled for `*.test.ts` and `*.test.tsx`). The library's build cleanup entry point may import `node:fs`; no broad tooling or test exemption is applied.
 - Built output, coverage, and reference checkouts are excluded. Application source is not excluded.
 
@@ -26,13 +26,13 @@ Use `/** @internal */` on declarations exported from a `src/internal/` directory
 
 The `effect/no-unused-internal` rule fails lint when a tagged export has no production use, when a public module re-exports it, or when an explicit or inferred public signature exposes it. Test references alone do not count as production use. [Effect rule and local adaptations](../../tools/oxlint/effect/UPSTREAM.md)
 
-Temporary overrides cover existing XRPC findings in four files. The XRPC follow-up adds the missing tags, moves the public types, and removes the overrides. [Workspace overrides](../../tools/oxlint.rules.ts)
-
 ## Anti-slop rules
 
-The root config loads both vendored anti-slop plugins through the normal lint command. The [shared preset](../../tools/oxlint/anti-slop.ts) matches Stack Effect's 27 rule settings, including its Effect rules and the `typeof` allowance for type guards. Both licenses and the source revision are recorded with the [vendored plugins](../../tools/oxlint/anti-slop/UPSTREAM.md). [Stack Effect's shared preset](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json)
+The root config loads both vendored anti-slop plugins through the normal lint command. The [shared preset](../../tools/oxlint/anti-slop.ts) matches Stack Effect's 27 rule settings, including its Effect rules and the `typeof` allowance for type guards. [Workspace overrides](../../tools/oxlint.rules.ts) stage adoption in experiments. Both licenses and the source revision are recorded with the [vendored plugins](../../tools/oxlint/anti-slop/UPSTREAM.md). [Stack Effect's shared preset](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json)
 
-The [workspace overrides](../../tools/oxlint.rules.ts) cover existing findings in the PDS, the AT Protocol package, and the experiments. They allow the preset to land before the source and fixture cleanup.
+The PDS applies all 27 rules to app source and integration tests.
+
+The XRPC client and byte codec accept raw values where they validate erased inputs and outputs. The server has a scoped exception for bridging typed handlers to the runtime router. The code records the invariant behind each assertion. Four XRPC test files use literal tags to verify the values returned to callers independently of the production constructors.
 
 The fork's native-rule suggestions overlap with existing checks for accumulating spreads, non-null assertions, explicit `any`, unsafe assertions, and preservation of caught errors. The comparison added the checks below through the existing Oxlint installation. [K-Mistele anti-slop configuration](https://github.com/K-Mistele/anti-slop#configure)
 

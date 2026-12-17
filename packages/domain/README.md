@@ -14,4 +14,10 @@ For Bun or Node projects, select **Publishable Library** to add a build that emi
 
 `@repo/domain/Api` defines the base HTTP API. Update its server handlers and clients together when contracts change.
 
+`@repo/domain/Identity` defines the handle lookup descriptor shared by the PDS and browser client.
+
+`@repo/domain/RepoStream` defines the public repo-event descriptor shared by the local PDS and Relay. It covers the first demo's create commits and informational messages.
+
+`@repo/domain/Post` defines the text-only record and the `createRecord` descriptor shared by the local PDS and browser client. The AppView uses the same record schema for indexing. `@repo/domain/Timeline` defines the public AppView query and its response.
+
 Run `bun run type-check` from this directory to check TypeScript. This package has no separate development server.
