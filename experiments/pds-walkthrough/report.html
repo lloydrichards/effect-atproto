@@ -271,6 +271,18 @@
           outline-color: Highlight;
         }
       }
+      .lesson-nav ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 1.2rem;
+        margin: 0 0 1rem;
+        padding: 0;
+        list-style: none;
+        font-size: 0.9rem;
+      }
+      .lesson-nav [aria-current] {
+        font-weight: 700;
+      }
       @media print {
         @page {
           margin: 15mm;
@@ -292,6 +304,7 @@
         .eyebrow {
           color: #181818;
         }
+        .lesson-nav,
         .screen-only,
         .skip,
         noscript {
@@ -319,7 +332,21 @@
     <a class="skip" href="#lesson">Skip to the walkthrough</a>
     <main>
       <header>
-        <p class="eyebrow">AT Protocol walkthrough</p>
+        <nav class="lesson-nav" aria-label="AT Protocol lessons">
+          <ul>
+            <li>
+              <a href="../../profile-walkthrough/dist/profile-walkthrough.html"
+                >1. Read a profile</a
+              >
+            </li>
+            <li><span aria-current="page">2. Read a PDS record</span></li>
+            <li>
+              <a href="../../stack-walkthrough/dist/stack-walkthrough.html"
+                >3. Follow a post through the stack</a
+              >
+            </li>
+          </ul>
+        </nav>
         <h1>Read a post from its PDS</h1>
         <p>
           Start with a Bluesky handle. Find the account’s DID and Personal Data
@@ -441,10 +468,15 @@
           calls <code>getRecord</code> there to read the stored post.
         </p>
         <p>
-          Ask the AppView for a post with
-          <code>app.bsky.feed.getPosts</code> when you need its view of the
-          post, including author details and counts. Ask the PDS for the
-          repository record, including the post text and creation time.
+          In this lesson Bluesky's public host answers the handle lookup. The
+          DID document tells you where the repository lives. For a view that
+          includes author details and counts, pass the post's AT URI to the
+          AppView with <code>app.bsky.feed.getPosts</code>.
+        </p>
+        <p>
+          The two-PDS demo will also send writes to the account's PDS. The Relay
+          carries those repository updates to the AppView, which indexes them
+          for the timeline.
         </p>
       </section>
 
@@ -493,6 +525,11 @@
 
       <footer>
         <ul>
+          <li>
+            <a href="https://atproto.com/guides/the-at-stack"
+              >AT Protocol stack guide</a
+            >
+          </li>
           <li>
             <a href="https://atproto.com/specs/handle"
               >AT Protocol handle specification</a

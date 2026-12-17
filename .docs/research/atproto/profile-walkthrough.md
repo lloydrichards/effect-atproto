@@ -46,7 +46,7 @@ Open `experiments/profile-walkthrough/dist/profile-walkthrough.html` in a browse
 
 For the account and server roles behind this request, see [AT Protocol for frontend engineers](getting-started.md). The [XRPC client comparison](effect/xrpc-client.md) covers additional request shapes beyond the profile example.
 
-Next, [read a public post from its PDS](pds-walkthrough.md) and compare the repository record with an AppView response.
+Next, [read a public post from its PDS](pds-walkthrough.md) and compare the repository record with an AppView response. Build the [interactive lesson series](stack-walkthrough.md) to move between reports in the browser.
 
 [^public-reads]: [AT Protocol guide to unauthenticated reads](https://atproto.com/guides/reading-data#unauthenticated-reads)
 
