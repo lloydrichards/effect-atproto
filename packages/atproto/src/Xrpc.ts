@@ -2,7 +2,7 @@
  * Defines shared XRPC contracts. Use {@link query} for GET, {@link procedure}
  * for POST, and {@link subscription} for WebSocket event streams.
  */
-import { Record as Rec, type Schema } from "effect";
+import { Data, Record as Rec, type Schema } from "effect";
 import type * as XrpcBody from "./XrpcBody.js";
 
 /**
@@ -71,6 +71,22 @@ export type SubscriptionMessage<D extends Subscription> = {
   };
 }[keyof D["message"] & `#${string}`];
 
+type OperationIdentity<Nsid> = Data.TaggedEnum<{
+  Query: { readonly nsid: Nsid };
+  Procedure: { readonly nsid: Nsid };
+  Subscription: { readonly nsid: Nsid };
+}>;
+
+interface OperationConstructors extends Data.TaggedEnum.WithGenerics<1> {
+  readonly taggedEnum: OperationIdentity<this["A"]>;
+}
+
+const {
+  Query: queryIdentity,
+  Procedure: procedureIdentity,
+  Subscription: subscriptionIdentity,
+} = Data.taggedEnum<OperationConstructors>();
+
 /**
  * Define a GET operation with a literal NSID and concrete schemas.
  */
@@ -80,7 +96,7 @@ export const query = <
 >(
   nsid: Nsid,
   options: Options,
-): Query<Nsid, Options> => ({ ...options, _tag: "Query", nsid });
+): Query<Nsid, Options> => ({ ...options, ...queryIdentity({ nsid }) });
 
 /**
  * Define a POST operation with a literal NSID and concrete schemas.
@@ -91,7 +107,10 @@ export const procedure = <
 >(
   nsid: Nsid,
   options: Options,
-): Procedure<Nsid, Options> => ({ ...options, _tag: "Procedure", nsid });
+): Procedure<Nsid, Options> => ({
+  ...options,
+  ...procedureIdentity({ nsid }),
+});
 
 /**
  * Define a WebSocket subscription with concrete schemas for each wire tag.
@@ -107,5 +126,6 @@ export const subscription = <
     if (!/^#[^#\s]+$/u.test(tag))
       throw new TypeError("Expected an XRPC message type such as #commit.");
   }
-  return { ...options, _tag: "Subscription", nsid };
+
+  return { ...options, ...subscriptionIdentity({ nsid }) };
 };

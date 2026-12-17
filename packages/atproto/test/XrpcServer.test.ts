@@ -19,28 +19,38 @@ import {
 } from "../src/index.js";
 
 const defaultLimit = Effect.succeed(20);
+
 const ListParams = Schema.Struct({
   limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 250 })).pipe(
     Schema.withDecodingDefaultKey(defaultLimit),
     Schema.withConstructorDefault(defaultLimit),
   ),
   tags: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  view: Schema.optionalKey(Schema.Literals(["brief", "full"])),
+  order: Schema.optionalKey(Schema.Enum({ Newest: 1, Oldest: 2 })),
+  thread: Schema.optionalKey(
+    Schema.TemplateLiteral(["thread-", Schema.Finite]),
+  ),
 });
+
 const Note = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
   tags: Schema.Array(Schema.String),
 });
+
 type Note = typeof Note.Type;
 
 const listNotes = Xrpc.query("com.example.notes.listNotes", {
   params: ListParams,
   output: XrpcBody.json(Schema.Struct({ notes: Schema.Array(Note) })),
 });
+
 const createNote = Xrpc.procedure("com.example.notes.createNote", {
   input: XrpcBody.json(Note),
   errors: ["NoteAlreadyExists"],
 });
+
 const Notes = XrpcGroup.make("notes", listNotes, createNote);
 
 class NotesStore extends Context.Service<
@@ -63,22 +73,26 @@ const readNotes = Effect.fnUntraced(function* (
   const store = yield* NotesStore;
   const notes = yield* Ref.get(store);
   const tags = params.tags;
+
   const filtered =
     tags === undefined
       ? notes
       : Arr.filter(notes, (entry) =>
           Arr.some(tags, (tag) => entry.tags.includes(tag)),
         );
+
   return { notes: Arr.take(filtered, params.limit) };
 });
 
 const saveNote = Effect.fnUntraced(function* (input: Note) {
   const store = yield* NotesStore;
+
   const created = yield* Ref.modify(store, (notes) =>
     Arr.some(notes, (entry) => entry.id === input.id)
       ? [false, notes]
       : [true, [...notes, input]],
   );
+
   if (!created)
     return yield* Effect.fail(XrpcServer.error("NoteAlreadyExists"));
 });
@@ -103,6 +117,7 @@ const withNotes = <A, E, R>(
     Effect.gen(function* () {
       const sent: Array<Request> = [];
       const queries: Array<typeof ListParams.Type> = [];
+
       const routes = XrpcServer.layer(Notes).pipe(
         Layer.provide(notesHandlers(queries)),
         Layer.provide(
@@ -110,16 +125,20 @@ const withNotes = <A, E, R>(
         ),
         Layer.provide(HttpServer.layerServices),
       );
+
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes)),
         (app) => Effect.promise(() => app.dispose()),
       );
+
       const transport: typeof fetch = (input, init) => {
         const request = new Request(input, init);
         expect(new URL(request.url).origin).toBe(origin);
         sent.push(request.clone());
+
         return app.handler(request);
       };
+
       const raw = (path: string, init?: RequestInit) =>
         Effect.promise(() =>
           app.handler(new Request(new URL(path, origin), init)),
@@ -145,10 +164,12 @@ it("creates a note with a void procedure and lists it through shared descriptors
           listNotes.nsid,
         ).toEqualTypeOf<"com.example.notes.listNotes">();
         expect(yield* create).toBeUndefined();
+
         const list = yield* xrpc.query(listNotes, {
           origin,
           params: { tags: ["effect", "typescript"] },
         });
+
         expect(list).toEqual({ notes: [note] });
         expect(queries).toEqual([
           { limit: 20, tags: ["effect", "typescript"] },
@@ -187,6 +208,13 @@ it("applies the server default and validates raw query values before running the
         expect(singleton.status).toBe(200);
         const paddedInteger = yield* raw(`${listPath}?limit=0009`);
         expect(paddedInteger.status).toBe(200);
+
+        const options = yield* raw(
+          `${listPath}?view=brief&order=2&thread=thread-42`,
+        );
+
+        expect(options.status).toBe(200);
+
         for (const query of [
           "limit=10&limit=20",
           "limit=1e1",
@@ -196,6 +224,9 @@ it("applies the server default and validates raw query values before running the
           "limit=9007199254740992",
           "limit=",
           "limit=251",
+          "view=unknown",
+          "order=3",
+          "thread=thread-missing",
         ]) {
           const response = yield* raw(`${listPath}?${query}`);
           expect(response.status).toBe(400);
@@ -203,9 +234,11 @@ it("applies the server default and validates raw query values before running the
             error: "InvalidRequest",
           });
         }
+
         expect(queries).toEqual([
           { limit: 20, tags: ["effect"] },
           { limit: 9 },
+          { limit: 20, view: "brief", order: 2, thread: "thread-42" },
         ]);
       }),
     ),
@@ -221,6 +254,7 @@ it("returns an empty success and independently checks the declared error on the 
             headers: { "content-type": "application/json" },
             body: '{"id":"note-1","text":"Hello","tags":["effect"]}',
           });
+
         const created = yield* post();
         expect(created.status).toBe(200);
         expect(yield* Effect.promise(() => created.text())).toBe("");
@@ -235,9 +269,11 @@ it("returns an empty success and independently checks the declared error on the 
         });
 
         const xrpc = yield* XrpcClient;
+
         const result = yield* Effect.result(
           xrpc.procedure(createNote, { origin, input: note }),
         );
+
         expect(Result.isFailure(result) && result.failure).toMatchObject({
           _tag: "XrpcRemoteError",
           status: 409,
@@ -252,6 +288,7 @@ it("rejects an explicit empty query array before dispatch while allowing empty J
     withNotes(({ sent }) =>
       Effect.gen(function* () {
         const xrpc = yield* XrpcClient;
+
         const empty = yield* Effect.result(
           xrpc.query(listNotes, {
             origin,
@@ -259,6 +296,7 @@ it("rejects an explicit empty query array before dispatch while allowing empty J
             params: { tags: [] },
           }),
         );
+
         expect(Result.isFailure(empty) && empty.failure).toMatchObject({
           _tag: "XrpcRequestError",
           reason: "params",

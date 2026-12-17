@@ -15,6 +15,7 @@ const profile = Xrpc.query("app.bsky.actor.getProfile", {
     }),
   ),
 });
+
 const record = Xrpc.query("com.atproto.repo.getRecord", {
   params: Schema.Struct({
     repo: Schema.String,
@@ -25,10 +26,12 @@ const record = Xrpc.query("com.atproto.repo.getRecord", {
     Schema.Struct({ uri: Schema.String, value: Schema.Unknown }),
   ),
 });
+
 const options = {
   origin: "https://public.api.bsky.app",
   params: { actor: "a&b.test" },
 };
+
 const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const postUri = `at://${did}/app.bsky.feed.post/3jui7kd2z2y2e`;
 
@@ -41,6 +44,7 @@ const queryProfile = Effect.gen(function* () {
       XrpcError<never>
     >
   >();
+
   return yield* query;
 });
 
@@ -65,10 +69,12 @@ it("reads a profile from an AppView and a record from a PDS through one service"
             value: { $type: "app.bsky.feed.post", text: "hello" },
           }),
         );
+
       const result = yield* run(
         Effect.gen(function* () {
           const client = yield* XrpcClient;
           const actor = yield* queryProfile;
+
           const post = yield* client.query(record, {
             origin: "https://pds.example.com/",
             params: {
@@ -77,6 +83,7 @@ it("reads a profile from an AppView and a record from a PDS through one service"
               rkey: "3jui7kd2z2y2e",
             },
           });
+
           return { actor, post };
         }),
         request,
@@ -117,6 +124,7 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
             { headers: { "content-type": "application/json; charset=utf-8" } },
           ),
         );
+
       const labels = Xrpc.query("com.example.labels.query", {
         params: Schema.Struct({
           uriPatterns: Schema.Array(Schema.String),
@@ -127,9 +135,11 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
           Schema.Struct({ labels: Schema.Array(Schema.Unknown) }),
         ),
       });
+
       const result = yield* run(
         Effect.gen(function* () {
           const client = yield* XrpcClient;
+
           return yield* client.query(labels, {
             origin: options.origin,
             params: {
@@ -140,6 +150,7 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
         }),
         request,
       );
+
       expect(result).toEqual({ labels: [] });
       const call = request.mock.calls[0];
       expect(call?.[0]).toHaveProperty(
@@ -165,9 +176,11 @@ it.each([
     Effect.runPromise(
       Effect.gen(function* () {
         const request = vi.fn<typeof fetch>();
+
         const result = yield* run(
           Effect.gen(function* () {
             const client = yield* XrpcClient;
+
             return yield* client.query(
               {
                 ...profile,
@@ -179,6 +192,7 @@ it.each([
           }).pipe(Effect.result),
           request,
         );
+
         expect(Result.isFailure(result) && result.failure).toMatchObject({
           _tag: "XrpcRequestError",
           reason,
@@ -200,6 +214,7 @@ it("preserves remote status, error name and Retry-After", () =>
           },
         ),
       );
+
       const result = yield* run(queryProfile.pipe(Effect.result), request);
       expect(Result.isFailure(result) && result.failure).toMatchObject({
         _tag: "XrpcRemoteError",
@@ -230,6 +245,7 @@ it.each([
           .mockResolvedValue(
             new Response(body, { status, headers: { "content-type": type } }),
           );
+
         const result = yield* run(queryProfile.pipe(Effect.result), request);
         expect(Result.isFailure(result) && result.failure).toMatchObject({
           _tag: "XrpcResponseError",
@@ -246,6 +262,7 @@ it("reports a failed HTTP transport separately", () =>
       const request = vi
         .fn<typeof fetch>()
         .mockRejectedValue(new Error("Connection refused"));
+
       const result = yield* run(queryProfile.pipe(Effect.result), request);
       expect(Result.isFailure(result) && result.failure).toMatchObject({
         _tag: "XrpcTransportError",
@@ -266,6 +283,7 @@ const scopedHandle = (onRelease: () => void) =>
           yield* Effect.acquireRelease(Effect.void, () =>
             Effect.sync(onRelease),
           );
+
           return prefix + value;
         }),
       ),
@@ -277,18 +295,23 @@ it("keeps the response schema's services and resource lifetime in the caller", (
   Effect.runPromise(
     Effect.gen(function* () {
       let released = false;
+
       const handle = scopedHandle(() => {
         released = true;
       });
+
       const request = vi
         .fn<typeof fetch>()
         .mockResolvedValue(Response.json({ handle: "bsky.app" }));
+
       const program = Effect.gen(function* () {
         const client = yield* XrpcClient;
+
         const query = client.query(
           { ...profile, output: XrpcBody.json(Schema.Struct({ handle })) },
           options,
         );
+
         expectTypeOf(query).toEqualTypeOf<
           Effect.Effect<
             { readonly handle: string },

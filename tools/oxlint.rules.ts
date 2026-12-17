@@ -128,26 +128,6 @@ export default defineConfig({
       }
     },
     {
-      // The XRPC follow-up marks helpers and moves types that appear in public declarations.
-      "files": [
-        "packages/atproto/src/internal/queryParams.ts",
-        "packages/atproto/src/internal/xrpc.ts"
-      ],
-      "rules": {
-        "workspace/require-internal-jsdoc": "off"
-      }
-    },
-    {
-      // The XRPC follow-up removes the existing references to tagged subscription types.
-      "files": [
-        "packages/atproto/src/XrpcClient.ts",
-        "packages/atproto/src/XrpcServer.ts"
-      ],
-      "rules": {
-        "effect/no-unused-internal": "off"
-      }
-    },
-    {
       "files": ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
       "rules": {
         "typescript/no-unsafe-argument": "error",
@@ -155,6 +135,23 @@ export default defineConfig({
         "typescript/no-unsafe-call": "error",
         "typescript/no-unsafe-member-access": "error",
         "typescript/no-unsafe-return": "error"
+      }
+    },
+    {
+      // These transport boundaries inspect erased caller and handler values before encoding.
+      "files": [
+        "packages/atproto/src/XrpcClient.ts",
+        "packages/atproto/src/internal/bytes.ts"
+      ],
+      "rules": {
+        "anti-slop/no-unknown-parameters": "off"
+      }
+    },
+    {
+      // The router binds checked descriptors to erased handlers and preserves request-local services.
+      "files": ["packages/atproto/src/XrpcServer.ts"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
       }
     },
     {
@@ -175,28 +172,15 @@ export default defineConfig({
       }
     },
     {
-      // Existing codecs and fixtures use structural tags and narrow wire data.
-      "files": ["packages/atproto/**"],
-      "rules": {
-        "anti-slop/no-conditional-empty-object-spread": "off",
-        "anti-slop/no-known-value-widening": "off",
-        "anti-slop/no-runtime-typeof": "off",
-        "anti-slop/no-shape-in-symbol-names": "off",
-        "anti-slop/no-unknown-parameters": "off",
-        "anti-slop/no-unsafe-dictionary-type": "off",
-        "anti-slop/require-readable-spacing": "off",
-        "anti-slop-effect/no-manual-tag-comparison": "off",
-        "anti-slop-effect/no-manual-tagged-construction": "off",
-        "anti-slop-effect/no-manual-tagged-union": "off"
-      }
-    },
-    {
+      // Expected values assert the tags independently of the constructors under test.
       "files": [
-        "packages/atproto/src/XrpcServer.ts",
-        "packages/atproto/src/internal/eventStream.ts"
+        "packages/atproto/test/XrpcClient.test.ts",
+        "packages/atproto/test/XrpcServer.test.ts",
+        "packages/atproto/test/XrpcStreaming.test.ts",
+        "packages/atproto/test/XrpcSubscription.test.ts"
       ],
       "rules": {
-        "anti-slop/require-safety-comment-for-type-assertion": "off"
+        "anti-slop-effect/no-manual-tagged-construction": "off"
       }
     },
     {

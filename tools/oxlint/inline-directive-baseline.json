@@ -75,23 +75,12 @@
     "oxlint-disable-next-line effecttsgo/leaking-requirements -- Callers supply the requirements of their endpoint schemas. The layer supplies only the HTTP transport.\nexport class XrpcClient extends Context.Service<"
   ],
   "packages/atproto/src/XrpcServer.ts": [
-    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The router interprets erased schemas. The handler Layer tracks their concrete requirements.",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor selects the subscription signature at the public boundary.\nbindSubscription(endpoint, fn as ErasedSubscriptionHandler)",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor selects the unary signature at the public boundary.\nbind(endpoint, fn as UnaryHandler<Endpoint, HR, BodyR>, status);",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The builder tracks the exact requirements of the selected binding.\nroute as Route<",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The builder has already excluded the request-local account and scope from the Layer requirements.\nconst context = Context.omit(",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler builder rejects CurrentAccount requirements on public endpoints.\nreturn serve as (",
-    "oxlint-disable-next-line effecttsgo/unstable-api-usage -- This binder adapts the version-pinned Effect HTTP request stream.\nDeclaredError<ErrorCode<D>> | HttpServerError.HttpServerError,",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor's body and schema checks populated the corresponding handler fields.\n> = fn(fields as HandlerRequest<D>);",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler, stream, and erased schemas require exactly the services the builder tracks.\nreturn {"
+    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The router interprets erased schemas. The handler Layer tracks their concrete requirements."
   ],
   "packages/atproto/src/internal/eventStream.ts": [
     "oxlint-disable effecttsgo/any-unknown-in-error-context -- The event interpreter erases schemas whose requirements are tracked by the public descriptors.",
     "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The preceding check proves the template literal key shape.\nreturn Rec.get(schemas, tag as `#${string}`);",
     "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The AT Protocol codec checks the contents of the encoded map.\nconst second = encode(payload as Parameters<typeof encode>[0]);"
-  ],
-  "packages/atproto/src/internal/xrpc.ts": [
-    "oxlint-disable effecttsgo/unstable-api-usage -- Handler input exposes the read failure from the version-pinned Effect HTTP server request."
   ],
   "packages/atproto/test/RequireAccount.test.ts": [
     "oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The next assertion intentionally rejects this handler chain.\nXrpcServer.handlers(Notes, (builder) =>"

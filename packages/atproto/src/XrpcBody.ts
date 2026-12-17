@@ -2,7 +2,7 @@
  * Defines body descriptors for shared XRPC contracts. Use {@link json} for
  * schema-validated JSON and {@link bytes} for a stream of byte chunks.
  */
-import type { Schema, Stream } from "effect";
+import { Data, type Schema, type Stream } from "effect";
 import { isMediaPattern } from "./internal/bytes.js";
 
 /**
@@ -13,13 +13,17 @@ export interface Json<S extends Schema.Top> {
   readonly schema: S;
 }
 
+interface BodyConstructors extends Data.TaggedEnum.WithGenerics<1> {
+  readonly taggedEnum: Json<this["A"] & Schema.Top> | Bytes<this["A"] & string>;
+}
+
+const { Json: jsonBody, Bytes: byteBody } = Data.taggedEnum<BodyConstructors>();
+
 /**
  * Describe a JSON body that the client and server validate using the same schema.
  */
-export const json = <S extends Schema.Top>(schema: S): Json<S> => ({
-  _tag: "Json",
-  schema,
-});
+export const json = <S extends Schema.Top>(schema: S): Json<S> =>
+  jsonBody<S>({ schema });
 
 /**
  * A byte body with an exact media type, a type wildcard such as `image/*`,
@@ -39,7 +43,8 @@ export const bytes = <const MediaType extends string>(
 ): Bytes<MediaType> => {
   if (!isMediaPattern(mediaType))
     throw new TypeError("Invalid XRPC byte body media type.");
-  return { _tag: "Bytes", mediaType };
+
+  return byteBody<MediaType>({ mediaType });
 };
 
 /**

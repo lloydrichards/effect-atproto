@@ -9,14 +9,18 @@ const { Xrpc, XrpcBody, XrpcClient, XrpcGroup, XrpcServer } =
 const status = Xrpc.query("com.example.service.getStatus", {
   output: XrpcBody.json(Schema.Struct({ ready: Schema.Boolean })),
 });
+
 const api = XrpcGroup.make("status", status);
+
 const handlers = XrpcServer.handlers(api, (builder) =>
   builder.handle(status, () => Effect.succeed({ ready: true })),
 );
+
 const routes = XrpcServer.layer(api).pipe(
   Layer.provide(handlers),
   Layer.provide(HttpServer.layerServices),
 );
+
 const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 await Effect.runPromise(
@@ -26,8 +30,10 @@ await Effect.runPromise(
         Effect.sync(() => HttpRouter.toWebHandler(routes)),
         (handler) => Effect.promise(() => handler.dispose()),
       );
+
       const ready = yield* Effect.gen(function* () {
         const xrpc = yield* XrpcClient;
+
         return yield* xrpc.query(status, { origin: "https://status.test" });
       }).pipe(
         // oxlint-disable-next-line effecttsgo/strict-effect-provide -- The example is an entry point and selects its HTTP transport here.
@@ -36,6 +42,7 @@ await Effect.runPromise(
           app.handler(new Request(input, init)),
         ),
       );
+
       yield* Console.log(ready);
     }),
   ),

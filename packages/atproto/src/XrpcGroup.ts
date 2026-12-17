@@ -2,11 +2,12 @@
  * Groups shared endpoint descriptors into the contract for an XRPC service.
  * Use {@link make} to assemble a group before supplying server handlers.
  */
-import { Array as Arr } from "effect";
+import { Array as Arr, Option, Predicate } from "effect";
 import { RequireAccount } from "./RequireAccount.js";
 import type * as Xrpc from "./Xrpc.js";
 
 type Endpoint = Xrpc.Query | Xrpc.Procedure;
+
 type Operation = Endpoint | Xrpc.Subscription;
 
 /**
@@ -48,15 +49,17 @@ function group<
         endpoints,
         (candidate) => candidate === endpoint,
       );
+
       if (
         middleware !== RequireAccount ||
-        registered._tag === "None" ||
-        registered.value._tag === "Subscription"
+        Option.isNone(registered) ||
+        Predicate.isTagged(registered.value, "Subscription")
       ) {
         throw new TypeError(
           `Invalid XRPC middleware attachment: ${endpoint.nsid}`,
         );
       }
+
       return group(
         name,
         endpoints,
