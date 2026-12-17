@@ -1,52 +1,50 @@
 # Effect × AT Protocol
 
-The goal is a full Effect-first AT Protocol stack. An `effect/ui` frontend publishes to an Effect Personal Data Server (PDS) and reads a feed from an Effect AppView. An Effect Relay combines repository updates from multiple PDSes so the AppView can build that feed. Shared AT Protocol code supports all four pieces.
+An Effect-first AT Protocol stack. The first milestone is a browser timeline with posts from two test accounts on separate Personal Data Servers (PDSes). The current apps provide a runnable local scaffold with an Effect UI frontend, three Bun server apps, and an HTTP health endpoint on each server process.
 
-The first proof of concept uses two test accounts on separate instances of the same PDS. Publish one post from each account and see both in one timeline. The [two-PDS proof of concept](.docs/research/atproto/two-pds-proof-of-concept.md) maps the request and update paths. The [research questions](.docs/research/atproto/research-questions.md#research-for-the-two-pds-demo) list the experiments that will inform implementation.
+## Run locally
 
-Start with the [interactive AT Protocol lessons](.docs/research/atproto/stack-walkthrough.md) to read an AppView profile, find a post on its PDS, and trace a publish through the planned stack. [AT Protocol for frontend engineers](.docs/research/atproto/getting-started.md) explains the concepts behind the walkthroughs.
-
-## Current workspace
-
-The repo has a [Stack Effect](https://stack-effect.lloydrichards.dev/) starter using Bun, React, and Effect 4.2.0. TypeScript 7 and Effect TS-Go provide type-aware linting with the strict Effect preset.
-
-```text
-apps/client          React + Vite client with a typed Effect HTTP client
-apps/server          Effect HTTP server with health and hello endpoints
-packages/domain      Shared HTTP API contracts
-packages/atproto     Private library starter for shared protocol code
-packages/config-typescript  Shared TypeScript configuration
-experiments          Standalone walkthroughs and protocol probes
-```
-
-The client and server share `@repo/domain`. `@repo/atproto` currently exports a sample greeting. The [research graph](.docs/research/atproto/index.md) records what the standalone experiments have tested.
-
-## Get started
-
-Install Bun 1.4.2 and Node.js 24 or newer. Node and npm are used by the library's build and example scripts.
+Install Bun 1.4.2 and Node.js 24 or later, then run from the workspace root.
 
 ```sh
 bun install --frozen-lockfile
-cp apps/client/.env.example apps/client/.env
-cp apps/server/.env.example apps/server/.env
 bun run dev
 ```
 
-Open <http://localhost:3000>. The API listens at <http://localhost:9000>; `GET /` and `GET /hello` exercise the starter endpoints. The root development command also watches the library build.
+Open the [frontend](http://127.0.0.1:3000) to reach the AppView and PDS health endpoints. The development command starts two instances of the same PDS app.
 
-For remote development, these are server-local addresses. Use private forwarding or a Tailscale preview rather than exposing the development servers publicly. Configure `ALLOWED_ORIGINS` on the server and `VITE_SERVER_URL` (or `VITE_HTTP_API_URL`) on the client when changing addresses. Never put credentials in client-side `VITE_*` variables.
+| App                               | Local endpoint                                                               | Role in the stack                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [Frontend](apps/client/README.md) | [http://127.0.0.1:3000](http://127.0.0.1:3000)                               | Publish through the account’s PDS and read the timeline from the AppView. |
+| [PDS](apps/pds/README.md)         | [PDS A](http://127.0.0.1:9001/health), [PDS B](http://127.0.0.1:9002/health) | Own account repositories and emit updates.                                |
+| [Relay](apps/relay/README.md)     | [http://127.0.0.1:9003/health](http://127.0.0.1:9003/health)                 | Follow both PDS streams and publish one combined stream.                  |
+| [AppView](apps/appview/README.md) | [http://127.0.0.1:9004/health](http://127.0.0.1:9004/health)                 | Index repository updates and serve a timeline.                            |
+
+Health responses report liveness and any configured upstream origins. Publishing, repository streaming, and timeline indexing are the next implementation steps.
+
+## Data flow
+
+```mermaid
+flowchart LR
+    UI[Frontend] -->|Account-scoped writes| A[PDS A]
+    UI -->|Account-scoped writes| B[PDS B]
+    A -->|Repository events| Relay
+    B -->|Repository events| Relay
+    Relay -->|Combined stream| AppView
+    UI -->|Timeline reads| AppView
+```
+
+The arrows on the stream path show data flow. The Relay opens the upstream subscriptions to the PDSes, and the AppView subscribes to the Relay. The [two-PDS proof of concept](.docs/research/atproto/two-pds-proof-of-concept.md) defines the acceptance flow and reconnect case.
+
+[packages/atproto](packages/atproto/README.md) owns the shared protocol API. The apps own configuration, runtime composition, and state such as repositories, cursors, and the feed index. The [research bundle](.docs/research/atproto/index.md) records the design and experiments. Start with the [interactive AT Protocol lessons](.docs/research/atproto/stack-walkthrough.md) for a walkthrough of the planned flow.
 
 ## Checks
 
 ```sh
-bun run check         # strict, type-aware Effect lint and TypeScript checks
+bun run check
 bun run format:check
-bun run test          # library starter test
-bun run build         # client, server, and compiled library
+bun run test
+bun run build
 ```
 
-Run `bun run example` inside `packages/atproto` to exercise its compiled public export.
-
-See [project guides](.docs/README.md), the [lint evaluation](.docs/agents/linting.md), and each workspace README for configuration and extension points. `stack.effect.json` retains the generator configuration for future `stack-effect add` commands.
-
-All packages are private.
+See the [project guides](.docs/README.md) for contributor commands. The app templates come from [Stack Effect](https://stack-effect.lloydrichards.dev/). The repository uses Bun, Effect 4.2.0, and TypeScript 7 with type-aware Effect linting.

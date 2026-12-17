@@ -56,7 +56,14 @@
           "effect/http/HttpServerResponse",
           "effect/persistence/RateLimiter",
           "effect/reactivity/AsyncResult",
-          "effect/reactivity/Atom"
+          "effect/reactivity/Atom",
+          "effect/ui/Route",
+          "effect/ui/Router",
+          "effect/ui/html/BrowserRouter",
+          "effect/ui/html/Html",
+          "effect/ui/html/HtmlHydrate",
+          "effect/ui/html/HtmlServerHttp",
+          "effect/ui/html/HtmlServerVite"
         ]
       }
     ]

@@ -1,21 +1,13 @@
-# client-react-client
+# Frontend
 
-React application built with Vite and Effect.
+Effect UI frontend using Vite. The current page links to the local AppView and PDS health endpoints. Vite prerenders the same component for the production build.
 
-See the [project README](../../README.md) for installation and workspace commands. Run from this directory:
+## Run
 
-```sh
-bun run dev
-```
+From the [installed workspace](../../README.md#run-locally), run `bun run dev` here and open [http://127.0.0.1:3000](http://127.0.0.1:3000). Run the root development command to start the servers too. To change an origin, copy [.env.example](.env.example) to `.env`, edit its `VITE_*` values, and restart Vite. Those values reach the browser.
 
-Open [the web app](http://localhost:3000). Port 3000 must be available.
+Run `bun run build` to write the static site to `dist/`, or `bun run preview` to serve that build.
 
-The typed HTTP client calls the API at `http://localhost:9000` by default. Set `VITE_HTTP_API_URL` to use a different API address. Keep the API running when developing this app on its own.
+## Protocol integration
 
-## Edit the app
-
-- `src/app.tsx` composes the page.
-- `src/components/` holds UI components.
-- `src/lib/` holds client utilities and Effect state.
-
-Run `bun run build` to build the app or `bun run type-check` to check TypeScript.
+`src/app.ts` owns the page. The [two-PDS demo](../../.docs/research/atproto/two-pds-proof-of-concept.md) will add account-scoped publishing to the account’s PDS through the shared session client, and timeline reads against the AppView through the explicit-origin XRPC client. Repository events reach the timeline through the Relay and AppView.
