@@ -14,6 +14,12 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 
 `bun install` patches the native TypeScript and Oxlint integrations for editors and tools that launch stock commands. The explicit Effect wrapper also protects the lint command from relying solely on an earlier patch. VS Code settings select the native TypeScript SDK; use Effect TS-Go as the sole TypeScript language server, not alongside another TS server.
 
+## Lint suppressions
+
+New inline lint suppressions are forbidden in JavaScript and TypeScript. Both lint commands run `bun run lint:directives` before Oxlint. The check covers block and line comments, including the ESLint spellings that Oxlint accepts.
+
+Fix the underlying finding. If a rule conflicts with a real boundary, document the reason in an override scoped to the specific rule and files in [the lint config](../../tools/oxlint.rules.ts). The [baseline](../../tools/oxlint/inline-directive-baseline.json) records existing directives by file and comment, with the affected line for line-scoped directives. Remove entries as the underlying issues are fixed.
+
 ## Anti-slop rules
 
 The root config loads both vendored anti-slop plugins through the normal lint command. The [shared preset](../../tools/oxlint/anti-slop.ts) matches Stack Effect's 27 rule settings, including its Effect rules and the `typeof` allowance for type guards. Both licenses and the source revision are recorded with the [vendored plugins](../../tools/oxlint/anti-slop/UPSTREAM.md). [Stack Effect's shared preset](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json)
