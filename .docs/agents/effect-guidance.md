@@ -41,4 +41,4 @@ For project-specific setup and deployment, follow the relevant app README and th
 - Use `Effect.gen` for inline workflows. Use `Effect.fn` when a reusable function benefits from a trace span, or `Effect.fnUntraced` when it does not.
 - Use `Schema` to decode external data at the boundary. Model expected failures in Effect's error channel and use the appropriate Effect service for I/O.
 - Use `Layer` to wire service dependencies at the entry point. Keep required services in the Effect type so callers can see what they must provide.
-- Run the workspace check from the root and fix Effect diagnostics alongside TypeScript and lint errors. Explain any scoped exception where it applies.
+- Run `bun run check` from the root: Effect diagnostics belong to type-aware Oxlint, while `type-check` checks TypeScript only. The compiler plugin has `diagnostics: false` to avoid duplicate reporting and conflicting severity policies. See the [lint policy](linting.md). Explain any scoped exception where it applies.

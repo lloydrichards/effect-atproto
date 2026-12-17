@@ -1,5 +1,5 @@
 {
-  "$schema": "../../node_modules/@effect/language-service/schema.json",
+  "$schema": "../../node_modules/@effect/tsgo/schema.json",
   "display": "Default",
   "compilerOptions": {
     "moduleResolution": "bundler",
@@ -36,57 +36,27 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "diagnostics": false,
         "barrelImportPackages": ["effect"],
-        "includeSuggestionsInTsc": true,
-        "quickinfoMaximumLength": 1200,
-        "diagnosticSeverity": {
-          "abortControllerInEffect": "error",
-          "asyncFunction": "error",
-          "cryptoRandomUUID": "error",
-          "cryptoRandomUUIDInEffect": "error",
-          "extendsNativeError": "error",
-          "globalConsole": "error",
-          "globalConsoleInEffect": "error",
-          "globalDate": "error",
-          "globalDateInEffect": "error",
-          "globalFetch": "error",
-          "globalFetchInEffect": "error",
-          "globalRandom": "error",
-          "globalRandomInEffect": "error",
-          "globalTimers": "error",
-          "globalTimersInEffect": "error",
-          "instanceOfSchema": "error",
-          "layerMergeAllWithDependencies": "error",
-          "missingEffectServiceDependency": "error",
-          "newPromise": "error",
-          "nodeBuiltinImport": "error",
-          "preferSchemaOverJson": "error",
-          "processEnv": "error",
-          "processEnvInEffect": "error",
-          "unsafeEffectTypeAssertion": "error"
-        },
-        "overrides": [
-          {
-            "include": [
-              "../../apps/*/src/fixtures/discord-ping.ts",
-              "../../apps/*/src/fixtures/github-issue.ts"
-            ],
-            "options": {
-              "diagnosticSeverity": {
-                "nodeBuiltinImport": "off"
-              }
-            }
-          },
-          {
-            "include": ["../../**/*.test.ts", "../../**/*.test.tsx"],
-            "options": {
-              "diagnosticSeverity": {
-                "asyncFunction": "off",
-                "nodeBuiltinImport": "off",
-                "preferSchemaOverJson": "off"
-              }
-            }
-          }
+        "effectFn": ["inferred-span", "untraced"],
+        "allowedUnstableApis": [
+          "@effect/atom-react/Hooks",
+          "@effect/platform-bun/BunHttpServer",
+          "@effect/platform-bun/BunRuntime",
+          "effect/http-api/HttpApi",
+          "effect/http-api/HttpApiBuilder",
+          "effect/http-api/HttpApiClient",
+          "effect/http-api/HttpApiEndpoint",
+          "effect/http-api/HttpApiGroup",
+          "effect/http/FetchHttpClient",
+          "effect/http/HttpMiddleware",
+          "effect/http/HttpRouter",
+          "effect/http/HttpServer",
+          "effect/http/HttpServerRequest",
+          "effect/http/HttpServerResponse",
+          "effect/persistence/RateLimiter",
+          "effect/reactivity/AsyncResult",
+          "effect/reactivity/Atom"
         ]
       }
     ]

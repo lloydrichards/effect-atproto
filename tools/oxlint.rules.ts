@@ -1,9 +1,9 @@
 import { defineConfig } from "oxlint";
 
-// Keep the shared rule object in the same format as the standalone config.
 // prettier-ignore
 export default defineConfig({
   "options": {
+    "typeAware": true,
     "denyWarnings": true,
     "reportUnusedDisableDirectives": "error"
   },
@@ -27,6 +27,10 @@ export default defineConfig({
     ],
 
     // Preserve type information and remove casts and branches the compiler proves redundant.
+    "typescript/no-unnecessary-condition": [
+      "error",
+      { "allowConstantLoopConditions": "only-allowed-literals" }
+    ],
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-unnecessary-type-constraint": "error",
     "typescript/no-useless-empty-export": "error",
@@ -92,7 +96,23 @@ export default defineConfig({
     "typescript/no-empty-object-type": "off",
     "typescript/no-confusing-non-null-assertion": "off"
   },
-  "plugins": ["typescript", "import", "oxc", "eslint", "unicorn", "node"],
+  "overrides": [
+    {
+      // Tests own their runtime dependencies; production code must keep them explicit.
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "effecttsgo/strict-effect-provide": "off"
+      }
+    },
+    {
+      // This build entry point runs before the library exists and only removes dist/.
+      "files": ["packages/atproto/scripts/clean.mjs"],
+      "rules": {
+        "effecttsgo/node-builtin-import": "off"
+      }
+    }
+  ],
+  "plugins": ["typescript", "import", "oxc", "eslint", "unicorn", "node", "effecttsgo"],
   "categories": {
     "correctness": "error",
     "suspicious": "error",
