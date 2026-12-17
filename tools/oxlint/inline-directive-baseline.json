@@ -78,9 +78,7 @@
     "oxlint-disable effecttsgo/any-unknown-in-error-context -- The router interprets erased schemas. The handler Layer tracks their concrete requirements."
   ],
   "packages/atproto/src/internal/eventStream.ts": [
-    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The event interpreter erases schemas whose requirements are tracked by the public descriptors.",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The preceding check proves the template literal key shape.\nreturn Rec.get(schemas, tag as `#${string}`);",
-    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The AT Protocol codec checks the contents of the encoded map.\nconst second = encode(payload as Parameters<typeof encode>[0]);"
+    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The event interpreter erases schemas whose requirements are tracked by the public descriptors."
   ],
   "packages/atproto/test/RequireAccount.test.ts": [
     "oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The next assertion intentionally rejects this handler chain.\nXrpcServer.handlers(Notes, (builder) =>"
