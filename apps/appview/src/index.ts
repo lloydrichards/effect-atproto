@@ -1,6 +1,11 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
-import { Config, Effect, Layer } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { SqliteClient } from "@effect/sql-sqlite-bun";
+import { XrpcClient } from "@repo/atproto";
+import { Config, Data, Effect, Layer, Option } from "effect";
+import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
+import { Socket } from "effect/socket";
+import { AppViewRoutes, ingestion } from "./AppView.js";
+import { AppViewStore } from "./Store.js";
 
 const AppViewConfig = Config.all({
   hostname: Config.String("HOST").pipe(Config.withDefault("127.0.0.1")),
@@ -8,10 +13,25 @@ const AppViewConfig = Config.all({
   relayOrigin: Config.String("RELAY_ORIGIN").pipe(
     Config.withDefault("http://127.0.0.1:9003"),
   ),
+  database: Config.option(Config.NonEmptyString("APPVIEW_DB")),
+  clientOrigin: Config.String("CLIENT_ORIGIN").pipe(
+    Config.withDefault("http://127.0.0.1:3000"),
+  ),
 });
 
+class InvalidRelayOrigin extends Data.TaggedError("AppViewInvalidRelayOrigin")<{
+  readonly message: string;
+}> {}
+
+const invalidOrigin = () =>
+  new InvalidRelayOrigin({
+    message:
+      "RELAY_ORIGIN must be an absolute HTTP(S) origin without credentials, path, query, or fragment.",
+  });
+
 const main = Effect.gen(function* () {
-  const { hostname, port, relayOrigin } = yield* AppViewConfig;
+  const { hostname, port, relayOrigin, database, clientOrigin } =
+    yield* AppViewConfig;
 
   const Health = HttpRouter.add(
     "GET",
@@ -19,9 +39,42 @@ const main = Effect.gen(function* () {
     HttpServerResponse.jsonUnsafe({ service: "appview", relayOrigin }),
   );
 
-  return HttpRouter.serve(Health).pipe(
-    Layer.provide(BunHttpServer.layer({ hostname, port })),
+  const server = BunHttpServer.layer({ hostname, port });
+
+  if (Option.isNone(database))
+    return HttpRouter.serve(Health).pipe(Layer.provide(server));
+
+  const url = yield* Effect.try({
+    try: () => new URL(relayOrigin),
+    catch: invalidOrigin,
+  });
+
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.href !== url.origin + "/"
+  )
+    return yield* invalidOrigin();
+
+  const store = AppViewStore.layer(url.origin).pipe(
+    Layer.provide(SqliteClient.layer({ filename: database.value })),
   );
+
+  const worker = ingestion(url.origin).pipe(
+    Layer.provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Layer.provide(Socket.layerWebSocketConstructorGlobal),
+  );
+
+  const Cors = HttpRouter.cors({
+    allowedOrigins: [clientOrigin],
+    allowedMethods: ["GET"],
+  });
+
+  const routes = Layer.mergeAll(Health, AppViewRoutes, Cors).pipe(
+    Layer.provide(worker),
+    Layer.provide(store),
+  );
+
+  return HttpRouter.serve(routes).pipe(Layer.provide(server));
 }).pipe(Layer.unwrap, Layer.launch);
 
 BunRuntime.runMain(main);
