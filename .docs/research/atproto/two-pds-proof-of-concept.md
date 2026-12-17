@@ -17,6 +17,18 @@ sources:
   - id: ui
     resource: https://effect.website/blog/effect-ui
     title: Effect UI in Effect 4.2
+  - id: pds-entry
+    resource: ../../../apps/pds/src/index.ts
+    title: Loopback PDS with a pre-provisioned account
+  - id: pds-store
+    resource: ../../../apps/pds/src/pds/Repository.ts
+    title: SQLite repository head and event transaction
+  - id: pds-tests
+    resource: ../../../apps/pds/test/Pds.test.ts
+    title: Two PDS instances with signed commit replay and restart checks
+  - id: pds-guide
+    resource: ../../../apps/pds/README.md#enable-protected-writes-and-public-repo-events
+    title: Run the first PDS slice
 ---
 
 # Two-PDS proof of concept
@@ -58,6 +70,14 @@ The [research questions](research-questions.md#research-for-the-two-pds-demo) co
 
 Use the [interactive stack walkthrough](stack-walkthrough.md) to practice the publish, index, and reconnect flow with simulated records before implementing the demo.
 
+## First implementation slice
+
+Run two instances of the same Effect PDS, each bound to loopback with its own DID, test write token, signing key, port, and SQLite file. `com.atproto.repo.createRecord` uses `RequireAccount` and checks the caller's DID and create grant before signing a text post. The token comes from a pre-provisioned local verifier. Browser OAuth and [authenticated subscriptions](effect/oauth-client-api-design.md#deferred-authenticated-subscriptions) are deferred.[^pds-entry]
+
+The PDS signs the repo update and saves a CAR snapshot for the head and a CAR diff for the public `#commit` event. The head update and event append commit together. The public `com.atproto.sync.subscribeRepos` stream reads committed rows in sequence order for both replay and live delivery. Cursors belong to each PDS. Opening without a cursor follows new commits, and reconnecting with a cursor in range includes its boundary event.[^pds-store][^sync]
+
+The integration tests run the actual Bun HTTP and WebSocket routes on two ports. They exercise unauthorized writes, verify the signed diffs and record contents, and reopen SQLite before resuming from a cursor. Run them with `bun run --cwd apps/pds test`. The next slice can consume and verify both feeds in the Relay.[^pds-tests][^pds-guide]
+
 [^stack]: [The AT Stack](https://atproto.com/guides/the-at-stack).
 
 [^repository]: [AT Protocol Repository specification](https://atproto.com/specs/repository).
@@ -65,3 +85,11 @@ Use the [interactive stack walkthrough](stack-walkthrough.md) to practice the pu
 [^sync]: [AT Protocol Sync specification](https://atproto.com/specs/sync).
 
 [^ui]: [Effect UI in Effect 4.2](https://effect.website/blog/effect-ui).
+
+[^pds-entry]: Startup configuration, loopback binding, and scoped runtime layers.
+
+[^pds-store]: Signed snapshots, conditional head update, and committed-event replay.
+
+[^pds-tests]: Loopback integration tests with independent sequences, CAR verification, and restart replay.
+
+[^pds-guide]: Environment configuration and manual startup commands.

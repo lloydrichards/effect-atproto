@@ -33,6 +33,8 @@ XRPC failures should return a JSON object with a string `error` name and optiona
 
 The [Effect XRPC client comparison](../effect/xrpc-client.md) replays the same Lexicon fixtures through direct and generated clients and records how they handle parameter defaults, media types, and named errors.
 
+The [agreed Effect API](../effect/xrpc-api-design.md) maps these rules to shared descriptors, typed handlers, and scoped bodies.
+
 [^xrpc]: [AT Protocol XRPC specification](https://atproto.com/specs/xrpc).
 
 [^reads-writes]: [AT Protocol Reads and Writes](https://atproto.com/guides/reads-and-writes).
