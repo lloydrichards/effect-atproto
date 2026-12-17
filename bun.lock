@@ -20,12 +20,19 @@
       "name": "@repo/appview",
       "version": "0.0.0",
       "dependencies": {
+        "@atproto/lex-cbor": "0.1.12",
+        "@atproto/repo": "0.12.2",
         "@effect/platform-bun": "4.2.0",
+        "@effect/sql-sqlite-bun": "4.2.0",
+        "@repo/atproto": "workspace:*",
+        "@repo/domain": "workspace:*",
         "effect": "4.2.0",
       },
       "devDependencies": {
+        "@atproto/crypto": "0.5.9",
         "@repo/config-typescript": "workspace:*",
         "@types/bun": "^1.4.4",
+        "vitest": "^5.1.0",
       },
     },
     "apps/client": {

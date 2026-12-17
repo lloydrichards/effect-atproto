@@ -6,8 +6,11 @@
     "noEmit": true,
     "declaration": false,
     "declarationMap": false,
-    "types": ["bun"]
+    "types": ["bun"],
+    "paths": {
+      "@repo/atproto": ["../../packages/atproto/src/index.ts"]
+    }
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "test/**/*"],
   "exclude": ["node_modules", "dist"]
 }
