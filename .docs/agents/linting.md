@@ -2,7 +2,7 @@
 
 ## Policy
 
-Run `bun run check` before considering a change complete. It runs type-aware Oxlint through `effect-tsgo vp lint`, then TypeScript checks across all four source workspaces. `bun run lint:fix` uses the same Effect-aware runner.
+Run `bun run check` before considering a change complete. It runs type-aware Oxlint through `effect-tsgo vp lint`, then TypeScript checks across the source workspaces. `bun run lint:fix` uses the same Effect-aware runner.
 
 - `@effect/tsgo` 0.74.1, TypeScript 7.0.2, and Oxlint 1.93.0 match the workshop's pins. oxlint-tsgolint 7.0.2006 is a supported backend for this TS-Go release.
 - Extend the `recommended`, `effectNative`, and `strict` presets; retain correctness, suspicious, and performance categories.
@@ -13,6 +13,22 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 - Built output, coverage, and reference checkouts are excluded. Application source is not excluded.
 
 `bun install` patches the native TypeScript and Oxlint integrations for editors and tools that launch stock commands. The explicit Effect wrapper also protects the lint command from relying solely on an earlier patch. VS Code settings select the native TypeScript SDK; use Effect TS-Go as the sole TypeScript language server, not alongside another TS server.
+
+## Anti-slop rules
+
+The root config loads both vendored anti-slop plugins through the normal lint command. The [shared preset](../../tools/oxlint/anti-slop.ts) matches Stack Effect's 27 rule settings, including its Effect rules and the `typeof` allowance for type guards. Both licenses and the source revision are recorded with the [vendored plugins](../../tools/oxlint/anti-slop/UPSTREAM.md). [Stack Effect's shared preset](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json)
+
+The [workspace overrides](../../tools/oxlint.rules.ts) cover existing findings in the PDS, the AT Protocol package, and the experiments. They allow the preset to land before the source and fixture cleanup.
+
+The fork's native-rule suggestions overlap with existing checks for accumulating spreads, non-null assertions, explicit `any`, unsafe assertions, and preservation of caught errors. The comparison added the checks below through the existing Oxlint installation. [K-Mistele anti-slop configuration](https://github.com/K-Mistele/anti-slop#configure)
+
+| Scope                             | Rules added                                                                                                                                                                        |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Default                           | `array-callback-return`, `eqeqeq`, `no-empty`, `no-promise-executor-return`, `no-self-compare`, `no-useless-assignment`, `no-warning-comments` for `@nocommit`, and `prefer-const` |
+| Type-aware default                | `no-misused-promises`, `return-await` for error-handling correctness, and `switch-exhaustiveness-check` with explicit defaults allowed                                             |
+| App and package TypeScript source | `no-unsafe-argument`, `no-unsafe-assignment`, `no-unsafe-call`, `no-unsafe-member-access`, and `no-unsafe-return`                                                                  |
+
+The existing max-depth and callback-depth checks cover nesting, and TypeScript covers switch fallthrough.
 
 ## Evaluation baseline
 
