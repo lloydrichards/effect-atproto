@@ -1,0 +1,12 @@
+{
+  "$schema": "https://stack-effect.lloydrichards.dev/schemas/v1/stack.effect.schema.json",
+  "name": "proj_effect-atproto",
+  "runtime": {
+    "_tag": "bun"
+  },
+  "typescript": "6",
+  "lint": "oxlint",
+  "format": "oxfmt",
+  "test": "vitest",
+  "monorepo": "vite-plus"
+}

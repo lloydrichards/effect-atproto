@@ -1,0 +1,40 @@
+{
+  "name": "proj-effect-atproto",
+  "private": true,
+  "type": "module",
+  "overrides": {
+    "@effect/platform-node-shared": "4.2.0"
+  },
+  "packageManager": "bun@1.4.2",
+  "scripts": {
+    "check": "bun run --if-present lint && bun run type-check && bun run --if-present infra:check",
+    "type-check": "vp run -r type-check",
+    "build": "vp run -r build",
+    "dev": "vp run --filter \"*\" --filter \"!./\" --parallel --no-cache dev",
+    "clean": "vp cache clean && vp run --no-cache --filter \"./apps/**\" --filter \"./packages/**\" clean && git clean -xdf node_modules .cache dist tsconfig.tsbuildinfo",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "vp lint",
+    "lint:fix": "vp lint --fix",
+    "test": "vp run -r test",
+    "prepare": "effect-language-service patch"
+  },
+  "devDependencies": {
+    "vite-plus": "1.6.0",
+    "oxfmt": "^0.78.0",
+    "oxlint": "1.93.0",
+    "vitest": "^5.1.0",
+    "@effect/language-service": "^0.87.5",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/client",
+    "apps/server",
+    "packages/atproto",
+    "packages/config-typescript",
+    "packages/domain"
+  ]
+}
