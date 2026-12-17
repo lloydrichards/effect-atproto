@@ -1,7 +1,7 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { XrpcClient } from "@repo/atproto";
+import { XrpcClient, XrpcGroup, XrpcServer } from "@repo/atproto";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
@@ -273,6 +273,75 @@ it("resumes each PDS independently and replays a single Relay sequence after res
         expect(String(secondNew[1]?.commit)).toBe(b4.commit.cid);
         expect(sockets.attempts(a.origin)).toEqual(["4"]);
         expect(sockets.attempts(b.origin)).toEqual(["3"]);
+      }),
+    ),
+  ));
+
+function startTransientUpstream(pdsOrigin: string) {
+  const upstream = XrpcGroup.make("transient-upstream", subscribeRepos);
+
+  const handlers = XrpcServer.handlers(upstream, (builder) =>
+    builder.handle(subscribeRepos, ({ params }) =>
+      Stream.unwrap(
+        XrpcClient.use((client) => {
+          const events = client
+            .subscribe(subscribeRepos, {
+              origin: pdsOrigin,
+              params,
+            })
+            .pipe(
+              Stream.mapError(() => XrpcServer.error("InternalServerError")),
+            );
+
+          return Effect.succeed(
+            params.cursor === 0
+              ? events.pipe(
+                  Stream.take(1),
+                  Stream.concat(
+                    Stream.fail(XrpcServer.error("InternalServerError")),
+                  ),
+                )
+              : events,
+          );
+        }),
+      ),
+    ),
+  );
+
+  return launch(
+    XrpcServer.layer(upstream).pipe(
+      Layer.provide(handlers),
+      Layer.provide(Client),
+    ),
+  );
+}
+
+it("resumes from the committed cursor after a transient upstream error frame", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const a = yield* startPds(directory, "a");
+        const b = yield* startPds(directory, "b");
+        const origin = yield* startTransientUpstream(a.origin);
+        const sockets = new Connections();
+
+        const relay = yield* startRelay(
+          directory + "/relay.sqlite",
+          [{ ...a, origin }, b],
+          sockets,
+        );
+
+        const first = yield* post(a, "Before the upstream error");
+        const second = yield* post(a, "After the upstream error");
+        const events = yield* replay(relay, 2);
+
+        expect(Arr.map(events, (event) => String(event.commit))).toEqual([
+          first.commit.cid,
+          second.commit.cid,
+        ]);
+        expect(sockets.attempts(origin)).toEqual(["0", "1"]);
       }),
     ),
   ));
