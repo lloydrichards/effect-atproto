@@ -15,8 +15,15 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
   const client = yield* XrpcClient;
 
   const attempt = Effect.gen(function* () {
-    let cursor = yield* store.cursor;
-    let firstCommit = true;
+    const checkpoint = yield* store.checkpoint;
+    let cursor = checkpoint.seq;
+    let needsBoundary = cursor > 0;
+
+    if (needsBoundary && checkpoint.commitCid === null)
+      return yield* new InvalidCommit({
+        message:
+          "The index predates commit checkpoints. Start with a fresh index database.",
+      });
 
     yield* client
       .subscribe(subscribeRepos, { origin, params: { cursor } })
@@ -33,11 +40,19 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
             }
 
             const event = message.payload;
-            const boundary = firstCommit && event.seq === cursor;
-            firstCommit = false;
+            const commitCid = event.commit.toString();
 
-            // The Relay includes the event at the requested cursor.
-            if (boundary) return;
+            if (needsBoundary) {
+              if (event.seq !== cursor || commitCid !== checkpoint.commitCid)
+                return yield* new InvalidCommit({
+                  message:
+                    "The Relay no longer matches the saved commit checkpoint.",
+                });
+
+              needsBoundary = false;
+
+              return;
+            }
 
             if (event.seq <= cursor)
               return yield* new InvalidCommit({
@@ -45,7 +60,7 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
               });
 
             const posts = yield* projectPosts(event);
-            yield* store.apply(cursor, event.seq, posts);
+            yield* store.apply(cursor, { seq: event.seq, commitCid }, posts);
             cursor = event.seq;
           }),
         ),

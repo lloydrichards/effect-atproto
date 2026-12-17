@@ -6,10 +6,12 @@ import { PostCollection } from "@repo/domain/Post";
 import { subscribeRepos } from "@repo/domain/RepoStream";
 import { getTimeline } from "@repo/domain/Timeline";
 import {
+  Array as Arr,
   Context,
   Effect,
   FileSystem,
   Layer,
+  Option,
   Predicate,
   Redacted,
   Stream,
@@ -81,6 +83,7 @@ function startAppView(
   database: string,
   relayOrigin: string,
   cursors: Array<string | null>,
+  sockets?: Array<WebSocket>,
 ) {
   const store = AppViewStore.layer(relayOrigin).pipe(
     Layer.provide(SqliteClient.layer({ filename: database })),
@@ -91,8 +94,10 @@ function startAppView(
     Layer.provide(
       Layer.succeed(Socket.WebSocketConstructor, (url) => {
         cursors.push(new URL(url).searchParams.get("cursor"));
+        const socket = new WebSocket(url);
+        sockets?.push(socket);
 
-        return new WebSocket(url);
+        return socket;
       }),
     ),
   );
@@ -218,14 +223,56 @@ it(
 
         expect(replay).toEqual([2, 3]);
 
-        const restarted = yield* startAppView(database, relay, cursors);
-        expect(yield* waitForPosts(restarted, 3)).toEqual([
-          second,
-          first,
-          third,
-        ]);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const restarted = yield* startAppView(database, relay, cursors);
+            expect(yield* waitForPosts(restarted, 3)).toEqual([
+              second,
+              first,
+              third,
+            ]);
+            expect(yield* readTimeline(restarted, 1)).toEqual({
+              posts: [second],
+            });
+          }),
+        );
         expect(cursors).toEqual(["0", "2"]);
-        expect(yield* readTimeline(restarted, 1)).toEqual({ posts: [second] });
+
+        // Keep the saved sequence but give it the identity of another log's commit.
+        yield* SqlClient.SqlClient.use(
+          (sql) =>
+            sql`UPDATE appview_checkpoint SET commit_cid = 'replacement'`,
+        ).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
+        yield* post(a, "Published after the checkpoint changed", later);
+
+        const sockets: Array<WebSocket> = [];
+
+        const unchanged = yield* startAppView(
+          database,
+          relay,
+          cursors,
+          sockets,
+        );
+
+        let socket = Arr.head(sockets);
+
+        while (Option.isNone(socket)) {
+          yield* Effect.sleep("25 millis");
+          socket = Arr.head(sockets);
+        }
+
+        const connection = socket.value;
+
+        if (connection.readyState !== WebSocket.CLOSED)
+          yield* Effect.callback<void>((resume) => {
+            connection.addEventListener("close", () => resume(Effect.void), {
+              once: true,
+            });
+          });
+
+        expect(yield* readTimeline(unchanged)).toEqual({
+          posts: [second, first, third],
+        });
       }).pipe(
         Effect.scoped,
         Effect.provide([Core, BunFileSystem.layer]),
@@ -254,19 +301,22 @@ it("rolls back both the posts and Relay cursor when a commit fails partway throu
         ...first,
         uri: `at://${author}/${PostCollection}/second`,
         text: "second",
+        createdAt: "2026-12-17T07:00:00.0009-05:00",
       };
+
+      const next = { seq: 1, commitCid: "commit" };
 
       yield* sql`CREATE TRIGGER test_insert_failure BEFORE INSERT ON appview_post
         WHEN NEW.text = 'second' BEGIN SELECT RAISE(ABORT, 'test insert failure'); END`;
-      const failure = yield* Effect.flip(store.apply(0, 1, [first, second]));
+      const failure = yield* Effect.flip(store.apply(0, next, [first, second]));
       expect(failure._tag).toBe("AppViewStoreError");
-      expect(yield* store.cursor).toBe(0);
+      expect(yield* store.checkpoint).toEqual({ seq: 0, commitCid: null });
       expect(yield* store.timeline(30)).toEqual([]);
 
       yield* sql`DROP TRIGGER test_insert_failure`;
-      yield* store.apply(0, 1, [first, second]);
-      expect(yield* store.cursor).toBe(1);
-      expect(yield* store.timeline(30)).toEqual([first, second]);
+      yield* store.apply(0, next, [first, second]);
+      expect(yield* store.checkpoint).toEqual(next);
+      expect(yield* store.timeline(30)).toEqual([second, first]);
     }).pipe(
       Effect.provide(
         AppViewStore.layer("http://relay.test").pipe(
