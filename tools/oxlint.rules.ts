@@ -115,6 +115,39 @@ export default defineConfig({
   },
   "overrides": [
     {
+      "files": ["{apps,packages}/*/src/**/*.{ts,tsx,mts,cts}"],
+      "rules": {
+        "effect/no-unused-internal": "error"
+      }
+    },
+    {
+      // Cross-file declarations in internal modules are outside the public API.
+      "files": ["{apps,packages}/*/src/**/internal/**/*.{ts,tsx,mts,cts}"],
+      "rules": {
+        "workspace/require-internal-jsdoc": "error"
+      }
+    },
+    {
+      // The XRPC follow-up marks helpers and moves types that appear in public declarations.
+      "files": [
+        "packages/atproto/src/internal/queryParams.ts",
+        "packages/atproto/src/internal/xrpc.ts"
+      ],
+      "rules": {
+        "workspace/require-internal-jsdoc": "off"
+      }
+    },
+    {
+      // The XRPC follow-up removes the existing references to tagged subscription types.
+      "files": [
+        "packages/atproto/src/XrpcClient.ts",
+        "packages/atproto/src/XrpcServer.ts"
+      ],
+      "rules": {
+        "effect/no-unused-internal": "off"
+      }
+    },
+    {
       "files": ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
       "rules": {
         "typescript/no-unsafe-argument": "error",
