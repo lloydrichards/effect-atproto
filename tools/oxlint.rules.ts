@@ -208,6 +208,38 @@ export default defineConfig({
       }
     },
     {
+      // Vite's preview bridge preserves native HTTP navigation headers and streams.
+      "files": ["apps/client/previewGateway.ts"],
+      "rules": {
+        "effecttsgo/async-function": "off",
+        "effecttsgo/new-promise": "off",
+        "effecttsgo/node-builtin-import": "off"
+      }
+    },
+    {
+      // The browser's OAuth SDK requires a native Fetch adapter for the preview.
+      "files": ["apps/client/src/PreviewTransport.ts"],
+      "rules": {
+        "effecttsgo/global-fetch": "off"
+      }
+    },
+    {
+      // Playwright's route callbacks and browser actions use promises.
+      "files": ["apps/client/test/TwoPds.test.ts", "apps/client/test/support/stack.ts"],
+      "rules": {
+        "effecttsgo/async-function": "off"
+      }
+    },
+    {
+      // The browser test fixture starts subprocesses and probes their real HTTP endpoints.
+      "files": ["apps/client/test/support/stack.ts"],
+      "rules": {
+        "effecttsgo/global-fetch": "off",
+        "effecttsgo/global-json": "off",
+        "effecttsgo/node-builtin-import": "off"
+      }
+    },
+    {
       // Tests own their runtime dependencies; production code must keep them explicit.
       "files": ["**/*.test.ts", "**/*.test.tsx"],
       "rules": {

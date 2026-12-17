@@ -23,5 +23,6 @@ jobs:
       - run: npm ci --prefix experiments/oauth-reference --ignore-scripts
       - run: bun run check
       - run: bun run format:check
+      - run: bun run --cwd apps/client playwright install --with-deps chromium
       - run: bun run test
       - run: bun run build
