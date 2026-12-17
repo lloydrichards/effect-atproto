@@ -117,7 +117,8 @@ function selectUiRoute(
   const trustedReferrer =
     req.headers["sec-fetch-site"] === "same-origin" &&
     referrer?.pathname === authorizePath &&
-    loopbackOrigin(referrer.origin) !== undefined &&
+    (referrer.protocol === "https:" ||
+      loopbackOrigin(referrer.origin) !== undefined) &&
     (req.headers.origin === undefined || req.headers.origin === referrer.origin)
       ? referrer
       : undefined;

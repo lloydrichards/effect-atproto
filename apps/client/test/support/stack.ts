@@ -94,11 +94,15 @@ async function startPds(
   };
 }
 
-export async function startStack(preview = false) {
+export async function startStack(mode: "direct" | "forwarded" | "https") {
   const directory = await mkdtemp(join(tmpdir(), "effect-atproto-browser-"));
   const processes: Array<Bun.Subprocess> = [];
+  const preview = mode !== "direct";
+  let stopForwarder: (() => void | Promise<void>) | undefined;
 
   const stop = async () => {
+    await stopForwarder?.();
+
     for (const child of processes) {
       if (child.exitCode === null) child.kill();
     }
@@ -145,9 +149,57 @@ export async function startStack(preview = false) {
   try {
     const ports = await allocatePorts();
 
-    const client = preview
-      ? `http://localhost:${ports.client}`
-      : origin(ports.client);
+    const viteOrigin = origin(ports.client);
+    let client = preview ? `http://localhost:${ports.client}` : viteOrigin;
+
+    if (mode === "https") {
+      const key = join(directory, "preview-key.pem");
+      const cert = join(directory, "preview-cert.pem");
+
+      const openssl = Bun.spawn(
+        [
+          "openssl",
+          "req",
+          "-x509",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-subj",
+          "/CN=localhost",
+          "-days",
+          "1",
+          "-keyout",
+          key,
+          "-out",
+          cert,
+        ],
+        { stderr: "ignore" },
+      );
+
+      if ((await openssl.exited) !== 0)
+        throw new Error("Could not create the HTTPS preview fixture.");
+
+      const forwarder = Bun.serve({
+        hostname,
+        port: 0,
+        tls: { key: Bun.file(key), cert: Bun.file(cert) },
+        fetch(incoming) {
+          const url = new URL(incoming.url);
+          const headers = new Headers(incoming.headers);
+          headers.delete("host");
+
+          return fetch(viteOrigin + url.pathname + url.search, {
+            body: incoming.body,
+            headers,
+            method: incoming.method,
+            redirect: "manual",
+          });
+        },
+      });
+
+      client = `https://localhost:${forwarder.port}`;
+      stopForwarder = () => forwarder.stop(true);
+    }
 
     const callback = preview ? origin(ports.callback) : client;
 
@@ -205,7 +257,7 @@ export async function startStack(preview = false) {
         VITE_PREVIEW_ISSUER_A: a.issuer,
         VITE_PREVIEW_ISSUER_B: b.issuer,
       },
-      client,
+      viteOrigin,
     );
 
     return { a, b, appview, client, preview, stop };

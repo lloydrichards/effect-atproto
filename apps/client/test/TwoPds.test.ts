@@ -1,4 +1,4 @@
-import { String as Text } from "effect";
+import { Array as Arr, String as Text } from "effect";
 import { chromium, type Page } from "playwright";
 import { expect, it } from "vitest";
 import { startStack } from "./support/stack";
@@ -103,16 +103,19 @@ async function publish(
     .waitFor();
 }
 
-it.each(["direct", "forwarded"] as const)(
+it.each(["direct", "forwarded", "https"] as const)(
   "uses %s browser OAuth for both PDSes and the combined timeline",
   async (mode) => {
-    const stack = await startStack(mode === "forwarded");
+    const stack = await startStack(mode);
 
     try {
       const browser = await chromium.launch();
 
       try {
-        const page = await browser.newPage();
+        const page = await browser.newPage({
+          ignoreHTTPSErrors: mode === "https",
+        });
+
         const origins = new Set<string>();
         page.on("request", (request) =>
           origins.add(new URL(request.url()).origin),
@@ -144,6 +147,14 @@ it.each(["direct", "forwarded"] as const)(
 
         if (stack.preview) {
           expect(origins).toEqual(new Set([stack.client]));
+        } else {
+          const cookies = await page.context().cookies(stack.a.issuer);
+          const aliceDevice = "pds-" + new URL(stack.a.issuer).port + "-dev-id";
+          const bobDevice = "pds-" + new URL(stack.b.issuer).port + "-dev-id";
+
+          expect(Arr.map(cookies, ({ name }) => name)).toEqual(
+            expect.arrayContaining([aliceDevice, bobDevice]),
+          );
         }
 
         await page
