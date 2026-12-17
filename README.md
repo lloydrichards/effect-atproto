@@ -4,7 +4,7 @@ The goal is a full Effect-first AT Protocol stack. An `effect/ui` frontend publi
 
 The first proof of concept uses two test accounts on separate instances of the same PDS. Publish one post from each account and see both in one timeline. The [two-PDS proof of concept](.docs/research/atproto/two-pds-proof-of-concept.md) maps the request and update paths. The [research questions](.docs/research/atproto/research-questions.md#research-for-the-two-pds-demo) list the experiments that will inform implementation.
 
-Start with [AT Protocol for frontend engineers](.docs/research/atproto/getting-started.md) to learn how accounts, repositories, and feeds fit together.
+Start with the [interactive AT Protocol lessons](.docs/research/atproto/stack-walkthrough.md) to read an AppView profile, find a post on its PDS, and trace a publish through the planned stack. [AT Protocol for frontend engineers](.docs/research/atproto/getting-started.md) explains the concepts behind the walkthroughs.
 
 ## Current workspace
 

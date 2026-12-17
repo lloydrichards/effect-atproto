@@ -56,6 +56,8 @@ Use two pre-provisioned test accounts, two configured Relay upstreams, one publi
 
 The [research questions](research-questions.md#research-for-the-two-pds-demo) cover how to provision identity and authorize the first writes, produce verifiable repository commits, serve and resume streams, update the feed index, and run the browser flow. They also state what evidence would support each choice.
 
+Use the [interactive stack walkthrough](stack-walkthrough.md) to practice the publish, index, and reconnect flow with simulated records before implementing the demo.
+
 [^stack]: [The AT Stack](https://atproto.com/guides/the-at-stack).
 
 [^repository]: [AT Protocol Repository specification](https://atproto.com/specs/repository).

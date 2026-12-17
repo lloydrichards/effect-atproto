@@ -393,6 +393,21 @@
           outline-color: Highlight;
         }
       }
+      .lesson-nav ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 1.2rem;
+        margin: 0 0 1rem;
+        padding: 0;
+        list-style: none;
+        font-size: 0.9rem;
+      }
+      .lesson-nav [aria-current] {
+        font-weight: 700;
+      }
+      .stack-context {
+        max-width: 68ch;
+      }
       @media print {
         @page {
           margin: 15mm;
@@ -416,6 +431,7 @@
         a {
           color: #272727;
         }
+        .lesson-nav,
         .screen-only,
         .skip,
         noscript {
@@ -452,12 +468,32 @@
     <a class="skip" href="#lesson">Skip to the walkthrough</a>
     <main>
       <header>
-        <p class="eyebrow">AT Protocol walkthrough</p>
+        <nav class="lesson-nav" aria-label="AT Protocol lessons">
+          <ul>
+            <li><span aria-current="page">1. Read a profile</span></li>
+            <li>
+              <a href="../../pds-walkthrough/dist/pds-walkthrough.html"
+                >2. Read a PDS record</a
+              >
+            </li>
+            <li>
+              <a href="../../stack-walkthrough/dist/stack-walkthrough.html"
+                >3. Follow a post through the stack</a
+              >
+            </li>
+          </ul>
+        </nav>
         <h1>Read a Bluesky profile</h1>
         <p class="intro">
           Load a public profile with <code>fetch</code>, then make the same
           request with Effect. Run each version and select a step to see what
           that part of the code does.
+        </p>
+        <p class="stack-context">
+          Your browser asks Bluesky's public AppView for a profile ready to
+          display. The AppView builds its index from repository updates carried
+          by Relays. The planned Effect AppView will use the same pattern to
+          serve a timeline.
         </p>
       </header>
       <noscript
@@ -576,6 +612,11 @@
       </section>
       <footer>
         <ul>
+          <li>
+            <a href="https://atproto.com/guides/the-at-stack"
+              >AT Protocol stack guide</a
+            >
+          </li>
           <li>
             <a
               href="https://atproto.com/guides/reading-data#unauthenticated-reads"

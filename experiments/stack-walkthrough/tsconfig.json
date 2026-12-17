@@ -1,0 +1,4 @@
+{
+  "extends": "../profile-walkthrough/tsconfig.json",
+  "include": ["*.ts"]
+}

@@ -61,6 +61,8 @@ Bluesky’s AppView builds an index for the app. For a profile, `getProfile` acc
 
 See [AT Protocol identity](protocol/identity.md) for the DNS and HTTPS methods behind handle resolution. The lesson delegates that first lookup to Bluesky, then checks the DID document’s return link to the handle.[^handle][^reads]
 
+Next, [follow a post through the stack](stack-walkthrough.md). Publish on two simulated PDSes and watch how the Relay and AppView bring both posts into one timeline.
+
 [^handle]: [AT Protocol handle specification](https://atproto.com/specs/handle).
 
 [^did]: [AT Protocol DID specification](https://atproto.com/specs/did).

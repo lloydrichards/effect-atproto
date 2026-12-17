@@ -19,8 +19,8 @@ Run commands from the project root unless noted. For package-specific commands, 
 
 ## Research
 
-Start with [AT Protocol for frontend engineers](research/atproto/getting-started.md).
-It follows a post through the network and introduces the roles in the Effect stack.
+Start with the [interactive AT Protocol lessons](research/atproto/stack-walkthrough.md).
+[AT Protocol for frontend engineers](research/atproto/getting-started.md) explains the roles in the Effect stack.
 
 [Effect AT Protocol stack research](research/atproto/index.md) is an Open
 Knowledge Format bundle. The [two-PDS proof of concept](research/atproto/two-pds-proof-of-concept.md)
