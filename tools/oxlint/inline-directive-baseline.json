@@ -1,0 +1,102 @@
+{
+  "apps/pds/src/index.ts": [
+    "oxlint-disable-next-line effecttsgo/unstable-api-usage -- Select the pinned Bun SQLite adapter at the entry point.\nLayer.provide(SqliteClient.layer({ filename: database })),"
+  ],
+  "apps/pds/src/pds/LocalSession.ts": [
+    "oxlint-disable-next-line effecttsgo/node-builtin-import -- Node crypto supplies the fixed-length constant-time comparison for local session tokens.\nimport { timingSafeEqual } from \"node:crypto\";"
+  ],
+  "apps/pds/src/pds/Repository.ts": [
+    "oxlint-disable effecttsgo/unstable-api-usage -- This app owns the pinned Effect SQL client for repository persistence."
+  ],
+  "apps/pds/test/Pds.test.ts": [
+    "oxlint-disable effecttsgo/unstable-api-usage -- The tests drive the pinned Bun HTTP, WebSocket, and SQLite adapters."
+  ],
+  "experiments/build-walkthrough.ts": [
+    "oxlint-disable-next-line effecttsgo/async-function -- This is a Bun build entry point for the standalone reports.\nexport async function buildWalkthrough("
+  ],
+  "experiments/oauth-reference/adapter.ts": [
+    "oxlint-disable effecttsgo/async-function -- The reference agent and its fetch hook use Promise callbacks.",
+    "oxlint-disable-next-line effecttsgo/node-builtin-import -- Generate opaque local claims synchronously with the fixture's SQLite store.\nimport { randomUUID } from \"node:crypto\";"
+  ],
+  "experiments/oauth-reference/probe.ts": [
+    "oxlint-disable effecttsgo/node-builtin-import, effecttsgo/async-function, effecttsgo/global-fetch, effecttsgo/global-date, effecttsgo/process-env -- The standalone Node runner drives Playwright and instruments the reference client's Fetch boundary, with a client-only expiry clock."
+  ],
+  "experiments/oauth-reference/reference-pds.ts": [
+    "oxlint-disable effecttsgo/node-builtin-import, effecttsgo/async-function, effecttsgo/new-promise, effecttsgo/global-fetch, effecttsgo/global-json, effecttsgo/schema-sync -- The loopback fixture uses Node's HTTP server and the reference PDS's native startup, shutdown, and request interfaces."
+  ],
+  "experiments/oauth-reference/store.ts": [
+    "oxlint-disable effecttsgo/schema-sync -- SQLite claims and transactions are synchronous. The adapter maps codec and database failures into the Effect error channel."
+  ],
+  "experiments/pds-walkthrough/effect-post.ts": [
+    "oxlint-disable-next-line effecttsgo/strict-effect-provide -- This is the report's Effect runtime entry point.\nEffect.provide(FetchHttpClient.layer),"
+  ],
+  "experiments/pds-walkthrough/fetch-post.ts": [
+    "oxlint-disable effecttsgo/prefer-effect-array -- The native Fetch example and its routing helpers use standard JavaScript.",
+    "oxlint-disable-next-line effecttsgo/async-function -- This walkthrough compares native fetch and await with Effect.\nasync function getJson(url: URL, request: FetchRequest): Promise<unknown> {",
+    "oxlint-disable-next-line effecttsgo/async-function -- This walkthrough compares native fetch and await with Effect.\nexport async function readFetchPost("
+  ],
+  "experiments/pds-walkthrough/route.ts": [
+    "oxlint-disable effecttsgo/prefer-effect-array, effecttsgo/prefer-effect-string -- The native Fetch example and its routing helpers use standard JavaScript."
+  ],
+  "experiments/pds-walkthrough/walkthrough.ts": [
+    "oxlint-disable-next-line effecttsgo/async-function -- This is the browser Fetch transport for both teaching examples.\nasync function traceRequest(",
+    "oxlint-disable-next-line effecttsgo/global-fetch -- Both clients use the same anonymous browser transport.\nawait fetch(input, {",
+    "oxlint-disable-next-line effecttsgo/async-function -- The report compares native Fetch and Effect at a browser event boundary.\nasync function run() {"
+  ],
+  "experiments/profile-walkthrough/effect-profile.ts": [
+    "oxlint-disable-next-line effecttsgo/strict-effect-provide -- This is the report's Effect runtime entry point.\nEffect.provide(FetchHttpClient.layer),"
+  ],
+  "experiments/profile-walkthrough/fetch-profile.ts": [
+    "oxlint-disable-next-line effecttsgo/extends-native-error -- Native Fetch uses ordinary exceptions in this lesson.\nexport class ProfileStatusError extends Error {",
+    "oxlint-disable-next-line effecttsgo/extends-native-error -- Native Fetch uses ordinary exceptions in this lesson.\nexport class ProfileShapeError extends Error {}",
+    "oxlint-disable-next-line effecttsgo/async-function -- This example teaches native fetch and await.\nexport async function readFetchProfile("
+  ],
+  "experiments/profile-walkthrough/walkthrough.ts": [
+    "oxlint-disable-next-line effecttsgo/async-function -- Browser event handler runs either teaching example.\nasync function run() {",
+    "oxlint-disable-next-line effecttsgo/async-function -- Records the Web response at the shared transport boundary.\nconst request: FetchRequest = async (input, init) => {",
+    "oxlint-disable-next-line effecttsgo/global-fetch -- Both examples share the browser's live Fetch transport.\nawait fetch(input, { ...init, signal, credentials: \"omit\" })"
+  ],
+  "experiments/signed-repo/concurrent-restart.ts": [
+    "oxlint-disable-next-line effecttsgo/node-builtin-import -- The lock test needs a synchronous barrier inside a SQLite transaction.\nimport { existsSync, mkdirSync, mkdtempSync, writeSync } from \"node:fs\";",
+    "oxlint-disable-next-line effecttsgo/async-function -- Read a one-byte checkpoint from the native child-process pipe.\nasync function expectMarker(child: ReturnType<typeof launch>, marker: number) {",
+    "oxlint-disable-next-line effecttsgo/async-function -- Coordinate two native processes while one holds a SQLite transaction.\nasync function runPair("
+  ],
+  "experiments/signed-repo/restart.ts": [
+    "oxlint-disable-next-line effecttsgo/node-builtin-import -- The crash barrier writes synchronously while SQLite holds the transaction.\nimport { mkdirSync, mkdtempSync, writeSync } from \"node:fs\";",
+    "oxlint-disable-next-line effecttsgo/async-function -- Await the native child process and always reap it.\nasync function runChild(path: string, mode: Mode, commit: StagedCommit) {"
+  ],
+  "packages/atproto/scripts/example.mjs": [
+    "oxlint-disable effecttsgo/unstable-api-usage -- This compiled package example uses the pinned Effect HTTP Web handler and Fetch services.",
+    "oxlint-disable-next-line effecttsgo/strict-effect-provide -- The example is an entry point and selects its HTTP transport here.\nEffect.provide(client),"
+  ],
+  "packages/atproto/src/XrpcClient.ts": [
+    "oxlint-disable effecttsgo/unstable-api-usage -- This module adapts the version-pinned Effect HTTP client, request builder, and response scope.",
+    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The private interpreter erases endpoint schemas; the public call overload carries their exact requirements.",
+    "oxlint-disable-next-line effecttsgo/leaking-requirements -- Callers supply the requirements of their endpoint schemas. The layer supplies only the HTTP transport.\nexport class XrpcClient extends Context.Service<"
+  ],
+  "packages/atproto/src/XrpcServer.ts": [
+    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The router interprets erased schemas. The handler Layer tracks their concrete requirements.",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor selects the subscription signature at the public boundary.\nbindSubscription(endpoint, fn as ErasedSubscriptionHandler)",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor selects the unary signature at the public boundary.\nbind(endpoint, fn as UnaryHandler<Endpoint, HR, BodyR>, status);",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The builder tracks the exact requirements of the selected binding.\nroute as Route<",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The builder has already excluded the request-local account and scope from the Layer requirements.\nconst context = Context.omit(",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler builder rejects CurrentAccount requirements on public endpoints.\nreturn serve as (",
+    "oxlint-disable-next-line effecttsgo/unstable-api-usage -- This binder adapts the version-pinned Effect HTTP request stream.\nDeclaredError<ErrorCode<D>> | HttpServerError.HttpServerError,",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor's body and schema checks populated the corresponding handler fields.\n> = fn(fields as HandlerRequest<D>);",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The handler, stream, and erased schemas require exactly the services the builder tracks.\nreturn {"
+  ],
+  "packages/atproto/src/internal/eventStream.ts": [
+    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The event interpreter erases schemas whose requirements are tracked by the public descriptors.",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The preceding check proves the template literal key shape.\nreturn Rec.get(schemas, tag as `#${string}`);",
+    "oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The AT Protocol codec checks the contents of the encoded map.\nconst second = encode(payload as Parameters<typeof encode>[0]);"
+  ],
+  "packages/atproto/src/internal/xrpc.ts": [
+    "oxlint-disable effecttsgo/unstable-api-usage -- Handler input exposes the read failure from the version-pinned Effect HTTP server request."
+  ],
+  "packages/atproto/test/RequireAccount.test.ts": [
+    "oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The next assertion intentionally rejects this handler chain.\nXrpcServer.handlers(Notes, (builder) =>"
+  ],
+  "packages/atproto/test/XrpcSubscription.test.ts": [
+    "oxlint-disable effecttsgo/unstable-api-usage -- These in-process adapters implement the pinned Effect socket and HTTP request interfaces."
+  ]
+}
