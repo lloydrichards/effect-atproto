@@ -18,12 +18,12 @@ The browser OAuth client saves sessions in IndexedDB so you can switch back to a
 
 For a Codex preview, forward only the Vite dev server. Set `VITE_PREVIEW_CALLBACK` to the issuer-registered frontend origin on the workspace host, such as `http://127.0.0.1:3000`. Set `VITE_PREVIEW_ISSUER_A` and `VITE_PREVIEW_ISSUER_B` to the two loopback issuer origins, alongside the existing PDS and AppView origins. Start Vite with those settings and open the forwarded link.
 
-The browser uses the preview's origin for both issuer pages, OAuth exchanges, PDS writes, and timeline reads. Vite forwards those requests to the configured loopback services. OAuth still uses the registered callback URI and the PDS-specific DPoP proof. This mode runs with Vite dev and the two local demo issuers.
+The browser uses the preview's HTTP loopback or hosted HTTPS origin for both issuer pages, OAuth exchanges, PDS writes, and timeline reads. Vite forwards those requests to the configured loopback services. OAuth still uses the registered loopback callback URI and the PDS-specific DPoP proof. This mode runs with Vite dev and the two local demo issuers.
 
 ## Build and test
 
 Run `bun run --cwd apps/client build` to prerender the page into `apps/client/dist/`, or `bun run --cwd apps/client preview` to serve that build.
 
-Install the pinned Chromium version with `bun run --cwd apps/client playwright install chromium`. Then run `bun run --cwd apps/client test` from the root. The tests use disposable accounts, databases, and keys. Chromium signs into both issuers, publishes with DPoP, and sees both posts from the AppView. The forwarded case also checks that all browser requests stay on the preview origin.
+Install the pinned Chromium version with `bun run --cwd apps/client playwright install chromium`. Have `openssl` on your path for the HTTPS fixture. Then run `bun run --cwd apps/client test` from the root. Chromium signs into both issuers, publishes with DPoP, and sees both posts from the AppView. The HTTP and HTTPS forwarded cases check that all browser requests stay on the preview origin.
 
 See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#browser-implementation-slice) for the complete write and read paths.
