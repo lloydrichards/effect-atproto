@@ -1,0 +1,31 @@
+{
+  "name": "@repo/atproto",
+  "private": true,
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
+  ],
+  "peerDependencies": {
+    "effect": "4.2.0"
+  },
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "git clean -xdf .cache .turbo dist node_modules tsconfig.tsbuildinfo",
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
+    "pack": "npm run build && npm pack",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "example": "npm run build && node scripts/example.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "effect": "4.2.0",
+    "@repo/config-typescript": "workspace:*",
+    "vitest": "^5.1.0"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  }
+}
