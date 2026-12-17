@@ -20,7 +20,7 @@ Open the [frontend](http://127.0.0.1:3000) to reach the AppView and PDS health e
 | [Relay](apps/relay/README.md)     | [http://127.0.0.1:9003/health](http://127.0.0.1:9003/health)                 | Follow both PDS streams and publish one combined stream.                  |
 | [AppView](apps/appview/README.md) | [http://127.0.0.1:9004/health](http://127.0.0.1:9004/health)                 | Index repository updates and serve a timeline.                            |
 
-Health responses report liveness and any configured upstream origins. Publishing, repository streaming, and timeline indexing are the next implementation steps.
+Health responses report liveness and configured upstream origins. The [PDS app](apps/pds/README.md#enable-protected-writes-and-public-repo-events) can also sign protected text-post writes and stream committed repository events for configured test accounts.
 
 ## Data flow
 

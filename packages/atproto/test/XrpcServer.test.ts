@@ -1,0 +1,275 @@
+import {
+  Array as Arr,
+  Context,
+  Effect,
+  Layer,
+  Ref,
+  Result,
+  Schema,
+} from "effect";
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import { expect, expectTypeOf, it } from "vitest";
+import {
+  Xrpc,
+  XrpcBody,
+  XrpcClient,
+  XrpcGroup,
+  XrpcServer,
+  type XrpcError,
+} from "../src/index.js";
+
+const defaultLimit = Effect.succeed(20);
+const ListParams = Schema.Struct({
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 250 })).pipe(
+    Schema.withDecodingDefaultKey(defaultLimit),
+    Schema.withConstructorDefault(defaultLimit),
+  ),
+  tags: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+});
+const Note = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  tags: Schema.Array(Schema.String),
+});
+type Note = typeof Note.Type;
+
+const listNotes = Xrpc.query("com.example.notes.listNotes", {
+  params: ListParams,
+  output: XrpcBody.json(Schema.Struct({ notes: Schema.Array(Note) })),
+});
+const createNote = Xrpc.procedure("com.example.notes.createNote", {
+  input: XrpcBody.json(Note),
+  errors: ["NoteAlreadyExists"],
+});
+const Notes = XrpcGroup.make("notes", listNotes, createNote);
+
+class NotesStore extends Context.Service<
+  NotesStore,
+  Ref.Ref<ReadonlyArray<Note>>
+>()("test/NotesStore") {}
+
+const origin = "https://notes.test";
+const listPath = "/xrpc/com.example.notes.listNotes";
+const createPath = "/xrpc/com.example.notes.createNote";
+const note = { id: "note-1", text: "Hello", tags: ["effect"] };
+
+const clientLayer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+const readNotes = Effect.fnUntraced(function* (
+  params: typeof ListParams.Type,
+  queries: Array<typeof ListParams.Type>,
+) {
+  queries.push(params);
+  const store = yield* NotesStore;
+  const notes = yield* Ref.get(store);
+  const tags = params.tags;
+  const filtered =
+    tags === undefined
+      ? notes
+      : Arr.filter(notes, (entry) =>
+          Arr.some(tags, (tag) => entry.tags.includes(tag)),
+        );
+  return { notes: Arr.take(filtered, params.limit) };
+});
+
+const saveNote = Effect.fnUntraced(function* (input: Note) {
+  const store = yield* NotesStore;
+  const created = yield* Ref.modify(store, (notes) =>
+    Arr.some(notes, (entry) => entry.id === input.id)
+      ? [false, notes]
+      : [true, [...notes, input]],
+  );
+  if (!created)
+    return yield* Effect.fail(XrpcServer.error("NoteAlreadyExists"));
+});
+
+const notesHandlers = (queries: Array<typeof ListParams.Type>) =>
+  XrpcServer.handlers(Notes, (builder) =>
+    builder
+      .handle(listNotes, ({ params }) => readNotes(params, queries))
+      .handle(createNote, ({ input }) => saveNote(input), {
+        errorStatus: { NoteAlreadyExists: 409 },
+      }),
+  );
+
+const withNotes = <A, E, R>(
+  test: (fixture: {
+    readonly raw: (path: string, init?: RequestInit) => Effect.Effect<Response>;
+    readonly sent: ReadonlyArray<Request>;
+    readonly queries: ReadonlyArray<typeof ListParams.Type>;
+  }) => Effect.Effect<A, E, R>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const sent: Array<Request> = [];
+      const queries: Array<typeof ListParams.Type> = [];
+      const routes = XrpcServer.layer(Notes).pipe(
+        Layer.provide(notesHandlers(queries)),
+        Layer.provide(
+          Layer.effect(NotesStore, Ref.make<ReadonlyArray<Note>>([])),
+        ),
+        Layer.provide(HttpServer.layerServices),
+      );
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(routes)),
+        (app) => Effect.promise(() => app.dispose()),
+      );
+      const transport: typeof fetch = (input, init) => {
+        const request = new Request(input, init);
+        expect(new URL(request.url).origin).toBe(origin);
+        sent.push(request.clone());
+        return app.handler(request);
+      };
+      const raw = (path: string, init?: RequestInit) =>
+        Effect.promise(() =>
+          app.handler(new Request(new URL(path, origin), init)),
+        );
+
+      return yield* test({ raw, sent, queries }).pipe(
+        Effect.provide(clientLayer),
+        Effect.provideService(FetchHttpClient.Fetch, transport),
+      );
+    }),
+  );
+
+it("creates a note with a void procedure and lists it through shared descriptors", () =>
+  Effect.runPromise(
+    withNotes(({ sent, queries }) =>
+      Effect.gen(function* () {
+        const xrpc = yield* XrpcClient;
+        const create = xrpc.procedure(createNote, { origin, input: note });
+        expectTypeOf(create).toEqualTypeOf<
+          Effect.Effect<void, XrpcError<"NoteAlreadyExists">>
+        >();
+        expectTypeOf(
+          listNotes.nsid,
+        ).toEqualTypeOf<"com.example.notes.listNotes">();
+        expect(yield* create).toBeUndefined();
+        const list = yield* xrpc.query(listNotes, {
+          origin,
+          params: { tags: ["effect", "typescript"] },
+        });
+        expect(list).toEqual({ notes: [note] });
+        expect(queries).toEqual([
+          { limit: 20, tags: ["effect", "typescript"] },
+        ]);
+
+        const [post, get] = sent;
+        expect(post?.method).toBe("POST");
+        expect(post?.url).toBe(origin + createPath);
+        expect(post?.headers.get("content-type")).toBe("application/json");
+        expect(
+          yield* Effect.promise(() => post?.json() ?? Promise.resolve(null)),
+        ).toEqual(note);
+
+        expect(get?.method).toBe("GET");
+        const url = new URL(get?.url ?? origin);
+        expect(url.pathname).toBe(listPath);
+        expect(url.searchParams.get("limit")).toBe("20");
+        expect(url.searchParams.getAll("tags")).toEqual([
+          "effect",
+          "typescript",
+        ]);
+        yield* xrpc.query(listNotes, {
+          origin,
+          params: { limit: 20, tags: ["effect", "typescript"] },
+        });
+        expect(sent[2]?.url).toBe(get?.url);
+      }),
+    ),
+  ));
+
+it("applies the server default and validates raw query values before running the handler", () =>
+  Effect.runPromise(
+    withNotes(({ raw, queries }) =>
+      Effect.gen(function* () {
+        const singleton = yield* raw(`${listPath}?tags=effect`);
+        expect(singleton.status).toBe(200);
+        const paddedInteger = yield* raw(`${listPath}?limit=0009`);
+        expect(paddedInteger.status).toBe(200);
+        for (const query of [
+          "limit=10&limit=20",
+          "limit=1e1",
+          "limit=10.0",
+          "limit=%2B10",
+          "limit=10junk",
+          "limit=9007199254740992",
+          "limit=",
+          "limit=251",
+        ]) {
+          const response = yield* raw(`${listPath}?${query}`);
+          expect(response.status).toBe(400);
+          expect(yield* Effect.promise(() => response.json())).toEqual({
+            error: "InvalidRequest",
+          });
+        }
+        expect(queries).toEqual([
+          { limit: 20, tags: ["effect"] },
+          { limit: 9 },
+        ]);
+      }),
+    ),
+  ));
+
+it("returns an empty success and independently checks the declared error on the wire and in the client", () =>
+  Effect.runPromise(
+    withNotes(({ raw }) =>
+      Effect.gen(function* () {
+        const post = () =>
+          raw(createPath, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: '{"id":"note-1","text":"Hello","tags":["effect"]}',
+          });
+        const created = yield* post();
+        expect(created.status).toBe(200);
+        expect(yield* Effect.promise(() => created.text())).toBe("");
+
+        const duplicate = yield* post();
+        expect(duplicate.status).toBe(409);
+        expect(duplicate.headers.get("content-type")).toContain(
+          "application/json",
+        );
+        expect(yield* Effect.promise(() => duplicate.json())).toEqual({
+          error: "NoteAlreadyExists",
+        });
+
+        const xrpc = yield* XrpcClient;
+        const result = yield* Effect.result(
+          xrpc.procedure(createNote, { origin, input: note }),
+        );
+        expect(Result.isFailure(result) && result.failure).toMatchObject({
+          _tag: "XrpcRemoteError",
+          status: 409,
+          reason: { _tag: "Declared", code: "NoteAlreadyExists" },
+        });
+      }),
+    ),
+  ));
+
+it("rejects an explicit empty query array before dispatch while allowing empty JSON arrays", () =>
+  Effect.runPromise(
+    withNotes(({ sent }) =>
+      Effect.gen(function* () {
+        const xrpc = yield* XrpcClient;
+        const empty = yield* Effect.result(
+          xrpc.query(listNotes, {
+            origin,
+            // @ts-expect-error Exercise the runtime guard for a call from JavaScript.
+            params: { tags: [] },
+          }),
+        );
+        expect(Result.isFailure(empty) && empty.failure).toMatchObject({
+          _tag: "XrpcRequestError",
+          reason: "params",
+        });
+        expect(sent).toHaveLength(0);
+        expect(
+          yield* xrpc.procedure(createNote, {
+            origin,
+            input: { ...note, tags: [] },
+          }),
+        ).toBeUndefined();
+      }),
+    ),
+  ));

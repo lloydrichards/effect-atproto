@@ -10,14 +10,23 @@
     "clean": "git clean -xdf .cache .turbo dist node_modules",
     "start": "bun run src/index.ts",
     "dev:a": "PORT=9001 PDS_INSTANCE=a bun --watch run src/index.ts",
-    "dev:b": "PORT=9002 PDS_INSTANCE=b bun --watch run src/index.ts"
+    "dev:b": "PORT=9002 PDS_INSTANCE=b bun --watch run src/index.ts",
+    "test": "bun run --cwd ../../packages/atproto build && bun --bun vitest run --pool=threads"
   },
   "dependencies": {
+    "@atproto/common-web": "0.5.22",
+    "@atproto/crypto": "0.5.9",
+    "@atproto/lex-cbor": "0.1.12",
+    "@atproto/lex-data": "0.1.12",
+    "@atproto/repo": "0.12.2",
     "@effect/platform-bun": "4.2.0",
+    "@effect/sql-sqlite-bun": "4.2.0",
+    "@repo/atproto": "workspace:*",
     "effect": "4.2.0"
   },
   "devDependencies": {
     "@repo/config-typescript": "workspace:*",
-    "@types/bun": "^1.4.4"
+    "@types/bun": "^1.4.4",
+    "vitest": "^5.1.0"
   }
 }

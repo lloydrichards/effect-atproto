@@ -1,0 +1,663 @@
+/**
+ * Calls unary XRPC endpoints over Effect HTTP and opens XRPC event streams
+ * over WebSocket. Pass an explicit origin on each call.
+ */
+import {
+  Context,
+  Data,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
+/* oxlint-disable effecttsgo/unstable-api-usage -- This module adapts the version-pinned Effect HTTP client, request builder, and response scope. */
+/* oxlint-disable effecttsgo/any-unknown-in-error-context -- The private interpreter erases endpoint schemas; the public call overload carries their exact requirements. */
+import {
+  HttpClient,
+  HttpClientRequest,
+  type HttpClientResponse,
+  UrlParams,
+} from "effect/http";
+import { Socket } from "effect/socket";
+import type * as Xrpc from "./Xrpc.js";
+import type * as XrpcBody from "./XrpcBody.js";
+import {
+  matchContentType,
+  outgoingBytes,
+  reportedContentLength,
+} from "./internal/bytes.js";
+import {
+  decodeErrorEnvelope,
+  maxFrameBytes,
+  messageSchema,
+  readFrame,
+} from "./internal/eventStream.js";
+import { encodeParams } from "./internal/queryParams.js";
+import {
+  type CallOptions,
+  type ClientServices,
+  type Endpoint,
+  type ErrorCode,
+  type ClientOutput,
+  type Operation,
+  type SubscriptionClientServices,
+  type SubscriptionOptions,
+  isNsid,
+  jsonMediaType,
+  path,
+  responseMediaType,
+} from "./internal/xrpc.js";
+
+/**
+ * The call failed to construct a request. Inspect `reason` for the
+ * invalid origin, NSID, parameters, or input.
+ */
+export class XrpcRequestError extends Data.TaggedError("XrpcRequestError")<{
+  readonly nsid: string;
+  readonly reason: "origin" | "nsid" | "params" | "input";
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+/**
+ * The HTTP client failed while obtaining a response. The `cause` contains
+ * the underlying transport failure.
+ */
+export class XrpcTransportError extends Data.TaggedError("XrpcTransportError")<{
+  readonly nsid: string;
+  readonly cause: unknown;
+}> {}
+
+interface ResponseDetails {
+  readonly nsid: string;
+  readonly status: number;
+  readonly retryAfter: string | undefined;
+}
+
+type RemoteReason<Code extends string> =
+  | {
+      readonly _tag: "Declared";
+      readonly code: Code;
+      readonly message: string | undefined;
+    }
+  | {
+      readonly _tag: "Undeclared";
+      readonly code: string;
+      readonly message: string | undefined;
+    };
+
+/**
+ * A non-success HTTP response with an XRPC JSON error envelope. A `Declared`
+ * reason carries a code from the endpoint descriptor, while `Undeclared`
+ * preserves any other server code. HTTP status and raw `Retry-After` are
+ * available independently of the reason.
+ */
+export class XrpcRemoteError<
+  Code extends string = string,
+> extends Data.TaggedError("XrpcRemoteError")<
+  ResponseDetails & { readonly reason: RemoteReason<Code> }
+> {}
+
+/**
+ * The HTTP response could not be used as an XRPC result. Inspect `reason`
+ * for envelope, media type, body, or schema failures and `status` for the
+ * observed HTTP status.
+ */
+export class XrpcResponseError extends Data.TaggedError("XrpcResponseError")<
+  ResponseDetails & {
+    readonly reason: "error-envelope" | "media-type" | "body" | "schema";
+    readonly mediaType: string | undefined;
+    readonly cause?: unknown;
+  }
+> {}
+
+/**
+ * Failures exposed by a unary client call. The type parameter narrows the codes
+ * in the declared branch of {@link XrpcRemoteError}.
+ */
+export type XrpcError<Code extends string = string> =
+  | XrpcRequestError
+  | XrpcTransportError
+  | XrpcRemoteError<Code>
+  | XrpcResponseError;
+
+type SubscriptionReason<Code extends string> =
+  | { readonly _tag: "Open"; readonly cause: unknown }
+  | { readonly _tag: "Read"; readonly cause: unknown }
+  | { readonly _tag: "Frame"; readonly cause: unknown }
+  | {
+      readonly _tag: "Closed";
+      readonly code: number;
+      readonly closeReason: string | undefined;
+    }
+  | { readonly _tag: "Message"; readonly type: string; readonly cause: unknown }
+  | { readonly _tag: "Remote"; readonly error: RemoteReason<Code> };
+
+/**
+ * A subscription attempt failed. `reason` distinguishes an opening failure,
+ * socket read, peer close, wire framing, payload validation, and remote error.
+ * A peer close always preserves the WebSocket close code. A remote error frame
+ * preserves the XRPC code and optional message.
+ */
+export class XrpcSubscriptionError<
+  Code extends string = string,
+> extends Data.TaggedError("XrpcSubscriptionError")<{
+  readonly nsid: string;
+  readonly reason: SubscriptionReason<Code>;
+}> {}
+
+function endpointUrl(nsid: string, origin: string) {
+  return Effect.try({
+    try: () => new URL(origin),
+    catch: (cause) =>
+      new XrpcRequestError({
+        nsid,
+        reason: "origin",
+        message: "Expected an absolute HTTP(S) origin.",
+        cause,
+      }),
+  }).pipe(
+    Effect.flatMap((url) => {
+      if (
+        (url.protocol !== "https:" && url.protocol !== "http:") ||
+        url.href !== `${url.origin}/`
+      ) {
+        return Effect.fail(
+          new XrpcRequestError({
+            nsid,
+            reason: "origin",
+            message:
+              "Expected an HTTP(S) origin with no credentials, path, query, or fragment.",
+          }),
+        );
+      }
+      if (!isNsid(nsid)) {
+        return Effect.fail(
+          new XrpcRequestError({
+            nsid,
+            reason: "nsid",
+            message: "Expected a Lexicon NSID.",
+          }),
+        );
+      }
+      url.pathname = path(nsid);
+      return Effect.succeed(url);
+    }),
+  );
+}
+
+function endpointParams(endpoint: Operation, value: unknown) {
+  return endpoint.params
+    ? encodeParams(endpoint.params, value).pipe(
+        Effect.mapError(
+          (cause) =>
+            new XrpcRequestError({
+              nsid: endpoint.nsid,
+              reason: "params",
+              message: "Invalid XRPC URL parameters.",
+              cause,
+            }),
+        ),
+      )
+    : Effect.undefined;
+}
+
+/**
+ * Effect service for typed XRPC queries, procedures, and subscriptions. The
+ * destination is an explicit HTTP(S) origin. Provide schema services and the
+ * subscription WebSocket constructor at the call site.
+ */
+// oxlint-disable-next-line effecttsgo/leaking-requirements -- Callers supply the requirements of their endpoint schemas. The layer supplies only the HTTP transport.
+export class XrpcClient extends Context.Service<
+  XrpcClient,
+  {
+    /**
+     * Send a GET. Byte results open inside the caller's Scope and expose headers
+     * before the one-shot body is read.
+     */
+    readonly query: <D extends Xrpc.Query>(
+      endpoint: D,
+      options: CallOptions<NoInfer<D>, never>,
+    ) => Effect.Effect<
+      ClientOutput<D, XrpcResponseError>,
+      XrpcError<ErrorCode<D>>,
+      ClientServices<D, never>
+    >;
+
+    /**
+     * Send a POST using the descriptor's request body. A byte input is sent
+     * as one attempt and may require services from the caller's environment.
+     */
+    readonly procedure: <D extends Xrpc.Procedure, R>(
+      endpoint: D,
+      options: CallOptions<NoInfer<D>, R>,
+    ) => Effect.Effect<
+      ClientOutput<D, XrpcResponseError>,
+      XrpcError<ErrorCode<D>>,
+      ClientServices<D, R>
+    >;
+
+    /**
+     * Open one WebSocket each time the returned stream runs. Stopping the
+     * stream closes its connection. Pass the cursor in the endpoint's `params`
+     * on each attempt and reuse a saved cursor when reconnecting.
+     */
+    readonly subscribe: <D extends Xrpc.Subscription>(
+      endpoint: D,
+      options: SubscriptionOptions<NoInfer<D>>,
+    ) => Stream.Stream<
+      Xrpc.SubscriptionMessage<D>,
+      XrpcRequestError | XrpcSubscriptionError<ErrorCode<D>>,
+      Socket.WebSocketConstructor | SubscriptionClientServices<D>
+    >;
+  }
+>()("@repo/atproto/XrpcClient") {
+  /**
+   * Provide the XRPC client with an Effect HTTP client for unary calls. The
+   * HTTP transport exposes non-success responses for XRPC envelope decoding.
+   */
+  static readonly layer = Layer.effect(
+    XrpcClient,
+    Effect.gen(function* () {
+      const http = (yield* HttpClient.HttpClient).pipe(HttpClient.withScope);
+
+      const send = Effect.fnUntraced(function* (
+        endpoint: Endpoint,
+        request: HttpClientRequest.HttpClientRequest,
+      ) {
+        const { nsid, errors } = endpoint;
+        const response = yield* http
+          .execute(request)
+          .pipe(
+            Effect.mapError((cause) => new XrpcTransportError({ nsid, cause })),
+          );
+        const { status, headers } = response;
+        const details = { nsid, status, retryAfter: headers["retry-after"] };
+        const mediaType = responseMediaType(headers["content-type"]);
+
+        if (status < 200 || status >= 300) {
+          return yield* remoteFailure(
+            response.json,
+            details,
+            mediaType,
+            errors,
+          );
+        }
+        return { response, details, mediaType };
+      });
+
+      const read = Effect.fnUntraced(function* (
+        endpoint: Endpoint,
+        request: HttpClientRequest.HttpClientRequest,
+      ) {
+        const { response, details, mediaType } = yield* send(endpoint, request);
+        if (!endpoint.output) {
+          const body = yield* response.text.pipe(
+            Effect.mapError(
+              (cause) =>
+                new XrpcResponseError({
+                  ...details,
+                  reason: "body",
+                  mediaType,
+                  cause,
+                }),
+            ),
+          );
+          if (body !== "")
+            return yield* new XrpcResponseError({
+              ...details,
+              reason: "body",
+              mediaType,
+            });
+          return undefined;
+        }
+        if (mediaType !== jsonMediaType) {
+          return yield* new XrpcResponseError({
+            ...details,
+            reason: "media-type",
+            mediaType,
+          });
+        }
+        const body = yield* response.json.pipe(
+          Effect.mapError(
+            (cause) =>
+              new XrpcResponseError({
+                ...details,
+                reason: "body",
+                mediaType,
+                cause,
+              }),
+          ),
+        );
+        return { body, details, mediaType };
+      }, Effect.scoped);
+
+      const openDownload = (
+        endpoint: Endpoint,
+        request: HttpClientRequest.HttpClientRequest,
+        output: XrpcBody.Bytes<string>,
+      ) =>
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            const attempt = yield* Scope.fork(yield* Effect.scope);
+            return yield* restore(
+              Effect.gen(function* () {
+                const { response, details, mediaType } = yield* send(
+                  endpoint,
+                  request,
+                );
+                const contentType = response.headers["content-type"];
+                if (
+                  contentType === undefined ||
+                  !matchContentType(output.mediaType, contentType)
+                ) {
+                  return yield* new XrpcResponseError({
+                    ...details,
+                    reason: "media-type",
+                    mediaType,
+                  });
+                }
+                const contentLength = reportedContentLength(
+                  response.headers["content-length"],
+                );
+                return {
+                  body: downloadBody(
+                    response,
+                    attempt,
+                    details,
+                    mediaType,
+                    contentLength,
+                  ),
+                  contentType,
+                  ...(contentLength === undefined ? {} : { contentLength }),
+                };
+              }),
+            ).pipe(
+              Scope.provide(attempt),
+              Effect.onError((cause) =>
+                Scope.close(attempt, Exit.failCause(cause)),
+              ),
+            );
+          }),
+        );
+
+      // The overload carries the descriptor's concrete output and service requirements.
+      function call<D extends Endpoint, R>(
+        endpoint: D,
+        options: CallOptions<NoInfer<D>, R>,
+      ): Effect.Effect<
+        ClientOutput<D, XrpcResponseError>,
+        XrpcError<ErrorCode<D>>,
+        ClientServices<D, R>
+      >;
+      function call(
+        endpoint: Endpoint,
+        options: {
+          readonly origin: string;
+          readonly params?: unknown;
+          readonly input?: unknown;
+        },
+      ): Effect.Effect<unknown, XrpcError, unknown> {
+        return Effect.gen(function* () {
+          const { nsid, output } = endpoint;
+          const url = yield* endpointUrl(nsid, options.origin);
+          const query = yield* endpointParams(endpoint, options.params);
+
+          const request = (
+            endpoint._tag === "Query"
+              ? HttpClientRequest.get
+              : HttpClientRequest.post
+          )(url, {
+            headers: {
+              accept:
+                output?._tag === "Bytes" ? output.mediaType : jsonMediaType,
+            },
+            urlParams: query,
+          });
+          const input =
+            endpoint._tag === "Procedure" ? endpoint.input : undefined;
+          const outgoing = yield* input
+            ? withInput(request, input, options.input, nsid)
+            : Effect.succeed(request);
+          if (output?._tag === "Bytes")
+            return yield* openDownload(endpoint, outgoing, output);
+          const result = yield* read(endpoint, outgoing);
+          if (!output || !result) return;
+
+          return yield* Schema.decodeEffect(Schema.toCodecJson(output.schema))(
+            result.body,
+          ).pipe(
+            Effect.mapError(
+              (cause) =>
+                new XrpcResponseError({
+                  ...result.details,
+                  reason: "schema",
+                  mediaType: result.mediaType,
+                  cause,
+                }),
+            ),
+          );
+        }).pipe(
+          Effect.withSpan("XrpcClient.call", {
+            attributes: { "xrpc.nsid": endpoint.nsid },
+          }),
+        );
+      }
+
+      return XrpcClient.of({ query: call, procedure: call, subscribe });
+    }),
+  );
+}
+
+function subscribe<D extends Xrpc.Subscription>(
+  endpoint: D,
+  options: SubscriptionOptions<NoInfer<D>>,
+): Stream.Stream<
+  Xrpc.SubscriptionMessage<D>,
+  XrpcRequestError | XrpcSubscriptionError<ErrorCode<D>>,
+  Socket.WebSocketConstructor | SubscriptionClientServices<D>
+>;
+function subscribe(
+  endpoint: Xrpc.Subscription,
+  options: { readonly origin: string; readonly params?: unknown },
+): Stream.Stream<unknown, XrpcRequestError | XrpcSubscriptionError, unknown> {
+  const { nsid } = endpoint;
+  return Stream.unwrap(
+    Effect.gen(function* () {
+      const url = yield* endpointUrl(nsid, options.origin);
+      const query = yield* endpointParams(endpoint, options.params);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      if (query) url.search = UrlParams.toString(query);
+
+      const socket = yield* Socket.makeWebSocket(url.href, {
+        highWaterMark: maxFrameBytes * 2,
+      });
+      const openError = (cause: unknown) =>
+        new XrpcSubscriptionError({ nsid, reason: { _tag: "Open", cause } });
+      const reader = yield* socket.reader.pipe(
+        Effect.mapError(openError),
+        Effect.catchDefect((cause) => Effect.fail(openError(cause))),
+      );
+      return Stream.fromEffectRepeat(reader.pull).pipe(
+        Stream.mapError(
+          (cause) =>
+            new XrpcSubscriptionError({
+              nsid,
+              reason:
+                cause.reason._tag === "SocketCloseError"
+                  ? {
+                      _tag: "Closed",
+                      code: cause.reason.code,
+                      closeReason: cause.reason.closeReason,
+                    }
+                  : { _tag: "Read", cause },
+            }),
+        ),
+        Stream.flattenIterable,
+        Stream.flatMap((bytes) =>
+          Stream.unwrap(decodeMessage(endpoint, bytes)),
+        ),
+      );
+    }),
+  );
+}
+
+const decodeMessage = Effect.fnUntraced(function* (
+  endpoint: Xrpc.Subscription,
+  bytes: Uint8Array | string,
+) {
+  const { nsid } = endpoint;
+  const frame = yield* readFrame(bytes).pipe(
+    Effect.mapError(
+      (cause) =>
+        new XrpcSubscriptionError({ nsid, reason: { _tag: "Frame", cause } }),
+    ),
+  );
+  if (frame._tag === "None") return Stream.empty;
+  if (frame.value._tag === "Error") {
+    const { error, message } = frame.value;
+    return yield* new XrpcSubscriptionError({
+      nsid,
+      reason: {
+        _tag: "Remote",
+        error: remoteReason(endpoint.errors, error, message),
+      },
+    });
+  }
+  const { type, payload } = frame.value;
+  const schema = messageSchema(endpoint.message, type);
+  if (Option.isNone(schema)) return Stream.empty;
+  const value = yield* Schema.decodeEffect(schema.value)(payload).pipe(
+    Effect.mapError(
+      (cause) =>
+        new XrpcSubscriptionError({
+          nsid,
+          reason: { _tag: "Message", type, cause },
+        }),
+    ),
+  );
+  return Stream.make({ _tag: type, payload: value });
+});
+
+function withInput<S extends Schema.Top>(
+  request: HttpClientRequest.HttpClientRequest,
+  descriptor: XrpcBody.Json<S> | XrpcBody.Bytes<string>,
+  input: unknown,
+  nsid: string,
+) {
+  if (descriptor._tag === "Bytes") {
+    return Effect.gen(function* () {
+      const bytes = outgoingBytes(descriptor.mediaType, input);
+      if (!bytes)
+        return yield* new XrpcRequestError({
+          nsid,
+          reason: "input",
+          message:
+            "Expected a byte stream with a matching concrete media type and valid length.",
+        });
+      const context = Context.omit(Scope.Scope)(
+        yield* Effect.context<unknown>(),
+      );
+      return HttpClientRequest.bodyStream(
+        request,
+        Stream.provideContext(bytes.body, context),
+        { contentType: bytes.contentType, contentLength: bytes.contentLength },
+      );
+    });
+  }
+  return Schema.encodeUnknownEffect(Schema.toCodecJson(descriptor.schema))(
+    input,
+  ).pipe(
+    Effect.flatMap((body) => HttpClientRequest.bodyJson(request, body)),
+    Effect.mapError(
+      (cause) =>
+        new XrpcRequestError({
+          nsid,
+          reason: "input",
+          message: "Invalid XRPC JSON input.",
+          cause,
+        }),
+    ),
+  );
+}
+
+function downloadBody(
+  response: HttpClientResponse.HttpClientResponse,
+  attempt: Scope.Closeable,
+  details: ResponseDetails,
+  mediaType: string | undefined,
+  contentLength: number | undefined,
+) {
+  let opened = false;
+  return Stream.suspend(() => {
+    if (opened || attempt.state._tag === "Closed") {
+      return Stream.fail(
+        new XrpcResponseError({ ...details, reason: "body", mediaType }),
+      );
+    }
+    opened = true;
+    return response.stream.pipe(
+      Stream.catchIf(
+        (error) =>
+          error.reason._tag === "EmptyBodyError" &&
+          (contentLength === undefined || contentLength === 0),
+        () => Stream.empty,
+      ),
+      Stream.mapError(
+        (cause) =>
+          new XrpcResponseError({
+            ...details,
+            reason: "body",
+            mediaType,
+            cause,
+          }),
+      ),
+      Stream.onExit((exit) => Scope.close(attempt, exit)),
+    );
+  });
+}
+
+const remoteFailure = Effect.fnUntraced(function* (
+  body: HttpClientResponse.HttpClientResponse["json"],
+  details: ResponseDetails,
+  mediaType: string | undefined,
+  errors: ReadonlyArray<string> | undefined,
+) {
+  if (mediaType !== jsonMediaType)
+    return yield* new XrpcResponseError({
+      ...details,
+      reason: "error-envelope",
+      mediaType,
+    });
+  const remote = yield* Effect.result(
+    body.pipe(Effect.flatMap(decodeErrorEnvelope)),
+  );
+  if (Result.isFailure(remote))
+    return yield* new XrpcResponseError({
+      ...details,
+      reason: "error-envelope",
+      mediaType,
+      cause: remote.failure,
+    });
+  const { error: code, message } = remote.success;
+  return yield* new XrpcRemoteError({
+    ...details,
+    reason: remoteReason(errors, code, message),
+  });
+});
+
+function remoteReason(
+  errors: ReadonlyArray<string> | undefined,
+  code: string,
+  message: string | undefined,
+): RemoteReason<string> {
+  return {
+    _tag: errors?.includes(code) ? "Declared" : "Undeclared",
+    code,
+    message,
+  };
+}
