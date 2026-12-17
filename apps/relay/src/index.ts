@@ -1,6 +1,20 @@
+import { parseDidKey } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
-import { Config, Effect, Layer, Schema } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { SqliteClient } from "@effect/sql-sqlite-bun";
+import { XrpcClient } from "@repo/atproto";
+import {
+  Array as Arr,
+  Config,
+  Data,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
+import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
+import { Socket } from "effect/socket";
+import { ingestion, RelayRoutes } from "./Relay.js";
+import { RelayStore } from "./Store.js";
 
 const RelayConfig = Config.all({
   hostname: Config.String("HOST").pipe(Config.withDefault("127.0.0.1")),
@@ -8,20 +22,105 @@ const RelayConfig = Config.all({
   pdsOrigins: Config.Array(Schema.Trim, "PDS_ORIGINS").pipe(
     Config.withDefault(["http://127.0.0.1:9001", "http://127.0.0.1:9002"]),
   ),
+  sources: Config.option(Config.String("RELAY_SOURCES")),
 });
 
-const main = Effect.gen(function* () {
-  const { hostname, port, pdsOrigins } = yield* RelayConfig;
+const Source = Schema.Struct({
+  origin: Schema.String,
+  did: Schema.String.check(Schema.isPattern(/^did:[a-z]+:[a-zA-Z0-9._:%-]+$/)),
+  signingKey: Schema.String,
+});
 
-  const Health = HttpRouter.add(
+const decodeSources = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Tuple([Source, Source])),
+);
+
+class RelayConfigError extends Data.TaggedError("RelayConfigError")<{
+  readonly message: string;
+}> {}
+
+const normalizeSource = Effect.fn("Relay.normalizeSource")(function* (
+  source: typeof Source.Type,
+) {
+  const url = yield* Effect.try({
+    try: () => new URL(source.origin),
+    catch: () =>
+      new RelayConfigError({
+        message: "Each PDS needs an absolute HTTP(S) origin.",
+      }),
+  });
+
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.href !== url.origin + "/"
+  )
+    return yield* new RelayConfigError({
+      message:
+        "PDS origins must have no path, credentials, query, or fragment.",
+    });
+
+  yield* Effect.try({
+    try: () => parseDidKey(source.signingKey),
+    catch: () =>
+      new RelayConfigError({
+        message: "Each PDS needs a valid public signing key DID.",
+      }),
+  });
+
+  return { ...source, origin: url.origin };
+});
+
+const health = (pdsOrigins: ReadonlyArray<string>) =>
+  HttpRouter.add(
     "GET",
     "/health",
     HttpServerResponse.jsonUnsafe({ service: "relay", pdsOrigins }),
   );
 
-  return HttpRouter.serve(Health).pipe(
-    Layer.provide(BunHttpServer.layer({ hostname, port })),
+const main = Effect.gen(function* () {
+  const config = yield* RelayConfig;
+
+  const server = BunHttpServer.layer({
+    hostname: config.hostname,
+    port: config.port,
+  });
+
+  if (Option.isNone(config.sources)) {
+    return HttpRouter.serve(health(config.pdsOrigins)).pipe(
+      Layer.provide(server),
+    );
+  }
+
+  const decoded = yield* decodeSources(config.sources.value);
+
+  const [a, b] = yield* Effect.all([
+    normalizeSource(decoded[0]),
+    normalizeSource(decoded[1]),
+  ]);
+
+  if (a.origin === b.origin || a.did === b.did)
+    return yield* new RelayConfigError({
+      message: "The Relay requires distinct origins and account DIDs.",
+    });
+
+  const database = yield* Config.NonEmptyString("RELAY_DB");
+  const sources = [a, b];
+
+  const store = RelayStore.layer(sources).pipe(
+    Layer.provide(SqliteClient.layer({ filename: database })),
   );
+
+  const upstream = ingestion(sources).pipe(
+    Layer.provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Layer.provide(Socket.layerWebSocketConstructorGlobal),
+  );
+
+  const routes = Layer.merge(
+    health(Arr.map(sources, (source) => source.origin)),
+    RelayRoutes,
+  ).pipe(Layer.provide(upstream), Layer.provide(store));
+
+  return HttpRouter.serve(routes).pipe(Layer.provide(server));
 }).pipe(Layer.unwrap, Layer.launch);
 
 BunRuntime.runMain(main);
