@@ -10,7 +10,7 @@
     "check": "bun run --if-present lint && bun run type-check && bun run --if-present infra:check",
     "type-check": "vp run -r type-check",
     "build": "vp run -r build",
-    "dev": "vp run --filter \"*\" --filter \"!./\" --parallel --no-cache dev",
+    "dev": "vp run --filter \"./apps/*\" --filter \"./packages/atproto\" --parallel --no-cache dev",
     "clean": "vp cache clean && vp run --no-cache --filter \"./apps/**\" --filter \"./packages/**\" clean && git clean -xdf node_modules .cache dist tsconfig.tsbuildinfo",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
@@ -32,8 +32,10 @@
     "node": ">=24"
   },
   "workspaces": [
+    "apps/appview",
     "apps/client",
-    "apps/server",
+    "apps/pds",
+    "apps/relay",
     "packages/atproto",
     "packages/config-typescript",
     "packages/domain"

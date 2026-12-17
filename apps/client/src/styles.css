@@ -1,0 +1,16 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source("..");
+
+@theme {
+  --font-sans: system-ui, sans-serif;
+  --color-background: light-dark(oklch(0.975 0.006 230), oklch(0.17 0.015 240));
+  --color-foreground: light-dark(oklch(0.23 0.026 240), oklch(0.95 0.008 230));
+  --color-card: light-dark(white, oklch(0.23 0.018 240));
+  --color-primary: light-dark(oklch(0.46 0.13 242), oklch(0.77 0.1 235));
+  --color-muted-foreground: light-dark(
+    oklch(0.48 0.025 235),
+    oklch(0.74 0.02 235)
+  );
+  --color-border: light-dark(oklch(0.89 0.012 235), oklch(0.38 0.02 240));
+}
