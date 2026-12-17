@@ -1,18 +1,25 @@
 # Effect × AT Protocol
 
-An exploration of building AT Protocol applications with Effect. Scaffolded with [Stack Effect](https://stack-effect.lloydrichards.dev/) v0.30.0 using Bun, React, and Effect 4.2.0. TypeScript 7 and Effect TS-Go provide type-aware linting with the strict Effect preset.
+The goal is a full Effect-first AT Protocol stack. An `effect/ui` frontend publishes to an Effect Personal Data Server (PDS) and reads a feed from an Effect AppView. An Effect Relay combines repository updates from multiple PDSes so the AppView can build that feed. Shared AT Protocol code supports all four pieces.
 
-## Layout
+The first proof of concept uses two test accounts on separate instances of the same PDS. Publish one post from each account and see both in one timeline. The [two-PDS proof of concept](.docs/research/atproto/two-pds-proof-of-concept.md) maps the request and update paths. The [research questions](.docs/research/atproto/research-questions.md#research-for-the-two-pds-demo) list the experiments that will inform implementation.
+
+Start with [AT Protocol for frontend engineers](.docs/research/atproto/getting-started.md) to learn how accounts, repositories, and feeds fit together.
+
+## Current workspace
+
+The repo has a [Stack Effect](https://stack-effect.lloydrichards.dev/) starter using Bun, React, and Effect 4.2.0. TypeScript 7 and Effect TS-Go provide type-aware linting with the strict Effect preset.
 
 ```text
 apps/client          React + Vite client with a typed Effect HTTP client
 apps/server          Effect HTTP server with health and hello endpoints
 packages/domain      Shared HTTP API contracts
-packages/atproto     Private ESM library for the future AT Protocol implementation
+packages/atproto     Private library starter for shared protocol code
 packages/config-typescript  Shared TypeScript configuration
+experiments          Standalone walkthroughs and protocol probes
 ```
 
-The client and server share `@repo/domain`. `@repo/atproto` is an independent library starter: it exports only a sample greeting for now. No AT Protocol SDK, authentication, PDS, or network operations are implemented yet.
+The client and server share `@repo/domain`. `@repo/atproto` currently exports a sample greeting. The [research graph](.docs/research/atproto/index.md) records what the standalone experiments have tested.
 
 ## Get started
 
@@ -42,4 +49,4 @@ Run `bun run example` inside `packages/atproto` to exercise its compiled public 
 
 See [project guides](.docs/README.md), the [lint evaluation](.docs/agents/linting.md), and each workspace README for configuration and extension points. `stack.effect.json` retains the generator configuration for future `stack-effect add` commands.
 
-All packages are private. This is a development scaffold, not a deployed application or an AT Protocol implementation.
+All packages are private.
