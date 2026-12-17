@@ -207,6 +207,35 @@ it("accepts only the correct account and emits signed public commits on two inde
 
         const client = yield* XrpcClient;
 
+        for (const [validate, createdAt] of [
+          [false, "2026-12-17T12:00:00Z"],
+          [true, "2026-12-17T12:00:00-00:00"],
+        ] as const) {
+          const rejected = yield* Effect.flip(
+            client
+              .procedure(createRecord, {
+                origin: aliceOrigin,
+                input: {
+                  repo: alice.did,
+                  collection: PostCollection,
+                  validate,
+                  record: {
+                    $type: PostCollection,
+                    text: "Rejected",
+                    createdAt,
+                  },
+                },
+              })
+              .pipe(
+                Effect.provideService(FetchHttpClient.RequestInit, {
+                  headers: { authorization: `Bearer ${alice.token}` },
+                }),
+              ),
+          );
+
+          expect(rejected).toHaveProperty("reason.code", "InvalidRequest");
+        }
+
         const future = yield* Effect.flip(
           Stream.runDrain(
             client.subscribe(subscribeRepos, {

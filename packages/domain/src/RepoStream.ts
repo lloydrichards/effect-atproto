@@ -2,19 +2,15 @@
  * The shared repo-event contract used by the public PDS and Relay streams.
  */
 import { isCid, type Cid } from "@atproto/lex-data";
+import { isDatetimeString } from "@atproto/syntax";
 import { Xrpc } from "@repo/atproto";
 import { Schema } from "effect";
 
 /** Validates the timezone-bearing datetime used in repo records and events. */
 export const RepoTimestamp = Schema.String.check(
-  Schema.makeFilter(
-    (value) =>
-      !Number.isNaN(Date.parse(value)) &&
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(
-        value,
-      ),
-    { description: "a datetime with a timezone" },
-  ),
+  Schema.makeFilter(isDatetimeString, {
+    description: "a datetime with a timezone",
+  }),
 );
 
 const CidLink = Schema.declare((value): value is Cid => isCid(value));

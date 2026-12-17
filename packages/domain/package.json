@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@atproto/lex-data": "0.1.12",
+    "@atproto/syntax": "0.8.0",
     "@repo/atproto": "workspace:*",
     "effect": "4.2.0"
   },

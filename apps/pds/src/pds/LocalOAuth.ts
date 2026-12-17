@@ -128,10 +128,54 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
     },
   });
 
+  const middleware = oauthMiddleware(provider);
+  const cookiePrefix = "pds-" + config.issuerPort + "-";
+  const deviceCookie = /^(dev-id|ses-id)=/;
+
   const server = yield* Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>, LocalOAuthError>(
       (resume) => {
-        const listener = createServer(oauthMiddleware(provider));
+        const listener = createServer((req, res) => {
+          // Browsers share cookies across localhost ports. Give each issuer
+          // its own device cookies while keeping the provider's internal names.
+          const cookies = req.headers.cookie;
+
+          if (cookies) {
+            req.headers.cookie = Arr.join(
+              Arr.flatMap(Text.split(cookies, ";"), (raw) => {
+                const cookie = Text.trim(raw);
+
+                if (Text.startsWith(cookie, cookiePrefix))
+                  return [Text.slice(cookie, cookiePrefix.length)];
+
+                return deviceCookie.test(cookie) ? [] : [cookie];
+              }),
+              "; ",
+            );
+          }
+
+          const setHeader = res.setHeader.bind(res);
+
+          res.setHeader = (name, value) => {
+            if (Text.toLowerCase(name) !== "set-cookie")
+              return setHeader(name, value);
+
+            const cookies = Arr.isArray(value) ? value : [String(value)];
+
+            return setHeader(
+              name,
+              Arr.map(cookies, (value) => {
+                const cookie = String(value);
+
+                return deviceCookie.test(cookie)
+                  ? cookiePrefix + cookie
+                  : cookie;
+              }),
+            );
+          };
+
+          return middleware(req, res);
+        });
 
         const onError = (cause: Error) =>
           resume(Effect.fail(new LocalOAuthError({ cause })));
