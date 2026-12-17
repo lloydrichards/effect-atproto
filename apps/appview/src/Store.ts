@@ -1,5 +1,5 @@
 import type { TimelinePost } from "@repo/domain/Timeline";
-import { Context, Data, Effect, Layer } from "effect";
+import { Array as Arr, Context, Data, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 
 class StoreError extends Data.TaggedError("AppViewStoreError")<{
@@ -8,16 +8,21 @@ class StoreError extends Data.TaggedError("AppViewStoreError")<{
 
 const toStoreError = (cause: unknown) => new StoreError({ cause });
 
+interface Checkpoint {
+  readonly seq: number;
+  readonly commitCid: string | null;
+}
+
 /**
  * Store a Relay checkpoint and its timeline projection in the same database.
  */
 export class AppViewStore extends Context.Service<
   AppViewStore,
   {
-    readonly cursor: Effect.Effect<number, StoreError>;
+    readonly checkpoint: Effect.Effect<Checkpoint, StoreError>;
     readonly apply: (
       expected: number,
-      seq: number,
+      next: Checkpoint,
       posts: ReadonlyArray<TimelinePost>,
     ) => Effect.Effect<void, StoreError>;
     readonly timeline: (
@@ -37,8 +42,17 @@ export class AppViewStore extends Context.Service<
         yield* sql`CREATE TABLE IF NOT EXISTS appview_checkpoint (
           id INTEGER PRIMARY KEY CHECK (id = 1),
           relay_origin TEXT NOT NULL,
-          seq INTEGER NOT NULL DEFAULT 0
+          seq INTEGER NOT NULL DEFAULT 0,
+          commit_cid TEXT
         ) STRICT`;
+
+        const columns = yield* sql<{
+          name: string;
+        }>`PRAGMA table_info(appview_checkpoint)`;
+
+        if (!Arr.some(columns, ({ name }) => name === "commit_cid"))
+          yield* sql`ALTER TABLE appview_checkpoint ADD COLUMN commit_cid TEXT`;
+
         yield* sql`INSERT INTO appview_checkpoint (id, relay_origin)
           VALUES (1, ${origin}) ON CONFLICT (id) DO NOTHING`;
 
@@ -64,9 +78,9 @@ export class AppViewStore extends Context.Service<
         yield* sql`CREATE INDEX IF NOT EXISTS appview_post_timeline
           ON appview_post (created_at_ms DESC, uri ASC)`;
 
-        const cursor = Effect.gen(function* () {
-          const [row] = yield* sql<{ seq: number }>`
-            SELECT seq FROM appview_checkpoint WHERE id = 1
+        const checkpoint = Effect.gen(function* () {
+          const [row] = yield* sql<Checkpoint>`
+            SELECT seq, commit_cid AS commitCid FROM appview_checkpoint WHERE id = 1
           `;
 
           if (row === undefined)
@@ -74,18 +88,18 @@ export class AppViewStore extends Context.Service<
               cause: new Error("The Relay checkpoint is missing."),
             });
 
-          return row.seq;
+          return row;
         }).pipe(Effect.mapError(toStoreError));
 
         const apply = Effect.fn("AppViewStore.apply")(
           function* (
             expected: number,
-            seq: number,
+            next: Checkpoint,
             posts: ReadonlyArray<TimelinePost>,
           ) {
             const updated = yield* sql<{ seq: number }>`
-              UPDATE appview_checkpoint SET seq = ${seq}
-              WHERE id = 1 AND seq = ${expected} AND seq < ${seq} RETURNING seq
+              UPDATE appview_checkpoint SET seq = ${next.seq}, commit_cid = ${next.commitCid}
+              WHERE id = 1 AND seq = ${expected} AND seq < ${next.seq} RETURNING seq
             `;
 
             if (updated.length === 0)
@@ -114,10 +128,15 @@ export class AppViewStore extends Context.Service<
         const timeline = (limit: number) =>
           sql<TimelinePost>`
             SELECT uri, cid, author, text, created_at AS createdAt FROM appview_post
-            ORDER BY created_at_ms DESC, uri ASC LIMIT ${limit}
+            ORDER BY created_at_ms DESC,
+              CASE WHEN substr(created_at, 20, 1) = '.' THEN
+                rtrim(substr(created_at, 21, length(created_at) - 20 -
+                  CASE WHEN substr(created_at, -1) = 'Z' THEN 1 ELSE 6 END), '0')
+              ELSE '' END DESC,
+              uri ASC LIMIT ${limit}
           `.pipe(Effect.mapError(toStoreError));
 
-        return AppViewStore.of({ cursor, apply, timeline });
+        return AppViewStore.of({ checkpoint, apply, timeline });
       }),
     );
 }

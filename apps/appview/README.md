@@ -17,4 +17,6 @@ Copy [.env.example](.env.example) to `.env` to change the listen address or `REL
 
 Browser timeline reads are allowed from `http://127.0.0.1:3000` by default. Set `CLIENT_ORIGIN` to the frontend's exact origin if it runs on another host or port.
 
-Run `bun run --cwd apps/appview test` from the workspace root to exercise the two PDSes, Relay, and AppView together. See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#appview-implementation-slice) for the replay behavior.
+On restart the AppView verifies that the Relay replays the same commit at its saved sequence. If the Relay log has been replaced, the AppView stops indexing and keeps serving the saved timeline. To follow the replacement log, start with a fresh `APPVIEW_DB`. Use a fresh database also if your saved checkpoint predates commit CID tracking.
+
+Run `bun run --cwd apps/appview test` from the workspace root to exercise the two PDSes, Relay, and AppView together. See the [Relay replay instructions](../relay/README.md#enable-the-public-repo-stream) for the source of the cursor.
