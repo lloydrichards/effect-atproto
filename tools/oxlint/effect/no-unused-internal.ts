@@ -294,16 +294,18 @@ function getExports(
   fileInfos: ReadonlyMap<string, FileInfo>,
   fileName: string | undefined,
   exportName?: string,
-  seen = new Set<string>()
+  seen = new Set<string>(),
+  omitDefault = false
 ): ReadonlyArray<InternalExport> {
   if (fileName === undefined) return []
   const file = fileInfos.get(fileName)
-  const key = `${fileName}:${exportName ?? "*"}`
+  const key = `${fileName}:${exportName ?? "*"}:${omitDefault}`
   if (file === undefined || seen.has(key)) return []
   seen.add(key)
 
   const internals = new Set(exportName === undefined
-    ? Array.from(file.internalExports.values()).flat()
+    ? Array.from(file.internalExports).flatMap(([name, exports]) =>
+      omitDefault && name === "default" ? [] : exports)
     : file.internalExports.get(exportName))
   for (const statement of file.sourceFile.statements) {
     if (!ts.isExportDeclaration(statement)) continue
@@ -312,15 +314,14 @@ function getExports(
     const clause = statement.exportClause
     if (clause === undefined) {
       if (exportName === "default") continue
-      for (const internal of getExports(fileInfos, target, exportName, seen)) {
-        if (internal.name !== "default") internals.add(internal)
-      }
+      for (const internal of getExports(fileInfos, target, exportName, seen, true)) internals.add(internal)
     } else if (ts.isNamespaceExport(clause)) {
       if (exportName !== undefined && clause.name.text !== exportName) continue
       for (const internal of getExports(fileInfos, target, undefined, seen)) internals.add(internal)
     } else {
       for (const specifier of clause.elements) {
         if (exportName !== undefined && specifier.name.text !== exportName) continue
+        if (omitDefault && specifier.name.text === "default") continue
         const name = (specifier.propertyName ?? specifier.name).text
         const imported = file.imports.get(name)
         const namespace = file.namespaceImports.get(name)
@@ -519,7 +520,19 @@ function scanUsage(
   fileInfo: FileInfo
 ) {
   const visit = (node: ts.Node) => {
-    if (ts.isExportSpecifier(node)) {
+    if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) &&
+      node.initializer !== undefined && ts.isIdentifier(node.initializer)) {
+      const importedFile = fileInfo.namespaceImports.get(node.initializer.text)
+      for (const element of node.name.elements) {
+        const name = element.propertyName ?? element.name
+        if (ts.isIdentifier(name) && element.dotDotDotToken === undefined)
+          markUsed(getExports(fileInfos, importedFile, name.text), name)
+        if (ts.isStringLiteral(name))
+          markUsed(getExports(fileInfos, importedFile, name.text), name)
+        if (element.dotDotDotToken !== undefined)
+          markUsed(getExports(fileInfos, importedFile), element)
+      }
+    } else if (ts.isExportSpecifier(node)) {
       markUsed(getReExportedInternals(fileInfos, fileInfo, node), node)
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) &&
       ts.isStringLiteral(node.argument.literal)) {
@@ -539,6 +552,18 @@ function scanUsage(
     ts.forEachChild(node, visit)
   }
   visit(fileInfo.sourceFile)
+}
+
+function isTypeParameterReference(identifier: ts.Identifier): boolean {
+  if (!ts.isTypeReferenceNode(identifier.parent) || identifier.parent.typeName !== identifier) return false
+  for (let scope = identifier.parent.parent; scope !== undefined; scope = scope.parent) {
+    if (ts.isTypeAliasDeclaration(scope) || ts.isInterfaceDeclaration(scope) ||
+      ts.isClassLike(scope) || ts.isFunctionLike(scope)) {
+      if (scope.typeParameters?.some((parameter) => parameter.name.text === identifier.text)) return true
+    }
+    if (ts.isMappedTypeNode(scope) && scope.typeParameter.name.text === identifier.text) return true
+  }
+  return false
 }
 
 function findInternalReferences(
@@ -582,7 +607,7 @@ function findInternalReferences(
       }
       for (const type of current.typeArguments ?? []) visit(type)
       return
-    } else if (ts.isIdentifier(current) && !isNonReferenceName(current)) {
+    } else if (ts.isIdentifier(current) && !isNonReferenceName(current) && !isTypeParameterReference(current)) {
       const localExports = fileInfo.localInternals.get(current.text) ?? []
       const imported = fileInfo.imports.get(current.text)
       const importedExports = getExports(
@@ -749,9 +774,9 @@ function scanPublicSignature(
           getReExportedInternals(fileInfos, fileInfo, specifier))
       }
     } else if (node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
-      const internals = getExports(fileInfos, fileInfo.resolve(node.moduleSpecifier.text))
-      report(node.exportClause ?? node.moduleSpecifier,
-        node.exportClause === undefined ? internals.filter((internal) => internal.name !== "default") : internals)
+      const internals = getExports(fileInfos, fileInfo.resolve(node.moduleSpecifier.text),
+        undefined, new Set(), node.exportClause === undefined)
+      report(node.exportClause ?? node.moduleSpecifier, internals)
     }
   } else if (ts.isExportAssignment(node)) {
     scanPublicAlias(fileInfos, fileInfo, diagnostics, node.expression)
