@@ -18,5 +18,6 @@
     "**/.cache/**",
     "**/.turbo/**",
     "tools/oxlint/anti-slop/**",
+    "tools/oxlint/effect/no-unused-internal.ts",
   ],
 }

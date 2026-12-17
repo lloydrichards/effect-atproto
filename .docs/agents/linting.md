@@ -20,6 +20,14 @@ New inline lint suppressions are forbidden in JavaScript and TypeScript. Both li
 
 Fix the underlying finding. If a rule conflicts with a real boundary, document the reason in an override scoped to the specific rule and files in [the lint config](../../tools/oxlint.rules.ts). The [baseline](../../tools/oxlint/inline-directive-baseline.json) records existing directives by file and comment, with the affected line for line-scoped directives. Remove entries as the underlying issues are fixed.
 
+## Internal exports
+
+Use `/** @internal */` on declarations exported from a `src/internal/` directory in an app or package. The `workspace/require-internal-jsdoc` rule checks this in `bun run check`. It covers functions declared as constants, type declarations, and local bindings exported under another name. File-private helpers already have a private module boundary.
+
+The `effect/no-unused-internal` rule fails lint when a tagged export has no production use, when a public module re-exports it, or when an explicit or inferred public signature exposes it. Test references alone do not count as production use. [Effect rule and local adaptations](../../tools/oxlint/effect/UPSTREAM.md)
+
+Temporary overrides cover existing XRPC findings in four files. The XRPC follow-up adds the missing tags, moves the public types, and removes the overrides. [Workspace overrides](../../tools/oxlint.rules.ts)
+
 ## Anti-slop rules
 
 The root config loads both vendored anti-slop plugins through the normal lint command. The [shared preset](../../tools/oxlint/anti-slop.ts) matches Stack Effect's 27 rule settings, including its Effect rules and the `typeof` allowance for type guards. Both licenses and the source revision are recorded with the [vendored plugins](../../tools/oxlint/anti-slop/UPSTREAM.md). [Stack Effect's shared preset](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json)

@@ -11,6 +11,11 @@ export default defineConfig({
       name: "anti-slop-effect",
       specifier: "./tools/oxlint/anti-slop/effect/index.ts",
     },
+    {
+      name: "workspace",
+      specifier: "./tools/oxlint/internal-exports.ts",
+    },
+    { name: "effect", specifier: "./tools/oxlint/effect/index.ts" },
   ],
   ignorePatterns: [
     ".references/**",
@@ -18,5 +23,6 @@ export default defineConfig({
     "**/build/**",
     "**/coverage/**",
     "tools/oxlint/anti-slop/**",
+    "tools/oxlint/effect/no-unused-internal.ts",
   ],
 });

@@ -28,7 +28,8 @@
     "@effect/tsgo": "0.74.1",
     "@oxlint/plugins": "1.93.0",
     "oxlint-tsgolint": "7.0.2006",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "typescript-ast": "npm:typescript@6.0.3"
   },
   "engines": {
     "node": ">=24"
