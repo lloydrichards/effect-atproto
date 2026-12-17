@@ -16,8 +16,9 @@ Identify the caller, the promise it relies on, and the regression a test should 
 ## Assert observable behavior
 
 - Run the real public operation. Substitute the nearest external dependency with a test Layer, fake transport, or small fixture. For XRPC, supply controlled responses through the HTTP boundary and assert the decoded value or typed error. Check the request method, encoded parameters, status, or remote error name when the contract depends on it.
-- Check values, error tags and meaningful fields, emitted events, and resource cleanup from the caller's perspective. For timing or interruption behavior, use a controlled clock and readiness signals. Observe resource release after closing the owning scope. Assert call order or count when callers or the wire protocol depend on it.
-- Use the workspace's Vitest setup. For Effect tests, return `Effect.runPromise` from a test and provide the Layers it needs. Use `Effect.flip` or `Effect.result` for expected failures, and `Effect.exit` when testing interruption or defects. Use `expectTypeOf` for API inference guarantees and ensure the workspace type check includes those tests.
+- Check values, error tags and meaningful fields, emitted events, and resource cleanup from the caller's perspective. For timing behavior, use a controlled clock. Observe resource release after closing the owning scope. Assert call order or count when callers or the wire protocol depend on it.
+- When testing cancellation, fork the operation and wait for a readiness signal from the child. From the parent, call `Fiber.interrupt(child)`, then inspect the exit with `Fiber.await(child)` and assert that its cause includes interruption.
+- Use the workspace's Vitest setup. For Effect tests, return `Effect.runPromise` from a test and provide the Layers it needs. Use `Effect.flip` or `Effect.result` for expected failures, and `Effect.exit` to inspect defects. Use `expectTypeOf` for API inference guarantees and ensure the workspace type check includes those tests.
 
 ## Move or consolidate coverage
 
