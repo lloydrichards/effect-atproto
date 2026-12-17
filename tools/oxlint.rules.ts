@@ -162,16 +162,6 @@ export default defineConfig({
       }
     },
     {
-      // Existing PDS handlers and fixtures use these patterns.
-      "files": ["apps/pds/**"],
-      "rules": {
-        "anti-slop/no-conditional-empty-object-spread": "off",
-        "anti-slop/require-readable-spacing": "off",
-        "anti-slop-effect/no-manual-tag-comparison": "off",
-        "anti-slop-effect/no-manual-tagged-construction": "off"
-      }
-    },
-    {
       // Expected values assert the tags independently of the constructors under test.
       "files": [
         "packages/atproto/test/XrpcClient.test.ts",
@@ -207,6 +197,14 @@ export default defineConfig({
       "rules": {
         "eslint/no-promise-executor-return": "off",
         "typescript/no-misused-promises": "off"
+      }
+    },
+    {
+      // The official issuer consumes a Node HTTP listener and a native Fetch adapter.
+      "files": ["apps/pds/src/pds/LocalOAuth.ts"],
+      "rules": {
+        "effecttsgo/global-fetch": "off",
+        "effecttsgo/node-builtin-import": "off"
       }
     },
     {

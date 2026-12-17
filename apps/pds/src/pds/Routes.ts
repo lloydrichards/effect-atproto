@@ -1,19 +1,27 @@
 /**
  * Mounts the protected post write and the public repo event stream.
  */
-import { CurrentAccount, RequireAccount, XrpcServer } from "@repo/atproto";
-import { Effect, Layer, Schema, Stream } from "effect";
+import {
+  CurrentAccount,
+  RequireAccount,
+  XrpcServer,
+  type Xrpc,
+} from "@repo/atproto";
+import { subscribeRepos } from "@repo/domain/RepoStream";
+import { Data, Effect, Layer, Predicate, Schema, Stream } from "effect";
 import {
   CreatePostScope,
   createRecord,
   PdsApi,
   PostCollection,
-  subscribeRepos,
   TextPost,
 } from "./Contract.js";
 import { PdsRepository } from "./Repository.js";
 
 const decodePost = Schema.decodeUnknownEffect(TextPost);
+
+const { "#commit": commitMessage } =
+  Data.taggedEnum<Xrpc.SubscriptionMessage<typeof subscribeRepos>>();
 
 const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
   builder
@@ -23,12 +31,14 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
         Effect.gen(function* () {
           const account = yield* CurrentAccount;
           const repository = yield* PdsRepository;
+
           if (
             input.repo !== repository.did ||
             account.did !== repository.did ||
             !account.scopes.includes(CreatePostScope)
           )
             return yield* Effect.fail(XrpcServer.error("Forbidden"));
+
           if (input.collection !== PostCollection)
             return yield* Effect.fail(
               XrpcServer.error("InvalidRequest", {
@@ -52,6 +62,7 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
               }),
             ),
           );
+
           return yield* repository
             .create(post, input.rkey, input.swapCommit)
             .pipe(
@@ -82,10 +93,10 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
       Stream.unwrap(
         Effect.map(PdsRepository, (repository) =>
           repository.events(params.cursor).pipe(
-            Stream.map((payload) => ({ _tag: "#commit" as const, payload })),
+            Stream.map((payload) => commitMessage({ payload })),
             Stream.mapError((error) =>
               XrpcServer.error(
-                error._tag === "PdsFutureCursor"
+                Predicate.isTagged(error, "PdsFutureCursor")
                   ? "FutureCursor"
                   : "InternalServerError",
               ),

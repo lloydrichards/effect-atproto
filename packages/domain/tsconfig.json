@@ -1,13 +1,17 @@
 {
   "extends": "@repo/config-typescript/base.json",
   "compilerOptions": {
-    "rootDir": "src",
+    "rootDir": "../..",
     "composite": true,
     "declaration": true,
     "declarationMap": true,
     "outDir": "./dist",
-    "skipLibCheck": true
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+    "paths": {
+      "@repo/atproto": ["../../packages/atproto/src/index.ts"]
+    }
   },
-  "include": ["src"],
+  "include": ["src", "../atproto/src/**/*"],
   "exclude": ["dist", "build", "node_modules"]
 }

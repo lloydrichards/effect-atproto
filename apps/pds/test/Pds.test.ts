@@ -2,10 +2,12 @@ import { Secp256k1Keypair } from "@atproto/crypto";
 import { Repo, MemoryBlockstore, verifyDiffCar } from "@atproto/repo";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { AccountVerifier, XrpcClient } from "@repo/atproto";
+import { AccountVerifier, XrpcClient, type Xrpc } from "@repo/atproto";
+import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
   Context,
+  Data,
   Deferred,
   Effect,
   Fiber,
@@ -15,17 +17,11 @@ import {
   Stream,
   String as Text,
 } from "effect";
-/* oxlint-disable effecttsgo/unstable-api-usage -- The tests drive the pinned Bun HTTP, WebSocket, and SQLite adapters. */
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
 import { expect, it } from "vitest";
-import {
-  createRecord,
-  PostCollection,
-  subscribeRepos,
-  type Commit,
-} from "../src/pds/Contract.js";
+import { createRecord, PostCollection } from "../src/pds/Contract.js";
 import { localSession } from "../src/pds/LocalSession.js";
 import { PdsRepository } from "../src/pds/Repository.js";
 import { PdsRoutes } from "../src/pds/Routes.js";
@@ -34,6 +30,11 @@ const aliceDid = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const bobDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const aliceToken = Text.repeat("a", 64);
 const bobToken = Text.repeat("b", 64);
+
+const isCommit =
+  Data.taggedEnum<Xrpc.SubscriptionMessage<typeof subscribeRepos>>().$is(
+    "#commit",
+  );
 
 interface TestPds {
   readonly database: string;
@@ -48,14 +49,17 @@ const start = Effect.fnUntraced(function* (
 ) {
   const accountVerifier =
     verifier ?? localSession(config.did, Redacted.make(config.token));
+
   const state = PdsRepository.layer({
     did: config.did,
     key: config.key,
   }).pipe(Layer.provide(SqliteClient.layer({ filename: config.database })));
+
   const routes = PdsRoutes.pipe(
     Layer.provide(state),
     Layer.provide(accountVerifier),
   );
+
   const context = yield* Layer.build(
     HttpRouter.serve(routes, {
       disableLogger: true,
@@ -66,6 +70,7 @@ const start = Effect.fnUntraced(function* (
       ),
     ),
   );
+
   return HttpServer.formatAddress(
     Context.get(context, HttpServer.HttpServer).address,
   );
@@ -88,14 +93,19 @@ function create(
   rkey?: string,
   swapCommit?: string,
 ) {
+  const writeOptions: Partial<Record<"rkey" | "swapCommit", string>> = {};
+
+  if (rkey !== undefined) writeOptions.rkey = rkey;
+
+  if (swapCommit !== undefined) writeOptions.swapCommit = swapCommit;
+
   return Effect.flatMap(XrpcClient, (client) =>
     client.procedure(createRecord, {
       origin,
       input: {
         repo: did,
         collection: PostCollection,
-        ...(rkey === undefined ? {} : { rkey }),
-        ...(swapCommit === undefined ? {} : { swapCommit }),
+        ...writeOptions,
         record: post(text),
       },
     }),
@@ -116,18 +126,21 @@ const verify = Effect.fnUntraced(function* (
   const diff = yield* Effect.promise(() =>
     verifyDiffCar(previous, commit.blocks, config.did, config.key.did()),
   );
+
   const repo = yield* Effect.promise(() =>
     Repo.createFromCommit(
       previous?.storage ?? new MemoryBlockstore(),
       diff.commit,
     ),
   );
+
   expect(commit.repo).toBe(config.did);
   expect(String(commit.commit)).toBe(repo.cid.toString());
   expect(commit.rev).toBe(repo.commit.rev);
   expect(
     yield* Effect.promise(() => repo.getRecord(PostCollection, rkey)),
   ).toEqual(post(text));
+
   return repo;
 });
 
@@ -153,41 +166,47 @@ it("accepts only the correct account and emits signed public commits on two inde
         const directory = yield* FileSystem.FileSystem.use((fs) =>
           fs.makeTempDirectoryScoped(),
         );
+
         const alice = {
           database: directory + "/alice.sqlite",
           did: aliceDid,
           key: yield* Effect.promise(() => Secp256k1Keypair.create()),
           token: aliceToken,
         };
+
         const bob = {
           database: directory + "/bob.sqlite",
           did: bobDid,
           key: yield* Effect.promise(() => Secp256k1Keypair.create()),
           token: bobToken,
         };
+
         const aliceOrigin = yield* start(alice);
         const bobOrigin = yield* start(bob);
 
         const missing = yield* Effect.flip(
           create(aliceOrigin, alice.did, undefined, "No credentials"),
         );
-        expect(missing).toMatchObject({ _tag: "XrpcRemoteError", status: 401 });
+
+        expect(missing).toHaveProperty("_tag", "XrpcRemoteError");
+        expect(missing).toHaveProperty("status", 401);
+
         const wrongToken = yield* Effect.flip(
           create(aliceOrigin, alice.did, bob.token, "Foreign token"),
         );
-        expect(wrongToken).toMatchObject({
-          _tag: "XrpcRemoteError",
-          status: 401,
-        });
+
+        expect(wrongToken).toHaveProperty("_tag", "XrpcRemoteError");
+        expect(wrongToken).toHaveProperty("status", 401);
+
         const wrongRepo = yield* Effect.flip(
           create(aliceOrigin, bob.did, alice.token, "Wrong repository"),
         );
-        expect(wrongRepo).toMatchObject({
-          _tag: "XrpcRemoteError",
-          status: 403,
-        });
+
+        expect(wrongRepo).toHaveProperty("_tag", "XrpcRemoteError");
+        expect(wrongRepo).toHaveProperty("status", 403);
 
         const client = yield* XrpcClient;
+
         const future = yield* Effect.flip(
           Stream.runDrain(
             client.subscribe(subscribeRepos, {
@@ -196,12 +215,10 @@ it("accepts only the correct account and emits signed public commits on two inde
             }),
           ),
         );
-        expect(future).toMatchObject({
-          reason: {
-            _tag: "Remote",
-            error: { _tag: "Declared", code: "FutureCursor" },
-          },
-        });
+
+        expect(future).toHaveProperty("reason._tag", "Remote");
+        expect(future).toHaveProperty("reason.error._tag", "Declared");
+        expect(future).toHaveProperty("reason.error.code", "FutureCursor");
 
         const aliceWrite = yield* create(
           aliceOrigin,
@@ -210,6 +227,7 @@ it("accepts only the correct account and emits signed public commits on two inde
           "Alice posted",
           "3jui7kd2z2y2e",
         );
+
         const bobWrite = yield* create(
           bobOrigin,
           bob.did,
@@ -219,6 +237,7 @@ it("accepts only the correct account and emits signed public commits on two inde
         );
 
         const firstAlice = yield* Deferred.make<Commit>();
+
         const reader = yield* Effect.forkChild(
           client
             .subscribe(subscribeRepos, {
@@ -226,6 +245,7 @@ it("accepts only the correct account and emits signed public commits on two inde
               params: { cursor: 0 },
             })
             .pipe(
+              Stream.filter(isCommit),
               Stream.tap(({ payload }) =>
                 Deferred.succeed(firstAlice, payload),
               ),
@@ -233,23 +253,30 @@ it("accepts only the correct account and emits signed public commits on two inde
               Stream.runCollect,
             ),
         );
+
         const aliceCommit = yield* Deferred.await(firstAlice);
+
         const bobMessages = yield* client
           .subscribe(subscribeRepos, {
             origin: bobOrigin,
             params: { cursor: 0 },
           })
-          .pipe(Stream.take(1), Stream.runCollect);
+          .pipe(Stream.filter(isCommit), Stream.take(1), Stream.runCollect);
+
         const bobCommit = bobMessages[0]?.payload;
+
         if (!bobCommit)
           return yield* Effect.die(
             new Error("Bob's stream produced no commit."),
           );
         expect([aliceCommit.seq, bobCommit.seq]).toEqual([1, 1]);
+        expect(aliceCommit.since).toBeNull();
+        expect(aliceCommit).not.toHaveProperty("prevData");
         expect(String(aliceCommit.commit)).toBe(aliceWrite.commit.cid);
         expect(String(bobCommit.commit)).toBe(bobWrite.commit.cid);
         expect(String(aliceCommit.ops[0]?.cid)).toBe(aliceWrite.cid);
         expect(String(bobCommit.ops[0]?.cid)).toBe(bobWrite.cid);
+
         const aliceRepo = yield* verify(
           aliceCommit,
           alice,
@@ -257,6 +284,7 @@ it("accepts only the correct account and emits signed public commits on two inde
           "3jui7kd2z2y2e",
           "Alice posted",
         );
+
         yield* verify(bobCommit, bob, null, "3jui7kd2z2y2e", "Bob posted");
 
         const duplicate = yield* Effect.flip(
@@ -268,6 +296,7 @@ it("accepts only the correct account and emits signed public commits on two inde
             "3jui7kd2z2y2e",
           ),
         );
+
         expect(duplicate).toMatchObject({
           status: 409,
           reason: { code: "RecordAlreadyExists" },
@@ -282,6 +311,7 @@ it("accepts only the correct account and emits signed public commits on two inde
         const messages = yield* Fiber.join(reader);
         expect(Arr.map(messages, ({ payload }) => payload.seq)).toEqual([1, 2]);
         const second = messages[1]?.payload;
+
         if (!second)
           return yield* Effect.die(
             new Error("Alice's stream did not tail the second commit."),
@@ -300,12 +330,14 @@ it("keeps the head and replay intact across restart and checks the granted write
         const directory = yield* FileSystem.FileSystem.use((fs) =>
           fs.makeTempDirectoryScoped(),
         );
+
         const config = {
           database: directory + "/alice.sqlite",
           did: aliceDid,
           key: yield* Effect.promise(() => Secp256k1Keypair.create()),
           token: aliceToken,
         };
+
         const unprivileged = Layer.succeed(AccountVerifier, {
           verify: Effect.fnUntraced(function* () {
             return {
@@ -314,12 +346,15 @@ it("keeps the head and replay intact across restart and checks the granted write
             };
           }),
         });
+
         yield* Effect.scoped(
           Effect.gen(function* () {
             const origin = yield* start(config, unprivileged);
+
             const rejected = yield* Effect.flip(
               create(origin, config.did, config.token, "No create scope"),
             );
+
             expect(rejected).toMatchObject({
               status: 403,
               reason: { code: "Forbidden" },
@@ -330,6 +365,7 @@ it("keeps the head and replay intact across restart and checks the granted write
         const first = yield* Effect.scoped(
           Effect.gen(function* () {
             const origin = yield* start(config);
+
             return yield* create(
               origin,
               config.did,
@@ -339,7 +375,9 @@ it("keeps the head and replay intact across restart and checks the granted write
             );
           }),
         );
+
         const reopened = yield* start(config);
+
         const second = yield* create(
           reopened,
           config.did,
@@ -347,13 +385,16 @@ it("keeps the head and replay intact across restart and checks the granted write
           "After restart",
           "3jui7kd2z2y2f",
         );
+
         const client = yield* XrpcClient;
+
         const replay = yield* client
           .subscribe(subscribeRepos, {
             origin: reopened,
             params: { cursor: 1 },
           })
-          .pipe(Stream.take(2), Stream.runCollect);
+          .pipe(Stream.filter(isCommit), Stream.take(2), Stream.runCollect);
+
         expect(
           Arr.map(replay, ({ payload }) => [
             payload.seq,
@@ -375,13 +416,16 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
         const directory = yield* FileSystem.FileSystem.use((fs) =>
           fs.makeTempDirectoryScoped(),
         );
+
         const config = {
           database: directory + "/alice.sqlite",
           did: aliceDid,
           key: yield* Effect.promise(() => Secp256k1Keypair.create()),
           token: aliceToken,
         };
+
         const origin = yield* start(config);
+
         const first = yield* create(
           origin,
           config.did,
@@ -389,11 +433,13 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
           "First post",
           "3jui7kd2z2y2e",
         );
+
         const sql = yield* Layer.build(
           SqliteClient.layer({ filename: config.database }),
         ).pipe(
           Effect.map((context) => Context.get(context, SqlClient.SqlClient)),
         );
+
         yield* sql`CREATE TRIGGER fail_event BEFORE INSERT ON pds_repo_event
       BEGIN SELECT RAISE(ABORT, 'test event failure'); END`;
 
@@ -407,6 +453,7 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
             first.commit.cid,
           ),
         );
+
         expect(rejected).toMatchObject({
           status: 500,
           reason: { code: "InternalServerError" },
@@ -421,10 +468,13 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
           "3jui7kd2z2y2f",
           first.commit.cid,
         );
+
         const client = yield* XrpcClient;
+
         const events = yield* client
           .subscribe(subscribeRepos, { origin, params: { cursor: 0 } })
-          .pipe(Stream.take(2), Stream.runCollect);
+          .pipe(Stream.filter(isCommit), Stream.take(2), Stream.runCollect);
+
         expect(
           Arr.map(events, ({ payload }) => [
             payload.seq,

@@ -1,15 +1,6 @@
 {
-  "apps/pds/src/index.ts": [
-    "oxlint-disable-next-line effecttsgo/unstable-api-usage -- Select the pinned Bun SQLite adapter at the entry point.\nLayer.provide(SqliteClient.layer({ filename: database })),"
-  ],
   "apps/pds/src/pds/LocalSession.ts": [
     "oxlint-disable-next-line effecttsgo/node-builtin-import -- Node crypto supplies the fixed-length constant-time comparison for local session tokens.\nimport { timingSafeEqual } from \"node:crypto\";"
-  ],
-  "apps/pds/src/pds/Repository.ts": [
-    "oxlint-disable effecttsgo/unstable-api-usage -- This app owns the pinned Effect SQL client for repository persistence."
-  ],
-  "apps/pds/test/Pds.test.ts": [
-    "oxlint-disable effecttsgo/unstable-api-usage -- The tests drive the pinned Bun HTTP, WebSocket, and SQLite adapters."
   ],
   "experiments/build-walkthrough.ts": [
     "oxlint-disable-next-line effecttsgo/async-function -- This is a Bun build entry point for the standalone reports.\nexport async function buildWalkthrough("

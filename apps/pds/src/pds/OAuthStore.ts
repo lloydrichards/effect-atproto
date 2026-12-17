@@ -1,0 +1,233 @@
+import {
+  InvalidCredentialsError,
+  InvalidGrantError,
+  InvalidRequestError,
+} from "@atproto/oauth-provider/errors";
+import type {
+  Account,
+  AuthorizedClientData,
+  ClientId,
+  DeviceData,
+  DeviceId,
+  RequestData,
+  RequestId,
+  RefreshToken,
+  TokenId,
+  TokenInfo,
+} from "@atproto/oauth-provider/store";
+import type { OAuthStore } from "@atproto/oauth-provider/provider";
+import { Array as Arr, DateTime, Predicate } from "effect";
+
+const unavailable = (): never => {
+  throw new InvalidRequestError(
+    "This issuer only supports pre-provisioned accounts.",
+  );
+};
+
+/**
+ * Hold one pre-provisioned account's issuer state for the life of the PDS.
+ */
+export function localOAuthStore(account: Account, passwordHash: string) {
+  const clients = new Map<ClientId, AuthorizedClientData>();
+  const devices = new Map<DeviceId, DeviceData>();
+  const signedIn = new Map<DeviceId, { createdAt: Date; updatedAt: Date }>();
+  const requests = new Map<RequestId, RequestData>();
+
+  const tokens = new Map<
+    TokenId,
+    TokenInfo & { pastRefreshTokens: ReadonlySet<RefreshToken> }
+  >();
+
+  const getDeviceAccount = (deviceId: DeviceId) => {
+    const deviceData = devices.get(deviceId);
+    const signedInAt = signedIn.get(deviceId);
+
+    return deviceData && signedInAt
+      ? {
+          ...signedInAt,
+          deviceId,
+          deviceData,
+          account,
+          authorizedClients: new Map(clients),
+        }
+      : null;
+  };
+
+  return {
+    createAccount: unavailable,
+    authenticateAccount({ identifier, password }) {
+      if (identifier !== account.handle && identifier !== account.did)
+        throw new InvalidCredentialsError(null);
+
+      return Bun.password.verify(password, passwordHash).then((valid) => {
+        if (!valid) throw new InvalidCredentialsError(account.did);
+
+        return account;
+      });
+    },
+    setAuthorizedClient(did, client, data) {
+      if (did !== account.did) return unavailable();
+      clients.set(client, data);
+    },
+    getAccount(identifier) {
+      return identifier === account.did || identifier === account.handle
+        ? { account, authorizedClients: new Map(clients) }
+        : null;
+    },
+    upsertDeviceAccount(deviceId, did) {
+      if (did !== account.did || !devices.has(deviceId)) return unavailable();
+      const now = DateTime.toDate(DateTime.nowUnsafe());
+
+      signedIn.set(deviceId, {
+        createdAt: signedIn.get(deviceId)?.createdAt ?? now,
+        updatedAt: now,
+      });
+    },
+    getDeviceAccount(deviceId, did) {
+      return did === account.did ? getDeviceAccount(deviceId) : null;
+    },
+    removeDeviceAccount(deviceId, did) {
+      if (did === account.did) signedIn.delete(deviceId);
+    },
+    listDeviceAccounts(filter) {
+      if ("deviceId" in filter) {
+        const entry = getDeviceAccount(filter.deviceId);
+
+        return entry ? [entry] : [];
+      }
+
+      return filter.did === account.did
+        ? Arr.filter(
+            Arr.map(Arr.fromIterable(signedIn.keys()), getDeviceAccount),
+            Predicate.isNotNull,
+          )
+        : [];
+    },
+    resetPasswordRequest: unavailable,
+    resetPasswordConfirm: unavailable,
+    updateEmailRequest: unavailable,
+    updateEmailConfirm: unavailable,
+    verifyEmailRequest: unavailable,
+    verifyEmailConfirm: unavailable,
+    enableEmailAuthFactor: unavailable,
+    disableEmailAuthFactor: unavailable,
+    verifyHandleAvailability: unavailable,
+    updateHandle: unavailable,
+    deactivateAccount: unavailable,
+    reactivateAccount: unavailable,
+    deleteAccountRequest: unavailable,
+    deleteAccountConfirm: unavailable,
+
+    createDevice(id, data) {
+      devices.set(id, data);
+    },
+    readDevice(id) {
+      return devices.get(id) ?? null;
+    },
+    updateDevice(id, update) {
+      const device = devices.get(id);
+
+      if (device) devices.set(id, { ...device, ...update });
+    },
+    deleteDevice(id) {
+      devices.delete(id);
+      signedIn.delete(id);
+    },
+
+    findLexicon: () => null,
+    storeLexicon: unavailable,
+    deleteLexicon: unavailable,
+
+    createRequest(id, data) {
+      const now = DateTime.toEpochMillis(DateTime.nowUnsafe());
+
+      for (const [key, request] of requests) {
+        if (request.expiresAt.getTime() <= now) requests.delete(key);
+      }
+
+      requests.set(id, data);
+    },
+    readRequest(id) {
+      return requests.get(id) ?? null;
+    },
+    updateRequest(id, update) {
+      const request = requests.get(id);
+
+      if (!request)
+        throw new InvalidGrantError(
+          "Authorization request is no longer pending.",
+        );
+      requests.set(id, { ...request, ...update });
+    },
+    deleteRequest(id) {
+      requests.delete(id);
+    },
+    consumeRequestCode(code) {
+      for (const [requestId, data] of requests) {
+        if (data.code !== code) continue;
+        requests.delete(requestId);
+
+        return { requestId, data };
+      }
+
+      return null;
+    },
+
+    createToken(id, data, refreshToken) {
+      tokens.set(id, {
+        id,
+        data,
+        account,
+        currentRefreshToken: refreshToken ?? null,
+        pastRefreshTokens: new Set(),
+      });
+    },
+    readToken(id) {
+      return tokens.get(id) ?? null;
+    },
+    deleteToken(id) {
+      tokens.delete(id);
+    },
+    rotateToken(id, nextId, refreshToken, update) {
+      const previous = tokens.get(id);
+
+      if (!previous)
+        throw new InvalidGrantError(
+          "The token has already rotated or been revoked.",
+        );
+      const pastRefreshTokens = new Set(previous.pastRefreshTokens);
+
+      if (previous.currentRefreshToken)
+        pastRefreshTokens.add(previous.currentRefreshToken);
+      tokens.delete(id);
+      tokens.set(nextId, {
+        id: nextId,
+        account,
+        data: { ...previous.data, ...update },
+        currentRefreshToken: refreshToken,
+        pastRefreshTokens,
+      });
+    },
+    findTokenByRefreshToken(refreshToken) {
+      for (const token of tokens.values()) {
+        if (
+          token.currentRefreshToken === refreshToken ||
+          token.pastRefreshTokens.has(refreshToken)
+        )
+          return token;
+      }
+
+      return null;
+    },
+    findTokenByCode(code) {
+      for (const token of tokens.values()) {
+        if (token.data.code === code) return token;
+      }
+
+      return null;
+    },
+    listAccountTokens(did) {
+      return did === account.did ? Arr.fromIterable(tokens.values()) : [];
+    },
+  } satisfies Omit<OAuthStore, "findClient" | "unique">;
+}
