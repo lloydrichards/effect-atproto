@@ -6,6 +6,7 @@
     "declaration": true,
     "declarationMap": true,
     "outDir": "./dist",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "skipLibCheck": true
   },
   "include": ["src", "test"],

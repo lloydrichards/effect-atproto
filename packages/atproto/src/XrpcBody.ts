@@ -1,0 +1,53 @@
+/**
+ * Defines body descriptors for shared XRPC contracts. Use {@link json} for
+ * schema-validated JSON and {@link bytes} for a stream of byte chunks.
+ */
+import type { Schema, Stream } from "effect";
+import { isMediaPattern } from "./internal/bytes.js";
+
+/**
+ * A JSON body with its concrete Effect schema.
+ */
+export interface Json<S extends Schema.Top> {
+  readonly _tag: "Json";
+  readonly schema: S;
+}
+
+/**
+ * Describe a JSON body that the client and server validate using the same schema.
+ */
+export const json = <S extends Schema.Top>(schema: S): Json<S> => ({
+  _tag: "Json",
+  schema,
+});
+
+/**
+ * A byte body with an exact media type, a type wildcard such as `image/*`,
+ * or the all-types wildcard.
+ */
+export interface Bytes<MediaType extends string> {
+  readonly _tag: "Bytes";
+  readonly mediaType: MediaType;
+}
+
+/**
+ * Describe a byte stream and the media type it accepts. An outgoing wildcard
+ * body supplies a concrete type at the call or handler boundary.
+ */
+export const bytes = <const MediaType extends string>(
+  mediaType: MediaType,
+): Bytes<MediaType> => {
+  if (!isMediaPattern(mediaType))
+    throw new TypeError("Invalid XRPC byte body media type.");
+  return { _tag: "Bytes", mediaType };
+};
+
+/**
+ * An opened byte body together with its actual Content-Type and optional
+ * reported Content-Length. Consume the body once within its owning scope.
+ */
+export interface ByteBody<E = never, R = never> {
+  readonly body: Stream.Stream<Uint8Array, E, R>;
+  readonly contentType: string;
+  readonly contentLength?: number;
+}

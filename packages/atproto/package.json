@@ -19,7 +19,9 @@
     "dev": "tsc -p tsconfig.build.json --watch",
     "example": "npm run build && node scripts/example.mjs"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@atproto/lex-cbor": "0.1.12"
+  },
   "devDependencies": {
     "effect": "4.2.0",
     "@repo/config-typescript": "workspace:*",
