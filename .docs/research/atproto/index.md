@@ -1,0 +1,24 @@
+---
+okf_version: "0.3"
+---
+
+# Effect AT Protocol stack research
+
+## Start here
+
+- [AT Protocol for frontend engineers](getting-started.md) - Follow a post from the author's account to a feed, then see where Effect fits.
+- [Read a public Bluesky profile](profile-walkthrough.md) - Run the same request with native Fetch and Effect in an interactive lesson.
+- [Read a public post from its PDS](pds-walkthrough.md) - Resolve a handle and read its repository record with Fetch and Effect.
+
+## Design and experiments
+
+- [Two-PDS proof of concept](two-pds-proof-of-concept.md) - Publish from two PDSes into one timeline using an Effect UI frontend, Relay, and AppView.
+- [Research questions](research-questions.md) - Experiments for the two-PDS demo and open questions about shared protocol code.
+- [Effect SDK design map](effect-sdk-map.md) - Candidate boundaries for shared clients, codecs, and synchronization.
+- [Lexicon open union probe](lexicon-open-union-probe.md) - A runnable Effect Schema experiment for discriminators and unknown fields.
+
+## Investigation tracks
+
+- [AT Protocol](protocol/index.md) - Reference notes on network services, identity, accounts, data, requests, sign-in, synchronization, and Spaces.
+- [TypeScript SDKs](sdks/index.md) - The official Lex libraries and legacy API, atcute, and the design tradeoffs between them.
+- [Effect 4.2.0](effect/index.md) - Source-matched precedents for Protobuf, GraphQL, HTTP clients, and scoped streams.

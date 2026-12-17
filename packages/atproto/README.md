@@ -19,3 +19,5 @@ Consumers use the compiled `dist/index.js` entry point and need the compatible `
 Place future public APIs in `src/` and export them from `src/index.ts`. Keep implementation details in `src/internal/` when needed. Use `.js` extensions for relative imports in compiled library code.
 
 The package is intentionally private. Publishing, SDK selection, and app integration are deferred until the AT Protocol exploration establishes the API.
+
+Start with [AT Protocol for frontend engineers](../../.docs/research/atproto/getting-started.md). The [research bundle](../../.docs/research/atproto/index.md) contains the protocol reference, TypeScript SDK comparisons, and candidate Effect designs.

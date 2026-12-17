@@ -17,6 +17,23 @@ Run commands from the project root unless noted. For package-specific commands, 
 | `bun run format`     | Format files                                          |
 | `bun run test`       | Run tests from a package that defines a `test` script |
 
+## Research
+
+Start with [AT Protocol for frontend engineers](research/atproto/getting-started.md).
+It follows a post through the network and introduces the roles in the Effect stack.
+
+[Effect AT Protocol stack research](research/atproto/index.md) is an Open
+Knowledge Format bundle. The [two-PDS proof of concept](research/atproto/two-pds-proof-of-concept.md)
+maps the first demo. Use the repository's `$okf` skill to update the bundle and
+`$okf-validate` to check it.
+
+From the workspace root:
+
+```sh
+bunx okf-graph validate .docs/research/atproto --json
+bunx okf-graph graph path .docs/research/atproto two-pds-proof-of-concept research-questions
+```
+
 ## Guides
 
 Run `rg --files .docs` from the workspace root to find project guides. You can edit the link labels and descriptions. Keep the Guides heading and link destinations so `stack-effect add` can find the entries.
