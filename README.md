@@ -8,6 +8,7 @@ Install Bun 1.4.2 and Node.js 24 or later, then run from the workspace root.
 
 ```sh
 bun install --frozen-lockfile
+npm ci --prefix experiments/oauth-reference --ignore-scripts
 bun run dev
 ```
 

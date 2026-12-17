@@ -36,6 +36,13 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
               }),
             );
 
+          if (input.validate === false)
+            return yield* Effect.fail(
+              XrpcServer.error("InvalidRequest", {
+                message: "This PDS requires record validation.",
+              }),
+            );
+
           const post = yield* decodePost(input.record, {
             onExcessProperty: "error",
           }).pipe(
