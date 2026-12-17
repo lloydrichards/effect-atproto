@@ -33,7 +33,7 @@ These later topics can follow the first unauthenticated JSON slice. Start with q
 
 ## Research for the two-PDS demo
 
-The [first PDS slice](two-pds-proof-of-concept.md#first-implementation-slice) now signs protected text-post writes and serves their public repo events from two local instances. Continue with repository verification and synchronization. An independent consumer can check that the stored record and sync event follow AT Protocol. The timeline shows that our four components work together. The identity, server API, and UI probes can use test data while that work proceeds.
+The [local browser demo](two-pds-proof-of-concept.md#browser-implementation-slice) exercises handle lookup, browser OAuth, protected writes, signed repository events, the combined Relay stream, and indexed timeline reads across both PDSes. The open questions below cover interoperability and recovery beyond those loopback accounts.
 
 ### Can the PDS write a repository another tool can verify?
 
@@ -41,11 +41,11 @@ The [signed repository export spike](effect/signed-repo-export.md) verified a te
 
 ### Can the Relay recover updates from either PDS independently?
 
-Replay reference `subscribeRepos` frames from two sources with overlapping sequence numbers. Drop one connection, send an update on the other, and reconnect with a repeated boundary event. Test an expired cursor and recovery from a `getRepo` export. Check that each upstream resumes from its own saved position and that a downstream consumer can resume the Relay's combined stream. See [synchronization](protocol/synchronization.md) and [Effect streams](effect/streams-and-resources.md).
+The [Relay slice](two-pds-proof-of-concept.md#relay-implementation-slice) verifies signed commits and tests that either PDS can reconnect independently. It persists each upstream cursor and the combined downstream sequence. Recovery after the upstream has discarded required commits remains open. Test bootstrapping from a `getRepo` export before following new events. See [synchronization](protocol/synchronization.md).
 
 ### How will the two accounts resolve and authorize a write?
 
-Compare local test identities with a resolvable `did:web` or `did:plc` setup. Check that one client resolves both handles and contacts the matching PDS for each. Verify that a PDS rejects a write to account B made with account A's authorization. Decide whether the demo starts with pre-established test sessions or includes browser sign-in. The [reference OAuth experiment](effect/oauth-reference-spike.md) verifies a real round trip for one DID. If the demo includes sign-in, extend discovery and authenticated routing to both PDSes. The [PDS walkthrough](pds-walkthrough.md) covers public discovery. The [fake-session fixtures](effect/xrpc-oauth-resilience.md) cover client refresh and nonce behavior. See [identity](protocol/identity.md) and [OAuth](protocol/oauth.md).
+The [browser slice](two-pds-proof-of-concept.md#browser-implementation-slice) resolves each handle through a configured loopback lookup, verifies its `did:web` document, signs in to the discovered issuer, and writes to the matching PDS. Test DNS or HTTPS handle resolution for public accounts, including an account that changes PDS. Test issuer restart with durable state and a refresh interrupted after token rotation. The [reference OAuth experiment](effect/oauth-reference-spike.md) and [fake-session fixtures](effect/xrpc-oauth-resilience.md) cover refresh and nonce cases outside the browser slice. See [identity](protocol/identity.md) and [OAuth](protocol/oauth.md).
 
 ### Can an independent client call the server endpoints?
 
@@ -53,11 +53,11 @@ Try the version-matched Effect `HttpApi` server and direct HTTP handlers for `cr
 
 ### Can the AppView index a post and resume without duplicating it?
 
-Feed a small Relay fixture into an index. Apply a repeated event and create, update, and delete operations. Interrupt between writing a row and saving progress. Verify the same timeline after replay, including stable order when timestamps match. Specify the feed response fields and decide whether an existing Bluesky query fits or the demo needs its own Lexicon. See [network services](protocol/network-services.md) and [synchronization](protocol/synchronization.md).
+The [AppView slice](two-pds-proof-of-concept.md#appview-implementation-slice) indexes creates from both PDSes, serves the demo's own public timeline query, and resumes the Relay stream without duplicating posts. Its tests cover ordering when timestamps match and verify that a storage failure rolls back the posts and cursor together. Update and delete operations, pagination, and rebuilding the index after the replay window expires are open. See [network services](protocol/network-services.md) and [synchronization](protocol/synchronization.md).
 
 ### Can `effect/ui` compose and read a post against these contracts?
 
-Build a small page against fixture services on the pinned Effect release. Verify account switching changes write destinations, publish success can precede feed visibility, and a failed request gives the user a clear state. Record which experimental APIs and browser behaviors the page depends on.[^ui] See the [Effect SDK design map](effect-sdk-map.md).
+The [browser slice](two-pds-proof-of-concept.md#browser-implementation-slice) verifies those behaviors across the real local stack. An Effect UI Command sends the protected write and an Effect UI Query polls the AppView. Browser CORS and the handling of trace headers are covered by the Chromium flow.[^ui]
 
 ## Shared protocol research
 

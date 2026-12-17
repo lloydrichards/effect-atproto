@@ -1,6 +1,6 @@
 # Effect × AT Protocol
 
-An Effect-first AT Protocol stack. The first milestone is a browser timeline with posts from two test accounts on separate Personal Data Servers (PDSes). The current apps provide a runnable local scaffold with an Effect UI frontend, three Bun server apps, and an HTTP health endpoint on each server process.
+An Effect-first AT Protocol stack. The local demo publishes text posts from two test accounts on separate Personal Data Servers (PDSes) and shows both in one Effect UI timeline.
 
 ## Run locally
 
@@ -12,7 +12,7 @@ npm ci --prefix experiments/oauth-reference --ignore-scripts
 bun run dev
 ```
 
-Open the [frontend](http://127.0.0.1:3000) to reach the AppView and PDS health endpoints. The development command starts two instances of the same PDS app.
+Open the [frontend](http://127.0.0.1:3000). The development command starts two instances of the same PDS app. To enable publishing and timeline reads, provision the two accounts and configure the Relay and AppView using the [browser demo setup](apps/client/README.md#run-the-two-pds-demo).
 
 | App                               | Local endpoint                                                               | Role in the stack                                                         |
 | --------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -37,9 +37,11 @@ flowchart LR
 
 The arrows on the stream path show data flow. The Relay opens the upstream subscriptions to the PDSes, and the AppView subscribes to the Relay. The [two-PDS proof of concept](.docs/research/atproto/two-pds-proof-of-concept.md) defines the acceptance flow and reconnect case.
 
-[packages/atproto](packages/atproto/README.md) owns the shared protocol API. The apps own configuration, runtime composition, and state such as repositories, cursors, and the feed index. The [research bundle](.docs/research/atproto/index.md) records the design and experiments. Start with the [interactive AT Protocol lessons](.docs/research/atproto/stack-walkthrough.md) for a walkthrough of the planned flow.
+[packages/atproto](packages/atproto/README.md) owns the shared protocol API. The apps own configuration, runtime composition, and state such as repositories, cursors, and the feed index. The [research bundle](.docs/research/atproto/index.md) records the design and experiments. Start with the [interactive AT Protocol lessons](.docs/research/atproto/stack-walkthrough.md) for a walkthrough of the flow.
 
 ## Checks
+
+Install Chromium for the [full-stack browser test](apps/client/README.md#build-and-test) before running the test suite.
 
 ```sh
 bun run check

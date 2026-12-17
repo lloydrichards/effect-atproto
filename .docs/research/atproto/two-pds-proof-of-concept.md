@@ -29,6 +29,60 @@ sources:
   - id: pds-guide
     resource: ../../../apps/pds/README.md#enable-protected-writes-and-public-repo-events
     title: Run the first PDS slice
+  - id: relay-store
+    resource: ../../../apps/relay/src/Store.ts
+    title: Relay checkpoints and combined event sequence
+  - id: relay-verification
+    resource: ../../../apps/relay/src/Verify.ts
+    title: Signed CAR diff and repository continuity verification
+  - id: relay-tests
+    resource: ../../../apps/relay/test/Relay.test.ts
+    title: Two-upstream reconnect, Relay restart, and verification tests
+  - id: relay-guide
+    resource: ../../../apps/relay/README.md#enable-the-public-repo-stream
+    title: Run the local Relay
+  - id: appview-store
+    resource: ../../../apps/appview/src/Store.ts
+    title: AppView timeline index and Relay checkpoint
+  - id: appview-ingestion
+    resource: ../../../apps/appview/src/AppView.ts
+    title: AppView worker and inclusive cursor replay
+  - id: appview-projection
+    resource: ../../../apps/appview/src/Projection.ts
+    title: AppView post extraction from the Relay's CAR diff
+  - id: appview-contract
+    resource: ../../../packages/domain/src/Timeline.ts
+    title: Public AppView timeline contract
+  - id: appview-tests
+    resource: ../../../apps/appview/test/AppView.test.ts
+    title: Two-PDS timeline, AppView restart, and index rollback checks
+  - id: browser-composer
+    resource: ../../../apps/client/src/Composer.ts
+    title: Effect UI account selection and sign-in commands
+  - id: browser-oauth
+    resource: ../../../apps/client/src/BrowserLogin.ts
+    title: Handle discovery and browser OAuth sessions
+  - id: local-issuer
+    resource: ../../../apps/pds/src/pds/LocalOAuth.ts
+    title: Official OAuth provider and Effect account verifier
+  - id: issuer-store
+    resource: ../../../apps/pds/src/pds/OAuthStore.ts
+    title: Process-local authorization and token state
+  - id: oauth-profile
+    resource: https://atproto.com/specs/oauth
+    title: AT Protocol OAuth profile and loopback client metadata
+  - id: browser-timeline
+    resource: ../../../apps/client/src/Timeline.ts
+    title: Effect UI query against the AppView
+  - id: browser-http
+    resource: ../../../apps/client/src/services.ts
+    title: Browser XRPC request settings
+  - id: browser-test
+    resource: ../../../apps/client/test/TwoPds.test.ts
+    title: Chromium test across the entire local stack
+  - id: browser-guide
+    resource: ../../../apps/client/README.md
+    title: Run the browser demo
 ---
 
 # Two-PDS proof of concept
@@ -47,18 +101,18 @@ flowchart LR
     UI -->|Read timeline| View
 ```
 
-| Component          | Job in the demo                                                                                                                                                                                                                             |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Effect UI**      | Choose a test account, publish a text post to that account's PDS, and load the timeline from the AppView. The UI can show that the PDS accepted a post while the AppView is still indexing it.                                              |
-| **Effect PDS**     | Authorize a write to the account's repository, store an `app.bsky.feed.post` record, sign the repository update, and publish it on `com.atproto.sync.subscribeRepos`. Serve a direct `getRecord` read and a repository export for recovery. |
-| **Effect Relay**   | Subscribe to two configured PDS origins, verify repository updates, and publish both sources on one `subscribeRepos` stream. Track a resume position for each upstream and give downstream consumers a cursor in the Relay's stream.        |
-| **Effect AppView** | Read the Relay's stream, store the posts by AT URI, and serve one timeline query with the post text, author identity, and creation time.                                                                                                    |
+| Component          | Job in the demo                                                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Effect UI**      | Choose a test account, publish a text post to that account's PDS, and load the timeline from the AppView. The UI can show that the PDS accepted a post while the AppView is still indexing it.                                       |
+| **Effect PDS**     | Authorize a write to the account's repository, store an `app.bsky.feed.post` record, sign the repository update, and publish it on `com.atproto.sync.subscribeRepos`.                                                                |
+| **Effect Relay**   | Subscribe to two configured PDS origins, verify repository updates, and publish both sources on one `subscribeRepos` stream. Track a resume position for each upstream and give downstream consumers a cursor in the Relay's stream. |
+| **Effect AppView** | Read the Relay's stream, store the posts by AT URI, and serve one timeline query with the post text, author identity, and creation time.                                                                                             |
 
 XRPC and Lexicon handling, identity resolution, and repository codecs are candidates for shared code. The [Effect SDK design map](effect-sdk-map.md) describes experiments at those boundaries. Effect can manage services, request handling, and stream lifetimes while using compatible libraries for signing and binary formats.[^repository][^sync]
 
 ## What to demonstrate
 
-1. Publish one post from each account through the frontend. Each write reaches the PDS named by that account's DID document. A direct read from the same PDS returns the record at its AT URI.
+1. Publish one post from each account through the frontend. Each write reaches the PDS configured for that account and returns the record's AT URI.
 2. Read the timeline from the AppView. It contains both records with the matching author and AT URI. The AppView learns about both posts from the Relay's stream.
 3. Disconnect the Relay from one PDS, publish another post there, and reconnect within the replay window. The missed post reaches the timeline once. Events from the other PDS can continue while the first connection is down.[^sync]
 
@@ -68,15 +122,43 @@ Use two pre-provisioned test accounts, two configured Relay upstreams, one publi
 
 The [research questions](research-questions.md#research-for-the-two-pds-demo) cover how to provision identity and authorize the first writes, produce verifiable repository commits, serve and resume streams, update the feed index, and run the browser flow. They also state what evidence would support each choice.
 
-Use the [interactive stack walkthrough](stack-walkthrough.md) to practice the publish, index, and reconnect flow with simulated records before implementing the demo.
+Use the [interactive stack walkthrough](stack-walkthrough.md) to practice the publish, index, and reconnect flow with simulated records. Run the [browser implementation slice](#browser-implementation-slice) to see those handoffs on the local stack.
 
 ## First implementation slice
 
-Run two instances of the same Effect PDS, each bound to loopback with its own DID, test write token, signing key, port, and SQLite file. `com.atproto.repo.createRecord` uses `RequireAccount` and checks the caller's DID and create grant before signing a text post. The token comes from a pre-provisioned local verifier. Browser OAuth and [authenticated subscriptions](effect/oauth-client-api-design.md#deferred-authenticated-subscriptions) are deferred.[^pds-entry]
+Run two instances of the same Effect PDS, each bound to loopback with its own DID, signing key, port, and SQLite file. `com.atproto.repo.createRecord` uses `RequireAccount` and checks the caller's DID and create grant before signing a text post. The first implementation used a pre-provisioned bearer token for direct requests. The [browser slice](#browser-implementation-slice) adds an OAuth verifier for the same handler. [Authenticated subscriptions](effect/oauth-client-api-design.md#deferred-authenticated-subscriptions) remain deferred.[^pds-entry]
 
 The PDS signs the repo update and saves a CAR snapshot for the head and a CAR diff for the public `#commit` event. The head update and event append commit together. The public `com.atproto.sync.subscribeRepos` stream reads committed rows in sequence order for both replay and live delivery. Cursors belong to each PDS. Opening without a cursor follows new commits, and reconnecting with a cursor in range includes its boundary event.[^pds-store][^sync]
 
-The integration tests run the actual Bun HTTP and WebSocket routes on two ports. They exercise unauthorized writes, verify the signed diffs and record contents, and reopen SQLite before resuming from a cursor. Run them with `bun run --cwd apps/pds test`. The next slice can consume and verify both feeds in the Relay.[^pds-tests][^pds-guide]
+The integration tests run the actual Bun HTTP and WebSocket routes on two ports. They exercise unauthorized writes, verify the signed diffs and record contents, and reopen SQLite before resuming from a cursor. Run them with `bun run --cwd apps/pds test`.[^pds-tests][^pds-guide]
+
+## Relay implementation slice
+
+The Relay subscribes to both local PDS origins using configured account DIDs and public signing keys. It reads each CAR diff with the reference repository verifier, checks that the commit CID and revision match the event, and checks the previous repo revision, previous tree root, and advertised record operations. The app uses static identity bindings for this demo. A source with an invalid commit, broken history, or a cursor outside the retained window stops at its last verified checkpoint.[^sync][^relay-verification]
+
+Each accepted event updates that origin's saved cursor and verified repo snapshot in the same SQLite transaction that appends the combined event. The Relay assigns the outgoing event a new sequence number and preserves the commit and its CAR diff. On reconnect, each worker reloads only its own upstream cursor. An identical replay of the first boundary event leaves the combined stream unchanged.[^relay-store]
+
+The tests run two real PDS servers and the Relay. They disconnect each upstream in turn while the other continues, check the resume cursor sent to each origin, and restart the Relay to verify that both upstream checkpoints and the downstream log survive. They also reject the wrong signing key and a record operation that does not match the signed diff. Run `bun run --cwd apps/relay test`.[^relay-tests][^relay-guide]
+
+## AppView implementation slice
+
+The AppView follows one public WebSocket connection to the Relay. The Relay has already verified the signatures and record operations against the two PDSes. For each text-post create, the AppView reads the record block from the event's CAR diff using the record CID, validates the post, and builds its AT URI from the repository DID and record path. It saves the Relay sequence and all posts from the event in one SQLite transaction. The AT URI is the primary key, so the timeline stores one row per record.[^appview-projection][^appview-store]
+
+On restart the worker asks for the last saved Relay sequence. The Relay includes that event in its reply, and the worker skips it because its effects are already committed. A commit that fails to index leaves the saved cursor at the last successful event. If the Relay no longer retains the cursor, the worker stops and the timeline continues to serve the saved index.[^sync][^appview-ingestion]
+
+The public query `com.example.appview.getTimeline` returns the AT URI, CID, author DID, text, and creation time for each entry. It sorts by the time represented by `createdAt`, newest first, and by AT URI when times tie. It is the demo's own XRPC contract and serves the same feed to every caller.[^appview-contract]
+
+The integration test writes a post to each PDS, checks both on the timeline, stops the AppView, and publishes a third post while it is down. It restarts the AppView against the same SQLite file and verifies that it requests the saved cursor and returns exactly three posts. A second test forces a database error after the first post in a batch and verifies that both the post and checkpoint roll back. Run `bun run --cwd apps/appview test`.[^appview-tests]
+
+## Browser implementation slice
+
+The Effect UI account picker offers `alice.test` and `bob.test`. Sign-in starts with `com.atproto.identity.resolveHandle` on the configured local lookup service. It returns a DID. The browser OAuth client reads that DID's document, checks that the document claims the same handle, and follows its PDS service URL. The PDS's protected-resource metadata identifies which issuer to use. These loopback test accounts each use a port-qualified root `did:web:localhost` DID.[^browser-composer][^browser-oauth][^local-issuer][^oauth-profile]
+
+The official provider hosts sign-in and consent on a separate loopback port. The browser exchanges the returned code using PKCE and requests `atproto` plus permission to create text posts. The official browser client stores each session in IndexedDB and supplies a DPoP token and proof to the Effect XRPC write. The issuer and resource verifier run in the PDS process. The verifier checks the proof and audience, then passes the account DID and granted scopes to `RequireAccount`. The write handler still checks the repository and the create grant before signing.[^browser-oauth][^local-issuer][^oauth-profile]
+
+The PDS allows `Authorization`, `DPoP`, and `Content-Type` from the configured frontend origin, and exposes `DPoP-Nonce` and `WWW-Authenticate` to the browser. The client keeps cookies out of XRPC calls and disables distributed trace headers there. The AppView timeline polls separately and shows a post after the Relay and AppView have processed its event.[^browser-http][^local-issuer][^browser-timeline]
+
+The Chromium test follows handle lookup, DID document fetch, pushed authorization, issuer sign-in and consent, and token exchange for each account. It confirms that both writes use DPoP at the account's PDS and both posts appear under their authors' DIDs in the AppView. It also restores Alice's saved session when switching back from Bob and reloading the page. The issuers keep authorization and token state in memory, so an issuer restart requires signing in again. Production identity resolution and durable OAuth storage remain open. Run `bun run --cwd apps/client test` after installing Chromium.[^browser-test][^issuer-store][^browser-guide]
 
 [^stack]: [The AT Stack](https://atproto.com/guides/the-at-stack).
 
@@ -93,3 +175,39 @@ The integration tests run the actual Bun HTTP and WebSocket routes on two ports.
 [^pds-tests]: Loopback integration tests with independent sequences, CAR verification, and restart replay.
 
 [^pds-guide]: Environment configuration and manual startup commands.
+
+[^relay-store]: One transaction commits the upstream checkpoint and Relay event.
+
+[^relay-verification]: Verification of the CAR, configured signer, previous head, and event claims.
+
+[^relay-tests]: Independent WebSocket resumption and persisted combined replay assertions.
+
+[^relay-guide]: Local source bindings and public stream configuration.
+
+[^appview-store]: Timeline rows keyed by AT URI and updated atomically with the Relay cursor.
+
+[^appview-ingestion]: Reconnects from the saved cursor and handles the replayed boundary event.
+
+[^appview-projection]: Finds and validates the created text-post blocks in the verified Relay event.
+
+[^appview-contract]: Shared schema for the demo's public timeline query and response.
+
+[^appview-tests]: Loopback timeline integration test and SQLite transaction failure test.
+
+[^browser-composer]: Effect UI account selection and sign-in, session restoration, and publishing commands.
+
+[^browser-timeline]: Effect UI polling query and rendering of the AppView response.
+
+[^browser-http]: Browser fetch settings for trace propagation, cookies, and redirects.
+
+[^browser-test]: Real browser test for both issuer logins, DPoP writes, timeline entries, and session restoration.
+
+[^browser-guide]: Local browser configuration, sign-in steps, and test commands.
+
+[^browser-oauth]: Official browser OAuth client and its Effect XRPC transport adapter.
+
+[^local-issuer]: Loopback DID and OAuth metadata, provider configuration, and request verification.
+
+[^issuer-store]: The demo's process-local state for devices, pending authorizations, and issued tokens.
+
+[^oauth-profile]: [AT Protocol OAuth profile](https://atproto.com/specs/oauth).
