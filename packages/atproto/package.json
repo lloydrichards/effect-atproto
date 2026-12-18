@@ -22,8 +22,8 @@
     "example": "npm run build && node scripts/example.mjs"
   },
   "dependencies": {
-    "@atproto/lex-cbor": "0.1.12",
-    "@atproto/lex-data": "0.1.12",
+    "@atproto/lex-cbor": "0.1.13",
+    "@atproto/lex-data": "0.1.13",
     "@atproto/repo": "0.12.2"
   },
   "devDependencies": {
