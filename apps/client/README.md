@@ -6,7 +6,7 @@ Use the Effect UI composer to publish as either local test account. The browser 
 
 From the workspace root, run `bun run dev` and open [the frontend](http://127.0.0.1:13000). Choose **alice.test**, select **Sign in**, and use `PDS_A_PASSWORD` from `.alchemy/local.env`. Approve access, then publish a post. Repeat for **bob.test** with `PDS_B_PASSWORD`.
 
-The composer confirms when the PDS accepts a write. The timeline refreshes automatically and shows a post after the Relay verifies it and the AppView indexes it.
+The composer confirms when the PDS accepts a write. The timeline refreshes automatically and shows a post after the Relay verifies it and the AppView indexes it. Select **Load older posts** to extend the view with the next page. Use **Edit post** or **Delete post** on a post by the signed-in account. Editing preserves its creation time. If the PDS reports that the post changed since you opened it, cancel and reopen it from the refreshed timeline. Sign in again to grant write access if your saved session only permits publishing.
 
 The browser looks up each handle through the configured PDS and follows the account’s DID document to its OAuth metadata. The [Alchemy guide](../../.docs/agents/alchemy.md) lists the default ports.
 
@@ -22,6 +22,6 @@ The browser uses the preview's HTTP loopback or hosted HTTPS origin for both iss
 
 Run `bun run --cwd apps/client build` to prerender the page into `apps/client/dist/`, or `bun run --cwd apps/client preview` to serve that build.
 
-Install the pinned Chromium version with `bun run --cwd apps/client playwright install chromium`. Have `openssl` on your path for the HTTPS fixture. Then run `bun run --cwd apps/client test` from the root. Chromium signs into both issuers, publishes with DPoP, and sees both posts from the AppView. The HTTP and HTTPS forwarded cases check that all browser requests stay on the preview origin.
+Install the pinned Chromium version with `bun run --cwd apps/client playwright install chromium`. Have `openssl` on your path for the HTTPS fixture. Then run `bun run --cwd apps/client test` from the root. Chromium signs into both issuers, publishes with DPoP, and verifies edits and deletes on the combined timeline. The HTTP and HTTPS forwarded cases check that all browser requests stay on the preview origin.
 
 See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#browser-implementation-slice) for the complete write and read paths.
