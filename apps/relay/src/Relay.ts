@@ -11,7 +11,7 @@ import {
   XrpcRemoteError,
   XrpcTransportError,
   XrpcSubscriptionError,
-} from "@repo/atproto";
+} from "effect-atproto";
 import { Commit, subscribeRepos } from "@repo/domain/RepoStream";
 import { Effect, Layer, Predicate, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";

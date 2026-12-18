@@ -8,7 +8,7 @@
     "declarationMap": false,
     "types": ["bun"],
     "paths": {
-      "@repo/atproto": ["../../packages/atproto/src/index.ts"]
+      "effect-atproto": ["../../packages/atproto/src/index.ts"]
     }
   },
   "include": ["src/**/*", "test/**/*"],

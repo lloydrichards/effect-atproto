@@ -1,5 +1,7 @@
 {
-  "name": "@repo/atproto",
+  "name": "effect-atproto",
+  "description": "Effect-first XRPC, repository, and sync APIs for AT Protocol",
+  "license": "MIT",
   "private": true,
   "files": [
     "dist/**/*.js",
@@ -10,12 +12,29 @@
   },
   "version": "0.0.0",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lloydrichards/proj_effect-atproto.git",
+    "directory": "packages/atproto"
+  },
+  "bugs": {
+    "url": "https://github.com/lloydrichards/proj_effect-atproto/issues"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
     "type-check": "bun run lexicon:check && tsc --noEmit",
     "test": "vitest run",
     "clean": "git clean -xdf .cache .turbo dist node_modules tsconfig.tsbuildinfo",
     "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
-    "pack": "npm run build && npm pack",
+    "pack": "npm pack",
+    "prepack": "npm run build",
+    "pack:check": "bash scripts/check-package.sh",
     "dev": "tsc -p tsconfig.build.json --watch",
     "lexicon:generate": "bun scripts/lexicon.mjs",
     "lexicon:check": "bun scripts/lexicon.mjs --check",
@@ -34,6 +53,9 @@
     "vitest": "^5.1.0"
   },
   "exports": {
-    ".": "./dist/index.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   }
 }

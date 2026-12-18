@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@atproto/oauth-client-browser": "0.6.1",
-    "@repo/atproto": "workspace:*",
+    "effect-atproto": "workspace:*",
     "@repo/domain": "workspace:*",
     "effect": "4.2.0"
   }

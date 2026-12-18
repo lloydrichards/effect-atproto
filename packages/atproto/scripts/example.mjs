@@ -4,7 +4,7 @@ import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 
 /** @type {typeof import("../src/index.js")} */
 const { Xrpc, XrpcBody, XrpcClient, XrpcGroup, XrpcServer } =
-  await import("@repo/atproto");
+  await import("effect-atproto");
 
 const status = Xrpc.query("com.example.service.getStatus", {
   output: XrpcBody.json(Schema.Struct({ ready: Schema.Boolean })),

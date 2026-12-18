@@ -22,7 +22,7 @@ export interface VerifiedAccount {
 export class CurrentAccount extends Context.Service<
   CurrentAccount,
   VerifiedAccount
->()("@repo/atproto/CurrentAccount") {}
+>()("effect-atproto/CurrentAccount") {}
 
 /**
  * Request metadata available to a verifier before XRPC reads the body.
@@ -80,7 +80,7 @@ export class AccountVerifier extends Context.Service<
       AccountChallenge | AccountVerifierUnavailable
     >;
   }
->()("@repo/atproto/AccountVerifier") {}
+>()("effect-atproto/AccountVerifier") {}
 
 const authHeaders = (nonce?: string) =>
   nonce === undefined
@@ -136,7 +136,7 @@ export class RequireAccount extends Context.Service<
       Exclude<R, CurrentAccount>
     >;
   }
->()("@repo/atproto/RequireAccount") {
+>()("effect-atproto/RequireAccount") {
   /**
    * Provide the built-in middleware using the application's verifier.
    */

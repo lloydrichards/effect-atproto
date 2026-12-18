@@ -1,7 +1,7 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Identity, Syntax } from "@repo/atproto";
+import { Identity, Syntax } from "effect-atproto";
 import {
   Array as Arr,
   Config,

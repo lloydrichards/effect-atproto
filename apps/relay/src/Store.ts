@@ -1,7 +1,7 @@
 /**
  * Stores per-PDS checkpoints and the Relay's independently sequenced event log.
  */
-import { LexCbor } from "@repo/atproto";
+import { LexCbor } from "effect-atproto";
 import { Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,

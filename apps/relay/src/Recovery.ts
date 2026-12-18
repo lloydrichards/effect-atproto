@@ -1,7 +1,7 @@
 /**
  * Download the configured PDS's current snapshot for verified Relay catch-up.
  */
-import { Identity, SignedRepo, XrpcClient } from "@repo/atproto";
+import { Identity, SignedRepo, XrpcClient } from "effect-atproto";
 import { getRepo } from "@repo/domain/RepoStream";
 import { Effect, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";

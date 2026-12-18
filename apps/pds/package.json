@@ -20,7 +20,7 @@
     "@atproto/oauth-types": "0.9.1",
     "@effect/platform-bun": "4.2.0",
     "@effect/sql-sqlite-bun": "4.2.0",
-    "@repo/atproto": "workspace:*",
+    "effect-atproto": "workspace:*",
     "@repo/domain": "workspace:*",
     "effect": "4.2.0"
   },

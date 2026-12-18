@@ -259,7 +259,7 @@ export class XrpcClient extends Context.Service<
       Socket.WebSocketConstructor | SubscriptionClientServices<D>
     >;
   }
->()("@repo/atproto/XrpcClient") {
+>()("effect-atproto/XrpcClient") {
   /**
    * Provide the XRPC client with an Effect HTTP client for unary calls. The
    * HTTP transport exposes non-success responses for XRPC envelope decoding.

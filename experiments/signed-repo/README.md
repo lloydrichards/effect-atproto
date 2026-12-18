@@ -1,6 +1,6 @@
 # Verify a signed repository export
 
-Write one text post with the official TypeScript `@atproto/repo` library. Export the repository with `@repo/atproto`'s CAR v1 writer, then check it with the independent Rust `atproto-repo` crate. The fixture uses a test DID and an ephemeral secp256k1 key. The writer hands the verifier the public key in a separate file.
+Write one text post with the official TypeScript `@atproto/repo` library. Export the repository with `effect-atproto`'s CAR v1 writer, then check it with the independent Rust `atproto-repo` crate. The fixture uses a test DID and an ephemeral secp256k1 key. The writer hands the verifier the public key in a separate file.
 
 From the workspace root, use Bun 1.4.2 and Rust 1.97 or later.
 

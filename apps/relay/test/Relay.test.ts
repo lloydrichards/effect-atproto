@@ -7,7 +7,7 @@ import {
   XrpcClient,
   XrpcGroup,
   XrpcServer,
-} from "@repo/atproto";
+} from "effect-atproto";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,

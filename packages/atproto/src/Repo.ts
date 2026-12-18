@@ -32,7 +32,7 @@ const writeRecord = create.input.schema.fields.record.check(
  * **Example** (Read a profile record)
  *
  * ```ts
- * import { Repo } from "@repo/atproto";
+ * import { Repo } from "effect-atproto";
  * import { Schema } from "effect";
  *
  * const profile = Repo.getRecord(Schema.Struct({

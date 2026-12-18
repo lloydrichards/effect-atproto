@@ -167,7 +167,7 @@ export class Repository extends Context.Service<
       snapshot: Uint8Array,
     ) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
   }
->()("@repo/atproto/SignedRepo/Repository") {
+>()("effect-atproto/SignedRepo/Repository") {
   /**
    * Load the reference repository backend for MST changes, signing and proof
    * verification. Each view uses an in-memory blockstore and Effect CAR framing.

@@ -1,4 +1,4 @@
-import { XrpcClient } from "@repo/atproto";
+import { XrpcClient } from "effect-atproto";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 

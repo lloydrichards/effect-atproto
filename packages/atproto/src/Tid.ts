@@ -94,7 +94,7 @@ export class Generator extends Context.Service<
      */
     readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
   }
->()("@repo/atproto/Tid/Generator") {
+>()("effect-atproto/Tid/Generator") {
   /**
    * Initialize a generator. Reuse the layer across writes that share an
    * allocation order and pass a persisted lower bound after restart.

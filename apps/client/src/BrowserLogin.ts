@@ -1,5 +1,5 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { Identity, XrpcClient, XrpcSession } from "@repo/atproto";
+import { Identity, XrpcClient, XrpcSession } from "effect-atproto";
 import { resolveHandle } from "@repo/domain/Identity";
 import {
   createRecord,

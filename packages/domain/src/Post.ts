@@ -1,7 +1,7 @@
 /**
  * Defines the demo's text-only post and shared repository endpoints.
  */
-import { Repo, Tid, Xrpc, XrpcBody } from "@repo/atproto";
+import { Repo, Tid, Xrpc, XrpcBody } from "effect-atproto";
 import { Array as Arr, Schema } from "effect";
 import { RepoTimestamp } from "./RepoStream.js";
 

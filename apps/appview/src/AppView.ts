@@ -3,7 +3,7 @@ import {
   XrpcGroup,
   XrpcServer,
   XrpcSubscriptionError,
-} from "@repo/atproto";
+} from "effect-atproto";
 import { subscribeRepos } from "@repo/domain/RepoStream";
 import { getTimeline } from "@repo/domain/Timeline";
 import { Effect, Layer, Predicate, Schedule, Stream } from "effect";
