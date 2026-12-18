@@ -120,30 +120,65 @@ it.each(["direct", "forwarded", "https"] as const)(
         page.on("request", (request) =>
           origins.add(new URL(request.url()).origin),
         );
+
+        if (mode === "direct")
+          await page.route(
+            "**/xrpc/com.example.appview.getTimeline?*",
+            (route) => {
+              const url = new URL(route.request().url());
+
+              url.searchParams.set("limit", "1");
+
+              return route.continue({ url: url.href });
+            },
+          );
+
         page.setDefaultTimeout(10_000);
         await page.goto(stack.client);
+
         await page.getByText("No indexed posts yet.").waitFor();
+
+        const alicePost = "OAuth post from Alice";
+        const bobPost = "OAuth post from Bob";
         expect(
           await page.getByRole("button", { name: "Publish post" }).count(),
         ).toBe(0);
 
         await signIn(page, stack, stack.a);
-        await publish(page, stack, stack.a, "OAuth post from Alice");
+        await publish(page, stack, stack.a, alicePost);
 
         const timeline = page.getByRole("region", { name: "AppView timeline" });
         await timeline
           .getByRole("article", { name: stack.a.source.did + " post" })
-          .getByText("OAuth post from Alice")
+          .getByText(alicePost, { exact: true })
           .waitFor();
 
         await signIn(page, stack, stack.b);
-        await publish(page, stack, stack.b, "OAuth post from Bob");
+        await publish(page, stack, stack.b, bobPost);
         await timeline
           .getByRole("article", { name: stack.b.source.did + " post" })
-          .getByText("OAuth post from Bob")
+          .getByText(bobPost, { exact: true })
           .waitFor();
 
-        expect(await timeline.getByRole("article").count()).toBe(2);
+        const older = timeline.getByRole("button", {
+          name: "Load older posts",
+        });
+
+        if (mode === "direct") {
+          expect(
+            await timeline.getByText(alicePost, { exact: true }).count(),
+          ).toBe(0);
+          await older.click();
+          await timeline.getByText(alicePost, { exact: true }).waitFor();
+          await older.waitFor({ state: "hidden" });
+        }
+
+        expect(
+          await timeline
+            .getByRole("article")
+            .filter({ hasText: "OAuth post from" })
+            .count(),
+        ).toBe(2);
 
         if (stack.preview) {
           expect(origins).toEqual(new Set([stack.client]));
@@ -168,8 +203,78 @@ it.each(["direct", "forwarded", "https"] as const)(
         await page
           .getByText("Signed in as " + stack.a.handle, { exact: true })
           .waitFor();
-        await timeline.getByText("OAuth post from Bob").waitFor();
-        expect(await timeline.getByRole("article").count()).toBe(2);
+        await timeline.getByText(bobPost, { exact: true }).waitFor();
+
+        if (mode === "direct") {
+          await older.click();
+          await timeline.getByText(alicePost, { exact: true }).waitFor();
+        }
+
+        expect(
+          await timeline
+            .getByRole("article")
+            .filter({ hasText: "OAuth post from" })
+            .count(),
+        ).toBe(2);
+
+        const alice = timeline
+          .getByRole("article", { name: stack.a.source.did + " post" })
+          .filter({ hasText: alicePost });
+
+        const bob = timeline
+          .getByRole("article", { name: stack.b.source.did + " post" })
+          .filter({ hasText: bobPost });
+
+        expect(
+          await bob.getByRole("button", { name: "Edit post" }).count(),
+        ).toBe(0);
+        const createdAt = await alice.locator("time").getAttribute("datetime");
+
+        await alice.getByRole("button", { name: "Edit post" }).click();
+        await alice.getByLabel("Edit post text").fill("Edited by Alice");
+        const { pds } = accountUrls(stack, stack.a);
+
+        const [put] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.url() === pds + "/xrpc/com.atproto.repo.putRecord" &&
+              response.request().method() === "POST",
+          ),
+          alice.getByRole("button", { name: "Save edit" }).click(),
+        ]);
+
+        expect(put.status()).toBe(200);
+        expect(await put.request().headerValue("dpop")).toEqual(
+          expect.any(String),
+        );
+
+        const edited = timeline
+          .getByRole("article", { name: stack.a.source.did + " post" })
+          .filter({ hasText: "Edited by Alice" });
+
+        await edited.waitFor();
+        expect(await edited.locator("time").getAttribute("datetime")).toBe(
+          createdAt,
+        );
+        await alice.waitFor({ state: "hidden" });
+
+        await edited.getByRole("button", { name: "Delete post" }).click();
+
+        const [deleted] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.url() === pds + "/xrpc/com.atproto.repo.deleteRecord" &&
+              response.request().method() === "POST",
+          ),
+          edited.getByRole("button", { name: "Confirm delete" }).click(),
+        ]);
+
+        expect(deleted.status()).toBe(200);
+        expect(await deleted.request().headerValue("dpop")).toEqual(
+          expect.any(String),
+        );
+        await edited.waitFor({ state: "hidden" });
+        expect(await bob.count()).toBe(1);
       } finally {
         await browser.close();
       }
@@ -177,5 +282,5 @@ it.each(["direct", "forwarded", "https"] as const)(
       await stack.stop();
     }
   },
-  55_000,
+  100_000,
 );
