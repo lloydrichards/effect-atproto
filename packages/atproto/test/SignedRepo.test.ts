@@ -136,12 +136,14 @@ it("uses the first CAR root as the repository commit", () =>
       const repositories = yield* SignedRepo.Repository;
       const key = yield* Effect.promise(() => Secp256k1Keypair.create());
       const empty = yield* repositories.open(did, null);
+
       const staged = yield* empty.stageCreate(
         key,
         collection,
         firstKey,
         record,
       );
+
       const archive = yield* Car.read(staged.diff.blocks);
 
       const blocks = yield* Car.write(
