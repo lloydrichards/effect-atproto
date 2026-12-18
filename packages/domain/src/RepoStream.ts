@@ -1,7 +1,7 @@
 /**
  * The shared repo-event contract used by the public PDS and Relay streams.
  */
-import { Sync, Syntax, type SignedRepo } from "@repo/atproto";
+import { Sync, Syntax, type SignedRepo } from "effect-atproto";
 import { Array as Arr, Schema } from "effect";
 
 /** Validates the timezone-bearing datetime used in repo records and events. */

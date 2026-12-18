@@ -299,7 +299,7 @@ export class Resolver extends Context.Service<
       did: string,
     ) => Effect.Effect<ResolvedIdentity, ResolutionError>;
   }
->()("@repo/atproto/Identity/Resolver") {
+>()("effect-atproto/Identity/Resolver") {
   /**
    * Resolve `did:plc` with `plc.directory` and hostname-level `did:web` with
    * `/.well-known/did.json`. The default handle lookup uses HTTPS well-known

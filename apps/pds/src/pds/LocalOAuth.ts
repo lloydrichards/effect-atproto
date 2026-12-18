@@ -14,7 +14,7 @@ import {
   XrpcServer,
   type AccountRequest,
   type Identity,
-} from "@repo/atproto";
+} from "effect-atproto";
 import { resolveHandle } from "@repo/domain/Identity";
 import { CreatePostScope } from "@repo/domain/Post";
 import {

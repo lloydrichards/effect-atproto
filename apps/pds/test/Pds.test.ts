@@ -2,7 +2,7 @@ import { Secp256k1Keypair } from "@atproto/crypto";
 import { Repo, MemoryBlockstore, verifyDiffCar } from "@atproto/repo";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { AccountVerifier, XrpcClient, type Xrpc } from "@repo/atproto";
+import { AccountVerifier, XrpcClient, type Xrpc } from "effect-atproto";
 import { getRecord, listRecords } from "@repo/domain/Post";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {

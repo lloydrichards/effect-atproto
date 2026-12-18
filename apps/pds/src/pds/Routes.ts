@@ -6,7 +6,7 @@ import {
   RequireAccount,
   XrpcServer,
   type Xrpc,
-} from "@repo/atproto";
+} from "effect-atproto";
 import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Data,

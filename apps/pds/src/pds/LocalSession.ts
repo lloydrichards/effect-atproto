@@ -7,7 +7,7 @@ import {
   AccountChallenge,
   AccountVerifier,
   type AccountRequest,
-} from "@repo/atproto";
+} from "effect-atproto";
 import { Effect, Layer, Redacted } from "effect";
 import { CreatePostScope } from "./Contract.js";
 

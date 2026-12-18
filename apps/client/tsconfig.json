@@ -7,7 +7,7 @@
     "noEmit": true,
     "types": ["vite/client", "effect/ui/html/HtmlServerViteDocument"],
     "paths": {
-      "@repo/atproto": ["../../packages/atproto/src/index.ts"]
+      "effect-atproto": ["../../packages/atproto/src/index.ts"]
     }
   },
   "include": ["src", "vite.config.ts"]

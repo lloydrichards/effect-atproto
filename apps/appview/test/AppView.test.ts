@@ -1,7 +1,7 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { XrpcClient } from "@repo/atproto";
+import { XrpcClient } from "effect-atproto";
 import { PostCollection } from "@repo/domain/Post";
 import { subscribeRepos } from "@repo/domain/RepoStream";
 import { getTimeline } from "@repo/domain/Timeline";

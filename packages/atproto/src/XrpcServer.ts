@@ -199,7 +199,7 @@ type Middleware<G extends Group> = [Protected<G>] extends [never]
   : RequireAccount;
 
 interface GroupHandlers<G extends Group> {
-  readonly "@repo/atproto/XrpcServer/Handlers": G;
+  readonly "effect-atproto/XrpcServer/Handlers": G;
 }
 
 interface RegisteredGroup {
@@ -209,7 +209,7 @@ interface RegisteredGroup {
 
 const groupHandlers = <G extends Group>(group: G) =>
   Context.Service<GroupHandlers<G>, RegisteredGroup>(
-    `@repo/atproto/XrpcServer/${group.name}`,
+    `effect-atproto/XrpcServer/${group.name}`,
   );
 
 function validateStatuses(

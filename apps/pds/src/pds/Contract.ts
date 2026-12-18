@@ -1,7 +1,7 @@
 /**
  * XRPC descriptors for text-post writes, public reads, and repository events.
  */
-import { XrpcGroup, RequireAccount } from "@repo/atproto";
+import { XrpcGroup, RequireAccount } from "effect-atproto";
 import { createRecord, getRecord, listRecords } from "@repo/domain/Post";
 import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
 

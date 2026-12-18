@@ -1,7 +1,7 @@
 /**
  * Defines the handle lookup used by the local PDSes and browser OAuth client.
  */
-import { Xrpc, XrpcBody } from "@repo/atproto";
+import { Xrpc, XrpcBody } from "effect-atproto";
 import { Schema } from "effect";
 
 /**

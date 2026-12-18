@@ -1,7 +1,7 @@
 /**
  * Defines the local AppView's public {@link getTimeline} query.
  */
-import { Xrpc, XrpcBody } from "@repo/atproto";
+import { Xrpc, XrpcBody } from "effect-atproto";
 import { Effect, Schema } from "effect";
 import { RepoTimestamp } from "./RepoStream.js";
 

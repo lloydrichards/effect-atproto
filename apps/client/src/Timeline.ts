@@ -1,4 +1,4 @@
-import { XrpcClient } from "@repo/atproto";
+import { XrpcClient } from "effect-atproto";
 import { getTimeline, TimelinePost } from "@repo/domain/Timeline";
 import { Array as Arr, Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";

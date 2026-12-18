@@ -32,7 +32,7 @@ const invalidValue = (cause: unknown) =>
  * **Example** (Read a record block)
  *
  * ```ts
- * import { LexCbor } from "@repo/atproto";
+ * import { LexCbor } from "effect-atproto";
  * import { Schema } from "effect";
  *
  * const RecordBlock = LexCbor.from(Schema.Struct({ text: Schema.String }));

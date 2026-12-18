@@ -1,7 +1,7 @@
 import { parseDidKey } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Identity, XrpcClient } from "@repo/atproto";
+import { Identity, XrpcClient } from "effect-atproto";
 import {
   Array as Arr,
   Config,

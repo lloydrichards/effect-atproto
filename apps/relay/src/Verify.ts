@@ -2,7 +2,7 @@
  * Verifies a repo event against its configured identity and last verified head.
  */
 import { parseDidKey } from "@atproto/crypto";
-import { Identity, SignedRepo } from "@repo/atproto";
+import { Identity, SignedRepo } from "effect-atproto";
 import type { Commit } from "@repo/domain/RepoStream";
 import { Array as Arr, Data, Effect, Option } from "effect";
 
