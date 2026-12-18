@@ -15,7 +15,12 @@ import {
   HttpClientResponse,
 } from "effect/http";
 import { Socket } from "effect/socket";
-import {
+import type * as Atproto from "../../packages/atproto/src/index.js";
+import { startReferencePds } from "./reference-pds.ts";
+
+// Read types from source so lint can run before the package build.
+const entry = new URL("../../packages/atproto/dist/index.js", import.meta.url);
+const {
   Car,
   Identity,
   LexCbor,
@@ -24,8 +29,7 @@ import {
   Syntax,
   Tid,
   XrpcClient,
-} from "../../packages/atproto/dist/index.js";
-import { startReferencePds } from "./reference-pds.ts";
+}: typeof Atproto = await import(entry.href);
 
 const collection = "app.bsky.feed.post";
 const rkey = "3lt72uct3d22a";
