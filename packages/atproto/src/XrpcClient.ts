@@ -266,218 +266,220 @@ export class XrpcClient extends Context.Service<
    */
   static readonly layer = Layer.effect(
     XrpcClient,
-    Effect.gen(function* () {
-      const http = (yield* HttpClient.HttpClient).pipe(HttpClient.withScope);
+    Effect.map(HttpClient.HttpClient, (http) =>
+      XrpcClient.of({ ...xrpcUnaryOperations(http), subscribe }),
+    ),
+  );
+}
 
-      const send = Effect.fnUntraced(function* (
-        endpoint: Endpoint,
-        request: HttpClientRequest.HttpClientRequest,
-      ) {
-        const { nsid, errors } = endpoint;
+/** @internal */
+export function xrpcUnaryOperations(
+  transport: HttpClient.HttpClient,
+): Pick<ReturnType<typeof XrpcClient.of>, "query" | "procedure"> {
+  const http = transport.pipe(HttpClient.withScope);
 
-        const response = yield* http
-          .execute(request)
-          .pipe(
-            Effect.mapError((cause) => new XrpcTransportError({ nsid, cause })),
-          );
+  const send = Effect.fnUntraced(function* (
+    endpoint: Endpoint,
+    request: HttpClientRequest.HttpClientRequest,
+  ) {
+    const { nsid, errors } = endpoint;
 
-        const { status, headers } = response;
-        const details = { nsid, status, retryAfter: headers["retry-after"] };
-        const mediaType = responseMediaType(headers["content-type"]);
+    const response = yield* http
+      .execute(request)
+      .pipe(
+        Effect.mapError((cause) => new XrpcTransportError({ nsid, cause })),
+      );
 
-        if (status < 200 || status >= 300) {
-          return yield* remoteFailure(
-            response.json,
-            details,
-            mediaType,
-            errors,
-          );
-        }
+    const { status, headers } = response;
+    const details = { nsid, status, retryAfter: headers["retry-after"] };
+    const mediaType = responseMediaType(headers["content-type"]);
 
-        return { response, details, mediaType };
-      });
+    if (status < 200 || status >= 300) {
+      return yield* remoteFailure(response.json, details, mediaType, errors);
+    }
 
-      const read = Effect.fnUntraced(function* (
-        endpoint: Endpoint,
-        request: HttpClientRequest.HttpClientRequest,
-      ) {
-        const { response, details, mediaType } = yield* send(endpoint, request);
+    return { response, details, mediaType };
+  });
 
-        if (!endpoint.output) {
-          const body = yield* response.text.pipe(
-            Effect.mapError(
-              (cause) =>
-                new XrpcResponseError({
-                  ...details,
-                  reason: "body",
-                  mediaType,
-                  cause,
-                }),
-            ),
-          );
+  const read = Effect.fnUntraced(function* (
+    endpoint: Endpoint,
+    request: HttpClientRequest.HttpClientRequest,
+  ) {
+    const { response, details, mediaType } = yield* send(endpoint, request);
 
-          if (body !== "")
-            return yield* new XrpcResponseError({
+    if (!endpoint.output) {
+      const body = yield* response.text.pipe(
+        Effect.mapError(
+          (cause) =>
+            new XrpcResponseError({
               ...details,
               reason: "body",
               mediaType,
-            });
+              cause,
+            }),
+        ),
+      );
 
-          return undefined;
-        }
+      if (body !== "")
+        return yield* new XrpcResponseError({
+          ...details,
+          reason: "body",
+          mediaType,
+        });
 
-        if (mediaType !== jsonMediaType) {
-          return yield* new XrpcResponseError({
+      return undefined;
+    }
+
+    if (mediaType !== jsonMediaType) {
+      return yield* new XrpcResponseError({
+        ...details,
+        reason: "media-type",
+        mediaType,
+      });
+    }
+
+    const body = yield* response.json.pipe(
+      Effect.mapError(
+        (cause) =>
+          new XrpcResponseError({
             ...details,
-            reason: "media-type",
+            reason: "body",
             mediaType,
-          });
-        }
+            cause,
+          }),
+      ),
+    );
 
-        const body = yield* response.json.pipe(
-          Effect.mapError(
-            (cause) =>
-              new XrpcResponseError({
+    return { body, details, mediaType };
+  }, Effect.scoped);
+
+  const openDownload = (
+    endpoint: Endpoint,
+    request: HttpClientRequest.HttpClientRequest,
+    output: XrpcBody.Bytes<string>,
+  ) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const attempt = yield* Scope.fork(yield* Effect.scope);
+
+        return yield* restore(
+          Effect.gen(function* () {
+            const { response, details, mediaType } = yield* send(
+              endpoint,
+              request,
+            );
+
+            const contentType = response.headers["content-type"];
+
+            if (
+              contentType === undefined ||
+              !matchContentType(output.mediaType, contentType)
+            ) {
+              return yield* new XrpcResponseError({
                 ...details,
-                reason: "body",
+                reason: "media-type",
                 mediaType,
-                cause,
-              }),
+              });
+            }
+
+            const contentLength = reportedContentLength(
+              response.headers["content-length"],
+            );
+
+            const download = {
+              body: downloadBody(
+                response,
+                attempt,
+                details,
+                mediaType,
+                contentLength,
+              ),
+              contentType,
+            };
+
+            return contentLength === undefined
+              ? download
+              : { ...download, contentLength };
+          }),
+        ).pipe(
+          Scope.provide(attempt),
+          Effect.onError((cause) =>
+            Scope.close(attempt, Exit.failCause(cause)),
           ),
         );
+      }),
+    );
 
-        return { body, details, mediaType };
-      }, Effect.scoped);
+  // The overload carries the descriptor's concrete output and service requirements.
+  function call<D extends Endpoint, R>(
+    endpoint: D,
+    options: CallOptions<NoInfer<D>, R>,
+  ): Effect.Effect<
+    ClientOutput<D, XrpcResponseError>,
+    XrpcError<ErrorCode<D>>,
+    ClientServices<D, R>
+  >;
+  function call(
+    endpoint: Endpoint,
+    options: {
+      readonly origin: string;
+      readonly params?: unknown;
+      readonly input?: unknown;
+    },
+  ): Effect.Effect<unknown, XrpcError, unknown> {
+    return Effect.gen(function* () {
+      const { nsid, output } = endpoint;
+      const url = yield* endpointUrl(nsid, options.origin);
+      const query = yield* endpointParams(endpoint, options.params);
 
-      const openDownload = (
-        endpoint: Endpoint,
-        request: HttpClientRequest.HttpClientRequest,
-        output: XrpcBody.Bytes<string>,
-      ) =>
-        Effect.uninterruptibleMask((restore) =>
-          Effect.gen(function* () {
-            const attempt = yield* Scope.fork(yield* Effect.scope);
-
-            return yield* restore(
-              Effect.gen(function* () {
-                const { response, details, mediaType } = yield* send(
-                  endpoint,
-                  request,
-                );
-
-                const contentType = response.headers["content-type"];
-
-                if (
-                  contentType === undefined ||
-                  !matchContentType(output.mediaType, contentType)
-                ) {
-                  return yield* new XrpcResponseError({
-                    ...details,
-                    reason: "media-type",
-                    mediaType,
-                  });
-                }
-
-                const contentLength = reportedContentLength(
-                  response.headers["content-length"],
-                );
-
-                const download = {
-                  body: downloadBody(
-                    response,
-                    attempt,
-                    details,
-                    mediaType,
-                    contentLength,
-                  ),
-                  contentType,
-                };
-
-                return contentLength === undefined
-                  ? download
-                  : { ...download, contentLength };
-              }),
-            ).pipe(
-              Scope.provide(attempt),
-              Effect.onError((cause) =>
-                Scope.close(attempt, Exit.failCause(cause)),
-              ),
-            );
-          }),
-        );
-
-      // The overload carries the descriptor's concrete output and service requirements.
-      function call<D extends Endpoint, R>(
-        endpoint: D,
-        options: CallOptions<NoInfer<D>, R>,
-      ): Effect.Effect<
-        ClientOutput<D, XrpcResponseError>,
-        XrpcError<ErrorCode<D>>,
-        ClientServices<D, R>
-      >;
-      function call(
-        endpoint: Endpoint,
-        options: {
-          readonly origin: string;
-          readonly params?: unknown;
-          readonly input?: unknown;
+      const request = (
+        Predicate.isTagged(endpoint, "Query")
+          ? HttpClientRequest.get
+          : HttpClientRequest.post
+      )(url, {
+        headers: {
+          accept: Predicate.isTagged(output, "Bytes")
+            ? output.mediaType
+            : jsonMediaType,
         },
-      ): Effect.Effect<unknown, XrpcError, unknown> {
-        return Effect.gen(function* () {
-          const { nsid, output } = endpoint;
-          const url = yield* endpointUrl(nsid, options.origin);
-          const query = yield* endpointParams(endpoint, options.params);
+        urlParams: query,
+      });
 
-          const request = (
-            Predicate.isTagged(endpoint, "Query")
-              ? HttpClientRequest.get
-              : HttpClientRequest.post
-          )(url, {
-            headers: {
-              accept: Predicate.isTagged(output, "Bytes")
-                ? output.mediaType
-                : jsonMediaType,
-            },
-            urlParams: query,
-          });
+      const input = Predicate.isTagged(endpoint, "Procedure")
+        ? endpoint.input
+        : undefined;
 
-          const input = Predicate.isTagged(endpoint, "Procedure")
-            ? endpoint.input
-            : undefined;
+      const outgoing = yield* input
+        ? withInput(request, input, options.input, nsid)
+        : Effect.succeed(request);
 
-          const outgoing = yield* input
-            ? withInput(request, input, options.input, nsid)
-            : Effect.succeed(request);
+      if (Predicate.isTagged(output, "Bytes"))
+        return yield* openDownload(endpoint, outgoing, output);
+      const result = yield* read(endpoint, outgoing);
 
-          if (Predicate.isTagged(output, "Bytes"))
-            return yield* openDownload(endpoint, outgoing, output);
-          const result = yield* read(endpoint, outgoing);
+      if (!output || !result) return;
 
-          if (!output || !result) return;
+      return yield* Schema.decodeEffect(Schema.toCodecJson(output.schema))(
+        result.body,
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new XrpcResponseError({
+              ...result.details,
+              reason: "schema",
+              mediaType: result.mediaType,
+              cause,
+            }),
+        ),
+      );
+    }).pipe(
+      Effect.withSpan("XrpcClient.call", {
+        attributes: { "xrpc.nsid": endpoint.nsid },
+      }),
+    );
+  }
 
-          return yield* Schema.decodeEffect(Schema.toCodecJson(output.schema))(
-            result.body,
-          ).pipe(
-            Effect.mapError(
-              (cause) =>
-                new XrpcResponseError({
-                  ...result.details,
-                  reason: "schema",
-                  mediaType: result.mediaType,
-                  cause,
-                }),
-            ),
-          );
-        }).pipe(
-          Effect.withSpan("XrpcClient.call", {
-            attributes: { "xrpc.nsid": endpoint.nsid },
-          }),
-        );
-      }
-
-      return XrpcClient.of({ query: call, procedure: call, subscribe });
-    }),
-  );
+  return { query: call, procedure: call };
 }
 
 function subscribe<D extends Xrpc.Subscription>(

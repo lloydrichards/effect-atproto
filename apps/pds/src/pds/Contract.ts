@@ -1,21 +1,26 @@
 /**
- * XRPC descriptors for the first PDS slice: text-post creation and repo commits.
+ * XRPC descriptors for text-post writes, public reads, and repository events.
  */
 import { XrpcGroup, RequireAccount } from "@repo/atproto";
-import { createRecord } from "@repo/domain/Post";
-import { subscribeRepos } from "@repo/domain/RepoStream";
+import { createRecord, getRecord, listRecords } from "@repo/domain/Post";
+import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
 
 export {
   CreatePostScope,
   createRecord,
+  getRecord,
+  listRecords,
   PostCollection,
   type PostCreated,
   TextPost,
 } from "@repo/domain/Post";
 
-/** Shared contract for the PDS write and public subscription. */
+/** Shared contract for the protected write, public reads, and subscription. */
 export const PdsApi = XrpcGroup.make(
   "pds",
   createRecord,
+  getRecord,
+  listRecords,
+  getRepo,
   subscribeRepos,
 ).middleware(createRecord, RequireAccount);

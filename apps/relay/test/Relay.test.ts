@@ -1,7 +1,13 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { XrpcClient, XrpcGroup, XrpcServer } from "@repo/atproto";
+import {
+  Identity,
+  SignedRepo,
+  XrpcClient,
+  XrpcGroup,
+  XrpcServer,
+} from "@repo/atproto";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
@@ -16,14 +22,19 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { Socket } from "effect/socket";
-import { expect, it } from "vitest";
+import { SqlClient } from "effect/sql";
+import { expect, it, vi } from "vitest";
 import { createRecord, PostCollection } from "../../pds/src/pds/Contract.js";
 import { localSession } from "../../pds/src/pds/LocalSession.js";
 import { PdsRepository } from "../../pds/src/pds/Repository.js";
 import { PdsRoutes } from "../../pds/src/pds/Routes.js";
 import { ingestion, RelayRoutes } from "../src/Relay.js";
 import { RelayStore } from "../src/Store.js";
-import { verifyCommit, type RelaySource } from "../src/Verify.js";
+import {
+  resolveSource,
+  verifyCommit,
+  type RelaySource,
+} from "../src/Verify.js";
 
 const token = Text.repeat("c", 64);
 const Core = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
@@ -189,12 +200,19 @@ function run<A, E>(
   program: Effect.Effect<
     A,
     E,
-    FileSystem.FileSystem | Socket.WebSocketConstructor | XrpcClient
+    | FileSystem.FileSystem
+    | Socket.WebSocketConstructor
+    | XrpcClient
+    | SignedRepo.Repository
   >,
 ) {
   return Effect.runPromise(
     program.pipe(
-      Effect.provide([Client, BunFileSystem.layer]),
+      Effect.provide([
+        Client,
+        BunFileSystem.layer,
+        SignedRepo.Repository.layer,
+      ]),
       Effect.timeout("15 seconds"),
     ),
   );
@@ -273,6 +291,194 @@ it("resumes each PDS independently and replays a single Relay sequence after res
         expect(String(secondNew[1]?.commit)).toBe(b4.commit.cid);
         expect(sockets.attempts(a.origin)).toEqual(["4"]);
         expect(sockets.attempts(b.origin)).toEqual(["3"]);
+      }),
+    ),
+  ));
+
+it("backfills a pruned gap and resumes from the matching upstream commit after restart", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const directory = yield* FileSystem.FileSystem.use((fs) =>
+          fs.makeTempDirectoryScoped(),
+        );
+
+        const source = yield* startPds(directory, "a");
+        const database = directory + "/relay.sqlite";
+        const first = yield* post(source, "First retained update");
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const relay = yield* startRelay(
+              database,
+              [source],
+              new Connections(),
+            );
+
+            const [event] = yield* replay(relay, 1);
+
+            expect(event?.commit.toString()).toBe(first.commit.cid);
+          }),
+        );
+
+        const missing = yield* post(source, "Pruned update");
+        const queued = yield* post(source, "Queued after the gap");
+        const tip = yield* post(source, "Current snapshot head");
+
+        const upstreamDb = yield* Layer.build(
+          SqliteClient.layer({ filename: directory + "/pds-a.sqlite" }),
+        );
+
+        const sql = Context.get(upstreamDb, SqlClient.SqlClient);
+
+        yield* sql`DELETE FROM pds_repo_event WHERE seq = 2`;
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const sockets = new Connections();
+            const relay = yield* startRelay(database, [source], sockets);
+            const [, recovered] = yield* replay(relay, 2);
+
+            if (recovered === undefined)
+              return yield* Effect.die("Expected a recovered update.");
+
+            expect(sockets.attempts(source.origin)).toEqual(["1"]);
+            expect(recovered.commit.toString()).toBe(tip.commit.cid);
+            expect(recovered.since).toBe(first.commit.rev);
+            expect(
+              new Set(Arr.map(recovered.ops, (op) => op.cid.toString())),
+            ).toEqual(new Set([missing.cid, queued.cid, tip.cid]));
+          }),
+        );
+
+        const sockets = new Connections();
+        const relay = yield* startRelay(database, [source], sockets);
+        const next = yield* post(source, "New update after recovery");
+        const events = yield* replay(relay, 3);
+
+        expect(sockets.attempts(source.origin)).toEqual(["4"]);
+        expect(Arr.map(events, ({ commit }) => commit.toString())).toEqual([
+          first.commit.cid,
+          tip.commit.cid,
+          next.commit.cid,
+        ]);
+      }),
+    ),
+  ));
+
+it("discovers a controlled Multikey only when the DID document binds the configured PDS", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const origin = "http://localhost:9001";
+      const did = "did:web:localhost%3A9001";
+      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const signingKey = key.did();
+
+      const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() =>
+        Promise.resolve(
+          Response.json({
+            id: did,
+            verificationMethod: [
+              {
+                id: "#atproto",
+                controller: did,
+                type: "Multikey",
+                publicKeyMultibase: "z1234",
+              },
+              {
+                id: did + "#atproto",
+                controller: did,
+                type: "Multikey",
+                publicKeyMultibase: Text.slice(signingKey, "did:key:".length),
+              },
+            ],
+            service: [
+              {
+                id: "#atproto_pds",
+                type: "AtprotoPersonalDataServer",
+                serviceEndpoint: origin,
+              },
+            ],
+          }),
+        ),
+      );
+
+      const resolve = (configuredOrigin: string) =>
+        resolveSource({ origin: configuredOrigin, did }).pipe(
+          Effect.provideService(FetchHttpClient.Fetch, fetch),
+        );
+
+      const resolved = yield* resolve(origin);
+
+      expect(resolved.signingKey).toBe(signingKey);
+
+      const wrongOrigin = yield* Effect.flip(resolve(origin + "0"));
+
+      expect(wrongOrigin.message).toContain("different PDS");
+      expect(fetch).toHaveBeenCalledTimes(2);
+    }).pipe(
+      Effect.provide(
+        Identity.Resolver.layer({ allowDevelopment: true }).pipe(
+          Layer.provide(FetchHttpClient.layer),
+        ),
+      ),
+    ),
+  ));
+
+it("resolves an unpinned signing key after transient DID lookup failures", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const directory = yield* FileSystem.FileSystem.use((fs) =>
+          fs.makeTempDirectoryScoped(),
+        );
+
+        const source = yield* startPds(directory, "a");
+        const origin = Text.replace(source.origin, "127.0.0.1", "localhost");
+        const postResult = yield* post(source, "Waiting for identity lookup");
+
+        const fetch = vi
+          .fn<typeof globalThis.fetch>()
+          .mockRejectedValueOnce(new TypeError("Temporary network outage"))
+          .mockResolvedValueOnce(new Response(null, { status: 503 }))
+          .mockImplementation(() =>
+            Promise.resolve(
+              Response.json({
+                id: source.did,
+                verificationMethod: [
+                  {
+                    id: "#atproto",
+                    controller: source.did,
+                    type: "Multikey",
+                    publicKeyMultibase: Text.slice(
+                      source.signingKey,
+                      "did:key:".length,
+                    ),
+                  },
+                ],
+                service: [
+                  {
+                    id: "#atproto_pds",
+                    type: "AtprotoPersonalDataServer",
+                    serviceEndpoint: origin,
+                  },
+                ],
+              }),
+            ),
+          );
+
+        const relay = yield* startRelay(
+          directory + "/relay.sqlite",
+          [{ did: source.did, origin }],
+          new Connections(),
+        ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+
+        const [event] = yield* replay(relay, 1).pipe(
+          Effect.timeout("3 seconds"),
+        );
+
+        expect(event?.commit.toString()).toBe(postResult.commit.cid);
+        expect(fetch).toHaveBeenCalledTimes(3);
       }),
     ),
   ));

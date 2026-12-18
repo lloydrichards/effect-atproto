@@ -1,7 +1,7 @@
 import { parseDidKey } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { XrpcClient } from "@repo/atproto";
+import { Identity, XrpcClient } from "@repo/atproto";
 import {
   Array as Arr,
   Config,
@@ -27,8 +27,8 @@ const RelayConfig = Config.all({
 
 const Source = Schema.Struct({
   origin: Schema.String,
-  did: Schema.String.check(Schema.isPattern(/^did:[a-z]+:[a-zA-Z0-9._:%-]+$/)),
-  signingKey: Schema.String,
+  did: Identity.Did,
+  signingKey: Schema.optionalKey(Schema.String),
 });
 
 const decodeSources = Schema.decodeUnknownEffect(
@@ -59,13 +59,16 @@ const normalizeSource = Effect.fn("Relay.normalizeSource")(function* (
         "PDS origins must have no path, credentials, query, or fragment.",
     });
 
-  yield* Effect.try({
-    try: () => parseDidKey(source.signingKey),
-    catch: () =>
-      new RelayConfigError({
-        message: "Each PDS needs a valid public signing key DID.",
-      }),
-  });
+  const signingKey = source.signingKey;
+
+  if (signingKey !== undefined)
+    yield* Effect.try({
+      try: () => parseDidKey(signingKey),
+      catch: () =>
+        new RelayConfigError({
+          message: "Pinned public signing keys must be valid key DIDs.",
+        }),
+    });
 
   return { ...source, origin: url.origin };
 });

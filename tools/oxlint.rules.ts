@@ -138,6 +138,13 @@ export default defineConfig({
       }
     },
     {
+      // Identity resolution and authenticated XRPC use the version-pinned HTTP client and response scope.
+      "files": ["packages/atproto/src/Identity.ts", "packages/atproto/src/XrpcSession.ts"],
+      "rules": {
+        "effecttsgo/unstable-api-usage": "off"
+      }
+    },
+    {
       // These transport boundaries inspect erased caller and handler values before encoding.
       "files": [
         "packages/atproto/src/XrpcClient.ts",
@@ -197,6 +204,13 @@ export default defineConfig({
       "rules": {
         "eslint/no-promise-executor-return": "off",
         "typescript/no-misused-promises": "off"
+      }
+    },
+    {
+      // The sync probe exercises the version-pinned HTTP and WebSocket adapters against the reference PDS.
+      "files": ["experiments/oauth-reference/sync-probe.ts"],
+      "rules": {
+        "effecttsgo/unstable-api-usage": "off"
       }
     },
     {

@@ -59,14 +59,23 @@ type SendInput<D, R> = [ByteDescriptor<D, "input">] extends [never]
     };
 
 /**
- * The destination, query parameters, and request body for a unary call.
+ * The query parameters and request body of a unary endpoint. A session-bound
+ * client takes these options and supplies the destination itself.
  */
-export type CallOptions<D, R> = { readonly origin: string } & WhenDefined<
+export type EndpointOptions<D, R> = WhenDefined<
   Params<D>,
   "params",
   ParamsInput<D>
 > &
   SendInput<D, R>;
+
+/**
+ * The destination, query parameters, and request body for a unary call.
+ */
+export type CallOptions<D, R> = { readonly origin: string } & EndpointOptions<
+  D,
+  R
+>;
 
 /**
  * The destination and query parameters for a WebSocket subscription.

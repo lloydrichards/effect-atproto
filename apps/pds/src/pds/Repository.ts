@@ -1,18 +1,8 @@
 /**
  * Signs repository updates and stores the head and public event in one transaction.
  */
-import { TID } from "@atproto/common-web";
-import type { Keypair } from "@atproto/crypto";
-import { decode, encode, type LexValue } from "@atproto/lex-cbor";
+import { LexCbor, SignedRepo, Tid } from "@repo/atproto";
 import { Commit } from "@repo/domain/RepoStream";
-import {
-  blocksToCarFile,
-  MemoryBlockstore,
-  readCarWithRoot,
-  Repo,
-  WriteOpAction,
-  type RecordCreateOp,
-} from "@atproto/repo";
 import {
   Context,
   Data,
@@ -22,9 +12,10 @@ import {
   Schema,
   Semaphore,
   Stream,
+  Struct,
 } from "effect";
 import { SqlClient } from "effect/sql";
-import { PostCollection, type PostCreated, type TextPost } from "./Contract.js";
+import { PostCollection, type PostCreated, TextPost } from "./Contract.js";
 
 class WriteRejected extends Data.TaggedError("PdsWriteRejected")<{
   readonly code: "InvalidSwap" | "RecordAlreadyExists" | "RepoBusy";
@@ -38,7 +29,8 @@ class FutureCursor extends Data.TaggedError("PdsFutureCursor")<{}> {}
 
 interface RepoAccount {
   readonly did: string;
-  readonly key: Keypair;
+  readonly handle?: string | undefined;
+  readonly key: SignedRepo.SigningKey;
 }
 
 interface Head {
@@ -46,35 +38,67 @@ interface Head {
   readonly car: Uint8Array | null;
 }
 
-const decodeCommit = Schema.decodeUnknownEffect(Commit);
+interface StoredPost {
+  readonly uri: string;
+  readonly cid: string;
+  readonly value: TextPost;
+}
 
-const operation = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) => new RepositoryError({ cause }),
-  });
+interface PostPage {
+  readonly records: ReadonlyArray<StoredPost>;
+  readonly cursor?: string;
+}
+
+const CommitBody = LexCbor.from(Commit.mapFields(Struct.omit(["seq"])));
+const decodeCommitBody = Schema.decodeEffect(CommitBody);
+const encodeCommitBody = Schema.encodeEffect(CommitBody);
+const decodePost = Schema.decodeEffect(LexCbor.from(TextPost));
 
 /** Local repository writer and committed-event reader for one PDS account. */
 export class PdsRepository extends Context.Service<
   PdsRepository,
   {
     readonly did: string;
+    /** The configured handle, when this PDS provides handle lookup. */
+    readonly handle: string | undefined;
     readonly create: (
       post: TextPost,
       rkey: string | undefined,
       swap: string | undefined,
     ) => Effect.Effect<PostCreated, WriteRejected | RepositoryError>;
+    /**
+     * Read a post at the committed head. With a CID, return the post only if
+     * its current version matches that CID. Return null when no post matches.
+     */
+    readonly getRecord: (
+      rkey: string,
+      cid?: string,
+    ) => Effect.Effect<StoredPost | null, RepositoryError>;
+    /**
+     * Read one page in descending record-key order, or ascending when
+     * `reverse` is true. Reuse the returned cursor with the same order to
+     * continue after the page's last record. The final page has no cursor.
+     */
+    readonly listRecords: (
+      limit: number,
+      cursor?: string,
+      reverse?: boolean,
+    ) => Effect.Effect<PostPage, RepositoryError>;
+    /** Read the full committed CAR, or null before the first write. */
+    readonly snapshot: Effect.Effect<Uint8Array | null, RepositoryError>;
     readonly events: (
       cursor: number | undefined,
     ) => Stream.Stream<Commit, FutureCursor | RepositoryError>;
   }
 >()("@repo/pds/Repository") {
   /** Bind a database to one account and its configured signing key. */
-  static readonly layer = ({ did, key }: RepoAccount) =>
+  static readonly layer = ({ did, handle, key }: RepoAccount) =>
     Layer.effect(
       PdsRepository,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+        const tids = yield* Tid.Generator;
+        const repository = yield* SignedRepo.Repository;
         const signer = key.did();
         const writer = yield* Semaphore.make(1);
         yield* sql`CREATE TABLE IF NOT EXISTS pds_repo (
@@ -103,29 +127,45 @@ export class PdsRepository extends Context.Service<
           });
         }
 
+        const readHead = Effect.gen(function* () {
+          const [head] =
+            yield* sql<Head>`SELECT cid, car FROM pds_repo WHERE id = 1`;
+
+          if (!head)
+            return yield* new RepositoryError({
+              cause: new Error("Repository head is missing."),
+            });
+
+          return head;
+        }).pipe(
+          Effect.catchTag("SqlError", (cause) =>
+            Effect.fail(new RepositoryError({ cause })),
+          ),
+        );
+
+        const open = (head: Head) => repository.open(did, head.car, head.cid);
+        const readSnapshot = readHead.pipe(Effect.flatMap(open));
+
         const create = Effect.fn("PdsRepository.create")(
           function* (
             post: TextPost,
             requestedKey: string | undefined,
             swap: string | undefined,
           ) {
-            const [head] =
-              yield* sql<Head>`SELECT cid, car FROM pds_repo WHERE id = 1`;
-
-            if (!head)
-              return yield* new RepositoryError({
-                cause: new Error("Repository head is missing."),
-              });
+            const head = yield* readHead;
 
             if (swap !== undefined && swap !== head.cid)
               return yield* new WriteRejected({ code: "InvalidSwap" });
 
+            const snapshot = yield* open(head);
+
             const staged = yield* stageCommit(
               did,
               key,
-              head,
+              snapshot,
               post,
               requestedKey,
+              tids,
             );
 
             // The head is visible only if the corresponding sequence was committed.
@@ -145,7 +185,51 @@ export class PdsRepository extends Context.Service<
             return staged.result;
           },
           (effect) => writer.withPermit(effect),
-          Effect.catchTag("SqlError", (cause) =>
+          Effect.catchTags({
+            SqlError: (cause) => Effect.fail(new RepositoryError({ cause })),
+            SchemaError: (cause) => Effect.fail(new RepositoryError({ cause })),
+            SignedRepositoryError: (cause) =>
+              Effect.fail(new RepositoryError({ cause })),
+            SignedRecordAlreadyExists: () =>
+              Effect.fail(new WriteRejected({ code: "RecordAlreadyExists" })),
+          }),
+        );
+
+        const getRecord = Effect.fn("PdsRepository.getRecord")(
+          function* (rkey: string, pinnedCid?: string) {
+            const snapshot = yield* readSnapshot;
+
+            const record = yield* snapshot.getRecord(
+              PostCollection,
+              rkey,
+              pinnedCid,
+            );
+
+            return record === null ? null : yield* readPost(did, record);
+          },
+          Effect.catchTag("SignedRepositoryError", (cause) =>
+            Effect.fail(new RepositoryError({ cause })),
+          ),
+        );
+
+        const listRecords = Effect.fn("PdsRepository.listRecords")(
+          function* (limit: number, cursor?: string, reverse: boolean = false) {
+            const snapshot = yield* readSnapshot;
+
+            const page = yield* snapshot.listRecords(
+              PostCollection,
+              limit,
+              cursor,
+              reverse,
+            );
+
+            const records = yield* Effect.forEach(page.records, (record) =>
+              readPost(did, record),
+            );
+
+            return { ...page, records };
+          },
+          Effect.catchTag("SignedRepositoryError", (cause) =>
             Effect.fail(new RepositoryError({ cause })),
           ),
         );
@@ -157,12 +241,9 @@ export class PdsRepository extends Context.Service<
             `;
 
             if (row !== undefined) {
-              const data = yield* Effect.try({
-                try: () => decode<Record<string, LexValue>>(row.body),
-                catch: (cause) => new RepositoryError({ cause }),
-              });
+              const body = yield* decodeCommitBody(row.body);
 
-              return yield* decodeCommit({ ...data, seq: row.seq });
+              return { ...body, seq: row.seq };
             }
 
             // Read committed rows for both replay and live tailing to avoid a handoff gap.
@@ -199,119 +280,68 @@ export class PdsRepository extends Context.Service<
             }),
           );
 
-        return PdsRepository.of({ did, create, events });
+        return PdsRepository.of({
+          did,
+          handle,
+          create,
+          getRecord,
+          listRecords,
+          snapshot: readHead.pipe(Effect.map(({ car }) => car)),
+          events,
+        });
       }),
-    );
+    ).pipe(Layer.provide([Tid.Generator.layer, SignedRepo.Repository.layer]));
 }
 
-const loadHead = Effect.fnUntraced(function* (head: Head) {
-  if (head.car === null && head.cid === null) return null;
-  const car = head.car;
+const readPost = Effect.fnUntraced(function* (
+  did: string,
+  record: SignedRepo.StoredRecord,
+) {
+  const value = yield* decodePost(record.bytes, {
+    onExcessProperty: "error",
+  }).pipe(Effect.mapError((cause) => new RepositoryError({ cause })));
 
-  if (car === null)
-    return yield* new RepositoryError({
-      cause: new Error("The repository head has no CAR."),
-    });
-  const { root, blocks } = yield* operation(() => readCarWithRoot(car));
-
-  if (root.toString() !== head.cid)
-    return yield* new RepositoryError({
-      cause: new Error("The repository CAR root differs from the saved head."),
-    });
-  const storage = new MemoryBlockstore(blocks);
-  const repo = yield* operation(() => Repo.load(storage, root));
-
-  return { storage, repo };
+  return {
+    uri: `at://${did}/${record.path}`,
+    cid: record.cid.toString(),
+    value,
+  };
 });
 
 const stageCommit = Effect.fnUntraced(function* (
   did: string,
-  key: Keypair,
-  head: Head,
+  key: SignedRepo.SigningKey,
+  previous: SignedRepo.Snapshot,
   post: TextPost,
   requestedKey: string | undefined,
+  tids: Tid.Generator["Service"],
 ) {
-  const previous = yield* loadHead(head);
-  const storage = previous?.storage ?? new MemoryBlockstore();
-  const rkey = requestedKey ?? TID.nextStr(previous?.repo.commit.rev);
+  const rkey = requestedKey ?? (yield* tids.next(previous.head?.rev));
 
-  if (
-    previous &&
-    (yield* operation(() => previous.repo.getRecord(PostCollection, rkey))) !==
-      null
-  ) {
-    return yield* new WriteRejected({ code: "RecordAlreadyExists" });
-  }
-
-  const write: RecordCreateOp = {
-    action: WriteOpAction.Create,
-    collection: PostCollection,
+  const { snapshot, diff, recordCid } = yield* previous.stageCreate(
+    key,
+    PostCollection,
     rkey,
-    record: post,
-  };
-
-  const update = yield* operation(() =>
-    previous
-      ? previous.repo.formatCommit(write, key)
-      : Repo.formatInitCommit(storage, did, key, [write]),
+    post,
   );
 
-  const repo = yield* operation(() => Repo.createFromCommit(storage, update));
-  const path = `${PostCollection}/${rkey}`;
-  const cid = yield* operation(() => repo.data.get(path));
-
-  if (!cid)
-    return yield* new RepositoryError({
-      cause: new Error("The new record has no CID."),
-    });
-
-  const snapshot = yield* operation(() =>
-    blocksToCarFile(repo.cid, storage.blocks),
-  );
-
-  const blocks = yield* operation(() =>
-    blocksToCarFile(repo.cid, update.relevantBlocks),
-  );
-
-  if (blocks.byteLength > 2_000_000)
-    return yield* new RepositoryError({
-      cause: new Error(
-        "The repository diff exceeds the commit event size limit.",
-      ),
-    });
   const time = DateTime.formatIso(yield* DateTime.now);
 
-  const event = yield* Effect.try({
-    try: () => {
-      const payload = {
-        repo: did,
-        commit: repo.cid,
-        rev: repo.commit.rev,
-        since: previous?.repo.commit.rev ?? null,
-        ops: [{ action: "create", path, cid }],
-        blocks,
-        time,
-        rebase: false,
-        tooBig: false,
-        blobs: [],
-      } satisfies Omit<Commit, "seq">;
-
-      return encode(
-        previous
-          ? { ...payload, prevData: previous.repo.commit.data }
-          : payload,
-      );
-    },
-    catch: (cause) => new RepositoryError({ cause }),
+  const event = yield* encodeCommitBody({
+    ...diff,
+    time,
+    rebase: false,
+    tooBig: false,
+    blobs: [],
   });
 
   return {
     snapshot,
     event,
     result: {
-      uri: `at://${did}/${path}`,
-      cid: cid.toString(),
-      commit: { cid: repo.cid.toString(), rev: repo.commit.rev },
+      uri: `at://${did}/${PostCollection}/${rkey}`,
+      cid: recordCid.toString(),
+      commit: { cid: diff.commit.toString(), rev: diff.rev },
       validationStatus: "valid" as const,
     },
   };

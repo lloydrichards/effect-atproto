@@ -15,13 +15,9 @@
     "test:integration": "bun --bun vitest run --pool=threads"
   },
   "dependencies": {
-    "@atproto/common-web": "0.5.22",
     "@atproto/crypto": "0.5.9",
-    "@atproto/lex-cbor": "0.1.12",
     "@atproto/oauth-provider": "0.30.1",
     "@atproto/oauth-types": "0.9.1",
-    "@atproto/syntax": "0.8.0",
-    "@atproto/repo": "0.12.2",
     "@effect/platform-bun": "4.2.0",
     "@effect/sql-sqlite-bun": "4.2.0",
     "@repo/atproto": "workspace:*",
@@ -29,6 +25,7 @@
     "effect": "4.2.0"
   },
   "devDependencies": {
+    "@atproto/repo": "0.12.2",
     "@repo/config-typescript": "workspace:*",
     "@types/bun": "^1.4.4",
     "vitest": "^5.1.0"

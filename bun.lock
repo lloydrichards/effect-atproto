@@ -20,8 +20,6 @@
       "name": "@repo/appview",
       "version": "0.0.0",
       "dependencies": {
-        "@atproto/lex-cbor": "0.1.12",
-        "@atproto/repo": "0.12.2",
         "@effect/platform-bun": "4.2.0",
         "@effect/sql-sqlite-bun": "4.2.0",
         "@repo/atproto": "workspace:*",
@@ -39,7 +37,6 @@
       "name": "@repo/client",
       "version": "0.0.0",
       "dependencies": {
-        "@atproto/did": "0.5.7",
         "@atproto/oauth-client-browser": "0.6.1",
         "@repo/atproto": "workspace:*",
         "@repo/domain": "workspace:*",
@@ -60,13 +57,9 @@
       "name": "@repo/pds",
       "version": "0.0.0",
       "dependencies": {
-        "@atproto/common-web": "0.5.22",
         "@atproto/crypto": "0.5.9",
-        "@atproto/lex-cbor": "0.1.12",
         "@atproto/oauth-provider": "0.30.1",
         "@atproto/oauth-types": "0.9.1",
-        "@atproto/repo": "0.12.2",
-        "@atproto/syntax": "0.8.0",
         "@effect/platform-bun": "4.2.0",
         "@effect/sql-sqlite-bun": "4.2.0",
         "@repo/atproto": "workspace:*",
@@ -74,6 +67,7 @@
         "effect": "4.2.0",
       },
       "devDependencies": {
+        "@atproto/repo": "0.12.2",
         "@repo/config-typescript": "workspace:*",
         "@types/bun": "^1.4.4",
         "vitest": "^5.1.0",
@@ -84,8 +78,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@atproto/crypto": "0.5.9",
-        "@atproto/lex-cbor": "0.1.12",
-        "@atproto/repo": "0.12.2",
         "@effect/platform-bun": "4.2.0",
         "@effect/sql-sqlite-bun": "4.2.0",
         "@repo/atproto": "workspace:*",
@@ -103,9 +95,13 @@
       "version": "0.0.0",
       "dependencies": {
         "@atproto/lex-cbor": "0.1.12",
+        "@atproto/lex-data": "0.1.12",
+        "@atproto/repo": "0.12.2",
       },
       "devDependencies": {
+        "@atproto/crypto": "0.5.9",
         "@repo/config-typescript": "workspace:*",
+        "@types/node": "26.6.12",
         "effect": "4.2.0",
         "vitest": "^5.1.0",
       },
@@ -121,8 +117,6 @@
       "name": "@repo/domain",
       "version": "0.0.0",
       "dependencies": {
-        "@atproto/lex-data": "0.1.12",
-        "@atproto/syntax": "0.8.0",
         "@repo/atproto": "workspace:*",
         "effect": "4.2.0",
       },

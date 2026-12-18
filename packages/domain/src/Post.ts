@@ -1,7 +1,7 @@
 /**
- * Defines the demo's text-only post and shared {@link createRecord} descriptor.
+ * Defines the demo's text-only post and shared repository endpoints.
  */
-import { Xrpc, XrpcBody } from "@repo/atproto";
+import { Repo, Tid, Xrpc, XrpcBody } from "@repo/atproto";
 import { Array as Arr, Schema } from "effect";
 import { RepoTimestamp } from "./RepoStream.js";
 
@@ -42,16 +42,34 @@ export const TextPost = Schema.Struct({
  */
 export type TextPost = typeof TextPost.Type;
 
-const RecordKey = Schema.String.check(
-  Schema.isPattern(/^[2-7a-j][2-7a-z]{12}$/),
-);
+const CoreGetRecord = Repo.getRecord(TextPost);
 
-const PostCreated = Schema.Struct({
-  uri: Schema.String,
-  cid: Schema.String,
-  commit: Schema.Struct({ cid: Schema.String, rev: Schema.String }),
+/**
+ * Read a public text post from its demo PDS by record key. Supplying a CID
+ * requires the current record to match it.
+ */
+export const getRecord = {
+  ...CoreGetRecord,
+  errors: [...CoreGetRecord.errors, "InvalidRequest", "InternalServerError"],
+} as const;
+
+/**
+ * Read a public page of text posts in descending record-key order by default.
+ * Pass `reverse: true` for ascending order. Reuse a returned cursor with the
+ * same repository, collection, and ordering.
+ */
+export const listRecords = {
+  ...Repo.listRecords(TextPost),
+  errors: ["InvalidRequest", "InternalServerError"],
+} as const;
+
+const CoreCreateRecord = Repo.createRecord(Schema.Unknown);
+
+const PostCreated = CoreCreateRecord.output.schema.mapFields((fields) => ({
+  ...fields,
+  commit: fields.commit.schema,
   validationStatus: Schema.Literal("valid"),
-});
+}));
 
 /**
  * A committed post with its AT URI, record CID, and repository commit.
@@ -64,22 +82,23 @@ export type PostCreated = typeof PostCreated.Type;
  * the disposable bearer token configured on a PDS in direct test mode.
  * The demo PDS requires validation and rejects `validate: false`.
  */
-export const createRecord = Xrpc.procedure("com.atproto.repo.createRecord", {
+export const createRecord = Xrpc.procedure(CoreCreateRecord.nsid, {
   input: XrpcBody.json(
-    Schema.Struct({
+    // The PDS checks the account and collection before validating record data.
+    CoreCreateRecord.input.schema.mapFields((fields) => ({
+      ...fields,
       repo: Schema.String,
       collection: Schema.String,
       record: Schema.Unknown,
-      rkey: Schema.optionalKey(RecordKey),
+      rkey: Schema.optionalKey(Tid.Tid),
       swapCommit: Schema.optionalKey(Schema.String),
-      validate: Schema.optionalKey(Schema.Boolean),
-    }),
+    })),
   ),
   output: XrpcBody.json(PostCreated),
   errors: [
     "Forbidden",
     "InvalidRequest",
-    "InvalidSwap",
+    ...CoreCreateRecord.errors,
     "RecordAlreadyExists",
     "RepoBusy",
     "InternalServerError",

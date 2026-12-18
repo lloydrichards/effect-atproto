@@ -282,6 +282,73 @@ it(
   20_000,
 );
 
+it("indexes posts that the Relay recovered from a pruned upstream stream", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const directory = yield* FileSystem.FileSystem.use((fs) =>
+        fs.makeTempDirectoryScoped(),
+      );
+
+      const source = yield* startPds(directory, "a");
+
+      const missing = yield* post(
+        source,
+        "Pruned from the firehose",
+        timestamp,
+      );
+
+      const tip = yield* post(source, "Current upstream head", later);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`DELETE FROM pds_repo_event WHERE seq = 1`,
+      ).pipe(
+        Effect.provide(
+          SqliteClient.layer({ filename: directory + "/pds-a.sqlite" }),
+        ),
+      );
+
+      const store = RelayStore.layer([source]).pipe(
+        Layer.provide(
+          SqliteClient.layer({ filename: directory + "/relay.sqlite" }),
+        ),
+      );
+
+      const worker = relayIngestion([source]).pipe(
+        Layer.provide([Core, Socket.layerWebSocketConstructorGlobal]),
+      );
+
+      const relay = yield* launch(
+        RelayRoutes.pipe(Layer.provide(worker), Layer.provide(store)),
+      );
+
+      const events = yield* XrpcClient.use((client) =>
+        client
+          .subscribe(subscribeRepos, { origin: relay, params: { cursor: 0 } })
+          .pipe(Stream.take(1), Stream.runCollect),
+      ).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
+
+      const [recovered] = events;
+
+      if (!Predicate.isTagged(recovered, "#commit"))
+        return yield* Effect.die("Expected a recovered commit.");
+
+      expect(recovered.payload.since).toBeNull();
+      expect(recovered.payload).not.toHaveProperty("prevData");
+
+      const appview = yield* startAppView(
+        directory + "/appview.sqlite",
+        relay,
+        [],
+      );
+
+      expect(yield* waitForPosts(appview, 2)).toEqual([tip, missing]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([Core, BunFileSystem.layer]),
+      Effect.timeout("8 seconds"),
+    ),
+  ));
+
 it("rolls back both the posts and Relay cursor when a commit fails partway through indexing", () =>
   Effect.runPromise(
     Effect.gen(function* () {

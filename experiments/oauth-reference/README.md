@@ -24,3 +24,15 @@ The client uses public loopback OAuth metadata and the `atproto` scope. The prob
 All three cases reopen SQLite with a fresh client and check that the session stays closed and no further revocation is attempted.
 
 The adoption notes are in the [reference OAuth experiment](../../.docs/research/atproto/effect/oauth-reference-spike.md).
+
+## Check repository sync
+
+From the workspace root, build the Effect package and run the sync probe against the same disposable reference PDS. It needs Node 26 and loopback TCP access.
+
+```sh
+bun run --cwd packages/atproto build
+npm ci --prefix experiments/oauth-reference
+npm run --prefix experiments/oauth-reference probe:sync
+```
+
+The probe publishes one test record, reads the stock PDS's identity, account, sync, and commit events through generated `Sync.subscribeRepos`, and fetches a full snapshot through `Sync.getRepo`. It checks the commit and record CIDs from the stream against the CARs and verifies the revision and stored record in the snapshot.

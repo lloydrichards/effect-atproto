@@ -3,6 +3,7 @@ import { Repo, MemoryBlockstore, verifyDiffCar } from "@atproto/repo";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { AccountVerifier, XrpcClient, type Xrpc } from "@repo/atproto";
+import { getRecord, listRecords } from "@repo/domain/Post";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
@@ -27,7 +28,7 @@ import { PdsRepository } from "../src/pds/Repository.js";
 import { PdsRoutes } from "../src/pds/Routes.js";
 
 const aliceDid = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-const bobDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+const bobDid = "did:web:localhost%3a9002";
 const aliceToken = Text.repeat("a", 64);
 const bobToken = Text.repeat("b", 64);
 
@@ -39,6 +40,7 @@ const isCommit =
 interface TestPds {
   readonly database: string;
   readonly did: string;
+  readonly handle?: string;
   readonly key: Secp256k1Keypair;
   readonly token: string;
 }
@@ -52,6 +54,7 @@ const start = Effect.fnUntraced(function* (
 
   const state = PdsRepository.layer({
     did: config.did,
+    handle: config.handle,
     key: config.key,
   }).pipe(Layer.provide(SqliteClient.layer({ filename: config.database })));
 
@@ -198,33 +201,51 @@ it("accepts only the correct account and emits signed public commits on two inde
         expect(wrongToken).toHaveProperty("_tag", "XrpcRemoteError");
         expect(wrongToken).toHaveProperty("status", 401);
 
-        const wrongRepo = yield* Effect.flip(
-          create(aliceOrigin, bob.did, alice.token, "Wrong repository"),
-        );
-
-        expect(wrongRepo).toHaveProperty("_tag", "XrpcRemoteError");
-        expect(wrongRepo).toHaveProperty("status", 403);
-
         const client = yield* XrpcClient;
 
-        for (const [validate, createdAt] of [
-          [false, "2026-12-17T12:00:00Z"],
-          [true, "2026-12-17T12:00:00-00:00"],
+        const publication = {
+          repo: alice.did,
+          collection: PostCollection,
+          record: post("Rejected"),
+        };
+
+        for (const [input, status, code, message] of [
+          [
+            { ...publication, repo: bob.did, record: "bad record" },
+            403,
+            "Forbidden",
+            undefined,
+          ],
+          [
+            { ...publication, collection: "not-a-collection" },
+            400,
+            "InvalidRequest",
+            "This PDS accepts text posts.",
+          ],
+          [
+            { ...publication, validate: false },
+            400,
+            "InvalidRequest",
+            "This PDS requires record validation.",
+          ],
+          [
+            {
+              ...publication,
+              record: {
+                ...publication.record,
+                createdAt: "2026-12-17T12:00:00-00:00",
+              },
+            },
+            400,
+            "InvalidRequest",
+            "Expected a text-only post with a valid createdAt.",
+          ],
         ] as const) {
           const rejected = yield* Effect.flip(
             client
               .procedure(createRecord, {
                 origin: aliceOrigin,
-                input: {
-                  repo: alice.did,
-                  collection: PostCollection,
-                  validate,
-                  record: {
-                    $type: PostCollection,
-                    text: "Rejected",
-                    createdAt,
-                  },
-                },
+                input,
               })
               .pipe(
                 Effect.provideService(FetchHttpClient.RequestInit, {
@@ -233,7 +254,8 @@ it("accepts only the correct account and emits signed public commits on two inde
               ),
           );
 
-          expect(rejected).toHaveProperty("reason.code", "InvalidRequest");
+          expect(rejected).toMatchObject({ status, reason: { code, message } });
+          expect(rejected).toHaveProperty("reason._tag", "Declared");
         }
 
         const future = yield* Effect.flip(
@@ -263,6 +285,10 @@ it("accepts only the correct account and emits signed public commits on two inde
           bob.token,
           "Bob posted",
           "3jui7kd2z2y2e",
+        );
+
+        expect(bobWrite.uri).toBe(
+          `at://${bob.did}/${PostCollection}/3jui7kd2z2y2e`,
         );
 
         const firstAlice = yield* Deferred.make<Commit>();
@@ -330,6 +356,23 @@ it("accepts only the correct account and emits signed public commits on two inde
           status: 409,
           reason: { code: "RecordAlreadyExists" },
         });
+
+        const stale = yield* Effect.flip(
+          create(
+            aliceOrigin,
+            alice.did,
+            alice.token,
+            "Stale commit precondition",
+            undefined,
+            "stale-cid",
+          ),
+        );
+
+        expect(stale).toMatchObject({
+          status: 400,
+          reason: { code: "InvalidSwap" },
+        });
+        expect(stale).toHaveProperty("reason._tag", "Declared");
         yield* create(
           aliceOrigin,
           alice.did,
@@ -438,6 +481,144 @@ it("keeps the head and replay intact across restart and checks the granted write
     ),
   ));
 
+it("reads records without authentication and resumes a page after reopening the repository", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const directory = yield* FileSystem.FileSystem.use((fs) =>
+          fs.makeTempDirectoryScoped(),
+        );
+
+        const config = {
+          database: directory + "/alice.sqlite",
+          did: aliceDid,
+          handle: "alice.test",
+          key: yield* Effect.promise(() => Secp256k1Keypair.create()),
+          token: aliceToken,
+        } as const;
+
+        const client = yield* XrpcClient;
+        const params = { repo: config.did, collection: PostCollection };
+        const middleKey = "3jui7kd2z2y2f";
+
+        const publish = (origin: string, rkey: string, text: string) =>
+          create(origin, config.did, config.token, text, rkey).pipe(
+            Effect.map(({ uri, cid }) => {
+              expect(uri).toBe(`at://${config.did}/${PostCollection}/${rkey}`);
+
+              return { uri, cid, value: post(text) };
+            }),
+          );
+
+        const { oldest, middle, newest, cursor } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const origin = yield* start(config);
+
+            expect(
+              yield* client.query(listRecords, { origin, params }),
+            ).toEqual({ records: [] });
+
+            const { middle, oldest, newest } = yield* Effect.all({
+              middle: publish(origin, middleKey, "Middle post"),
+              oldest: publish(origin, "3jui7kd2z2y2e", "Oldest post"),
+              newest: publish(origin, "3jui7kd2z2y2g", "Newest post"),
+            });
+
+            expect(
+              yield* client.query(getRecord, {
+                origin,
+                params: { ...params, rkey: middleKey },
+              }),
+            ).toEqual(middle);
+
+            const page = yield* client.query(listRecords, {
+              origin,
+              params: { ...params, limit: 2 },
+            });
+
+            expect(page.records).toEqual([newest, middle]);
+
+            if (page.cursor === undefined)
+              return yield* Effect.die("Expected a continuation cursor.");
+
+            return { oldest, middle, newest, cursor: page.cursor };
+          }),
+        );
+
+        const origin = yield* start(config);
+
+        expect(
+          yield* client.query(getRecord, {
+            origin,
+            params: { ...params, rkey: middleKey, cid: middle.cid },
+          }),
+        ).toEqual(middle);
+        expect(
+          yield* client.query(listRecords, {
+            origin,
+            params: { ...params, limit: 2, cursor },
+          }),
+        ).toEqual({ records: [oldest] });
+
+        const reverse = {
+          ...params,
+          repo: "ALICE.TEST",
+          limit: 2,
+          reverse: true,
+        } as const;
+
+        const ascending = yield* client.query(listRecords, {
+          origin,
+          params: reverse,
+        });
+
+        expect(ascending.records).toEqual([oldest, middle]);
+
+        if (ascending.cursor === undefined)
+          return yield* Effect.die(
+            "Expected an ascending continuation cursor.",
+          );
+
+        expect(
+          yield* client.query(listRecords, {
+            origin,
+            params: { ...reverse, cursor: ascending.cursor },
+          }),
+        ).toEqual({ records: [newest] });
+        expect(
+          yield* client.query(listRecords, {
+            origin,
+            params: { ...params, collection: "app.bsky.actor.profile" },
+          }),
+        ).toEqual({ records: [] });
+
+        for (const [filters, code] of [
+          [{ ...params, rkey: middleKey, cid: oldest.cid }, "RecordNotFound"],
+          [{ ...params, rkey: "3jui7kd2z2y2h" }, "RecordNotFound"],
+          [{ ...params, repo: bobDid, rkey: middleKey }, "InvalidRequest"],
+        ] as const) {
+          const failure = yield* Effect.flip(
+            client.query(getRecord, { origin, params: filters }),
+          );
+
+          expect(failure).toMatchObject({ status: 400, reason: { code } });
+        }
+
+        const wrongRepo = yield* Effect.flip(
+          client.query(listRecords, {
+            origin,
+            params: { ...params, repo: bobDid },
+          }),
+        );
+
+        expect(wrongRepo).toMatchObject({
+          status: 400,
+          reason: { code: "InvalidRequest" },
+        });
+      }),
+    ),
+  ));
+
 it("leaves the old head and cursor intact if saving the event fails", () =>
   run(
     Effect.scoped(
@@ -487,6 +668,24 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
           status: 500,
           reason: { code: "InternalServerError" },
         });
+
+        const client = yield* XrpcClient;
+
+        const hidden = yield* Effect.flip(
+          client.query(getRecord, {
+            origin,
+            params: {
+              repo: aliceDid,
+              collection: PostCollection,
+              rkey: "3jui7kd2z2y2f",
+            },
+          }),
+        );
+
+        expect(hidden).toMatchObject({
+          status: 400,
+          reason: { code: "RecordNotFound" },
+        });
         yield* sql`DROP TRIGGER fail_event`;
 
         const second = yield* create(
@@ -497,8 +696,6 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
           "3jui7kd2z2y2f",
           first.commit.cid,
         );
-
-        const client = yield* XrpcClient;
 
         const events = yield* client
           .subscribe(subscribeRepos, { origin, params: { cursor: 0 } })
