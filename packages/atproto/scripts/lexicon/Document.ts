@@ -1,0 +1,147 @@
+import { Schema } from "effect";
+import { Nsid } from "../../src/Syntax.js";
+
+const Kind = <const T extends string>(type: T) => ({
+  type: Schema.Literal(type),
+  description: Schema.optionalKey(Schema.String),
+});
+
+const Bounds = {
+  minLength: Schema.optionalKey(Schema.Natural),
+  maxLength: Schema.optionalKey(Schema.Natural),
+};
+
+const BooleanNode = Schema.Struct({
+  ...Kind("boolean"),
+  default: Schema.optionalKey(Schema.Boolean),
+});
+
+const IntegerNode = Schema.Struct({
+  ...Kind("integer"),
+  minimum: Schema.optionalKey(Schema.Int),
+  maximum: Schema.optionalKey(Schema.Int),
+  default: Schema.optionalKey(Schema.Int),
+});
+
+const StringNode = Schema.Struct({
+  ...Kind("string"),
+  ...Bounds,
+  format: Schema.optionalKey(
+    Schema.Literals([
+      "at-identifier",
+      "at-uri",
+      "cid",
+      "datetime",
+      "did",
+      "handle",
+      "nsid",
+      "record-key",
+      "tid",
+    ]),
+  ),
+  knownValues: Schema.optionalKey(Schema.Array(Schema.String)),
+  default: Schema.optionalKey(Schema.String),
+});
+
+const Scalar = Schema.Union([BooleanNode, IntegerNode, StringNode]);
+
+const ArrayNode = Schema.Struct({
+  ...Kind("array"),
+  ...Bounds,
+  items: Schema.JsonObject,
+});
+
+const ObjectFields = {
+  properties: Schema.Record(Schema.String, Schema.JsonObject),
+  required: Schema.optionalKey(Schema.Array(Schema.String)),
+};
+
+const ObjectNode = Schema.Struct({
+  ...Kind("object"),
+  ...ObjectFields,
+  nullable: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+const Parameters = Schema.Struct({ ...Kind("params"), ...ObjectFields });
+
+export const Node = Schema.Union([
+  Scalar,
+  ArrayNode,
+  ObjectNode,
+  Schema.Struct({ ...Kind("bytes"), ...Bounds }),
+  Schema.Struct(Kind("cid-link")),
+  Schema.Struct({ ...Kind("ref"), ref: Schema.String }),
+  Schema.Struct(Kind("unknown")),
+]);
+
+export type Node = typeof Node.Type;
+
+const JsonBody = Schema.Struct({
+  encoding: Schema.Literal("application/json"),
+  description: Schema.optionalKey(Schema.String),
+  schema: Schema.JsonObject,
+});
+
+const Body = Schema.Union([
+  JsonBody,
+  Schema.Struct({
+    encoding: Schema.String.check(
+      Schema.isPattern(
+        /^(?!application\/json$)(?:\*\/\*|[a-z0-9!#$&^_.+-]+\/(?:\*|[a-z0-9!#$&^_.+-]+))$/i,
+      ),
+    ),
+    description: Schema.optionalKey(Schema.String),
+  }),
+]);
+
+const Endpoint = {
+  parameters: Schema.optionalKey(Parameters),
+  errors: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]*$/)),
+        description: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
+};
+
+export const Operation = Schema.Union([
+  Schema.Struct({
+    ...Kind("query"),
+    ...Endpoint,
+    output: Schema.optionalKey(Body),
+  }),
+  Schema.Struct({
+    ...Kind("procedure"),
+    ...Endpoint,
+    input: Schema.optionalKey(Body),
+    output: Schema.optionalKey(Body),
+  }),
+  Schema.Struct({
+    ...Kind("subscription"),
+    ...Endpoint,
+    message: Schema.Struct({
+      description: Schema.optionalKey(Schema.String),
+      schema: Schema.Struct({
+        ...Kind("union"),
+        refs: Schema.Array(Schema.String),
+        closed: Schema.optionalKey(Schema.Boolean),
+      }),
+    }),
+  }),
+]);
+
+export const Document = Schema.fromJsonString(
+  Schema.Struct({
+    lexicon: Schema.Literal(1),
+    id: Nsid,
+    description: Schema.optionalKey(Schema.String),
+    defs: Schema.Record(
+      Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]*$/)),
+      Schema.JsonObject,
+    ).check(Schema.isMinProperties(1)),
+  }),
+);
+
+export type Document = typeof Document.Type;

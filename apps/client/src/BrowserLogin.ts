@@ -1,5 +1,5 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { XrpcClient } from "@repo/atproto";
+import { Identity, XrpcClient, XrpcSession } from "@repo/atproto";
 import { resolveHandle } from "@repo/domain/Identity";
 import {
   createRecord,
@@ -19,7 +19,7 @@ import {
   Ref,
   Schema,
 } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import {
   previewAuthorizationUrl,
   previewCallback,
@@ -29,15 +29,20 @@ import { accounts, browserRequest, BrowserXrpc } from "./services";
 
 const scope = "atproto " + CreatePostScope;
 const decodePost = Schema.decodeUnknownEffect(TextPost);
-const createPath = `/xrpc/${createRecord.nsid}` as const;
 const previewAccountKey = "atproto-preview-account";
 
 const findAccount = (handle: string) =>
   Arr.findFirst(accounts, (account) => account.handle === handle);
 
+const development = { allowDevelopment: true } as const;
+
 class IdentityMismatch extends Data.TaggedError("LocalIdentityMismatch")<{
   readonly handle: string;
 }> {}
+
+class AuthenticatedRequestFailed extends Data.TaggedError(
+  "AuthenticatedRequestFailed",
+)<{ readonly cause: unknown }> {}
 
 const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
   function* (handle: string) {
@@ -65,18 +70,35 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
 
     if (!response) return null;
 
-    const { did } = response;
+    const parsed = Identity.parseWebDid(response.did, development);
 
-    const { isAtprotoDidWeb, didWebToUrl } = yield* Effect.promise(
-      () => import("@atproto/did"),
-    );
-
-    if (!isAtprotoDidWeb(did) || didWebToUrl(did).origin !== origin)
+    if (parsed?.url.origin !== origin)
       return yield* new IdentityMismatch({ handle });
 
-    return did;
+    return parsed.did;
   },
 );
+
+const BrowserIdentity = Layer.unwrap(
+  Effect.map(XrpcClient, (xrpc) =>
+    Identity.Resolver.layer({
+      ...development,
+      lookupHandle: (handle) =>
+        resolveLocalHandle(handle).pipe(
+          Effect.provideService(XrpcClient, xrpc),
+          Effect.map((did) => did ?? undefined),
+          Effect.mapError(
+            (cause) =>
+              new Identity.ResolutionError({
+                identifier: handle,
+                reason: "transport",
+                cause,
+              }),
+          ),
+        ),
+    }),
+  ),
+).pipe(Layer.provide([BrowserXrpc, FetchHttpClient.layer]));
 
 /**
  * Manage the Effect UI composer's active account and send its authorized writes.
@@ -97,7 +119,7 @@ export class BrowserLogin extends Context.Service<
   static readonly layer = Layer.effect(
     BrowserLogin,
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const identityResolver = yield* Identity.Resolver;
       const run = Effect.runPromiseWith(yield* Effect.context<XrpcClient>());
 
       const active = yield* Ref.make<{
@@ -134,15 +156,17 @@ export class BrowserLogin extends Context.Service<
       const activate = Effect.fn("BrowserLogin.activate")(function* (
         session: OAuthSession,
       ) {
-        const identity = yield* Effect.tryPromise({
-          try: () => client.oauthResolver.resolveIdentity(session.did),
-          catch: () => "Couldn’t verify the signed-in account.",
-        });
+        const webDid = Identity.parseWebDid(session.did, development);
 
-        if (Predicate.isTagged(findAccount(identity.handle), "None"))
+        if (!Arr.some(accounts, ({ origin }) => webDid?.url.origin === origin))
           return yield* Effect.fail(
             "The signed-in account is outside this demo.",
           );
+
+        const identity = yield* identityResolver.resolveDid(session.did).pipe(
+          Effect.provideService(FetchHttpClient.Fetch, previewFetch),
+          Effect.mapError(() => "Couldn’t verify the signed-in account."),
+        );
 
         yield* Ref.set(active, { handle: identity.handle, session });
 
@@ -189,13 +213,16 @@ export class BrowserLogin extends Context.Service<
 
         yield* Ref.set(active, null);
 
-        const session = yield* Effect.tryPromise({
-          try: (signal) =>
-            client.oauthResolver
-              .resolveIdentity(handle, { signal })
-              .then(({ did }) => client.restore(did)),
-          catch: () => "No saved session for this account.",
-        }).pipe(Effect.orElseSucceed(() => null));
+        const session = yield* identityResolver.resolveHandle(handle).pipe(
+          Effect.provideService(FetchHttpClient.Fetch, previewFetch),
+          Effect.flatMap(({ did }) =>
+            Effect.tryPromise({
+              try: () => client.restore(did),
+              catch: () => "No saved session for this account.",
+            }),
+          ),
+          Effect.orElseSucceed(() => null),
+        );
 
         return session ? yield* activate(session) : null;
       });
@@ -243,23 +270,29 @@ export class BrowserLogin extends Context.Service<
           catch: () => "Your session has expired. Sign in again to publish.",
         });
 
-        const origin = new URL(aud).origin;
+        // The SDK documents absolute URLs, but its declaration accepts paths.
+        // An absolute target keeps a retry bound to the original PDS after refresh.
+        const resource: {
+          fetchHandler(url: string, init?: RequestInit): Promise<Response>;
+        } = session;
 
-        return yield* xrpc
+        const account = yield* XrpcSession.client({
+          origin: aud,
+          send: (url, init) =>
+            Effect.tryPromise({
+              try: () => resource.fetchHandler(url, init),
+              catch: (cause) => new AuthenticatedRequestFailed({ cause }),
+            }),
+        }).pipe(
+          Effect.mapError(() => "Couldn’t verify the signed-in account."),
+        );
+
+        return yield* account
           .procedure(createRecord, {
-            origin,
             input: { repo: session.did, collection: PostCollection, record },
           })
           .pipe(
-            browserRequest({}),
-            Effect.provideService(FetchHttpClient.Fetch, (input, init) => {
-              const url = new URL(input instanceof Request ? input.url : input);
-
-              if (url.href !== origin + createPath)
-                return Promise.reject(new IdentityMismatch({ handle }));
-
-              return session.fetchHandler(createPath, init);
-            }),
+            Effect.provideService(HttpClient.TracerPropagationEnabled, false),
             Effect.timeout("8 seconds"),
             Effect.mapError((error) => {
               if (Predicate.isTagged(error, "XrpcRemoteError")) {
@@ -277,5 +310,5 @@ export class BrowserLogin extends Context.Service<
 
       return BrowserLogin.of({ restore, select, begin, publish });
     }),
-  ).pipe(Layer.provide(BrowserXrpc));
+  ).pipe(Layer.provide([BrowserXrpc, BrowserIdentity]));
 }

@@ -1,9 +1,17 @@
 /**
  * Stores per-PDS checkpoints and the Relay's independently sequenced event log.
  */
-import { decode, type LexValue } from "@atproto/lex-cbor";
+import { LexCbor } from "@repo/atproto";
 import { Commit } from "@repo/domain/RepoStream";
-import { Context, Data, Effect, Layer, Schema, Stream } from "effect";
+import {
+  Array as Arr,
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Schema,
+  Stream,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import type { RelaySource } from "./Verify.js";
 
@@ -23,9 +31,10 @@ interface AcceptedEvent {
   readonly cursor: number;
   readonly snapshot: Uint8Array;
   readonly body: Uint8Array;
+  readonly upstreamBody?: Uint8Array | undefined;
 }
 
-const decodeCommit = Schema.decodeUnknownEffect(Commit);
+const decodeCommit = Schema.decodeEffect(LexCbor.from(Commit));
 const toStoreError = (cause: unknown) => new StoreError({ cause });
 
 /** Read or advance an upstream checkpoint and replay committed Relay events. */
@@ -63,24 +72,32 @@ export class RelayStore extends Context.Service<
           origin TEXT NOT NULL,
           upstream_seq INTEGER NOT NULL,
           body BLOB NOT NULL,
+          upstream_body BLOB,
           UNIQUE (origin, upstream_seq)
         ) STRICT`;
+
+        const columns = yield* sql<{
+          name: string;
+        }>`PRAGMA table_info(relay_event)`;
+
+        if (!Arr.some(columns, ({ name }) => name === "upstream_body"))
+          yield* sql`ALTER TABLE relay_event ADD COLUMN upstream_body BLOB`;
+
         yield* sql.withTransaction(
           Effect.forEach(
             sources,
             Effect.fnUntraced(function* (source) {
+              const pin = source.signingKey ?? "";
+
               yield* sql`INSERT INTO relay_source (origin, did, signing_key)
-            VALUES (${source.origin}, ${source.did}, ${source.signingKey})
+            VALUES (${source.origin}, ${source.did}, ${pin})
             ON CONFLICT (origin) DO NOTHING`;
 
               const [saved] = yield* sql<{ did: string; signing_key: string }>`
             SELECT did, signing_key FROM relay_source WHERE origin = ${source.origin}
           `;
 
-              if (
-                saved?.did !== source.did ||
-                saved.signing_key !== source.signingKey
-              )
+              if (saved?.did !== source.did || saved.signing_key !== pin)
                 return yield* new StoreError({
                   cause: new Error(
                     "The origin is already bound to another account or key.",
@@ -111,7 +128,7 @@ export class RelayStore extends Context.Service<
           origin: string,
         ) {
           const [row] = yield* sql<Checkpoint>`
-            SELECT source.cursor, source.snapshot, event.body
+            SELECT source.cursor, source.snapshot, COALESCE(event.upstream_body, event.body) AS body
             FROM relay_source AS source
             LEFT JOIN relay_event AS event
               ON event.origin = source.origin AND event.upstream_seq = source.cursor
@@ -139,8 +156,8 @@ export class RelayStore extends Context.Service<
                   "The upstream checkpoint changed during verification.",
                 ),
               });
-            yield* sql`INSERT INTO relay_event (origin, upstream_seq, body)
-            VALUES (${origin}, ${event.cursor}, ${event.body})`;
+            yield* sql`INSERT INTO relay_event (origin, upstream_seq, body, upstream_body)
+            VALUES (${origin}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})`;
           },
           sql.withTransaction,
           Effect.mapError(toStoreError),
@@ -153,12 +170,9 @@ export class RelayStore extends Context.Service<
             `;
 
             if (row !== undefined) {
-              const event = yield* Effect.try({
-                try: () => decode<Record<string, LexValue>>(row.body),
-                catch: toStoreError,
-              });
+              const event = yield* decodeCommit(row.body);
 
-              return yield* decodeCommit({ ...event, seq: row.seq });
+              return { ...event, seq: row.seq };
             }
 
             yield* Effect.sleep("100 millis");

@@ -12,7 +12,7 @@
     "inlineSources": false,
     "rootDir": "src",
     "outDir": "dist",
-    "types": [],
+    "types": ["node"],
     "skipLibCheck": false,
     "lib": ["ES2023", "ESNext.Disposable", "DOM", "DOM.Iterable"]
   },

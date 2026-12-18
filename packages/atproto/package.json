@@ -11,20 +11,26 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "type-check": "tsc --noEmit",
+    "type-check": "bun run lexicon:check && tsc --noEmit",
     "test": "vitest run",
     "clean": "git clean -xdf .cache .turbo dist node_modules tsconfig.tsbuildinfo",
     "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
     "pack": "npm run build && npm pack",
     "dev": "tsc -p tsconfig.build.json --watch",
+    "lexicon:generate": "bun scripts/lexicon.mjs",
+    "lexicon:check": "bun scripts/lexicon.mjs --check",
     "example": "npm run build && node scripts/example.mjs"
   },
   "dependencies": {
-    "@atproto/lex-cbor": "0.1.12"
+    "@atproto/lex-cbor": "0.1.12",
+    "@atproto/lex-data": "0.1.12",
+    "@atproto/repo": "0.12.2"
   },
   "devDependencies": {
     "effect": "4.2.0",
+    "@atproto/crypto": "0.5.9",
     "@repo/config-typescript": "workspace:*",
+    "@types/node": "26.6.12",
     "vitest": "^5.1.0"
   },
   "exports": {

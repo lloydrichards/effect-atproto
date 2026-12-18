@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "probe": "LOG_ENABLED=false node --experimental-strip-types probe.ts"
+    "probe": "LOG_ENABLED=false node --experimental-strip-types probe.ts",
+    "probe:sync": "LOG_ENABLED=false node --experimental-strip-types sync-probe.ts"
   },
   "dependencies": {
     "@atproto/jwk-jose": "0.3.0",

@@ -1,129 +1,77 @@
 /**
  * Verifies a repo event against its configured identity and last verified head.
  */
-import {
-  blocksToCarFile,
-  MemoryBlockstore,
-  readCarWithRoot,
-  Repo,
-  verifyDiffCar,
-  WriteOpAction,
-} from "@atproto/repo";
+import { parseDidKey } from "@atproto/crypto";
+import { Identity, SignedRepo } from "@repo/atproto";
 import type { Commit } from "@repo/domain/RepoStream";
-import { Array as Arr, Data, Effect } from "effect";
+import { Array as Arr, Data, Effect, Option } from "effect";
 
-/** The pre-provisioned account and public signing key trusted at one PDS. */
+/** The account trusted at one PDS, optionally pinned to a signing key. */
 export interface RelaySource {
   readonly origin: string;
   readonly did: string;
-  readonly signingKey: string;
+  readonly signingKey?: string;
 }
+
+type ResolvedSource = RelaySource & { readonly signingKey: string };
 
 export class RejectedCommit extends Data.TaggedError("RelayRejectedCommit")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
 
-const repoOperation = <A>(message: string, run: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) => new RejectedCommit({ message, cause }),
-  });
+const parseKey = Option.liftThrowable(parseDidKey);
 
-const loadHead = Effect.fn("Relay.loadHead")(function* (snapshot: Uint8Array) {
-  const { root, blocks } = yield* repoOperation(
-    "Could not read the verified repo snapshot.",
-    () => readCarWithRoot(snapshot),
+/** Resolve the account's signing key and check its PDS binding when unpinned. */
+export const resolveSource = Effect.fn("Relay.resolveSource")(function* (
+  source: RelaySource,
+): Effect.fn.Return<
+  ResolvedSource,
+  RejectedCommit | Identity.ResolutionError,
+  Identity.Resolver
+> {
+  if (source.signingKey !== undefined)
+    return { ...source, signingKey: source.signingKey };
+
+  const resolver = yield* Identity.Resolver;
+
+  const document = yield* resolver.resolveDidDocument(source.did);
+
+  if (
+    Identity.pdsOrigin(document, { allowDevelopment: true }) !== source.origin
+  )
+    return yield* new RejectedCommit({
+      message: "The DID document points to a different PDS.",
+    });
+
+  const key = Arr.findFirst(Identity.signingKeys(document), (candidate) =>
+    Option.isSome(parseKey(candidate)),
   );
 
-  const storage = new MemoryBlockstore(blocks);
+  if (Option.isNone(key))
+    return yield* new RejectedCommit({
+      message: "The DID document has no usable repository signing key.",
+    });
 
-  const repo = yield* repoOperation(
-    "Could not open the verified repo head.",
-    () => Repo.load(storage, root),
-  );
-
-  return { storage, repo };
+  return { ...source, signingKey: key.value };
 });
 
 /**
- * Check the signature, CAR blocks, previous head, and advertised record operations.
- * Return a snapshot only after the event is fully verified.
+ * Return the new repository snapshot after verifying the event against the
+ * configured account and the last committed Relay snapshot.
  */
 export const verifyCommit = Effect.fn("Relay.verifyCommit")(function* (
-  source: RelaySource,
+  source: ResolvedSource,
   snapshot: Uint8Array | null,
   event: Commit,
 ) {
-  if (event.repo !== source.did)
-    return yield* new RejectedCommit({
-      message: "The repository does not belong to this upstream.",
-    });
+  const repositories = yield* SignedRepo.Repository;
 
-  if (event.blocks.byteLength > 2_000_000)
-    return yield* new RejectedCommit({
-      message: "The commit event exceeds the CAR diff limit.",
-    });
-
-  const previous = snapshot === null ? null : yield* loadHead(snapshot);
-  const prior = previous?.repo.commit;
-
-  if (
-    event.since !== (prior?.rev ?? null) ||
-    String(event.prevData) !== String(prior?.data)
-  )
-    return yield* new RejectedCommit({
-      message: "The event does not continue the verified repo head.",
-    });
-
-  const diff = yield* repoOperation(
-    "Could not verify the signed repo diff.",
-    () =>
-      verifyDiffCar(
-        previous?.repo ?? null,
-        event.blocks,
-        source.did,
-        source.signingKey,
+  return yield* repositories
+    .verify(source.did, source.signingKey, snapshot, event)
+    .pipe(
+      Effect.mapError(
+        (cause) => new RejectedCommit({ message: cause.message, cause }),
       ),
-  );
-
-  if (
-    !diff.commit.cid.equals(event.commit) ||
-    diff.commit.rev !== event.rev ||
-    (prior && event.rev <= prior.rev)
-  )
-    return yield* new RejectedCommit({
-      message:
-        "The event CID or revision does not match a newer verified commit.",
-    });
-
-  const matches =
-    diff.writes.length === event.ops.length &&
-    Arr.every(diff.writes, (write, index) => {
-      const operation = event.ops[index];
-
-      return (
-        write.action === WriteOpAction.Create &&
-        operation !== undefined &&
-        operation.path === `${write.collection}/${write.rkey}` &&
-        operation.cid.equals(write.cid)
-      );
-    });
-
-  if (!matches)
-    return yield* new RejectedCommit({
-      message: "The event operations do not match the verified repo diff.",
-    });
-
-  const storage = previous?.storage ?? new MemoryBlockstore();
-
-  const repo = yield* repoOperation(
-    "Could not apply the verified repo diff.",
-    () => Repo.createFromCommit(storage, diff.commit),
-  );
-
-  return yield* repoOperation(
-    "Could not save the verified repo snapshot.",
-    () => blocksToCarFile(repo.cid, storage.blocks),
-  );
+    );
 });

@@ -6,7 +6,6 @@ import {
   OAuthProvider,
 } from "@atproto/oauth-provider/provider";
 import { atprotoLoopbackClientMetadata } from "@atproto/oauth-types";
-import type { HandleString } from "@atproto/syntax";
 import {
   AccountChallenge,
   AccountVerifier,
@@ -14,6 +13,7 @@ import {
   XrpcGroup,
   XrpcServer,
   type AccountRequest,
+  type Identity,
 } from "@repo/atproto";
 import { resolveHandle } from "@repo/domain/Identity";
 import { CreatePostScope } from "@repo/domain/Post";
@@ -30,13 +30,13 @@ import { createServer } from "node:http";
 import { localOAuthStore } from "./OAuthStore.js";
 
 const localHost = "127.0.0.1";
-const Identity = XrpcGroup.make("local-identity", resolveHandle);
+const IdentityApi = XrpcGroup.make("local-identity", resolveHandle);
 
 interface OAuthConfig {
   readonly resourcePort: number;
   readonly issuerPort: number;
   readonly clientOrigin: string;
-  readonly handle: HandleString;
+  readonly handle: Identity.Handle;
   readonly password: Redacted.Redacted;
   readonly signingKey: string;
 }
@@ -202,7 +202,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
     }),
   );
 
-  const handlers = XrpcServer.handlers(Identity, (builder) =>
+  const handlers = XrpcServer.handlers(IdentityApi, (builder) =>
     builder.handle(
       resolveHandle,
       ({ params }) =>
@@ -214,7 +214,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
   );
 
   const routes = Layer.mergeAll(
-    XrpcServer.layer(Identity).pipe(Layer.provide(handlers)),
+    XrpcServer.layer(IdentityApi).pipe(Layer.provide(handlers)),
     HttpRouter.add(
       "GET",
       "/.well-known/did.json",

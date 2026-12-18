@@ -1,0 +1,602 @@
+/**
+ * Compile local Lexicon v1 documents to ordinary TypeScript XRPC descriptors.
+ */
+import {
+  Array as Arr,
+  Data,
+  Effect,
+  Record as Rec,
+  Result,
+  Schema,
+  String as Text,
+} from "effect";
+import * as Identity from "../../src/Identity.js";
+import * as Syntax from "../../src/Syntax.js";
+import { Tid } from "../../src/Tid.js";
+import { Document, Node, Operation } from "./Document.js";
+
+export interface Source {
+  readonly name: string;
+  readonly contents: string;
+}
+
+export class GenerationError extends Data.TaggedError(
+  "LexiconGenerationError",
+)<{
+  readonly location: string;
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+const formats = {
+  "at-identifier": ["Syntax.AtIdentifier", Schema.is(Syntax.AtIdentifier)],
+  "at-uri": ["Syntax.AtUri", Schema.is(Syntax.AtUri)],
+  cid: ["Syntax.Cid", Schema.is(Syntax.Cid)],
+  datetime: ["Syntax.Datetime", Schema.is(Syntax.Datetime)],
+  did: ["Identity.Did", Schema.is(Identity.Did)],
+  handle: ["Identity.Handle", Schema.is(Identity.Handle)],
+  nsid: ["Syntax.Nsid", Schema.is(Syntax.Nsid)],
+  "record-key": ["Syntax.RecordKey", Schema.is(Syntax.RecordKey)],
+  tid: ["Tid", Schema.is(Tid)],
+} as const;
+
+const strict = { onExcessProperty: "error" } as const;
+const parseDocument = Schema.decodeEffect(Document);
+const parseNode = Schema.decodeUnknownEffect(Node);
+const parseOperation = Schema.decodeUnknownEffect(Operation);
+const isNsid = Schema.is(Syntax.Nsid);
+
+const encodeLiteral = Schema.encodeResult(
+  Schema.fromJsonString(
+    Schema.Union([Schema.String, Schema.Int, Schema.Boolean]),
+  ),
+);
+
+const literal = (value: string | number | boolean) =>
+  Result.getOrThrow(encodeLiteral(value));
+
+function key(name: string) {
+  if (name === "__proto__") return `[${literal(name)}]`;
+
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : literal(name);
+}
+
+interface Context {
+  readonly documents: ReadonlyMap<string, Document>;
+  readonly imports: Set<string>;
+}
+
+interface Position {
+  readonly document: Document;
+  readonly path: ReadonlyArray<string>;
+  readonly active: ReadonlyArray<string>;
+}
+
+const location = ({ document, path }: Position) =>
+  `${document.id}#${Arr.join(path, ".")}`;
+
+const failure = (at: Position, message: string, cause?: unknown) =>
+  new GenerationError({ location: location(at), message, cause });
+
+const child = (at: Position, name: string): Position => ({
+  ...at,
+  path: [...at.path, name],
+});
+
+const checked = (schema: string, checks: ReadonlyArray<string>) =>
+  checks.length === 0 ? schema : `${schema}.check(${Arr.join(checks, ", ")})`;
+
+function numericBounds(minimum?: number, maximum?: number) {
+  const checks: Array<string> = [];
+
+  if (minimum !== undefined)
+    checks.push(`Schema.isGreaterThanOrEqualTo(${minimum})`);
+
+  if (maximum !== undefined)
+    checks.push(`Schema.isLessThanOrEqualTo(${maximum})`);
+
+  return checks;
+}
+
+function lengthBounds(minimum?: number, maximum?: number) {
+  const checks: Array<string> = [];
+
+  if (minimum !== undefined) checks.push(`Schema.isMinLength(${minimum})`);
+
+  if (maximum !== undefined) checks.push(`Schema.isMaxLength(${maximum})`);
+
+  return checks;
+}
+
+function byteLengthBounds(minimum?: number, maximum?: number) {
+  const checks: Array<string> = [];
+
+  if (minimum !== undefined)
+    checks.push(
+      `Schema.makeFilter((value) => utf8.encode(value).byteLength >= ${minimum}, { description: "at least ${minimum} UTF-8 bytes" })`,
+    );
+
+  if (maximum !== undefined)
+    checks.push(
+      `Schema.makeFilter((value) => utf8.encode(value).byteLength <= ${maximum}, { description: "at most ${maximum} UTF-8 bytes" })`,
+    );
+
+  return checks;
+}
+
+function stringSchema(
+  ctx: Context,
+  node: Extract<Node, { readonly type: "string" }>,
+) {
+  const schema =
+    node.format === undefined ? "Schema.String" : formats[node.format][0];
+
+  if (Text.startsWith(schema, "Syntax.")) ctx.imports.add("Syntax");
+
+  if (Text.startsWith(schema, "Identity.")) ctx.imports.add("Identity");
+
+  if (schema === "Tid") ctx.imports.add("Tid");
+
+  const checks = byteLengthBounds(node.minLength, node.maxLength);
+
+  if (checks.length > 0) ctx.imports.add("utf8");
+
+  return checked(schema, checks);
+}
+
+type ObjectMode = "json" | "cbor";
+
+type Mode = ObjectMode | "params" | "param-item";
+
+const resolve = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  ref: string,
+  mode: ObjectMode,
+) {
+  const [namespace, name = "main", extra] = Text.split(ref, "#");
+  const id = namespace === "" ? at.document.id : namespace;
+  const document = ctx.documents.get(id);
+  const canonical = `${id}#${name}`;
+
+  if (
+    ref === "" ||
+    extra !== undefined ||
+    !isNsid(id) ||
+    document === undefined ||
+    !Rec.has(document.defs, name)
+  )
+    return yield* failure(at, `Unresolved reference ${literal(ref)}.`);
+
+  if (Arr.contains(at.active, canonical))
+    return yield* failure(
+      at,
+      `Recursive reference ${literal(canonical)} is unsupported.`,
+    );
+
+  const definition = document.defs[name];
+
+  if (definition?.["type"] !== "object")
+    return yield* failure(
+      at,
+      `Reference ${literal(ref)} must target an object definition.`,
+    );
+
+  return yield* emitNode(
+    ctx,
+    { document, path: [name], active: [...at.active, canonical] },
+    definition,
+    mode,
+  );
+});
+
+const emit = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  node: Node,
+  mode: Mode,
+): Effect.fn.Return<string, GenerationError> {
+  if (mode !== "params" && "default" in node)
+    return yield* failure(
+      at,
+      "Defaults are supported only on optional query parameters.",
+    );
+
+  switch (node.type) {
+    case "boolean":
+      return "Schema.Boolean";
+    case "integer":
+      return checked("Schema.Int", numericBounds(node.minimum, node.maximum));
+    case "string":
+      return stringSchema(ctx, node);
+    case "array": {
+      if (mode === "param-item") break;
+
+      const item = yield* emitNode(
+        ctx,
+        child(at, "items"),
+        node.items,
+        mode === "params" ? "param-item" : mode,
+      );
+
+      return checked(
+        `Schema.Array(${item})`,
+        lengthBounds(node.minLength, node.maxLength),
+      );
+    }
+
+    case "object":
+      if (mode === "json" || mode === "cbor")
+        return yield* emitStruct(ctx, at, node, mode);
+      break;
+    case "ref":
+      if (mode === "json" || mode === "cbor")
+        return yield* resolve(ctx, at, node.ref, mode);
+      break;
+    case "bytes":
+      if (mode === "cbor")
+        return checked(
+          "Schema.Uint8Array",
+          lengthBounds(node.minLength, node.maxLength),
+        );
+      break;
+    case "cid-link":
+      if (mode === "cbor") {
+        ctx.imports.add("LexCbor");
+
+        return "LexCbor.CidLink";
+      }
+
+      break;
+    case "unknown":
+      if (mode === "json") {
+        ctx.imports.add("LexiconJson");
+
+        return "LexiconJson.JsonObject";
+      }
+
+      break;
+  }
+
+  const context =
+    mode === "json" || mode === "cbor"
+      ? `${mode} payloads`
+      : "query parameters";
+
+  return yield* failure(at, `Unsupported ${node.type} in ${context}.`);
+});
+
+const readNode = (at: Position, source: Schema.JsonObject) =>
+  parseNode(source, strict).pipe(
+    Effect.mapError((cause) =>
+      failure(at, "Invalid or unsupported Lexicon field.", cause),
+    ),
+  );
+
+const emitNode = (
+  ctx: Context,
+  at: Position,
+  source: Schema.JsonObject,
+  mode: Mode,
+) =>
+  readNode(at, source).pipe(
+    Effect.flatMap((node) => emit(ctx, at, node, mode)),
+  );
+
+interface ObjectFields {
+  readonly properties: Readonly<Record<string, Schema.JsonObject>>;
+  readonly required?: ReadonlyArray<string>;
+  readonly nullable?: ReadonlyArray<string>;
+}
+
+const within = (value: number, minimum?: number, maximum?: number) =>
+  (minimum === undefined || value >= minimum) &&
+  (maximum === undefined || value <= maximum);
+
+function validDefault(
+  node: Extract<Node, { readonly default?: string | number | boolean }>,
+) {
+  switch (node.type) {
+    case "integer":
+      return (
+        node.default !== undefined &&
+        within(node.default, node.minimum, node.maximum)
+      );
+    case "string":
+      if (node.default === undefined) return false;
+
+      return (
+        within(
+          new TextEncoder().encode(node.default).byteLength,
+          node.minLength,
+          node.maxLength,
+        ) &&
+        (node.format === undefined || formats[node.format][1](node.default))
+      );
+    case "boolean":
+      return true;
+  }
+}
+
+function withPresence(
+  node: Node,
+  expression: string,
+  required: boolean,
+  mode: Mode,
+  ctx: Context,
+) {
+  if (required) return expression;
+
+  if (mode === "params" && "default" in node) {
+    ctx.imports.add("Effect");
+    const value = literal(node.default);
+
+    return `${expression}.pipe(Schema.withDecodingDefaultKey(Effect.succeed(${value})), Schema.withConstructorDefault(Effect.succeed(${value})))`;
+  }
+
+  return `Schema.optionalKey(${expression})`;
+}
+
+const emitStruct = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  object: ObjectFields,
+  mode: ObjectMode | "params",
+): Effect.fn.Return<string, GenerationError> {
+  ctx.imports.add("Schema");
+
+  const required = new Set(object.required);
+  const nullable = new Set(object.nullable);
+
+  for (const name of [...required, ...nullable]) {
+    if (!Rec.has(object.properties, name))
+      return yield* failure(
+        at,
+        `Presence rule names undeclared field ${literal(name)}.`,
+      );
+  }
+
+  const fields = yield* Effect.forEach(
+    Rec.toEntries(object.properties),
+    ([name, source]) =>
+      Effect.gen(function* () {
+        const position = child(at, name);
+        const node = yield* readNode(position, source);
+
+        if (mode === "params" && "default" in node) {
+          if (required.has(name))
+            return yield* failure(
+              position,
+              "Defaults are supported only on optional query parameters.",
+            );
+
+          if (!validDefault(node))
+            return yield* failure(
+              position,
+              "Query parameter default does not satisfy its schema.",
+            );
+        }
+
+        const expression = yield* emit(ctx, position, node, mode);
+
+        const schema = nullable.has(name)
+          ? `Schema.NullOr(${expression})`
+          : expression;
+
+        const field = withPresence(node, schema, required.has(name), mode, ctx);
+
+        return `${key(name)}: ${field}`;
+      }),
+  );
+
+  return `Schema.Struct({${Arr.join(fields, ", ")}})`;
+});
+
+type SubscriptionUnion = Extract<
+  typeof Operation.Type,
+  { readonly type: "subscription" }
+>["message"]["schema"];
+
+const emitMessages = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  union: SubscriptionUnion,
+) {
+  if (union.closed && union.refs.length === 0)
+    return yield* failure(at, "A closed message union must have a reference.");
+
+  const tags = new Set<string>();
+  const messages: Array<string> = [];
+
+  // The event header only carries a fragment of the subscription's NSID.
+  for (const ref of union.refs) {
+    const [namespace, name, extra] = Text.split(ref, "#");
+
+    if (
+      (namespace !== "" && namespace !== at.document.id) ||
+      !name ||
+      extra !== undefined
+    )
+      return yield* failure(
+        at,
+        `Message reference ${literal(ref)} must name a fragment in this Lexicon.`,
+      );
+
+    const tag = `#${name}`;
+
+    if (tags.has(tag))
+      return yield* failure(at, `Duplicate message tag ${literal(tag)}.`);
+
+    tags.add(tag);
+
+    const schema = yield* resolve(ctx, at, ref, "cbor");
+
+    messages.push(`${key(tag)}: ${schema}`);
+  }
+
+  return `message: {${Arr.join(messages, ", ")}}`;
+});
+
+const emitOperation = Effect.fnUntraced(function* (
+  ctx: Context,
+  document: Document,
+) {
+  const at = { document, path: ["main"], active: [`${document.id}#main`] };
+
+  const operation = yield* parseOperation(document.defs["main"], strict).pipe(
+    Effect.mapError((cause) =>
+      failure(at, "Invalid or unsupported XRPC operation.", cause),
+    ),
+  );
+
+  const fields: Array<string> = [];
+
+  if (operation.parameters !== undefined) {
+    const params = yield* emitStruct(
+      ctx,
+      child(at, "parameters"),
+      operation.parameters,
+      "params",
+    );
+
+    fields.push(`params: ${params}`);
+  }
+
+  if (operation.type === "subscription") {
+    fields.push(
+      yield* emitMessages(ctx, child(at, "message"), operation.message.schema),
+    );
+  } else {
+    const input = operation.type === "procedure" ? operation.input : undefined;
+
+    for (const [role, body] of [
+      ["input", input],
+      ["output", operation.output],
+    ] as const) {
+      if (body === undefined) continue;
+
+      ctx.imports.add("XrpcBody");
+
+      if (!("schema" in body)) {
+        fields.push(`${role}: XrpcBody.bytes(${literal(body.encoding)})`);
+
+        continue;
+      }
+
+      const position = child(at, role);
+      const node = yield* readNode(position, body.schema);
+
+      if (node.type !== "object" && node.type !== "ref")
+        return yield* failure(
+          position,
+          "A JSON body must use an object or an object reference in this generator.",
+        );
+
+      const schema = yield* emit(ctx, position, node, "json");
+
+      fields.push(`${role}: XrpcBody.json(${schema})`);
+    }
+  }
+
+  if (operation.errors !== undefined)
+    fields.push(
+      `errors: [${Arr.join(
+        Arr.map(operation.errors, ({ name }) => literal(name)),
+        ", ",
+      )}]`,
+    );
+
+  return `${key(document.id)}: Xrpc.${operation.type}(${literal(document.id)}, { ${Arr.join(fields, ", ")} })`;
+});
+
+function moduleSource(
+  imports: ReadonlySet<string>,
+  operations: ReadonlyArray<string>,
+) {
+  const lines = [
+    "// Generated by bun run lexicon:generate. Edit the source Lexicons instead.",
+  ];
+
+  if (imports.has("Schema"))
+    lines.push(
+      `import { ${imports.has("Effect") ? "Effect, " : ""}Schema } from "effect";`,
+    );
+
+  lines.push('import * as Xrpc from "./Xrpc.js";');
+
+  if (imports.has("Tid")) lines.push('import { Tid } from "./Tid.js";');
+
+  for (const name of [
+    "Identity",
+    "LexCbor",
+    "LexiconJson",
+    "Syntax",
+    "XrpcBody",
+  ]) {
+    if (imports.has(name))
+      lines.push(`import * as ${name} from "./${name}.js";`);
+  }
+
+  if (imports.has("utf8")) lines.push("", "const utf8 = new TextEncoder();");
+
+  lines.push(
+    "",
+    "/** XRPC contracts generated from the bundled Lexicons. */",
+    "export const endpoints = {",
+    Arr.join(operations, ",\n"),
+    "};",
+  );
+
+  return Arr.join(lines, "\n") + "\n";
+}
+
+export const generate = Effect.fn("Lexicon.generate")(function* (
+  sources: ReadonlyArray<Source>,
+) {
+  const documents = new Map<string, Document>();
+
+  for (const source of sources) {
+    const document = yield* parseDocument(source.contents, strict).pipe(
+      Effect.mapError(
+        (cause) =>
+          new GenerationError({
+            location: source.name,
+            message: "Invalid Lexicon v1 document.",
+            cause,
+          }),
+      ),
+    );
+
+    if (documents.has(document.id))
+      return yield* new GenerationError({
+        location: source.name,
+        message: `Duplicate Lexicon ${document.id}.`,
+      });
+
+    documents.set(document.id, document);
+  }
+
+  const sorted = Arr.sort(Arr.fromIterable(documents.keys()), Text.Order);
+  const imports = new Set<string>();
+  const operations: Array<string> = [];
+
+  for (const id of sorted) {
+    const document = documents.get(id);
+    const main = document?.defs["main"];
+
+    if (
+      document !== undefined &&
+      main !== undefined &&
+      main["type"] !== "object"
+    )
+      operations.push(yield* emitOperation({ documents, imports }, document));
+  }
+
+  if (operations.length === 0)
+    return yield* new GenerationError({
+      location: "lexicons",
+      message: "No XRPC operations to generate.",
+    });
+
+  return moduleSource(imports, operations);
+});

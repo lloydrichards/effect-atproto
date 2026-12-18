@@ -9,6 +9,6 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "skipLibCheck": true
   },
-  "include": ["src", "test"],
+  "include": ["src", "test", "scripts/**/*.ts"],
   "exclude": ["dist", "build", "node_modules"]
 }

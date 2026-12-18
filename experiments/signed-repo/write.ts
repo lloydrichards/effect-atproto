@@ -7,6 +7,7 @@ import {
   WriteOpAction,
 } from "@atproto/repo";
 import { Effect } from "effect";
+import { Car } from "../../packages/atproto/src/index.js";
 import { attempt, collection, did, record, rkey } from "./fixture.js";
 
 const write = (name: string, data: Uint8Array | string) =>
@@ -41,9 +42,7 @@ const program = Effect.gen(function* () {
 
   // This store belongs to a single, fresh repository with one record.
   // Export the committed blocks with the signed commit CID as the CAR root.
-  const full = yield* attempt("Export repository", () =>
-    blocksToCarFile(repo.cid, storage.blocks),
-  );
+  const full = yield* Car.write([repo.cid], storage.blocks);
 
   const missing = new BlockMap(storage.blocks);
   missing.delete(recordCid);

@@ -1,7 +1,7 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { isValidHandle } from "@atproto/syntax";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
+import { Identity, Syntax } from "@repo/atproto";
 import {
   Array as Arr,
   Config,
@@ -12,6 +12,7 @@ import {
   Predicate,
   Record as Rec,
   Redacted,
+  Schema,
   String as Text,
 } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
@@ -42,6 +43,10 @@ const RepositoryConfig = Config.all({
 class PdsConfigError extends Data.TaggedError("PdsConfigError")<{
   readonly message: string;
 }> {}
+
+const isHandle = Schema.is(Identity.Handle);
+const isDid = Schema.is(Identity.Did);
+const isAtUri = Schema.is(Syntax.AtUri);
 
 const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
   hostname: string,
@@ -95,14 +100,19 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     ? localIdentity(port).did
     : Option.getOrUndefined(settings.did);
 
-  if (!did || !/^did:[a-z]+:[a-zA-Z0-9._:%-]+$/.test(did))
+  if (!isDid(did) || !isAtUri(`at://${did}`))
     return yield* new PdsConfigError({
-      message: "PDS_DID must be an account DID.",
+      message:
+        "PDS_DID must be an account DID that can form a repository AT URI.",
     });
 
-  const repository = PdsRepository.layer({ did, key }).pipe(
-    Layer.provide(SqliteClient.layer({ filename: database })),
-  );
+  const handle = settings.handle.pipe(Option.map(Text.toLowerCase));
+
+  const repository = PdsRepository.layer({
+    did,
+    key,
+    handle: Option.getOrUndefined(handle),
+  }).pipe(Layer.provide(SqliteClient.layer({ filename: database })));
 
   yield* Effect.logInfo("Provisioned local PDS").pipe(
     Effect.annotateLogs({ did, signingKeyDid: key.did() }),
@@ -111,13 +121,13 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
   if (oauthEnabled) {
     const options = Option.all({
       issuerPort: settings.oauthPort,
-      handle: settings.handle.pipe(Option.map(Text.toLowerCase)),
+      handle,
       password: settings.password,
     });
 
     if (
       Option.isNone(options) ||
-      !isValidHandle(options.value.handle) ||
+      !isHandle(options.value.handle) ||
       Redacted.value(options.value.password).length < 8 ||
       options.value.issuerPort === port ||
       options.value.issuerPort === 0 ||

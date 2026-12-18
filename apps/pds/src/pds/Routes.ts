@@ -1,5 +1,5 @@
 /**
- * Mounts the protected post write and the public repo event stream.
+ * Mounts the protected post write, public reads, and repository event stream.
  */
 import {
   CurrentAccount,
@@ -7,11 +7,21 @@ import {
   XrpcServer,
   type Xrpc,
 } from "@repo/atproto";
-import { subscribeRepos } from "@repo/domain/RepoStream";
-import { Data, Effect, Layer, Predicate, Schema, Stream } from "effect";
+import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
+import {
+  Data,
+  Effect,
+  Layer,
+  Predicate,
+  Schema,
+  Stream,
+  String as Text,
+} from "effect";
 import {
   CreatePostScope,
   createRecord,
+  getRecord,
+  listRecords,
   PdsApi,
   PostCollection,
   TextPost,
@@ -22,6 +32,19 @@ const decodePost = Schema.decodeUnknownEffect(TextPost);
 
 const { "#commit": commitMessage } =
   Data.taggedEnum<Xrpc.SubscriptionMessage<typeof subscribeRepos>>();
+
+const readableRepository = Effect.fnUntraced(function* (repo: string) {
+  const repository = yield* PdsRepository;
+
+  if (repo !== repository.did && Text.toLowerCase(repo) !== repository.handle)
+    return yield* Effect.fail(
+      XrpcServer.error("InvalidRequest", {
+        message: "The repository is not hosted by this PDS.",
+      }),
+    );
+
+  return repository;
+});
 
 const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
   builder
@@ -85,6 +108,107 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
           InvalidSwap: 400,
           RecordAlreadyExists: 409,
           RepoBusy: 409,
+          InternalServerError: 500,
+        },
+      },
+    )
+    .handle(
+      getRecord,
+      ({ params }) =>
+        Effect.gen(function* () {
+          const repository = yield* readableRepository(params.repo);
+
+          const record =
+            params.collection === PostCollection
+              ? yield* repository.getRecord(params.rkey, params.cid)
+              : null;
+
+          if (record === null)
+            return yield* Effect.fail(XrpcServer.error("RecordNotFound"));
+
+          return record;
+        }).pipe(
+          Effect.catchTag("PdsRepositoryError", (error) =>
+            Effect.logError("PDS record read failed", error).pipe(
+              Effect.andThen(
+                Effect.fail(XrpcServer.error("InternalServerError")),
+              ),
+            ),
+          ),
+        ),
+      {
+        errorStatus: {
+          InvalidRequest: 400,
+          RecordNotFound: 400,
+          InternalServerError: 500,
+        },
+      },
+    )
+    .handle(
+      listRecords,
+      ({ params }) =>
+        Effect.gen(function* () {
+          const repository = yield* readableRepository(params.repo);
+
+          if (params.collection !== PostCollection) return { records: [] };
+
+          return yield* repository.listRecords(
+            params.limit,
+            params.cursor,
+            params.reverse,
+          );
+        }).pipe(
+          Effect.catchTag("PdsRepositoryError", (error) =>
+            Effect.logError("PDS record listing failed", error).pipe(
+              Effect.andThen(
+                Effect.fail(XrpcServer.error("InternalServerError")),
+              ),
+            ),
+          ),
+        ),
+      { errorStatus: { InvalidRequest: 400, InternalServerError: 500 } },
+    )
+    .handle(
+      getRepo,
+      ({ params }) =>
+        Effect.gen(function* () {
+          const repository = yield* PdsRepository;
+
+          if (params.did !== repository.did)
+            return yield* Effect.fail(XrpcServer.error("RepoNotFound"));
+
+          if (params.since !== undefined)
+            return yield* Effect.fail(
+              XrpcServer.error("InvalidRequest", {
+                message: "This PDS serves full repository snapshots.",
+              }),
+            );
+
+          const snapshot = yield* repository.snapshot;
+
+          if (snapshot === null)
+            return yield* Effect.fail(XrpcServer.error("RepoNotFound"));
+
+          return {
+            body: Stream.make(snapshot),
+            contentLength: snapshot.byteLength,
+          };
+        }).pipe(
+          Effect.catchTag("PdsRepositoryError", (error) =>
+            Effect.logError("PDS repository export failed", error).pipe(
+              Effect.andThen(
+                Effect.fail(XrpcServer.error("InternalServerError")),
+              ),
+            ),
+          ),
+        ),
+      {
+        errorStatus: {
+          RepoNotFound: 404,
+          RepoTakendown: 403,
+          RepoSuspended: 403,
+          RepoDeactivated: 403,
+          InvalidRequest: 400,
           InternalServerError: 500,
         },
       },

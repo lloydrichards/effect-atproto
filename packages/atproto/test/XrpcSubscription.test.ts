@@ -1,4 +1,5 @@
 import { decodeAll, encode } from "@atproto/lex-cbor";
+import { parseCid } from "@atproto/lex-data";
 import {
   Array as Arr,
   Data,
@@ -16,6 +17,7 @@ import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { expect, expectTypeOf, it } from "vitest";
 import {
+  Sync,
   Xrpc,
   XrpcClient,
   XrpcGroup,
@@ -174,6 +176,66 @@ it("opens a fresh socket per run and closes it after take while the caller stays
   return Effect.runPromise(
     Effect.scoped(withClient(program, fixture.construct)),
   );
+});
+
+it("decodes generated repo stream messages from CBOR frames", () => {
+  const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
+  const time = "2026-12-18T12:00:00Z";
+  const rev = "2222222222222";
+
+  const cid = parseCid(
+    "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
+  );
+
+  const repoCommit = {
+    seq: 3,
+    repo: did,
+    rev,
+    since: null,
+    time,
+    commit: cid,
+    blocks,
+    rebase: false,
+    tooBig: false,
+    blobs: [],
+    ops: [
+      { action: "delete", path: "com.example.notes/one", cid: null, prev: cid },
+    ],
+  };
+
+  const sync = { seq: 2, did, rev, blocks, time };
+  const identity = { seq: 1, did, time, handle: "handle.invalid" };
+  const account = { seq: 4, did, time, active: false, status: "new-status" };
+  const info = { name: "OutdatedCursor" };
+
+  const fixture = scriptedSocket((socket) => {
+    socket.open();
+    socket.message(frame({ op: 1, t: "#info" }, info));
+    socket.message(frame({ op: 1, t: "#identity" }, identity));
+    socket.message(frame({ op: 1, t: "#future" }, { did, time }));
+    socket.message(frame({ op: 1, t: "#sync" }, sync));
+    socket.message(frame({ op: 1, t: "#commit" }, repoCommit));
+    socket.message(frame({ op: 1, t: "#account" }, account));
+  });
+
+  const program = Effect.gen(function* () {
+    const xrpc = yield* XrpcClient;
+
+    const events = xrpc.subscribe(Sync.subscribeRepos, {
+      origin,
+      params: { cursor: 0 },
+    });
+
+    expect(yield* Stream.runCollect(Stream.take(events, 5))).toEqual([
+      { _tag: "#info", payload: info },
+      { _tag: "#identity", payload: identity },
+      { _tag: "#sync", payload: sync },
+      { _tag: "#commit", payload: repoCommit },
+      { _tag: "#account", payload: account },
+    ]);
+  });
+
+  return Effect.runPromise(withClient(program, fixture.construct));
 });
 
 it.each(["handshake", "read"] as const)(

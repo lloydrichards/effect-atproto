@@ -1,16 +1,22 @@
-import { decode } from "@atproto/lex-cbor";
-import { readCarWithRoot } from "@atproto/repo";
+import { Car, LexCbor } from "@repo/atproto";
 import { PostCollection, TextPost } from "@repo/domain/Post";
 import type { Commit } from "@repo/domain/RepoStream";
 import type { TimelinePost } from "@repo/domain/Timeline";
-import { Array as Arr, Data, Effect, Schema, String as Text } from "effect";
+import {
+  Array as Arr,
+  Data,
+  Effect,
+  Option,
+  Schema,
+  String as Text,
+} from "effect";
 
 export class InvalidCommit extends Data.TaggedError("AppViewInvalidCommit")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
 
-const decodePost = Schema.decodeUnknownEffect(TextPost);
+const decodePost = Schema.decodeEffect(LexCbor.from(TextPost));
 
 /**
  * Read each new text post from the CAR diff supplied by the trusted Relay.
@@ -24,37 +30,31 @@ export const projectPosts = Effect.fn("AppView.projectPosts")(function* (
 
   if (creates.length === 0) return [];
 
-  const { root, blocks } = yield* Effect.tryPromise({
-    try: () => readCarWithRoot(event.blocks),
-    catch: (cause) =>
-      new InvalidCommit({ message: "Could not read the Relay CAR.", cause }),
-  });
+  const archive = yield* Car.read(event.blocks, { cborOnly: true }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new InvalidCommit({ message: "Could not read the Relay CAR.", cause }),
+    ),
+  );
 
-  if (!root.equals(event.commit))
+  const [root] = archive.roots;
+
+  if (!root?.equals(event.commit))
     return yield* new InvalidCommit({
-      message: "The CAR root differs from the event's commit CID.",
+      message: "The first CAR root differs from the event's commit CID.",
     });
 
   return yield* Effect.forEach(
     creates,
     Effect.fn("AppView.projectPost")(function* (op) {
-      const bytes = blocks.get(op.cid);
+      const block = archive.get(op.cid);
 
-      if (bytes === undefined)
+      if (Option.isNone(block))
         return yield* new InvalidCommit({
           message: "The CAR is missing the created post's block.",
         });
 
-      const record = yield* Effect.try({
-        try: () => decode(bytes),
-        catch: (cause) =>
-          new InvalidCommit({
-            message: "Could not decode the post's record block.",
-            cause,
-          }),
-      });
-
-      const { text, createdAt } = yield* decodePost(record, {
+      const { text, createdAt } = yield* decodePost(block.value, {
         onExcessProperty: "error",
       });
 

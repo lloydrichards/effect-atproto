@@ -51,4 +51,32 @@ An unauthenticated WebSocket to `/xrpc/com.atproto.sync.subscribeRepos?cursor=0`
 
 Browser writes are allowed from `http://127.0.0.1:3000` by default. Set `CLIENT_ORIGIN` to the frontend's exact origin if it runs on another host or port. See the [browser demo](../client/README.md).
 
+## Read public records
+
+After creating a post, use the last segment of its returned `uri` as `RECORD_KEY`. Pass your local DID as `repo`, or use the configured handle in OAuth mode. Both reads are public and return AT URIs with the account's DID.
+
+```sh
+curl --fail-with-body --get http://127.0.0.1:9001/xrpc/com.atproto.repo.getRecord \
+  --data-urlencode "repo=$PDS_DID" \
+  --data-urlencode 'collection=app.bsky.feed.post' \
+  --data-urlencode "rkey=$RECORD_KEY"
+
+curl --fail-with-body --get http://127.0.0.1:9001/xrpc/com.atproto.repo.listRecords \
+  --data-urlencode "repo=$PDS_DID" \
+  --data-urlencode 'collection=app.bsky.feed.post' \
+  --data-urlencode 'limit=10'
+```
+
+Pass the record's `cid` to `getRecord` when you need to check that its current content matches the create response. `listRecords` defaults to 50 records in descending record-key order. Set `reverse=true` for ascending order. When a page returns a `cursor`, send it with the same repo, collection, and ordering to continue.
+
+## Export a repository snapshot
+
+The Relay uses the public `com.atproto.sync.getRepo` endpoint to recover missing updates. It serves a full CAR v1 for the configured DID once the first commit is saved.
+
+```sh
+curl --fail-with-body --get http://127.0.0.1:9001/xrpc/com.atproto.sync.getRepo \
+  --data-urlencode "did=$PDS_DID" \
+  --output repo.car
+```
+
 See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md) for how the [Relay](../relay/README.md) will follow both PDS origins.
