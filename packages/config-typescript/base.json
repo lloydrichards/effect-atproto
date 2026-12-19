@@ -45,8 +45,6 @@
           "@effect/platform-bun/BunHttpServer",
           "@effect/platform-bun/BunRuntime",
           "@effect/sql-sqlite-bun/SqliteClient#layer",
-          "effect/http/HttpClient#HttpClient",
-          "effect/http/HttpClientRequest#post",
           "effect/FileSystem#FileSystem",
           "effect/crypto/SecureRandom#randomBytesUnsafe",
           "effect/http-api/HttpApi",

@@ -34,7 +34,7 @@ const previewAccountKey = "atproto-preview-account";
 const findAccount = (handle: string) =>
   Arr.findFirst(accounts, (account) => account.handle === handle);
 
-const development = { allowDevelopment: true };
+const development = { allowDevelopment: true } as const;
 
 class IdentityMismatch extends Data.TaggedError("LocalIdentityMismatch")<{
   readonly handle: string;
@@ -132,17 +132,6 @@ export class BrowserLogin extends Context.Service<
           Effect.map(
             ({ BrowserOAuthClient, buildAtprotoLoopbackClientMetadata }) =>
               new BrowserOAuthClient({
-                fetch: previewFetch,
-                handleResolver: {
-                  resolve: (
-                    handle: string,
-                    options?: { signal?: AbortSignal },
-                  ) =>
-                    run(
-                      resolveLocalHandle(handle),
-                      options?.signal ? { signal: options.signal } : undefined,
-                    ),
-                },
                 allowHttp: true,
                 clientMetadata: buildAtprotoLoopbackClientMetadata({
                   redirect_uris: [
@@ -150,6 +139,14 @@ export class BrowserLogin extends Context.Service<
                   ],
                   scope,
                 }),
+                fetch: previewFetch,
+                handleResolver: {
+                  resolve: (handle, options) =>
+                    run(
+                      resolveLocalHandle(handle),
+                      options?.signal ? { signal: options.signal } : undefined,
+                    ),
+                },
               }),
           ),
         ),
