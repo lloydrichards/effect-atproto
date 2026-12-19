@@ -4,6 +4,8 @@ The Relay verifies signed repository updates from two local PDSes and publishes 
 
 ## Run
 
+Use `bun run dev` from the workspace root for the [full demo](../../.docs/agents/alchemy.md). The commands below run this app on its own.
+
 Run `bun run dev` here and open [http://127.0.0.1:9003/health](http://127.0.0.1:9003/health). With no repository bindings configured, the app serves the scaffold health route. Copy [.env.example](.env.example) to `.env` to change the listen address or the health route's default PDS origins.
 
 ## Enable the public repo stream

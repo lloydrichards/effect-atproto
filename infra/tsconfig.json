@@ -2,7 +2,7 @@
   "extends": "../packages/config-typescript/base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["bun", "@cloudflare/workers-types"],
+    "types": ["bun"],
     "lib": ["ES2023", "DOM"],
     "allowImportingTsExtensions": true
   },

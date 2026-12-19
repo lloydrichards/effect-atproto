@@ -222,13 +222,6 @@ export default defineConfig({
       }
     },
     {
-      // Cloudflare invokes native promise handlers for Worker and Durable Object events.
-      "files": ["infra/ContainerWorker.ts"],
-      "rules": {
-        "effecttsgo/async-function": "off"
-      }
-    },
-    {
       // The local launcher creates its secret file exclusively and relays CLI process signals.
       "files": ["infra/Dev.ts"],
       "rules": {

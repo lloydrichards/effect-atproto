@@ -28,7 +28,6 @@ import {
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { createServer } from "node:http";
 import { localOAuthStore } from "./OAuthStore.js";
-import { persistentOAuth } from "./PersistentOAuth.js";
 
 const IdentityApi = XrpcGroup.make("local-identity", resolveHandle);
 
@@ -38,10 +37,6 @@ interface OAuthConfig {
     readonly origin: string;
   };
   readonly issuerPort: number;
-  readonly issuer: string;
-  readonly hostname: string;
-  readonly sharedOrigin: boolean;
-  readonly persistOAuth: boolean;
   readonly clientOrigin: string;
   readonly handle: Identity.Handle;
   readonly password: Redacted.Redacted;
@@ -67,9 +62,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
   config: OAuthConfig,
 ) {
   const { did, origin } = config.identity;
-  const { issuer } = config;
-  const allowHttp = new URL(issuer).protocol === "http:";
-  const clientMetadataUrl = `${config.clientOrigin}/oauth-client-metadata.json`;
+  const issuer = `http://localhost:${config.issuerPort}`;
 
   const account = {
     did,
@@ -83,26 +76,15 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
     catch: (cause) => new LocalOAuthError({ cause }),
   });
 
-  const { key, store } = config.persistOAuth
-    ? yield* persistentOAuth(account, passwordHash)
-    : {
-        key: yield* Effect.promise(() =>
-          JoseKey.generate(["ES256"], "local-oauth"),
-        ),
-        store: localOAuthStore(account, passwordHash),
-      };
+  const key = yield* Effect.promise(() =>
+    JoseKey.generate(["ES256"], "local-oauth"),
+  );
 
   const requireAllowedEndpoint = (input: string | URL) => {
     const target = new URL(input);
 
-    if (
-      target.origin !== origin &&
-      target.origin !== issuer &&
-      (allowHttp || target.href !== clientMetadataUrl)
-    )
-      throw new Error(
-        "The issuer can fetch only its own endpoints and the configured client metadata.",
-      );
+    if (target.origin !== origin && target.origin !== issuer)
+      throw new Error("The issuer can fetch only its own endpoints.");
   };
 
   const safeFetch: typeof fetch = Object.assign(
@@ -122,20 +104,13 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
   const provider = new OAuthProvider({
     issuer,
     keyset: [key],
-    store,
-    allowHttp,
+    store: localOAuthStore(account, passwordHash),
+    allowHttp: true,
     safeFetch,
     accessTokenMode: AccessTokenMode.stateful,
     metadata: { protected_resources: [origin] },
     cookie: { age: null },
     loopbackMetadata: (id) => {
-      if (!allowHttp)
-        throw new OAuthError(
-          "invalid_client",
-          "Expected the hosted demo client.",
-          400,
-        );
-
       const metadata = atprotoLoopbackClientMetadata(id);
 
       if (
@@ -154,7 +129,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
   });
 
   const middleware = oauthMiddleware(provider);
-  const cookiePrefix = "pds-" + new URL(issuer).port + "-";
+  const cookiePrefix = `pds-${config.issuerPort}-`;
   const deviceCookie = /^(dev-id|ses-id)=/;
 
   const server = yield* Effect.acquireRelease(
@@ -164,8 +139,6 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
           // Browsers share cookies across localhost ports. Give each issuer
           // its own device cookies while keeping the provider's internal names.
           const cookies = req.headers.cookie;
-
-          if (!allowHttp) return middleware(req, res);
 
           if (cookies) {
             req.headers.cookie = Arr.join(
@@ -208,14 +181,10 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
           resume(Effect.fail(new LocalOAuthError({ cause })));
 
         listener.once("error", onError);
-        listener.listen(
-          config.issuerPort,
-          config.sharedOrigin ? config.hostname : "127.0.0.1",
-          () => {
-            listener.removeListener("error", onError);
-            resume(Effect.succeed(listener));
-          },
-        );
+        listener.listen(config.issuerPort, "127.0.0.1", () => {
+          listener.removeListener("error", onError);
+          resume(Effect.succeed(listener));
+        });
       },
     ),
     (listener) =>

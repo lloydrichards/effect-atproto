@@ -1,7 +1,6 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { layerD1 } from "@repo/storage/Database";
 import { Identity, Syntax } from "effect-atproto";
 import {
   Array as Arr,
@@ -17,7 +16,6 @@ import {
   String as Text,
 } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import type { SqlClient, SqlError } from "effect/sql";
 import { localSession } from "./pds/LocalSession.js";
 import { localIdentity, localOAuth } from "./pds/LocalOAuth.js";
 import { PdsRepository } from "./pds/Repository.js";
@@ -34,14 +32,12 @@ const PdsConfig = Config.all({
 
 const RepositoryConfig = Config.all({
   database: Config.option(Config.String("PDS_DB")),
-  databaseUrl: Config.option(Config.NonEmptyString("ATPROTO_D1_URL")),
   did: Config.option(Config.String("PDS_DID")),
   signingKey: Config.option(Config.Redacted("PDS_SIGNING_KEY")),
   writeToken: Config.option(Config.Redacted("PDS_WRITE_TOKEN")),
   oauthPort: Config.option(Config.Port("PDS_OAUTH_PORT")),
   password: Config.option(Config.Redacted("PDS_PASSWORD")),
   handle: Config.option(Config.String("PDS_HANDLE")),
-  publicOrigin: Config.option(Config.String("PDS_PUBLIC_ORIGIN")),
 });
 
 class PdsConfigError extends Data.TaggedError("PdsConfigError")<{
@@ -59,10 +55,6 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
 ) {
   const settings = yield* RepositoryConfig;
 
-  const persistOAuth = yield* Config.Boolean("PDS_OAUTH_PERSIST").pipe(
-    Config.withDefault(false),
-  );
-
   if (
     Arr.every(Rec.values(settings), (value) =>
       Predicate.isTagged(value, "None"),
@@ -72,41 +64,17 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
   }
 
   const filename = Option.getOrUndefined(settings.database);
-  const url = Option.getOrUndefined(settings.databaseUrl);
-
   const signingKey = Option.getOrUndefined(settings.signingKey);
-  const localStorage = filename ? SqliteClient.layer({ filename }) : undefined;
 
-  const storage:
-    | Layer.Layer<SqlClient.SqlClient, SqlError.SqlError>
-    | undefined = url ? layerD1(url) : localStorage;
-
-  if (!storage || (filename && url) || !signingKey)
+  if (!filename || !signingKey)
     return yield* new PdsConfigError({
-      message:
-        "Set either PDS_DB or ATPROTO_D1_URL, and set PDS_SIGNING_KEY to enable a repository.",
+      message: "Set PDS_DB and PDS_SIGNING_KEY to enable a repository.",
     });
-
-  const publicOrigin = Option.getOrUndefined(settings.publicOrigin);
-
-  const publicIdentity = publicOrigin
-    ? Identity.parseWebDid(`did:web:${URL.parse(publicOrigin)?.hostname ?? ""}`)
-    : undefined;
-
-  if (publicOrigin && publicIdentity?.url.origin !== publicOrigin)
-    return yield* new PdsConfigError({
-      message: "Set PDS_PUBLIC_ORIGIN to a canonical HTTPS origin.",
-    });
-
-  const proxiedIdentity = publicIdentity
-    ? { did: publicIdentity.did, origin: publicIdentity.url.origin }
-    : undefined;
 
   if (
     hostname !== "127.0.0.1" &&
     hostname !== "::1" &&
-    hostname !== "localhost" &&
-    !proxiedIdentity
+    hostname !== "localhost"
   )
     return yield* new PdsConfigError({
       message: "Test-account writes require a loopback HOST.",
@@ -125,7 +93,7 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     Option.isSome(settings.handle) ||
     Option.isSome(settings.password);
 
-  const identity = proxiedIdentity ?? localIdentity(port);
+  const identity = localIdentity(port);
   const did = oauthEnabled ? identity.did : Option.getOrUndefined(settings.did);
 
   if (!isDid(did) || !isAtUri(`at://${did}`))
@@ -140,7 +108,7 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     did,
     key,
     handle: Option.getOrUndefined(handle),
-  }).pipe(Layer.provide(storage));
+  }).pipe(Layer.provide(SqliteClient.layer({ filename })));
 
   yield* Effect.logInfo("Provisioned local PDS").pipe(
     Effect.annotateLogs({ did, signingKeyDid: key.did() }),
@@ -168,21 +136,13 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
           "OAuth needs PDS_HANDLE, PDS_PASSWORD (8 or more characters), and a distinct PDS_OAUTH_PORT. The account DID is derived from PORT. Leave PDS_WRITE_TOKEN unset.",
       });
 
-    const sql = yield* Layer.build(storage);
-
     const auth = yield* localOAuth({
       ...options.value,
       handle: options.value.handle,
       identity,
-      issuer:
-        proxiedIdentity?.origin ??
-        `http://localhost:${options.value.issuerPort}`,
-      hostname,
-      sharedOrigin: proxiedIdentity !== undefined,
-      persistOAuth,
       clientOrigin,
       signingKey: key.did(),
-    }).pipe(Effect.provideContext(sql));
+    });
 
     return Layer.merge(
       auth.routes,
@@ -206,19 +166,7 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
 });
 
 const main = Effect.gen(function* () {
-  const {
-    hostname,
-    port,
-    instance,
-    clientOrigin: configuredClientOrigin,
-  } = yield* PdsConfig;
-
-  const clientPort = yield* Config.option(Config.Port("CLIENT_PORT"));
-
-  const clientOrigin = Option.match(clientPort, {
-    onNone: () => configuredClientOrigin,
-    onSome: (value) => `http://127.0.0.1:${value}`,
-  });
+  const { hostname, port, instance, clientOrigin } = yield* PdsConfig;
 
   const Health = HttpRouter.add(
     "GET",

@@ -1,6 +1,5 @@
-import { atomic } from "@repo/storage/Database";
 import type { TimelinePost } from "@repo/domain/Timeline";
-import { Array as Arr, Context, Data, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 
 class StoreError extends Data.TaggedError("AppViewStoreError")<{
@@ -47,13 +46,6 @@ export class AppViewStore extends Context.Service<
           commit_cid TEXT
         ) STRICT`;
 
-        const columns = yield* sql<{
-          name: string;
-        }>`PRAGMA table_info(appview_checkpoint)`;
-
-        if (!Arr.some(columns, ({ name }) => name === "commit_cid"))
-          yield* sql`ALTER TABLE appview_checkpoint ADD COLUMN commit_cid TEXT`;
-
         yield* sql`INSERT INTO appview_checkpoint (id, relay_origin)
           VALUES (1, ${origin}) ON CONFLICT (id) DO NOTHING`;
 
@@ -92,36 +84,39 @@ export class AppViewStore extends Context.Service<
           return row;
         }).pipe(Effect.mapError(toStoreError));
 
-        const apply = Effect.fn("AppViewStore.apply")(function* (
-          expected: number,
-          next: Checkpoint,
-          posts: ReadonlyArray<TimelinePost>,
-        ) {
-          const writePosts = Arr.map(
-            posts,
-            (post) =>
-              sql`INSERT INTO appview_post (uri, cid, author, text, created_at, created_at_ms)
-                SELECT ${post.uri}, ${post.cid}, ${post.author}, ${post.text}, ${post.createdAt}, ${Date.parse(post.createdAt)}
-                WHERE EXISTS (SELECT 1 FROM appview_checkpoint WHERE id = 1 AND seq = ${expected} AND seq < ${next.seq})
+        const apply = Effect.fn("AppViewStore.apply")(
+          function* (
+            expected: number,
+            next: Checkpoint,
+            posts: ReadonlyArray<TimelinePost>,
+          ) {
+            const updated = yield* sql<{ seq: number }>`
+              UPDATE appview_checkpoint SET seq = ${next.seq}, commit_cid = ${next.commitCid}
+              WHERE id = 1 AND seq = ${expected} AND seq < ${next.seq} RETURNING seq
+            `;
+
+            if (updated.length === 0)
+              return yield* new StoreError({
+                cause: new Error(
+                  "The Relay checkpoint changed during indexing.",
+                ),
+              });
+
+            for (const post of posts) {
+              yield* sql`INSERT INTO appview_post (uri, cid, author, text, created_at, created_at_ms)
+                VALUES (${post.uri}, ${post.cid}, ${post.author}, ${post.text}, ${post.createdAt}, ${Date.parse(post.createdAt)})
                 ON CONFLICT (uri) DO UPDATE SET
                   cid = excluded.cid,
                   author = excluded.author,
                   text = excluded.text,
                   created_at = excluded.created_at,
-                  created_at_ms = excluded.created_at_ms`,
-          );
-
-          const updated = yield* atomic(sql, [
-            ...writePosts,
-            sql`UPDATE appview_checkpoint SET seq = ${next.seq}, commit_cid = ${next.commitCid}
-                WHERE id = 1 AND seq = ${expected} AND seq < ${next.seq} RETURNING seq`,
-          ]);
-
-          if (updated.at(-1)?.length === 0)
-            return yield* new StoreError({
-              cause: new Error("The Relay checkpoint changed during indexing."),
-            });
-        }, Effect.mapError(toStoreError));
+                  created_at_ms = excluded.created_at_ms
+              `;
+            }
+          },
+          sql.withTransaction,
+          Effect.mapError(toStoreError),
+        );
 
         const timeline = (limit: number) =>
           sql<TimelinePost>`
