@@ -22,7 +22,7 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
     if (needsBoundary && checkpoint.commitCid === null)
       return yield* new InvalidCommit({
         message:
-          "The index predates commit checkpoints. Start with a fresh index database.",
+          "The saved Relay checkpoint has no commit CID. Start with a fresh index database.",
       });
 
     yield* client
