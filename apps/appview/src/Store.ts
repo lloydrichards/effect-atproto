@@ -10,7 +10,7 @@ class StoreError extends Data.TaggedError("AppViewStoreError")<{
 const toStoreError = (cause: unknown) => new StoreError({ cause });
 
 /** An invalid continuation token for the public timeline. */
-export class InvalidCursor extends Data.TaggedError("InvalidTimelineCursor") {}
+class InvalidCursor extends Data.TaggedError("InvalidTimelineCursor") {}
 
 const Cursor = Schema.StringFromBase64Url.pipe(
   Schema.decodeTo(

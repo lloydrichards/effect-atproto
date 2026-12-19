@@ -173,12 +173,7 @@ it.each(["direct", "forwarded", "https"] as const)(
           await older.waitFor({ state: "hidden" });
         }
 
-        expect(
-          await timeline
-            .getByRole("article")
-            .filter({ hasText: "OAuth post from" })
-            .count(),
-        ).toBe(2);
+        expect(await timeline.getByRole("article").count()).toBe(2);
 
         if (stack.preview) {
           expect(origins).toEqual(new Set([stack.client]));
@@ -210,12 +205,7 @@ it.each(["direct", "forwarded", "https"] as const)(
           await timeline.getByText(alicePost, { exact: true }).waitFor();
         }
 
-        expect(
-          await timeline
-            .getByRole("article")
-            .filter({ hasText: "OAuth post from" })
-            .count(),
-        ).toBe(2);
+        expect(await timeline.getByRole("article").count()).toBe(2);
 
         const alice = timeline
           .getByRole("article", { name: stack.a.source.did + " post" })
