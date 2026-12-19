@@ -8,22 +8,17 @@ Install Bun 1.4.2 and Node.js 24 or later, then run from the workspace root.
 
 ```sh
 bun install --frozen-lockfile
-npm ci --prefix experiments/oauth-reference --ignore-scripts
 bun run dev
 ```
 
-Open the [frontend](http://127.0.0.1:3000). The development command starts two instances of the same PDS app. To enable publishing and timeline reads, provision the two accounts and configure the Relay and AppView using the [browser demo setup](apps/client/README.md#run-the-two-pds-demo).
+Open the [frontend](http://127.0.0.1:13000). Alchemy starts the full demo and generates passwords for `alice.test` and `bob.test` in `.alchemy/local.env`. Choose an account, sign in, and publish to the combined timeline. See the [Alchemy guide](.docs/agents/alchemy.md) for local data and ports.
 
-| App                               | Local endpoint                                                               | Role in the stack                                                         |
-| --------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [Frontend](apps/client/README.md) | [http://127.0.0.1:3000](http://127.0.0.1:3000)                               | Publish through the account’s PDS and read the timeline from the AppView. |
-| [PDS](apps/pds/README.md)         | [PDS A](http://127.0.0.1:9001/health), [PDS B](http://127.0.0.1:9002/health) | Own account repositories and emit updates.                                |
-| [Relay](apps/relay/README.md)     | [http://127.0.0.1:9003/health](http://127.0.0.1:9003/health)                 | Follow both PDS streams and publish one combined stream.                  |
-| [AppView](apps/appview/README.md) | [http://127.0.0.1:9004/health](http://127.0.0.1:9004/health)                 | Index repository updates and serve a timeline.                            |
-
-Health responses report liveness and configured upstream origins. The [PDS app](apps/pds/README.md#enable-protected-writes-and-public-repo-events) can also sign protected text-post writes and stream committed repository events for configured test accounts.
-
-Use [the Alchemy stack](.docs/agents/alchemy.md) to provision both demo accounts, the Relay, AppView, and the frontend together. The same stack definition includes a Cloudflare staging deployment.
+| App                               | Local endpoint                                                                 | Role in the stack                                        |
+| --------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| [Frontend](apps/client/README.md) | [http://127.0.0.1:13000](http://127.0.0.1:13000)                               | Publish through the account’s PDS and read the timeline. |
+| [PDS](apps/pds/README.md)         | [PDS A](http://127.0.0.1:13001/health), [PDS B](http://127.0.0.1:13002/health) | Own account repositories and emit updates.               |
+| [Relay](apps/relay/README.md)     | [http://127.0.0.1:13003/health](http://127.0.0.1:13003/health)                 | Follow both PDS streams and publish one combined stream. |
+| [AppView](apps/appview/README.md) | [http://127.0.0.1:13004/health](http://127.0.0.1:13004/health)                 | Index repository updates and serve a timeline.           |
 
 ## Data flow
 
@@ -43,9 +38,11 @@ The arrows on the stream path show data flow. The Relay opens the upstream subsc
 
 ## Checks
 
-Install Chromium for the [full-stack browser test](apps/client/README.md#build-and-test) before running the test suite.
+Install the reference experiment dependencies for linting and Chromium for the [full-stack browser test](apps/client/README.md#build-and-test).
 
 ```sh
+npm ci --prefix experiments/oauth-reference --ignore-scripts
+bun run --cwd apps/client playwright install chromium
 bun run check
 bun run format:check
 bun run test

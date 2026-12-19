@@ -34,8 +34,7 @@ const previewAccountKey = "atproto-preview-account";
 const findAccount = (handle: string) =>
   Arr.findFirst(accounts, (account) => account.handle === handle);
 
-const oauthOrigin = import.meta.env.VITE_OAUTH_ORIGIN;
-const development = { allowDevelopment: !oauthOrigin };
+const development = { allowDevelopment: true };
 
 class IdentityMismatch extends Data.TaggedError("LocalIdentityMismatch")<{
   readonly handle: string;
@@ -130,9 +129,9 @@ export class BrowserLogin extends Context.Service<
 
       const client = yield* Effect.acquireRelease(
         Effect.promise(() => import("@atproto/oauth-client-browser")).pipe(
-          Effect.flatMap(
-            ({ BrowserOAuthClient, buildAtprotoLoopbackClientMetadata }) => {
-              const options = {
+          Effect.map(
+            ({ BrowserOAuthClient, buildAtprotoLoopbackClientMetadata }) =>
+              new BrowserOAuthClient({
                 fetch: previewFetch,
                 handleResolver: {
                   resolve: (
@@ -144,30 +143,14 @@ export class BrowserLogin extends Context.Service<
                       options?.signal ? { signal: options.signal } : undefined,
                     ),
                 },
-              };
-
-              if (oauthOrigin)
-                return Effect.promise(() =>
-                  BrowserOAuthClient.load({
-                    ...options,
-                    clientId: `${oauthOrigin}/oauth-client-metadata.json`,
-                  }),
-                );
-
-              return Effect.sync(
-                () =>
-                  new BrowserOAuthClient({
-                    ...options,
-                    allowHttp: true,
-                    clientMetadata: buildAtprotoLoopbackClientMetadata({
-                      redirect_uris: [
-                        new URL(previewCallback ?? window.location.origin).href,
-                      ],
-                      scope,
-                    }),
-                  }),
-              );
-            },
+                allowHttp: true,
+                clientMetadata: buildAtprotoLoopbackClientMetadata({
+                  redirect_uris: [
+                    new URL(previewCallback ?? window.location.origin).href,
+                  ],
+                  scope,
+                }),
+              }),
           ),
         ),
         (oauth) => Effect.promise(() => oauth.dispose()),

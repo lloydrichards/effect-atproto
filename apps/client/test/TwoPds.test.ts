@@ -1,4 +1,4 @@
-import { Array as Arr, Config, Effect, String as Text } from "effect";
+import { Array as Arr, String as Text } from "effect";
 import { chromium, type Page } from "playwright";
 import { expect, it } from "vitest";
 import { startStack } from "./support/stack";
@@ -103,13 +103,7 @@ async function publish(
     .waitFor();
 }
 
-const modes = Effect.runSync(
-  Config.Boolean("EFFECT_ATPROTO_STACK_TEST").pipe(Config.withDefault(false)),
-)
-  ? (["alchemy"] as const)
-  : (["direct", "forwarded", "https"] as const);
-
-it.each(modes)(
+it.each(["direct", "forwarded", "https"] as const)(
   "uses %s browser OAuth for both PDSes and the combined timeline",
   async (mode) => {
     const stack = await startStack(mode);
@@ -126,45 +120,34 @@ it.each(modes)(
         page.on("request", (request) =>
           origins.add(new URL(request.url()).origin),
         );
-        page.setDefaultTimeout(mode === "alchemy" ? 25_000 : 10_000);
+        page.setDefaultTimeout(10_000);
         await page.goto(stack.client);
-
-        if (mode !== "alchemy")
-          await page.getByText("No indexed posts yet.").waitFor();
-
-        const suffix = mode === "alchemy" ? " " + Bun.randomUUIDv7() : "";
-        const alicePost = "OAuth post from Alice" + suffix;
-        const bobPost = "OAuth post from Bob" + suffix;
+        await page.getByText("No indexed posts yet.").waitFor();
         expect(
           await page.getByRole("button", { name: "Publish post" }).count(),
         ).toBe(0);
 
         await signIn(page, stack, stack.a);
-        await publish(page, stack, stack.a, alicePost);
+        await publish(page, stack, stack.a, "OAuth post from Alice");
 
         const timeline = page.getByRole("region", { name: "AppView timeline" });
         await timeline
           .getByRole("article", { name: stack.a.source.did + " post" })
-          .getByText(alicePost, { exact: true })
+          .getByText("OAuth post from Alice")
           .waitFor();
 
         await signIn(page, stack, stack.b);
-        await publish(page, stack, stack.b, bobPost);
+        await publish(page, stack, stack.b, "OAuth post from Bob");
         await timeline
           .getByRole("article", { name: stack.b.source.did + " post" })
-          .getByText(bobPost, { exact: true })
+          .getByText("OAuth post from Bob")
           .waitFor();
 
-        expect(
-          await timeline
-            .getByRole("article")
-            .filter({ hasText: suffix || "OAuth post from" })
-            .count(),
-        ).toBe(2);
+        expect(await timeline.getByRole("article").count()).toBe(2);
 
         if (stack.preview) {
           expect(origins).toEqual(new Set([stack.client]));
-        } else if (new URL(stack.a.issuer).protocol === "http:") {
+        } else {
           const cookies = await page.context().cookies(stack.a.issuer);
           const aliceDevice = "pds-" + new URL(stack.a.issuer).port + "-dev-id";
           const bobDevice = "pds-" + new URL(stack.b.issuer).port + "-dev-id";
@@ -185,13 +168,8 @@ it.each(modes)(
         await page
           .getByText("Signed in as " + stack.a.handle, { exact: true })
           .waitFor();
-        await timeline.getByText(bobPost, { exact: true }).waitFor();
-        expect(
-          await timeline
-            .getByRole("article")
-            .filter({ hasText: suffix || "OAuth post from" })
-            .count(),
-        ).toBe(2);
+        await timeline.getByText("OAuth post from Bob").waitFor();
+        expect(await timeline.getByRole("article").count()).toBe(2);
       } finally {
         await browser.close();
       }
@@ -199,5 +177,5 @@ it.each(modes)(
       await stack.stop();
     }
   },
-  100_000,
+  55_000,
 );

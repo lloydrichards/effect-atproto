@@ -36,5 +36,5 @@ result
 result-*
 .direnv/
 
-# Alchemy deployment and local credentials
+# Alchemy local state, credentials, and databases
 /.alchemy/

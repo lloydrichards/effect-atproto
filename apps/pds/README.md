@@ -4,6 +4,8 @@ Effect HTTP server for each test account’s repository. The two-PDS demo runs o
 
 ## Run
 
+Use `bun run dev` from the workspace root for the [full demo](../../.docs/agents/alchemy.md). The commands below run this app on its own.
+
 Run `bun run dev` here to start both local instances. `bun run dev:a` starts [PDS A](http://127.0.0.1:9001/health). `bun run dev:b` starts [PDS B](http://127.0.0.1:9002/health). `GET /health` reports which instance answered.
 
 For a custom instance, copy [.env.example](.env.example) to `.env`, set `HOST`, `PORT`, and `PDS_INSTANCE`, then run `bun run start`. Set a different port when running alongside the default instances.

@@ -24,26 +24,20 @@ const unavailable = (): never => {
   );
 };
 
-/** @internal */
-export const emptyOAuthState = () => ({
-  clients: new Map<ClientId, AuthorizedClientData>(),
-  devices: new Map<DeviceId, DeviceData>(),
-  signedIn: new Map<DeviceId, { createdAt: Date; updatedAt: Date }>(),
-  requests: new Map<RequestId, RequestData>(),
-  tokens: new Map<
-    TokenId,
-    TokenInfo & { pastRefreshTokens: ReadonlySet<RefreshToken> }
-  >(),
-});
-
 /**
  * Hold the issuer state for one pre-provisioned account.
  */
-export function localOAuthStore(
-  account: Account,
-  passwordHash: string,
-  { clients, devices, signedIn, requests, tokens } = emptyOAuthState(),
-) {
+export function localOAuthStore(account: Account, passwordHash: string) {
+  const clients = new Map<ClientId, AuthorizedClientData>();
+  const devices = new Map<DeviceId, DeviceData>();
+  const signedIn = new Map<DeviceId, { createdAt: Date; updatedAt: Date }>();
+  const requests = new Map<RequestId, RequestData>();
+
+  const tokens = new Map<
+    TokenId,
+    TokenInfo & { pastRefreshTokens: ReadonlySet<RefreshToken> }
+  >();
+
   const getDeviceAccount = (deviceId: DeviceId) => {
     const deviceData = devices.get(deviceId);
     const signedInAt = signedIn.get(deviceId);
