@@ -63,13 +63,16 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     return Layer.empty;
   }
 
-  const filename = Option.getOrUndefined(settings.database);
-  const signingKey = Option.getOrUndefined(settings.signingKey);
+  const repositorySettings = Option.all({
+    database: settings.database,
+    signingKey: settings.signingKey,
+  });
 
-  if (!filename || !signingKey)
+  if (Option.isNone(repositorySettings))
     return yield* new PdsConfigError({
       message: "Set PDS_DB and PDS_SIGNING_KEY to enable a repository.",
     });
+  const { database, signingKey } = repositorySettings.value;
 
   if (
     hostname !== "127.0.0.1" &&
@@ -93,8 +96,9 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     Option.isSome(settings.handle) ||
     Option.isSome(settings.password);
 
-  const identity = localIdentity(port);
-  const did = oauthEnabled ? identity.did : Option.getOrUndefined(settings.did);
+  const did = oauthEnabled
+    ? localIdentity(port).did
+    : Option.getOrUndefined(settings.did);
 
   if (!isDid(did) || !isAtUri(`at://${did}`))
     return yield* new PdsConfigError({
@@ -108,7 +112,7 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     did,
     key,
     handle: Option.getOrUndefined(handle),
-  }).pipe(Layer.provide(SqliteClient.layer({ filename })));
+  }).pipe(Layer.provide(SqliteClient.layer({ filename: database })));
 
   yield* Effect.logInfo("Provisioned local PDS").pipe(
     Effect.annotateLogs({ did, signingKeyDid: key.did() }),
@@ -139,7 +143,7 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     const auth = yield* localOAuth({
       ...options.value,
       handle: options.value.handle,
-      identity,
+      resourcePort: port,
       clientOrigin,
       signingKey: key.did(),
     });

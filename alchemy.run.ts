@@ -75,7 +75,7 @@ export default Alchemy.Stack(
     yield* Command.Dev("Relay", {
       command: "bun --watch run apps/relay/src/index.ts",
       port: base + 3,
-      env: { ...serverEnv, RELAY_DB: db("relay"), RELAY_SOURCES: sources },
+      env: { HOST: hostname, RELAY_DB: db("relay"), RELAY_SOURCES: sources },
     });
 
     yield* Command.Dev("AppView", {
@@ -89,7 +89,7 @@ export default Alchemy.Stack(
     });
 
     yield* Command.Dev("Client", {
-      command: `bun run vite --bypass-lock --port ${base}`,
+      command: `bun run vite --port ${base}`,
       cwd: "apps/client",
       port: base,
       env: {

@@ -22,6 +22,6 @@ The browser uses the preview's HTTP loopback or hosted HTTPS origin for both iss
 
 Run `bun run --cwd apps/client build` to prerender the page into `apps/client/dist/`, or `bun run --cwd apps/client preview` to serve that build.
 
-Install the pinned Chromium version with `bun run --cwd apps/client playwright install chromium`. Have `openssl` on your path for the HTTPS fixture. Then run `bun run --cwd apps/client test` from the root. Chromium signs into both issuers, publishes with DPoP, and sees both posts on the combined timeline. The HTTP and HTTPS forwarded cases check that all browser requests stay on the preview origin.
+Install the pinned Chromium version with `bun run --cwd apps/client playwright install chromium`. Have `openssl` on your path for the HTTPS fixture. Then run `bun run --cwd apps/client test` from the root. Chromium signs into both issuers, publishes with DPoP, and sees both posts from the AppView. The HTTP and HTTPS forwarded cases check that all browser requests stay on the preview origin.
 
 See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#browser-implementation-slice) for the complete write and read paths.

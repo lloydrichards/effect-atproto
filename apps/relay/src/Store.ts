@@ -3,15 +3,7 @@
  */
 import { LexCbor } from "effect-atproto";
 import { Commit } from "@repo/domain/RepoStream";
-import {
-  Array as Arr,
-  Context,
-  Data,
-  Effect,
-  Layer,
-  Schema,
-  Stream,
-} from "effect";
+import { Context, Data, Effect, Layer, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import type { RelaySource } from "./Verify.js";
 
@@ -77,38 +69,44 @@ export class RelayStore extends Context.Service<
         ) STRICT`;
 
         yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const configured = yield* sql<{
-              origin: string;
-              did: string;
-              signingKey: string;
-            }>`SELECT origin, did, signing_key AS signingKey FROM relay_source`;
+          Effect.forEach(
+            sources,
+            Effect.fnUntraced(function* (source) {
+              const pin = source.signingKey ?? "";
 
-            if (
-              !Arr.every(configured, (saved) =>
-                Arr.some(
-                  sources,
-                  (source) =>
-                    saved.origin === source.origin &&
-                    saved.did === source.did &&
-                    saved.signingKey === (source.signingKey ?? ""),
-                ),
-              )
-            )
-              return yield* new StoreError({
-                cause: new Error(
-                  "The database belongs to a different set of upstreams.",
-                ),
-              });
+              yield* sql`INSERT INTO relay_source (origin, did, signing_key)
+            VALUES (${source.origin}, ${source.did}, ${pin})
+            ON CONFLICT (origin) DO NOTHING`;
 
-            for (const source of sources) {
-              yield* sql`
-                INSERT INTO relay_source (origin, did, signing_key)
-                VALUES (${source.origin}, ${source.did}, ${source.signingKey ?? ""})
-                ON CONFLICT (origin) DO NOTHING
-              `;
-            }
-          }),
+              const [saved] = yield* sql<{ did: string; signing_key: string }>`
+            SELECT did, signing_key FROM relay_source WHERE origin = ${source.origin}
+          `;
+
+              if (saved?.did !== source.did || saved.signing_key !== pin)
+                return yield* new StoreError({
+                  cause: new Error(
+                    "The origin is already bound to another account or key.",
+                  ),
+                });
+            }),
+            { discard: true },
+          ).pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                const [configured] = yield* sql<{
+                  count: number;
+                }>`SELECT COUNT(*) AS count FROM relay_source`;
+
+                if (configured?.count !== sources.length) {
+                  return yield* new StoreError({
+                    cause: new Error(
+                      "The database belongs to a different set of upstreams.",
+                    ),
+                  });
+                }
+              }),
+            ),
+          ),
         );
 
         const checkpoint = Effect.fn("RelayStore.checkpoint")(function* (
@@ -122,7 +120,7 @@ export class RelayStore extends Context.Service<
             WHERE source.origin = ${origin}
           `;
 
-          if (!row)
+          if (row === undefined)
             return yield* new StoreError({
               cause: new Error("The upstream is not configured."),
             });
@@ -132,10 +130,10 @@ export class RelayStore extends Context.Service<
 
         const append = Effect.fn("RelayStore.append")(
           function* (origin: string, expected: number, event: AcceptedEvent) {
-            const updated = yield* sql`
-              UPDATE relay_source SET cursor = ${event.cursor}, snapshot = ${event.snapshot}
-              WHERE origin = ${origin} AND cursor = ${expected} RETURNING cursor
-            `;
+            const updated = yield* sql<{ cursor: number }>`
+            UPDATE relay_source SET cursor = ${event.cursor}, snapshot = ${event.snapshot}
+            WHERE origin = ${origin} AND cursor = ${expected} RETURNING cursor
+          `;
 
             if (updated.length === 0)
               return yield* new StoreError({
@@ -143,11 +141,8 @@ export class RelayStore extends Context.Service<
                   "The upstream checkpoint changed during verification.",
                 ),
               });
-
-            yield* sql`
-              INSERT INTO relay_event (origin, upstream_seq, body, upstream_body)
-              VALUES (${origin}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})
-            `;
+            yield* sql`INSERT INTO relay_event (origin, upstream_seq, body, upstream_body)
+            VALUES (${origin}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})`;
           },
           sql.withTransaction,
           Effect.mapError(toStoreError),

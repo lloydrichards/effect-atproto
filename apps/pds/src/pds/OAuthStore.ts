@@ -25,7 +25,7 @@ const unavailable = (): never => {
 };
 
 /**
- * Hold the issuer state for one pre-provisioned account.
+ * Hold one pre-provisioned account's issuer state for the life of the PDS.
  */
 export function localOAuthStore(account: Account, passwordHash: string) {
   const clients = new Map<ClientId, AuthorizedClientData>();
@@ -65,16 +65,16 @@ export function localOAuthStore(account: Account, passwordHash: string) {
         return account;
       });
     },
-    setAuthorizedClient(this: void, did, client, data) {
+    setAuthorizedClient(did, client, data) {
       if (did !== account.did) return unavailable();
       clients.set(client, data);
     },
-    getAccount(this: void, identifier) {
+    getAccount(identifier) {
       return identifier === account.did || identifier === account.handle
         ? { account, authorizedClients: new Map(clients) }
         : null;
     },
-    upsertDeviceAccount(this: void, deviceId, did) {
+    upsertDeviceAccount(deviceId, did) {
       if (did !== account.did || !devices.has(deviceId)) return unavailable();
       const now = DateTime.toDate(DateTime.nowUnsafe());
 
@@ -83,13 +83,13 @@ export function localOAuthStore(account: Account, passwordHash: string) {
         updatedAt: now,
       });
     },
-    getDeviceAccount(this: void, deviceId, did) {
+    getDeviceAccount(deviceId, did) {
       return did === account.did ? getDeviceAccount(deviceId) : null;
     },
-    removeDeviceAccount(this: void, deviceId, did) {
+    removeDeviceAccount(deviceId, did) {
       if (did === account.did) signedIn.delete(deviceId);
     },
-    listDeviceAccounts(this: void, filter) {
+    listDeviceAccounts(filter) {
       if ("deviceId" in filter) {
         const entry = getDeviceAccount(filter.deviceId);
 
@@ -118,18 +118,18 @@ export function localOAuthStore(account: Account, passwordHash: string) {
     deleteAccountRequest: unavailable,
     deleteAccountConfirm: unavailable,
 
-    createDevice(this: void, id, data) {
+    createDevice(id, data) {
       devices.set(id, data);
     },
-    readDevice(this: void, id) {
+    readDevice(id) {
       return devices.get(id) ?? null;
     },
-    updateDevice(this: void, id, update) {
+    updateDevice(id, update) {
       const device = devices.get(id);
 
       if (device) devices.set(id, { ...device, ...update });
     },
-    deleteDevice(this: void, id) {
+    deleteDevice(id) {
       devices.delete(id);
       signedIn.delete(id);
     },
@@ -138,7 +138,7 @@ export function localOAuthStore(account: Account, passwordHash: string) {
     storeLexicon: unavailable,
     deleteLexicon: unavailable,
 
-    createRequest(this: void, id, data) {
+    createRequest(id, data) {
       const now = DateTime.toEpochMillis(DateTime.nowUnsafe());
 
       for (const [key, request] of requests) {
@@ -147,10 +147,10 @@ export function localOAuthStore(account: Account, passwordHash: string) {
 
       requests.set(id, data);
     },
-    readRequest(this: void, id) {
+    readRequest(id) {
       return requests.get(id) ?? null;
     },
-    updateRequest(this: void, id, update) {
+    updateRequest(id, update) {
       const request = requests.get(id);
 
       if (!request)
@@ -159,10 +159,10 @@ export function localOAuthStore(account: Account, passwordHash: string) {
         );
       requests.set(id, { ...request, ...update });
     },
-    deleteRequest(this: void, id) {
+    deleteRequest(id) {
       requests.delete(id);
     },
-    consumeRequestCode(this: void, code) {
+    consumeRequestCode(code) {
       for (const [requestId, data] of requests) {
         if (data.code !== code) continue;
         requests.delete(requestId);
@@ -173,7 +173,7 @@ export function localOAuthStore(account: Account, passwordHash: string) {
       return null;
     },
 
-    createToken(this: void, id, data, refreshToken) {
+    createToken(id, data, refreshToken) {
       tokens.set(id, {
         id,
         data,
@@ -182,13 +182,13 @@ export function localOAuthStore(account: Account, passwordHash: string) {
         pastRefreshTokens: new Set(),
       });
     },
-    readToken(this: void, id) {
+    readToken(id) {
       return tokens.get(id) ?? null;
     },
-    deleteToken(this: void, id) {
+    deleteToken(id) {
       tokens.delete(id);
     },
-    rotateToken(this: void, id, nextId, refreshToken, update) {
+    rotateToken(id, nextId, refreshToken, update) {
       const previous = tokens.get(id);
 
       if (!previous)
@@ -208,7 +208,7 @@ export function localOAuthStore(account: Account, passwordHash: string) {
         pastRefreshTokens,
       });
     },
-    findTokenByRefreshToken(this: void, refreshToken) {
+    findTokenByRefreshToken(refreshToken) {
       for (const token of tokens.values()) {
         if (
           token.currentRefreshToken === refreshToken ||
@@ -219,14 +219,14 @@ export function localOAuthStore(account: Account, passwordHash: string) {
 
       return null;
     },
-    findTokenByCode(this: void, code) {
+    findTokenByCode(code) {
       for (const token of tokens.values()) {
         if (token.data.code === code) return token;
       }
 
       return null;
     },
-    listAccountTokens(this: void, did) {
+    listAccountTokens(did) {
       return did === account.did ? Arr.fromIterable(tokens.values()) : [];
     },
   } satisfies Omit<OAuthStore, "findClient" | "unique">;

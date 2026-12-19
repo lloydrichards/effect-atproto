@@ -29,13 +29,11 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { createServer } from "node:http";
 import { localOAuthStore } from "./OAuthStore.js";
 
+const localHost = "127.0.0.1";
 const IdentityApi = XrpcGroup.make("local-identity", resolveHandle);
 
 interface OAuthConfig {
-  readonly identity: {
-    readonly did: `did:web:${string}`;
-    readonly origin: string;
-  };
+  readonly resourcePort: number;
   readonly issuerPort: number;
   readonly clientOrigin: string;
   readonly handle: Identity.Handle;
@@ -61,7 +59,7 @@ export const localIdentity = (port: number) => ({
 export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
   config: OAuthConfig,
 ) {
-  const { did, origin } = config.identity;
+  const { did, origin } = localIdentity(config.resourcePort);
   const issuer = `http://localhost:${config.issuerPort}`;
 
   const account = {
@@ -71,31 +69,33 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
     deactivated: false,
   };
 
-  const passwordHash = yield* Effect.tryPromise({
-    try: () => Bun.password.hash(Redacted.value(config.password)),
+  const initialize = Effect.tryPromise({
+    try: () =>
+      Promise.all([
+        JoseKey.generate(["ES256"], "local-oauth"),
+        Bun.password.hash(Redacted.value(config.password)),
+      ]),
     catch: (cause) => new LocalOAuthError({ cause }),
   });
 
-  const key = yield* Effect.promise(() =>
-    JoseKey.generate(["ES256"], "local-oauth"),
-  );
+  const [key, passwordHash] = yield* initialize;
 
-  const requireAllowedEndpoint = (input: string | URL) => {
+  const requireLocalEndpoint = (input: string | URL) => {
     const target = new URL(input);
 
     if (target.origin !== origin && target.origin !== issuer)
-      throw new Error("The issuer can fetch only its own endpoints.");
+      throw new Error("The local issuer can fetch only its own endpoints.");
   };
 
   const safeFetch: typeof fetch = Object.assign(
     (input: string | Request | URL, init?: RequestInit) => {
-      requireAllowedEndpoint(input instanceof Request ? input.url : input);
+      requireLocalEndpoint(input instanceof Request ? input.url : input);
 
       return fetch(input, { ...init, redirect: "error" });
     },
     {
       preconnect: ((url, options) => {
-        requireAllowedEndpoint(url);
+        requireLocalEndpoint(url);
         fetch.preconnect(url, options);
       }) satisfies typeof fetch.preconnect,
     },
@@ -129,7 +129,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
   });
 
   const middleware = oauthMiddleware(provider);
-  const cookiePrefix = `pds-${config.issuerPort}-`;
+  const cookiePrefix = "pds-" + config.issuerPort + "-";
   const deviceCookie = /^(dev-id|ses-id)=/;
 
   const server = yield* Effect.acquireRelease(
@@ -181,7 +181,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
           resume(Effect.fail(new LocalOAuthError({ cause })));
 
         listener.once("error", onError);
-        listener.listen(config.issuerPort, "127.0.0.1", () => {
+        listener.listen(config.issuerPort, localHost, () => {
           listener.removeListener("error", onError);
           resume(Effect.succeed(listener));
         });
@@ -215,11 +215,6 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
 
   const routes = Layer.mergeAll(
     XrpcServer.layer(IdentityApi).pipe(Layer.provide(handlers)),
-    HttpRouter.add(
-      "GET",
-      "/.well-known/atproto-did",
-      HttpServerResponse.text(did),
-    ),
     HttpRouter.add(
       "GET",
       "/.well-known/did.json",

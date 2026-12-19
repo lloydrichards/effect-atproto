@@ -107,11 +107,11 @@ const main = Effect.gen(function* () {
       message: "The Relay requires distinct origins and account DIDs.",
     });
 
-  const filename = yield* Config.NonEmptyString("RELAY_DB");
+  const database = yield* Config.NonEmptyString("RELAY_DB");
   const sources = [a, b];
 
   const store = RelayStore.layer(sources).pipe(
-    Layer.provide(SqliteClient.layer({ filename })),
+    Layer.provide(SqliteClient.layer({ filename: database })),
   );
 
   const upstream = ingestion(sources).pipe(
