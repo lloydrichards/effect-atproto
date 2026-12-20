@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
-# Exercise the local viewer through HTTP while using private container exec for writes.
+# Only the read checks use the viewer. Writes stay inside each PDS.
 set -euo pipefail
-compose=(docker compose --env-file .env.demo.local)
-origin="http://127.0.0.1:${DEMO_PORT:-18080}"
+cd "$(dirname "$0")/../.."
+presenter=(bun presenter.mjs)
+if [[ $# == 0 ]]; then
+  compose=(docker compose --env-file .env.demo.local)
+  origin="http://127.0.0.1:${DEMO_PORT:-18080}"
+elif [[ $# == 2 && $2 =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]]; then
+  compose=(docker compose -p "$1" -f compose.coolify.yaml)
+  presenter=(bun --env-file=/data/service.env presenter.mjs)
+  origin=$2
+else
+  echo "Usage: bash tools/demo/smoke.sh [PROJECT https://HOST]" >&2
+  exit 1
+fi
 timeline=/xrpc/com.example.appview.getTimeline
 
 function expect_status() {
@@ -16,7 +27,7 @@ function expect_status() {
 }
 
 function present() {
-  "${compose[@]}" exec -T "$1" bun presenter.mjs "${@:2}"
+  "${compose[@]}" exec -T "$1" "${presenter[@]}" "${@:2}"
 }
 
 function await_record() {
@@ -37,8 +48,8 @@ expect_status 200 /health
 expect_status 200 "$timeline"
 expect_status 400 "$timeline?token=should-not-forward"
 expect_status 405 "$timeline" -X POST
-expect_status 405 /xrpc/com.atproto.sync.subscribeRepos -H 'Connection: Upgrade' -H 'Upgrade: websocket'
-for path in /.env /admin /oauth/authorize /presenter.mjs /pds.js /v1/traces /xrpc/com.atproto.sync.getRepo; do
+expect_status 405 /xrpc/com.atproto.sync.subscribeRepos --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='
+for path in /.env /data/service.env /setup.mjs /admin /oauth/authorize /presenter.mjs /pds.js /v1/traces /xrpc/com.atproto.sync.getRepo; do
   expect_status 404 "$path"
 done
 for action in createRecord putRecord deleteRecord applyWrites; do

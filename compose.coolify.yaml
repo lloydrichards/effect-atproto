@@ -1,0 +1,104 @@
+# Coolify Git application, Raw Compose only. No application-wide secrets.
+# Keep this standalone: Coolify starts it from a different directory after build.
+x-service: &service
+  build: .
+  restart: unless-stopped
+  stop_grace_period: 30s
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 384m
+  cpus: 1.0
+  healthcheck:
+    test:
+      - CMD
+      - bun
+      - -e
+      - "if (!(await fetch('http://127.0.0.1:' + process.env.PORT + '/health')).ok) process.exit(1)"
+    interval: 10s
+    timeout: 4s
+    retries: 6
+    start_period: 5s
+
+x-pds: &pds
+  <<: *service
+  entrypoint: ["/bin/sh", "-ec"]
+  command: ["bun setup.mjs pds && exec bun --env-file=/data/service.env pds.js"]
+  networks: [sources]
+
+x-repository: &repository
+  HOST: 0.0.0.0
+  PORT: "9001"
+  PDS_PRIVATE_DEMO: "true"
+  PDS_DB: /data/pds.sqlite
+
+services:
+  pds-a:
+    <<: *pds
+    volumes: [alice:/data, alice-pin:/pin]
+    environment:
+      <<: *repository
+      PDS_INSTANCE: a
+      PDS_DID: did:plc:aaaaaaaaaaaaaaaaaaaaaaaa
+  pds-b:
+    <<: *pds
+    volumes: [bob:/data, bob-pin:/pin]
+    environment:
+      <<: *repository
+      PDS_INSTANCE: b
+      PDS_DID: did:plc:bbbbbbbbbbbbbbbbbbbbbbbb
+  relay:
+    <<: *service
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      ["bun setup.mjs relay && exec bun --env-file=/data/service.env relay.js"]
+    networks: [sources, stream]
+    depends_on:
+      pds-a: { condition: service_healthy }
+      pds-b: { condition: service_healthy }
+    volumes: [relay:/data, alice-pin:/pins/a:ro, bob-pin:/pins/b:ro]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "9003"
+      RELAY_DB: /data/relay.sqlite
+  appview:
+    <<: *service
+    command: ["appview.js"]
+    networks: [stream, reads]
+    depends_on:
+      relay: { condition: service_healthy }
+    volumes: [index:/data]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "9004"
+      APPVIEW_DB: /data/appview.sqlite
+      RELAY_ORIGIN: http://relay:9003
+  viewer:
+    <<: *service
+    command: ["viewer.mjs"]
+    networks: [reads, proxy]
+    depends_on:
+      appview: { condition: service_healthy }
+    expose: ["8080"]
+    environment:
+      PORT: "8080"
+    labels:
+      caddy: "http://${DEMO_VIEWER_HOST:-atproto.invalid}"
+      caddy.reverse_proxy: "{{upstreams 8080}}"
+      caddy_ingress_network: "${DEMO_PROXY_NETWORK:-coolify}"
+
+networks:
+  sources: { internal: true }
+  stream: { internal: true }
+  reads: { internal: true }
+  proxy:
+    external: true
+    name: "${DEMO_PROXY_NETWORK:-coolify}"
+
+volumes:
+  alice:
+  bob:
+  alice-pin:
+  bob-pin:
+  relay:
+  index:
