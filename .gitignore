@@ -16,6 +16,7 @@ tsconfig.tsbuildinfo
 .env
 .env.local
 .env.*.local
+.env.demo.local.*.tmp
 
 # ide
 .idea

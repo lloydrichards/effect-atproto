@@ -53,7 +53,7 @@ If an audit fails, keep the reserved hostname, stop the deployment and correct t
 
 1. Choose a new hostname covered by the existing tunnel and DNS. Require HTTPS at the edge. Ensure the origin receives the original Host header and HTTP on port 80. Keep the viewer and its timeline out of cache rules that override `Cache-Control: no-store`.
 2. Change only `DEMO_VIEWER_HOST` to the bare hostname, such as `atproto.example.org`. Redeploy the same resource. The viewer's HTTP label targets port 8080 over the proxy network. Avoid an origin HTTPS redirect loop. No PDS, OAuth issuer, Relay, AppView or telemetry endpoint needs a DNS record or proxy route.
-3. Repeat the audit and exercise the public URL. The smoke test creates, edits and deletes synthetic posts. Both accounts' signed history retains those operations.
+3. Repeat the audit and exercise the public URL. The smoke test creates, edits and deletes synthetic posts. On failure, it tries to delete each post for which it received a record key. If cleanup fails, use the reported PDS and key with the presenter below. Both accounts' signed history retains those operations.
 
 ```sh
 HOST=atproto.example.org
@@ -67,6 +67,8 @@ Expect a valid certificate, visible posts from both accounts, matching URIs and 
 Check the proxy and tunnel access logs separately. Filter by the viewer hostname and smoke test time window. The [presenter](../../infra/Presenter.ts) sends its bearer token only to the PDS on loopback. Investigate any logged authorization values or credentials in URLs before sharing the demo. Keep raw logs and environment dumps out of issues.
 
 ## 4. Present, restart and recover
+
+Each service publishes its initial credentials or pins with a hard link on the same volume. Use volumes that support hard links. If setup stops before publishing a file, restart the service. Setup ignores its own unfinished temporary files. If a saved pin differs from the signing key, restore the matching backup.
 
 In Coolify's terminal for **pds-a** or **pds-b**, run the presenter as the container's Bun user. Use a returned record key for edits and deletion.
 

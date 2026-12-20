@@ -1,12 +1,42 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { Array as Arr, Effect, Schema } from "effect";
 import { randomBytes } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  closeSync,
+  fsyncSync,
+  linkSync,
+  openSync,
+  readdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { readFile } from "node:fs/promises";
 
-const exclusive = { mode: 0o600, flag: "wx" };
 const serviceFile = "/data/service.env";
 const pinFile = "/pin/signing.did";
 const role = process.argv.at(2);
+
+// A hard link publishes the complete file without replacing a concurrent winner.
+function publish(path, contents) {
+  const temporary = `${path}.${randomBytes(16).toString("hex")}.tmp`;
+  const file = openSync(temporary, "wx", 0o600);
+
+  try {
+    writeFileSync(file, contents);
+    fsyncSync(file);
+    linkSync(temporary, path);
+  } finally {
+    closeSync(file);
+    unlinkSync(temporary);
+  }
+}
+
+// A killed first boot may leave an unpublished file. Any history still blocks setup.
+function isFreshVolume() {
+  return Arr.every(readdirSync("/data"), (name) =>
+    /^service\.env\.[a-f0-9]{32}\.tmp$/.test(name),
+  );
+}
 
 // A raw deployment must never take identity material from the control plane.
 if (
@@ -20,18 +50,14 @@ if (
 
 if (role === "pds") {
   // Refuse to generate a replacement identity alongside existing history.
-  if (
-    (await readdir("/data")).length === 0 &&
-    !(await Bun.file(pinFile).exists())
-  ) {
+  if (isFreshVolume() && !(await Bun.file(pinFile).exists())) {
     const key = await Secp256k1Keypair.create({ exportable: true });
     const secret = Buffer.from(await key.export()).toString("hex");
     const token = randomBytes(32).toString("hex");
 
-    await writeFile(
+    publish(
       serviceFile,
       `PDS_SIGNING_KEY=${secret}\nPDS_WRITE_TOKEN=${token}\n`,
-      exclusive,
     );
   }
 
@@ -49,8 +75,7 @@ if (role === "pds") {
 
   const key = await Secp256k1Keypair.import(match[1]);
 
-  if (!(await Bun.file(pinFile).exists()))
-    await writeFile(pinFile, key.did(), exclusive);
+  if (!(await Bun.file(pinFile).exists())) publish(pinFile, key.did());
 
   if ((await readFile(pinFile, "utf8")) !== key.did())
     throw new Error("The saved pin belongs to a different signing key.");
@@ -79,8 +104,7 @@ if (role === "pds") {
 
   const config = `RELAY_SOURCES='${sources}'\n`;
 
-  if ((await readdir("/data")).length === 0)
-    await writeFile(serviceFile, config, exclusive);
+  if (isFreshVolume()) publish(serviceFile, config);
 
   if ((await readFile(serviceFile, "utf8")) !== config)
     throw new Error("The Relay pins changed. Restore the matching backup.");
@@ -96,7 +120,7 @@ if (role === "pds") {
     );
   }
 
-  await writeFile(".env.demo.local", Arr.join(values, "\n") + "\n", exclusive);
+  publish(".env.demo.local", Arr.join(values, "\n") + "\n");
   process.stdout.write(
     "Created .env.demo.local. Keep it with your demo volumes and out of version control.\n",
   );
