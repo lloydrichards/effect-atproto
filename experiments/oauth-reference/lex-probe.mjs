@@ -26,7 +26,7 @@ socket.close();
 await released;
 const origin = `http://${host}:${port}`;
 const directory = await mkdtemp(join(tmpdir(), "effect-lex-"));
-const pds = spawn("bun", ["run", "src/index.ts"], {
+const pds = spawn("bun", ["--no-env-file", "run", "src/index.ts"], {
   cwd: new URL("../../apps/pds/", import.meta.url),
   env: {
     PATH: await Effect.runPromise(Config.String("PATH")),

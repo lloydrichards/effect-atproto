@@ -27,7 +27,7 @@ The adoption notes are in the [reference OAuth experiment](../../.docs/research/
 
 ## Check repository sync
 
-From the workspace root, build the Effect package and run the sync probe against the same disposable reference PDS. It needs Node 26 and loopback TCP access.
+From the workspace root, build the Effect package and run the sync probe against the same disposable reference PDS. Use Node 24.22.1 or Node 26 with loopback TCP access.
 
 ```sh
 bun run --cwd packages/atproto build
@@ -39,7 +39,7 @@ The probe publishes a post with a language tag, reads the stock PDS's identity, 
 
 ## Verify both directions for 0.1
 
-Run the compatibility gate from the repository root with Node 26, npm, Bun and loopback access. Install workspace dependencies first. The stock PDS requires native SQLite bindings, so allow the experiment's install scripts for this check.
+Run the compatibility gate from the repository root with Node 24.22.1 or Node 26, npm, Bun and loopback access. Install workspace dependencies first. The stock PDS requires native SQLite bindings, so allow the experiment's install scripts for this check.
 
 ```sh
 npm ci --prefix experiments/oauth-reference
