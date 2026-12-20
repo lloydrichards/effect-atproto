@@ -94,6 +94,60 @@ async function startPds(
   };
 }
 
+/** Terminate TLS locally for either the Vite preview or a running Compose viewer. */
+export async function startHttpsPreview(port: number) {
+  const upstream = origin(port);
+  const directory = await mkdtemp(join(tmpdir(), "effect-atproto-tls-"));
+
+  try {
+    const key = join(directory, "preview-key.pem");
+    const cert = join(directory, "preview-cert.pem");
+
+    const openssl = Bun.spawn(
+      [
+        "openssl",
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=localhost",
+        "-days",
+        "1",
+        "-keyout",
+        key,
+        "-out",
+        cert,
+      ],
+      { stderr: "ignore" },
+    );
+
+    if ((await openssl.exited) !== 0)
+      throw new Error("Could not create the HTTPS preview fixture.");
+
+    return Bun.serve({
+      hostname,
+      port: 0,
+      tls: { key: Bun.file(key), cert: Bun.file(cert) },
+      fetch(incoming) {
+        const url = new URL(incoming.url);
+        const headers = new Headers(incoming.headers);
+        headers.delete("host");
+
+        return fetch(upstream + url.pathname + url.search, {
+          body: incoming.body,
+          headers,
+          method: incoming.method,
+          redirect: "manual",
+        });
+      },
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+}
+
 export async function startStack(
   mode: "direct" | "forwarded" | "https",
   telemetry?: { readonly otlp: string; readonly tempo: string },
@@ -166,49 +220,7 @@ export async function startStack(
     let client = preview ? `http://localhost:${ports.client}` : viteOrigin;
 
     if (mode === "https") {
-      const key = join(directory, "preview-key.pem");
-      const cert = join(directory, "preview-cert.pem");
-
-      const openssl = Bun.spawn(
-        [
-          "openssl",
-          "req",
-          "-x509",
-          "-newkey",
-          "rsa:2048",
-          "-nodes",
-          "-subj",
-          "/CN=localhost",
-          "-days",
-          "1",
-          "-keyout",
-          key,
-          "-out",
-          cert,
-        ],
-        { stderr: "ignore" },
-      );
-
-      if ((await openssl.exited) !== 0)
-        throw new Error("Could not create the HTTPS preview fixture.");
-
-      const forwarder = Bun.serve({
-        hostname,
-        port: 0,
-        tls: { key: Bun.file(key), cert: Bun.file(cert) },
-        fetch(incoming) {
-          const url = new URL(incoming.url);
-          const headers = new Headers(incoming.headers);
-          headers.delete("host");
-
-          return fetch(viteOrigin + url.pathname + url.search, {
-            body: incoming.body,
-            headers,
-            method: incoming.method,
-            redirect: "manual",
-          });
-        },
-      });
+      const forwarder = await startHttpsPreview(ports.client);
 
       client = `https://localhost:${forwarder.port}`;
       stopForwarder = () => forwarder.stop(true);

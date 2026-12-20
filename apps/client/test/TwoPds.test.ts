@@ -13,7 +13,7 @@ import {
 } from "effect";
 import { chromium, type Locator, type Page } from "playwright";
 import { expect, it } from "vitest";
-import { startStack } from "./support/stack";
+import { startHttpsPreview, startStack } from "./support/stack";
 
 type Stack = Awaited<ReturnType<typeof startStack>>;
 
@@ -116,6 +116,76 @@ async function publish(
 
   return response.request();
 }
+
+const viewerTest = await Effect.runPromise(
+  Config.String("DEMO_VIEWER_TEST").pipe(Config.withDefault("0")),
+);
+
+it.skipIf(viewerTest !== "1")(
+  "hydrates the read-only Compose viewer behind HTTPS without initiating OAuth",
+  async () => {
+    const port = await Effect.runPromise(
+      Config.Port("DEMO_PORT").pipe(Config.withDefault(18080)),
+    );
+
+    const forwarder = await startHttpsPreview(port);
+    const origin = `https://localhost:${forwarder.port}`;
+
+    try {
+      const browser = await chromium.launch();
+
+      try {
+        const page = await browser.newPage({
+          ignoreHTTPSErrors: true,
+          viewport: { width: 375, height: 720 },
+        });
+
+        const errors: Array<string> = [];
+        const origins = new Set<string>();
+
+        page.setDefaultTimeout(8000);
+        page.on("pageerror", (error) => errors.push(error.message));
+        page.on("console", (entry) => {
+          if (entry.type() === "error") errors.push(entry.text());
+        });
+        page.on("request", (request) =>
+          origins.add(new URL(request.url()).origin),
+        );
+        await page.goto(origin);
+        await page.getByRole("heading", { name: "AppView timeline" }).waitFor();
+
+        const response = await page.waitForResponse(
+          (res) =>
+            new URL(res.url()).pathname ===
+            "/xrpc/com.example.appview.getTimeline",
+        );
+
+        expect(response.status()).toBe(200);
+        await page
+          .locator(".posts, .empty")
+          .filter({ hasNotText: "Loading" })
+          .waitFor();
+        expect(
+          await page
+            .locator("textarea, input, .post-actions, .composer")
+            .count(),
+        ).toBe(0);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+        ).toBe(true);
+        expect(origins).toEqual(new Set([origin]));
+        expect(errors).toEqual([]);
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      await forwarder.stop(true);
+    }
+  },
+  20000,
+);
 
 it.each(["direct", "forwarded", "https"] as const)(
   "uses %s browser OAuth for both PDSes and the combined timeline",

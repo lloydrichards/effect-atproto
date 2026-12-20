@@ -791,3 +791,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.viewer .post-author {
+  color: var(--color-primary);
+}
+.workspace:has(.viewer) {
+  max-width: 48rem;
+}

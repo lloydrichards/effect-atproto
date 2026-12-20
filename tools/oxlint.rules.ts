@@ -229,6 +229,21 @@ export default defineConfig({
       }
     },
     {
+      // Bun's static gateway forwards a native Response stream with a fixed destination.
+      "files": ["tools/demo/viewer.mjs"],
+      "rules": {
+        "effecttsgo/async-function": "off",
+        "effecttsgo/global-fetch": "off"
+      }
+    },
+    {
+      // Exclusive creation protects the local signing keys from accidental replacement.
+      "files": ["tools/demo/setup.mjs"],
+      "rules": {
+        "effecttsgo/node-builtin-import": "off"
+      }
+    },
+    {
       // The official issuer consumes a Node HTTP listener and a native Fetch adapter.
       "files": ["apps/pds/src/pds/LocalOAuth.ts"],
       "rules": {

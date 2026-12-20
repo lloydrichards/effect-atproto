@@ -11,6 +11,7 @@
     "type-check": "vp run -r type-check",
     "infra:check": "tsc -p infra/tsconfig.json",
     "dev": "bun run --cwd packages/atproto build && bun infra/Dev.ts",
+    "demo": "bash tools/demo/compose.sh",
     "dev:telemetry": "POST_TRACE_ENABLED=1 bun run dev",
     "telemetry:up": "bash tools/telemetry/telemetry-compose.sh up -d",
     "telemetry:down": "bash tools/telemetry/telemetry-compose.sh down",

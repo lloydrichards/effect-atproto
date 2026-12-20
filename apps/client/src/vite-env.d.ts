@@ -1,4 +1,5 @@
 interface ImportMetaEnv {
+  readonly VITE_READ_ONLY?: string;
   readonly VITE_POST_TRACE: boolean;
   readonly VITE_APPVIEW_ORIGIN?: string;
   readonly VITE_PDS_A_ORIGIN?: string;

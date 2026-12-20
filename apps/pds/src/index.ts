@@ -19,7 +19,6 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
 import { postTraceContext } from "../../../infra/PostTraceContext.js";
 import { localSession } from "./pds/LocalSession.js";
-import { localIdentity, localOAuth } from "./pds/LocalOAuth.js";
 import { PdsRepository } from "./pds/Repository.js";
 import { PdsRoutes } from "./pds/Routes.js";
 
@@ -76,13 +75,24 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     });
   const { database, signingKey } = repositorySettings.value;
 
+  const oauthEnabled =
+    Option.isSome(settings.oauthPort) ||
+    Option.isSome(settings.handle) ||
+    Option.isSome(settings.password);
+
+  const privateDemo = yield* Config.Boolean("PDS_PRIVATE_DEMO").pipe(
+    Config.withDefault(false),
+  );
+
   if (
     hostname !== "127.0.0.1" &&
     hostname !== "::1" &&
-    hostname !== "localhost"
+    hostname !== "localhost" &&
+    !(hostname === "0.0.0.0" && privateDemo && !oauthEnabled)
   )
     return yield* new PdsConfigError({
-      message: "Test-account writes require a loopback HOST.",
+      message:
+        "Use loopback for OAuth. Non-loopback token mode requires PDS_PRIVATE_DEMO on an isolated network.",
     });
 
   const key = yield* Effect.tryPromise({
@@ -93,13 +103,12 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
       }),
   });
 
-  const oauthEnabled =
-    Option.isSome(settings.oauthPort) ||
-    Option.isSome(settings.handle) ||
-    Option.isSome(settings.password);
+  const oauth = oauthEnabled
+    ? yield* Effect.promise(() => import("./pds/LocalOAuth.js"))
+    : undefined;
 
-  const did = oauthEnabled
-    ? localIdentity(port).did
+  const did = oauth
+    ? oauth.localIdentity(port).did
     : Option.getOrUndefined(settings.did);
 
   if (!isDid(did) || !isAtUri(`at://${did}`))
@@ -120,7 +129,7 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     Effect.annotateLogs({ did, signingKeyDid: key.did() }),
   );
 
-  if (oauthEnabled) {
+  if (oauth) {
     const options = Option.all({
       issuerPort: settings.oauthPort,
       handle,
@@ -142,7 +151,7 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
           "OAuth needs PDS_HANDLE, PDS_PASSWORD (8 or more characters), and a distinct PDS_OAUTH_PORT. The account DID is derived from PORT. Leave PDS_WRITE_TOKEN unset.",
       });
 
-    const auth = yield* localOAuth({
+    const auth = yield* oauth.localOAuth({
       ...options.value,
       handle: options.value.handle,
       resourcePort: port,

@@ -52,3 +52,7 @@ POST_TRACE_TEST=1 bun run --cwd apps/client test
 ```
 
 Run `bun run telemetry:down` to stop the telemetry stack. The Compose volume retains captured spans for the next run.
+
+## Production viewer
+
+The [Compose showcase](../../.docs/agents/compose.md) builds with `VITE_READ_ONLY=1`. The viewer omits the composer, skips browser OAuth initialization and queries the same-origin timeline. The public gateway only forwards timeline reads. Use the guide's HTTPS test against the running Compose stack after changes to routing or session initialization.

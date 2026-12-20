@@ -351,6 +351,11 @@ const TimelineComponent = Html.component({
   },
 });
 
+const demoNames = new Map([
+  ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "Alice · PDS A"],
+  ["did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "Bob · PDS B"],
+]);
+
 const postList = TimelineComponent.fragment(
   (h, posts: ReadonlyArray<TimelinePost>) =>
     posts.length === 0
@@ -369,7 +374,13 @@ const postList = TimelineComponent.fragment(
                       h.div
                         .class("post-header")
                         .children(
-                          h.strong.class("post-author").children(post.author),
+                          h.strong
+                            .class("post-author")
+                            .children(
+                              import.meta.env.VITE_READ_ONLY === "1"
+                                ? (demoNames.get(post.author) ?? post.author)
+                                : post.author,
+                            ),
                           h.time
                             .attr("datetime", post.createdAt)
                             .children(

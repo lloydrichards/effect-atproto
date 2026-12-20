@@ -88,3 +88,7 @@ curl --fail-with-body --get http://127.0.0.1:9001/xrpc/com.atproto.sync.getRepo 
 ```
 
 See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md) for how the [Relay](../relay/README.md) will follow both PDS origins.
+
+## Private container mode
+
+The [Compose showcase](../../.docs/agents/compose.md) sets `PDS_PRIVATE_DEMO=true` to allow `HOST=0.0.0.0` with a fixed DID and bearer token on a private network. Leave this flag unset elsewhere. Keep the app port private. OAuth still requires loopback. Use the in-container presenter for writes.

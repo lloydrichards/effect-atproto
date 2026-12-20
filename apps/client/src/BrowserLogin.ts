@@ -218,6 +218,12 @@ const finishWrite = <A>(
     }),
   );
 
+const noSession = Effect.succeed(null);
+
+const denyWrite = Effect.fn("BrowserLogin.denyWrite")(() =>
+  Effect.fail("This viewer is read-only."),
+);
+
 /**
  * Manage the Effect UI composer's active account and send its authorized writes.
  * The official browser client owns persistence and OAuth token exchange.
@@ -241,6 +247,19 @@ export class BrowserLogin extends Context.Service<
     readonly remove: (post: TimelinePost) => Effect.Effect<void, string>;
   }
 >()("@repo/client/BrowserLogin") {
+  /** Avoid initializing the loopback OAuth client on the hosted viewer. */
+  static readonly readOnly = Layer.succeed(
+    BrowserLogin,
+    BrowserLogin.of({
+      restore: noSession,
+      select: Effect.fn("BrowserLogin.select")(() => noSession),
+      begin: denyWrite,
+      publish: denyWrite,
+      edit: denyWrite,
+      remove: denyWrite,
+    }),
+  );
+
   static readonly layer = Layer.effect(
     BrowserLogin,
     Effect.gen(function* () {

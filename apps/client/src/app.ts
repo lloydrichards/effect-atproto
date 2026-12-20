@@ -17,6 +17,8 @@ export const Routes = Route.union(
   })),
 );
 
+const viewer = import.meta.env.VITE_READ_ONLY === "1";
+
 const Message = UiSchema.TaggedEnum({
   ChangedAccount: { did: Schema.NullOr(Schema.String) },
   TracedPost: { trace: RecentPostTrace },
@@ -71,26 +73,30 @@ export const App = Html.component({
         h.header
           .class("page-header")
           .children(
-            h.h1("AT Protocol stack"),
+            h.h1(viewer ? "Effect × AT Protocol" : "AT Protocol stack"),
             h.p(
-              "Publish from either test account and follow both PDSes in one timeline.",
+              viewer
+                ? "Alice and Bob publish from separate servers. The Relay verifies each signed commit."
+                : "Publish from either test account and follow both PDSes in one timeline.",
             ),
           ),
-        h.div.class("columns").children(
-          h.section
-            .class("surface")
-            .attr("aria-labelledby", "composer-title")
-            .children(
-              h.h2.attr("id", "composer-title").children("Write a post"),
-              Composer(h, {
-                onEmit: {
-                  ChangedAccount: ({ did }) => Message.ChangedAccount({ did }),
-                  TracedPost: ({ trace }) => Message.TracedPost({ trace }),
-                  InspectTrace: ({ traceId }) =>
-                    Message.InspectTrace({ traceId }),
-                },
-              }),
-            ),
+        h.div.class(viewer ? "viewer" : "columns").children(
+          !viewer &&
+            h.section
+              .class("surface")
+              .attr("aria-labelledby", "composer-title")
+              .children(
+                h.h2.attr("id", "composer-title").children("Write a post"),
+                Composer(h, {
+                  onEmit: {
+                    ChangedAccount: ({ did }) =>
+                      Message.ChangedAccount({ did }),
+                    TracedPost: ({ trace }) => Message.TracedPost({ trace }),
+                    InspectTrace: ({ traceId }) =>
+                      Message.InspectTrace({ traceId }),
+                  },
+                }),
+              ),
           h.div.class("workspace-stream").children(
             import.meta.env.VITE_POST_TRACE &&
               Activity(h, {
@@ -107,7 +113,9 @@ export const App = Html.component({
                 h.p
                   .class("section-description")
                   .children(
-                    "Posts from both PDSes appear here as the AppView indexes them.",
+                    viewer
+                      ? "This read-only timeline updates as the AppView indexes each post."
+                      : "Posts from both PDSes appear here as the AppView indexes them.",
                   ),
                 Timeline(h, {
                   props: { accountDid: model.accountDid },
@@ -119,7 +127,11 @@ export const App = Html.component({
   })
   .pipe(
     Component.provide(
-      [BrowserLogin.layer, FocusActivity.layer, RecordPublishedPost.layer],
+      [
+        viewer ? BrowserLogin.readOnly : BrowserLogin.layer,
+        FocusActivity.layer,
+        RecordPublishedPost.layer,
+      ],
       {
         server: false,
       },
