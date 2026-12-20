@@ -26,7 +26,6 @@
       "name": "@repo/appview",
       "version": "0.0.0",
       "dependencies": {
-        "@atproto/lex-cbor": "0.1.13",
         "@effect/platform-bun": "4.2.0",
         "@effect/sql-sqlite-bun": "4.2.0",
         "@repo/domain": "workspace:*",

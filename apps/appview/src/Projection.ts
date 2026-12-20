@@ -1,5 +1,4 @@
-import { decode } from "@atproto/lex-cbor";
-import { Car } from "effect-atproto";
+import { Car, LexCbor } from "effect-atproto";
 import { FeedPost, PostCollection } from "@repo/domain/Post";
 import type { Commit } from "@repo/domain/RepoStream";
 import type { TimelinePost } from "@repo/domain/Timeline";
@@ -18,18 +17,7 @@ export class InvalidCommit extends Data.TaggedError("AppViewInvalidCommit")<{
   readonly cause?: unknown;
 }> {}
 
-// Verified record extensions may contain signed 64-bit integers. The CBOR
-// decoder preserves them as bigint, outside the SDK's JSON-safe LexValue.
-const decodeBlock = (bytes: Uint8Array) =>
-  Effect.try({
-    try: () => decode(bytes),
-    catch: (cause) =>
-      new InvalidCommit({
-        message: "Could not decode the written post.",
-        cause,
-      }),
-  });
-
+const decodeBlock = Schema.decodeEffect(LexCbor.from(Schema.Unknown));
 const decodePost = Schema.decodeUnknownResult(FeedPost.record);
 
 /**
