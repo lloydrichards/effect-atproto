@@ -792,12 +792,23 @@
   }
 }
 
+html:has(.viewer) {
+  --color-background: light-dark(#f7f5ed, #14141a);
+  --color-foreground: light-dark(#17151c, #f9f7ee);
+  --color-card: light-dark(#fffef9, #212129);
+  --color-border: light-dark(#17151c, #f9f7ee);
+  --color-muted-foreground: light-dark(#494650, #c4c2ce);
+  --color-primary: light-dark(#4528aa, #c8b3ff);
+}
 .viewer {
-  max-width: 54rem;
-  margin-block: clamp(1.25rem, 5vh, 3.5rem);
+  --ink: #16141c;
+  --marker: #e1fc57;
+  --edge: 2px solid var(--color-border);
+  width: min(100% - 2.5rem, 54rem);
+  margin-block: clamp(1.25rem, min(7vw, 5vh), 3.5rem);
 }
 .viewer :is(a, button, summary):focus-visible {
-  outline: 3px solid var(--color-primary);
+  outline: 3px solid light-dark(#4824de, #79f5ed);
   outline-offset: 3px;
 }
 .demo-heading,
@@ -809,9 +820,24 @@
 }
 .demo-heading h1 {
   margin: 0;
-  font-size: clamp(1.45rem, 5.6vw, 3rem);
+  font-size: clamp(1.24rem, 5.7vw, 3.25rem);
+  font-weight: 900;
   letter-spacing: -0.04em;
   line-height: 1.15;
+}
+.demo-heading h1 span {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: 0.055em;
+  width: 1.04em;
+  height: 1.04em;
+  color: var(--ink);
+  background: var(--marker);
+  border: 0.055em solid var(--ink);
+  font-size: 0.8em;
+  line-height: 1;
+  letter-spacing: 0;
+  transform: rotate(-7deg);
 }
 .demo-header p,
 .record p {
@@ -827,12 +853,25 @@
   gap: 0.35rem;
   color: var(--color-primary);
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
-.source-link:hover,
+.demo-heading .source-link {
+  box-sizing: border-box;
+  background: var(--color-card);
+  color: inherit;
+  border: var(--edge);
+  padding-inline: 0.875rem;
+  box-shadow: 3px 3px var(--color-border);
+}
+.demo-heading .source-link:hover {
+  background: var(--marker);
+  color: var(--ink);
+  text-decoration: none;
+}
+.flow-info .source-link:hover,
 .record summary:hover {
   text-decoration: underline;
 }
@@ -842,19 +881,22 @@
 }
 .diagram {
   margin: 1.5rem 0;
-  border: 1px solid var(--color-border);
-  border-radius: 0.875rem;
+}
+.diagram,
+.viewer .surface {
+  border: var(--edge);
+  border-radius: 0;
+  box-shadow: 5px 5px var(--color-border);
   background: var(--color-card);
 }
 .flow {
-  --dot: color-mix(in oklch, var(--color-muted-foreground) 22%, transparent);
+  --dot: light-dark(#b1aabe, #656176);
   display: grid;
   grid-template-columns: 1fr 1.05fr 1fr 1.05fr 1fr;
   align-items: center;
   padding: 1.5rem clamp(1rem, 5vw, 3rem);
-  background: radial-gradient(var(--dot) 0.8px, transparent 1px) center / 1rem
-    1rem;
-  border-radius: inherit;
+  background: radial-gradient(var(--dot) 1px, transparent 1.2px) center / 1rem
+    1rem light-dark(#efeafa, #2c293b);
 }
 .publishers {
   display: grid;
@@ -866,46 +908,52 @@
   justify-content: center;
   gap: 0.625rem;
   min-height: 3.75rem;
-  color: inherit;
+  color: var(--ink);
   font: inherit;
-  font-weight: 660;
+  font-weight: 800;
   line-height: 1.2;
-  background: var(--color-card);
-  border: 1px solid
-    color-mix(in oklch, var(--color-border) 72%, var(--color-muted-foreground));
-  border-radius: 0.75rem;
+  background: #fffef9;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  box-shadow: 4px 4px var(--ink);
   cursor: pointer;
+  position: relative;
+  z-index: 1;
 }
-.flow-node:hover,
-.flow-node[aria-pressed="true"] {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
+.flow-node:hover {
+  background: #ebe3ff;
 }
 .flow-node[aria-pressed="true"] {
-  background: color-mix(in oklch, var(--color-primary) 9%, var(--color-card));
-  outline: 1px solid var(--color-primary);
+  background: var(--marker);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.flow-node:active,
+.demo-heading .source-link:active {
+  transform: translate(3px, 3px);
+  box-shadow: none;
 }
 .flow-node svg {
   width: 1.75rem;
   height: 1.75rem;
 }
 .viewer .portrait {
-  border-radius: 50%;
+  border: 2px solid var(--ink);
+  border-radius: 0.25rem;
   width: 2.375rem;
   height: 2.375rem;
 }
 .alice {
-  color: #683abc;
-  background: #eadeff;
+  color: var(--ink);
+  background: #c6a6ff;
 }
 .bob {
-  color: #006756;
-  background: #baf3df;
+  color: var(--ink);
+  background: #65edc4;
 }
 .flow-node small,
 .viewer .post-author small {
-  color: var(--color-muted-foreground);
-  font-weight: 500;
+  color: inherit;
+  font-weight: 600;
   font-size: 0.75rem;
 }
 .flow-node small {
@@ -914,18 +962,18 @@
   margin-top: 0.125rem;
 }
 .connection {
-  color: var(--color-primary);
-  width: 100%;
+  color: var(--color-foreground);
+  width: calc(100% + 6px);
+  margin-inline: -3px;
   height: 8.5rem;
-  stroke-width: 1.5;
+  stroke-width: 2;
 }
 .connection path:first-child {
-  opacity: 0.42;
+  opacity: 0.75;
 }
 .signal {
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 4 42;
+  stroke-width: 6;
+  stroke-dasharray: 8 38;
 }
 @media (prefers-reduced-motion: no-preference) {
   .flow:focus-within .signal,
@@ -939,7 +987,7 @@
   }
 }
 .flow-info {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--edge);
   padding: 1rem 1.5rem;
 }
 .flow-info p {
@@ -951,11 +999,16 @@
   font-family: ui-monospace, monospace;
   font-size: 0.8125rem;
 }
+.viewer .surface h2 {
+  font-size: 1.45rem;
+  font-weight: 850;
+}
 .demo-stream .section-description {
   font-size: 0.875rem;
   margin-top: 0.25rem;
 }
 .viewer .posts li {
+  border-top: var(--edge);
   padding: 1rem 0 0.375rem;
 }
 .viewer article {
@@ -971,6 +1024,7 @@
 }
 .viewer .post-author small {
   margin-left: 0.625rem;
+  color: var(--color-muted-foreground);
 }
 .viewer .post-text {
   margin: 0.3rem 0 0;
@@ -996,7 +1050,7 @@
   font-size: 0.875rem;
 }
 .record dt {
-  font-weight: 600;
+  font-weight: 700;
 }
 .record dd {
   margin: 0.25rem 0 0.875rem;
@@ -1017,6 +1071,9 @@
   }
   .flow {
     padding-block: 0.875rem;
+  }
+  .viewer .posts li {
+    padding-block: 0.6rem 0;
   }
   .viewer .surface {
     padding-block: 1rem 0.5rem;
@@ -1056,6 +1113,11 @@
   .demo-heading {
     flex-wrap: wrap;
     gap: 0 0.5rem;
+  }
+  .demo-heading .source-link {
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+    gap: 0.125rem;
   }
   .viewer .post-header {
     flex-direction: column;
