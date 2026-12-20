@@ -2,6 +2,8 @@
 
 An Effect-first AT Protocol stack. The local demo publishes text posts from two test accounts on separate Personal Data Servers (PDSes) and shows both in one Effect UI timeline.
 
+[Open the live demo](https://atproto.lloydrichards.dev/) to read posts from Alice and Bob without signing in. The Relay verifies both servers' signed commits and the AppView indexes the posts for the timeline.
+
 ## Run locally
 
 Install Bun 1.4.2 and Node.js 24 or later, then run from the workspace root.

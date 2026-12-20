@@ -2,7 +2,7 @@
 
 Use [compose.coolify.yaml](../../compose.coolify.yaml) with **Raw Compose** on one Docker server. This recipe assumes Caddy Docker Proxy behind a Cloudflare Tunnel that sends HTTP to `coolify-proxy:80`. Visitors use HTTPS. Only the viewer joins the proxy network. The [local Compose guide](compose.md) describes the services, private WebSockets and timeline API.
 
-The stack has been rehearsed with rootless Podman, Docker Compose and a local Caddy reverse proxy. Verify Coolify's generated configuration, Caddy label discovery, ARM64 startup and tunnel routing on the target before sharing a URL.
+Compare your deployment with the [live viewer](https://atproto.lloydrichards.dev/) or the [desktop](images/coolify-desktop.png) and [mobile](images/coolify-mobile.png) screenshots. The public viewer has no sign-in form or composer.
 
 ## 1. Create a private rehearsal
 
@@ -43,7 +43,9 @@ sudo env DEMO_PROXY_NETWORK="$NETWORK" DEMO_VIEWER_HOST=atproto.invalid \
   bash tools/demo/check-coolify.sh "$PROJECT" coolify-proxy
 ```
 
-The audit checks the local render against the running services, including health, volume ownership, read-only pin mounts, labels, network separation, credential file permissions and host ports. It checks the built frontend and the last 1000 log lines from each service for both private keys and tokens inside their respective PDS containers. It never prints credentials. Confirm that the proxy and tunnel logs have no private values and that trace export is disabled. Never paste environment dumps, populated Compose output or unfiltered logs into an issue.
+The audit compares the running services with the rendered Compose file. It checks health, volume ownership, read-only pin mounts, labels, network separation, credential file permissions and host ports. Each PDS checks the built frontend and the last 1,000 log lines from each demo service for its own private key and write token. The keys and tokens stay inside their respective PDS containers.
+
+The audit also rejects `OTEL_*` and `POST_TRACE_*` settings in the container environment. Leave them unset to keep server trace export off. The [client build](../../apps/client/vite.config.ts) enables tracing only on the development server.
 
 If an audit fails, keep the reserved hostname, stop the deployment and correct the configuration. Avoid fixing name resolution by joining the private services to the proxy network. If an identity was exposed, start over with fresh disposable identities and volumes.
 
@@ -61,6 +63,8 @@ sudo bash tools/demo/smoke.sh "$PROJECT" "https://$HOST"
 ```
 
 Expect a valid certificate, visible posts from both accounts, matching URIs and CIDs, and successful edits and deletes. Writes and WebSocket upgrades must be rejected. Secret, admin and OAuth paths must be unavailable. On desktop and mobile, verify the timeline hydrates and updates on the same origin without OAuth or a composer. Health checks alone do not prove that the three internal subscriptions work.
+
+Check the proxy and tunnel access logs separately. Filter by the viewer hostname and smoke test time window. The [presenter](../../infra/Presenter.ts) sends its bearer token only to the PDS on loopback. Investigate any logged authorization values or credentials in URLs before sharing the demo. Keep raw logs and environment dumps out of issues.
 
 ## 4. Present, restart and recover
 
