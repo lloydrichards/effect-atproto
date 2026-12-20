@@ -117,6 +117,17 @@ it("binds the collection, discriminator and key on reads and writes", () => {
   ).toBe("Failure");
 });
 
+it("guards the decoded response URI syntax and collection synchronously", () => {
+  const isResponse = Schema.is(endpoints.getRecord.output.schema);
+  const decoded = { ...value, count: 23 };
+
+  expect(isResponse({ uri, value: decoded })).toBe(true);
+  expect(isResponse({ uri: "invalid", value: decoded })).toBe(false);
+  expect(
+    isResponse({ uri: `at://${repo}/com.example.other/self`, value: decoded }),
+  ).toBe(false);
+});
+
 it("validates collection definitions and enforces record key syntax alongside the key rule", () => {
   const define = (key: Schema.Codec<string>) =>
     Collection.make("com.example.entry", { key, fields: {} });

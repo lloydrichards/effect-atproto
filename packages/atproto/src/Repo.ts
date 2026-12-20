@@ -224,9 +224,7 @@ export function collection<
         description: `a record URI in ${nsid}`,
       }),
     )
-    .pipe(
-      Schema.decodeTo(Schema.String, { decode: checkKey, encode: checkKey }),
-    );
+    .pipe(Schema.decode({ decode: checkKey, encode: checkKey }));
 
   const read = getRecord(record);
   const page = listRecords(record);
