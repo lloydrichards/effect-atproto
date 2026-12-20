@@ -165,6 +165,43 @@ it.skipIf(viewerTest !== "1")(
           .locator(".posts, .empty")
           .filter({ hasNotText: "Loading" })
           .waitFor();
+        await page.getByRole("button", { name: "AppView" }).press("Enter");
+        await page.getByRole("link", { name: "Projection.ts" }).waitFor();
+
+        const author = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+        const uri = "at://" + author + "/app.bsky.feed.post/example";
+        let edited = false;
+
+        await page.route("**/xrpc/com.example.appview.getTimeline*", (route) =>
+          route.fulfill({
+            json: {
+              posts: [
+                {
+                  author,
+                  uri,
+                  createdAt: "2026-01-01T12:00:00.000Z",
+                  text: edited ? "After the edit" : "Before the edit",
+                  cid: edited ? "edited-cid" : "initial-cid",
+                },
+              ],
+            },
+          }),
+        );
+
+        const post = page.getByRole("article", { name: "Alice post" }).filter({
+          hasText: "Before the edit",
+        });
+
+        await post.getByText("Inspect record").press("Enter");
+        await post.getByText("initial-cid").waitFor();
+        edited = true;
+
+        const updated = page.getByRole("article", { name: "Alice post" });
+
+        await updated.getByText("After the edit").waitFor();
+        await updated.getByText("edited-cid").waitFor();
+        await updated.getByText(uri, { exact: true }).waitFor();
+        expect(await updated.getByText("initial-cid").count()).toBe(0);
         expect(
           await page
             .locator("textarea, input, .post-actions, .composer")
