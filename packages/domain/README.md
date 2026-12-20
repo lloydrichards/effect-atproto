@@ -18,6 +18,6 @@ For Bun or Node projects, select **Publishable Library** to add a build that emi
 
 `@repo/domain/RepoStream` adapts the generated `Sync.getRepo` and `Sync.subscribeRepos` descriptors for the demo's full CAR export, repository commits, and informational messages.
 
-`@repo/domain/Post` defines the text-only record and the demo repository descriptors `createRecord`, `putRecord`, `deleteRecord`, `getRecord`, and `listRecords`. The AppView uses the same record schema for indexing. `@repo/domain/Timeline` defines the public AppView query and its response.
+`@repo/domain/Post` defines the text-only record and the demo repository descriptors `createRecord`, `putRecord`, `deleteRecord`, `getRecord`, and `listRecords`. The AppView projects `FeedPost.record` with extra fields intact. The PDS validates only the declared `TextPost` fields on writes. `@repo/domain/Timeline` defines the public AppView query and its response.
 
 Run `bun run type-check` from this directory to check TypeScript. This package has no separate development server.

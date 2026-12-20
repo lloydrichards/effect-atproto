@@ -2,6 +2,12 @@
 
 The AppView follows the [Relay](../relay/README.md), indexes text posts from both PDSes, and serves them in one public timeline.
 
+## Which records appear
+
+The AppView reads the text and timestamp of a Bluesky post from the Relay's verified CAR. It can index posts with languages, facets, replies, embeds and future fields. The timeline shows text only. The demo has no label-aware presentation, so it omits any record carrying a `labels` field. This conservative rule does not provide full content moderation.
+
+A valid CBOR value with unusable post fields or a hidden edit removes the old timeline entry at that URI. The same transaction saves the cursor, allowing the next commit to be indexed. Corrupt blocks, missing records in the diff, mismatched roots and storage failures still stop ingestion at the last committed checkpoint. This projection expects the demo Relay's verified feed and replay semantics.
+
 ## Run
 
 Use `bun run dev` from the workspace root for the [full demo](../../.docs/agents/alchemy.md). The commands below run this app on its own.

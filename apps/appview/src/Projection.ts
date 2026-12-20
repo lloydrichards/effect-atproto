@@ -1,5 +1,5 @@
 import { Car, LexCbor } from "effect-atproto";
-import { PostCollection, TextPost } from "@repo/domain/Post";
+import { FeedPost, PostCollection } from "@repo/domain/Post";
 import type { Commit } from "@repo/domain/RepoStream";
 import type { TimelinePost } from "@repo/domain/Timeline";
 import {
@@ -7,6 +7,7 @@ import {
   Data,
   Effect,
   Option,
+  Result,
   Schema,
   String as Text,
 } from "effect";
@@ -16,7 +17,8 @@ export class InvalidCommit extends Data.TaggedError("AppViewInvalidCommit")<{
   readonly cause?: unknown;
 }> {}
 
-const decodePost = Schema.decodeEffect(LexCbor.from(TextPost));
+const decodeBlock = Schema.decodeEffect(LexCbor.from(Schema.Unknown));
+const decodePost = Schema.decodeUnknownResult(FeedPost.record);
 
 /**
  * Project text-post upserts and removals from a commit verified by the Relay.
@@ -62,9 +64,16 @@ export const projectPosts = Effect.fn("AppView.projectPosts")(function* (
         message: "The CAR is missing the written post's block.",
       });
 
-    const { text, createdAt } = yield* decodePost(block.value, {
-      onExcessProperty: "error",
-    });
+    // A broken block stops the checkpoint. A valid block that this text
+    // view cannot display must also retire any previously visible version.
+    const post = decodePost(yield* decodeBlock(block.value));
+
+    if (Result.isFailure(post) || "labels" in post.success) {
+      deleted.push(uri);
+      continue;
+    }
+
+    const { text, createdAt } = post.success;
 
     posts.push({
       uri,
