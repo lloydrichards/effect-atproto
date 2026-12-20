@@ -148,6 +148,30 @@ export async function startHttpsPreview(port: number) {
   }
 }
 
+export async function buildViewer() {
+  const directory = await mkdtemp(join(tmpdir(), "effect-viewer-"));
+  const stop = () => rm(directory, { recursive: true, force: true });
+
+  try {
+    const build = Bun.spawn(
+      ["node", vite, "build", "--outDir", directory, "--emptyOutDir"],
+      {
+        cwd: appDirectory,
+        env: { ...process.env, VITE_READ_ONLY: "1" },
+        stdout: "ignore",
+        stderr: "inherit",
+      },
+    );
+
+    if ((await build.exited) !== 0) throw new Error("Viewer build failed.");
+
+    return { directory, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
 export async function startStack(
   mode: "direct" | "forwarded" | "https",
   telemetry?: { readonly otlp: string; readonly tempo: string },

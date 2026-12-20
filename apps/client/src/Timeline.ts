@@ -467,23 +467,28 @@ export const Timeline = TimelineComponent.make({
       );
     },
   },
-  view: (h) =>
-    AsyncResult.match(h.queries.posts, {
-      onInitial: () =>
-        h.p.class("empty").attr("role", "status").children("Loading timeline…"),
-      onSuccess: ({ value }) => pagedPosts(h, value),
-      onFailure: ({ previousSuccess }) =>
-        h.div(
-          h.p
-            .class("error")
-            .attr("role", "status")
-            .children("Couldn’t load the AppView timeline. Retrying…"),
-          Option.match(previousSuccess, {
-            onNone: () => null,
-            onSome: ({ value }) => pagedPosts(h, value),
-          }),
-        ),
-    }),
+  view: (h) => {
+    const posts = h.queries.posts;
+
+    if (AsyncResult.isInitial(posts))
+      return h.p
+        .class("empty")
+        .attr("role", "status")
+        .children("Loading timeline…");
+
+    // Keep the list mounted while a retry shows the last successful page.
+    return h.div(
+      AsyncResult.isFailure(posts) &&
+        h.p
+          .class("error")
+          .attr("role", "status")
+          .children("Couldn’t load the AppView timeline. Retrying…"),
+      Option.match(AsyncResult.value(posts), {
+        onNone: () => null,
+        onSome: (value) => pagedPosts(h, value),
+      }),
+    );
+  },
 }).pipe(
   Component.provide(
     [ReadTimeline.layer.pipe(Layer.provide(BrowserXrpc)), AdoptTimeline.layer],
