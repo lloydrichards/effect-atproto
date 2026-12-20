@@ -82,10 +82,11 @@ services:
     expose: ["8080"]
     environment:
       PORT: "8080"
+    # Coolify appends metadata as list entries even in Raw mode.
     labels:
-      caddy: "http://${DEMO_VIEWER_HOST:-atproto.invalid}"
-      caddy.reverse_proxy: "{{upstreams 8080}}"
-      caddy_ingress_network: "${DEMO_PROXY_NETWORK:-coolify}"
+      - "caddy=http://${DEMO_VIEWER_HOST:-atproto.invalid}"
+      - "caddy.reverse_proxy={{upstreams 8080}}"
+      - "caddy_ingress_network=${DEMO_PROXY_NETWORK:-coolify}"
 
 networks:
   sources: { internal: true }

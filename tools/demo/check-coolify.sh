@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# With no arguments, check the deployment file without contacting a daemon.
+# With no arguments, check the source with Bun and render without a daemon.
 # With PROJECT PROXY_CONTAINER, also audit the actual deployment.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -10,6 +10,19 @@ host=${DEMO_VIEWER_HOST:-atproto.invalid}
 if [[ $# != 0 && $# != 2 ]] || [[ ! $host =~ ^[a-z0-9.-]+$ ]]; then
   echo 'Expected [PROJECT PROXY_CONTAINER] and a bare lowercase DEMO_VIEWER_HOST.' >&2
   exit 1
+fi
+
+# Compose normalizes both label forms to a mapping. Check the source in CI
+# because Coolify's Raw parser appends list entries before Compose sees it.
+if [[ $# == 0 ]]; then
+  bun --no-env-file -e '
+    const { services } = Bun.YAML.parse(await Bun.file("compose.coolify.yaml").text())
+    for (const [name, service] of Object.entries(services)) {
+      if (service.labels !== undefined && !Array.isArray(service.labels)) {
+        throw new Error(`Use a list of KEY=value labels for ${name} in Coolify Raw Compose`)
+      }
+    }
+  '
 fi
 
 compose=(docker compose -p "$project" -f compose.coolify.yaml)
