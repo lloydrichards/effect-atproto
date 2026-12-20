@@ -27,6 +27,7 @@ import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { appViewOrigin, browserRequest, BrowserXrpc } from "./services";
 import { previewFetch } from "./PreviewTransport";
+import { demoAuthors, portrait } from "./PostFlow";
 import { PostActions } from "./PostActions";
 import { PublishedTrace } from "./PublishedTrace";
 
@@ -351,10 +352,24 @@ const TimelineComponent = Html.component({
   },
 });
 
-const demoNames = new Map([
-  ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "Alice · PDS A"],
-  ["did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "Bob · PDS B"],
-]);
+const viewer = import.meta.env.VITE_READ_ONLY === "1";
+
+const inspectRecord = TimelineComponent.fragment((h, post: TimelinePost) =>
+  h.details
+    .class("record")
+    .children(
+      h.summary("Inspect record"),
+      h.dl(
+        h.dt("Record address (AT URI)"),
+        h.dd(h.code(post.uri)),
+        h.dt("Content identifier (CID)"),
+        h.dd(h.code(post.cid)),
+      ),
+      h.p(
+        "An edit keeps the same address. Changing the record’s contents gives it a new CID.",
+      ),
+    ),
+);
 
 const postList = TimelineComponent.fragment(
   (h, posts: ReadonlyArray<TimelinePost>) =>
@@ -365,21 +380,24 @@ const postList = TimelineComponent.fragment(
           .attr("aria-label", "Indexed posts")
           .children(
             Arr.map(posts, (post) => {
+              const author = viewer ? demoAuthors.get(post.author) : undefined;
+
               return h.li
                 .key(post.uri)
                 .children(
                   h.article
-                    .attr("aria-label", post.author + " post")
+                    .attr("aria-label", (author ?? post.author) + " post")
                     .children(
+                      author && portrait(h, author),
                       h.div
                         .class("post-header")
                         .children(
                           h.strong
                             .class("post-author")
                             .children(
-                              import.meta.env.VITE_READ_ONLY === "1"
-                                ? (demoNames.get(post.author) ?? post.author)
-                                : post.author,
+                              author ?? post.author,
+                              author &&
+                                h.small(author === "Alice" ? "PDS A" : "PDS B"),
                             ),
                           h.time
                             .attr("datetime", post.createdAt)
@@ -388,7 +406,9 @@ const postList = TimelineComponent.fragment(
                             ),
                         ),
                       h.p.class("post-text").children(post.text),
-                      h.code.class("post-uri").children(post.uri),
+                      viewer
+                        ? inspectRecord(h, post)
+                        : h.code.class("post-uri").children(post.uri),
                       h.props.accountDid === post.author &&
                         PostActions(h, { key: post.uri, props: { post } }),
                     ),

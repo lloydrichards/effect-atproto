@@ -56,3 +56,12 @@ Run `bun run telemetry:down` to stop the telemetry stack. The Compose volume ret
 ## Production viewer
 
 The [Compose showcase](../../.docs/agents/compose.md) builds with `VITE_READ_ONLY=1`. The viewer omits the composer, skips browser OAuth initialization and queries the same-origin timeline. The public gateway only forwards timeline reads. Use the guide's HTTPS test against the running Compose stack after changes to routing or session initialization.
+
+### Present a live edit
+
+Use the [Compose presenter](../../.docs/agents/compose.md) from a private terminal. Share only the viewer window. The two accounts are synthetic, and the diagram shows how the services connect. The posts and record identifiers come from the running AppView.
+
+1. Select **Alice** and publish a short post from her PDS. Expand **Inspect record** and compare the AT URI and CID with the presenter receipt.
+2. Publish from **Bob**. Both posts appear in one timeline even though each server has its own signing key. Select **Relay** to open the verification code and show how it represents a rejected commit as a typed error.
+3. Select **AppView** and follow the link to the Effect Schema decoder. Leave Alice’s record open, then edit her post using the record key from the first receipt. The AT URI stays the same and the CID changes.
+4. Delete the two rehearsal posts using their respective record keys. The [Effect UI query](src/Timeline.ts) refreshes the timeline without a page reload.

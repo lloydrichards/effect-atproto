@@ -2,6 +2,7 @@ import { PostTraceId } from "@repo/domain/PostTrace";
 import { Array as Arr, Effect, Schema } from "effect";
 import { Command, Component, Route, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { PostFlow } from "./PostFlow";
 import { Composer } from "./Composer";
 import { RecordPublishedPost, Timeline } from "./Timeline";
 import { BrowserLogin } from "./BrowserLogin";
@@ -69,18 +70,18 @@ export const App = Html.component({
         ),
     },
     view: (h, model) =>
-      h.main.class("workspace").children(
-        h.header
-          .class("page-header")
-          .children(
-            h.h1(viewer ? "Effect × AT Protocol" : "AT Protocol stack"),
-            h.p(
-              viewer
-                ? "Alice and Bob publish from separate servers. The Relay verifies each signed commit."
-                : "Publish from either test account and follow both PDSes in one timeline.",
-            ),
-          ),
-        h.div.class(viewer ? "viewer" : "columns").children(
+      h.main.class(viewer ? "workspace viewer" : "workspace").children(
+        viewer
+          ? PostFlow(h, {})
+          : h.header
+              .class("page-header")
+              .children(
+                h.h1("AT Protocol stack"),
+                h.p(
+                  "Publish from either test account and follow both PDSes in one timeline.",
+                ),
+              ),
+        h.div.class(viewer ? "demo-stream" : "columns").children(
           !viewer &&
             h.section
               .class("surface")
@@ -114,7 +115,7 @@ export const App = Html.component({
                   .class("section-description")
                   .children(
                     viewer
-                      ? "This read-only timeline updates as the AppView indexes each post."
+                      ? "This read-only Effect UI viewer checks for new posts automatically."
                       : "Posts from both PDSes appear here as the AppView indexes them.",
                   ),
                 Timeline(h, {
