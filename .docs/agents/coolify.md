@@ -7,14 +7,17 @@ The stack has been rehearsed with rootless Podman, Docker Compose and a local Ca
 ## 1. Create a private rehearsal
 
 1. Choose a fresh Coolify application on the target server. Select this Git repository and a branch containing the deployment file. Use the **Docker Compose** build pack, repository root `/` and Compose location `/compose.coolify.yaml`. Disable automatic deployments and pull request previews while rehearsing.
-2. Enable **Raw Compose Deployment** before the first deploy. Leave custom start and build commands empty. Leave Coolify's Domains field empty. The viewer carries its own Caddy labels. Leave the option to connect the whole application to a predefined network off. Use one replica per service.
+2. In Coolify 4.7.6, open **Advanced → Build & deploy → Docker compose**. Set **Compose deployment** to **Raw (deploy file as-is)** and **Predefined network** to **Isolated network only**. Leave custom start and build commands and Coolify's Domains field empty. The viewer carries its own Caddy labels. Use one replica per service.
 3. Confirm the existing Caddy proxy's Docker network with the command below. If it differs from `coolify`, set the non-secret `DEMO_PROXY_NETWORK` variable to that name. Set `DEMO_VIEWER_HOST=atproto.invalid` initially. Use these values at runtime and in the Compose render. No other application variables are needed.
 4. Inspect the raw definition before deploying. Expect five services, six named volumes, three internal networks and a single external proxy network on the viewer. There must be no published host ports, shared environment files, credentials, Docker socket mounts or build arguments. Stop if Coolify has added a common network to the private services.
-5. Deploy and wait for all five health checks. Allow time for the first image build. Each container has a one-CPU ceiling and 384 MiB memory limit. The combined memory ceiling is 1920 MiB. Leave separate headroom for image builds, the host, proxy and other workloads.
+5. Deploy and wait for all five health checks. Compose requests one CPU and 384 MiB per service. If the memory check below returns `false`, Docker discards the memory limits. Monitor host memory during the rehearsal and assess capacity before routing traffic. Leave separate headroom for image builds, the host, proxy and other workloads.
+
+If the build fails with `non-string key in services.viewer.labels: 0`, check that the deployed revision uses a list of `"key=value"` strings for labels. [Coolify 4.7.6 appends metadata](https://github.com/coollabsio/coolify/blob/v4.7.6/app/Models/Application.php#L2507-L2517) even in Raw mode. Appending a numbered entry to a YAML mapping breaks Compose. Redeploy the corrected revision in the same resource to preserve the six volumes.
 
 On the Docker host, use an authorized maintenance session. The following commands assume Docker requires `sudo`.
 
 ```sh
+sudo docker info --format '{{.MemoryLimit}}'
 sudo docker inspect coolify-proxy --format '{{json .NetworkSettings.Networks}}' | jq 'keys'
 sudo docker ps --filter label=com.docker.compose.service=viewer \
   --format '{{.Names}} {{.Label "com.docker.compose.project"}}'
