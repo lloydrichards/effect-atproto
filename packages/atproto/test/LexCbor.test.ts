@@ -1,6 +1,6 @@
 import { encode } from "@atproto/lex-cbor";
 import { parseCid } from "@atproto/lex-data";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { expect, it } from "vitest";
 import { LexCbor } from "../src/index.js";
 
@@ -49,4 +49,35 @@ it("reports unsupported CBOR values as schema issues when encoding", () => {
 
   expect(encodeValue(1.5)._tag).toBe("Failure");
   expect(encodeValue(Symbol("unsupported"))._tag).toBe("Failure");
+});
+
+it("decodes nested signed 64-bit limits without rounding and rejects overflow", () => {
+  const decode = Schema.decodeUnknownResult(LexCbor.from(Schema.Unknown));
+
+  // {"n": [2^63 - 1, -2^63]} with both integer arguments just below 2^63.
+  const maximum = [0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+  const overflow = [0x80, 0, 0, 0, 0, 0, 0, 0];
+
+  const bytes = new Uint8Array([
+    0xa1,
+    0x61,
+    0x6e,
+    0x82,
+    0x1b,
+    ...maximum,
+    0x3b,
+    ...maximum,
+  ]);
+
+  expect(decode(bytes)).toEqual(
+    Result.succeed({ n: [9223372036854775807n, -9223372036854775808n] }),
+  );
+
+  for (const prefix of [0x1b, 0x3b]) {
+    expect(decode(new Uint8Array([0x81, prefix, ...overflow]))._tag).toBe(
+      "Failure",
+    );
+  }
+
+  expect(decode(new Uint8Array([0xf9, 0x3e, 0x00]))._tag).toBe("Failure");
 });
