@@ -56,16 +56,34 @@ for action in createRecord putRecord deleteRecord applyWrites; do
   expect_status 405 "/xrpc/com.atproto.repo.$action" -X POST
 done
 
+alice_key=
+bob_key=
+function cleanup_posts() {
+  local status=$?
+  if [[ -n $alice_key ]]; then
+    present pds-a delete "$alice_key" >/dev/null || echo "Could not remove pds-a post $alice_key" >&2
+  fi
+  if [[ -n $bob_key ]]; then
+    present pds-b delete "$bob_key" >/dev/null || echo "Could not remove pds-b post $bob_key" >&2
+  fi
+  exit "$status"
+}
+trap cleanup_posts EXIT
+
 alice=$(present pds-a create "Alice • first revision")
+alice_key=$(jq -er .rkey <<<"$alice")
 bob=$(present pds-b create "Bob • second repository")
+bob_key=$(jq -er .rkey <<<"$bob")
 for receipt in "$alice" "$bob"; do
   await_record "$(jq -er .uri <<<"$receipt")" "$(jq -er .cid <<<"$receipt")"
 done
-edited=$(present pds-a edit "$(jq -er .rkey <<<"$alice")" "Alice • revised")
+edited=$(present pds-a edit "$alice_key" "Alice • revised")
 await_record "$(jq -er .uri <<<"$alice")" "$(jq -er .cid <<<"$edited")"
-present pds-a delete "$(jq -er .rkey <<<"$alice")" >/dev/null
+present pds-a delete "$alice_key" >/dev/null
+alice_key=
 await_record "$(jq -er .uri <<<"$alice")" ""
 await_record "$(jq -er .uri <<<"$bob")" "$(jq -er .cid <<<"$bob")"
-present pds-b delete "$(jq -er .rkey <<<"$bob")" >/dev/null
+present pds-b delete "$bob_key" >/dev/null
+bob_key=
 await_record "$(jq -er .uri <<<"$bob")" ""
 echo "Both PDSes, verified streams, indexed edits, deletes and public route restrictions passed."
