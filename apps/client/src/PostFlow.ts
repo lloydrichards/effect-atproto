@@ -131,7 +131,7 @@ export const PostFlow = Html.component({
       h.div
         .class("demo-heading")
         .children(
-          h.h1("Effect × AT Protocol"),
+          h.h1("Effect ", h.span("×"), " AT Protocol"),
           source(h, "GitHub", repository),
         ),
       h.p(
