@@ -29,6 +29,7 @@ import type {
   HandlerRequest,
   Operation,
   ServerServices,
+  SubscriptionFrameTrace,
   SubscriptionServerServices,
   UploadReadError,
 } from "./XrpcTypes.js";
@@ -96,7 +97,12 @@ type Handler<D extends Operation, R, BodyR> = D extends Xrpc.Subscription
     : never;
 
 type Statuses<D> = D extends Xrpc.Subscription
-  ? readonly []
+  ? readonly [
+      options?: {
+        /** Correlate frame encoding and sending with the message's causal parent. */
+        readonly traceFrame?: SubscriptionFrameTrace<D>;
+      },
+    ]
   : [ErrorCode<D>] extends [never]
     ? readonly []
     : readonly [
@@ -161,8 +167,12 @@ class HandlerBuilder<
     R | Exclude<RouteServices<D, HR | BodyR>, Scope.Scope | CurrentAccount>,
     MissingAccountMiddleware | UnprotectedAccount<D, Protected, HR | BodyR>
   > {
+    const configuration = options[0];
+
     const mappings: Readonly<Record<string, number>> =
-      options[0]?.errorStatus ?? {};
+      configuration && "errorStatus" in configuration
+        ? configuration.errorStatus
+        : {};
 
     const status = new Map(Rec.toEntries(mappings));
     const subscription = Predicate.isTagged(endpoint, "Subscription");
@@ -171,7 +181,13 @@ class HandlerBuilder<
 
     const route = subscription
       ? // SAFETY: The descriptor selects the subscription signature at the public boundary.
-        bindSubscription(endpoint, fn as ErasedSubscriptionHandler)
+        bindSubscription(
+          endpoint,
+          fn as ErasedSubscriptionHandler,
+          configuration && "traceFrame" in configuration
+            ? configuration.traceFrame
+            : undefined,
+        )
       : // SAFETY: The descriptor selects the unary signature at the public boundary.
         bind(endpoint, fn as ErasedUnaryHandler, status);
 
@@ -549,6 +565,7 @@ type ErasedSubscriptionHandler = (request: {
 function bindSubscription(
   endpoint: Xrpc.Subscription,
   fn: ErasedSubscriptionHandler,
+  traceFrame: SubscriptionFrameTrace<Xrpc.Subscription> | undefined,
 ): Route<unknown> {
   const serve = Effect.fnUntraced(function* (request: Request) {
     if (request.method !== "GET") {
@@ -590,9 +607,25 @@ function bindSubscription(
       const writer = yield* socket.writer;
 
       const send = Stream.suspend(() => fn(fields)).pipe(
-        Stream.runForEach((message) =>
-          writeMessage(endpoint, message).pipe(Effect.flatMap(writer.write)),
-        ),
+        Stream.runForEach((message) => {
+          const write = writeMessage(endpoint, message).pipe(
+            Effect.flatMap(writer.write),
+          );
+
+          return traceFrame
+            ? Effect.flatMap(traceFrame(message), (trace) =>
+                trace
+                  ? write.pipe(
+                      Effect.withSpan(trace.name, {
+                        attributes: trace.attributes,
+                        kind: "producer",
+                        parent: trace.parent,
+                      }),
+                    )
+                  : write,
+              )
+            : write;
+        }),
         Effect.catchTags({
           XrpcDeclaredError: ({ code, message }) =>
             endpoint.errors?.includes(code)

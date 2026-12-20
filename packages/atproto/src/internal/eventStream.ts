@@ -13,7 +13,10 @@ const headerSchema = Schema.Struct({
 
 const decodeHeader = Schema.decodeUnknownEffect(headerSchema);
 
-const isMessageTag = Schema.is(Schema.TemplateLiteral(["#", Schema.String]));
+/** @internal */
+export const isMessageTag = Schema.is(
+  Schema.TemplateLiteral(["#", Schema.String]),
+);
 
 /** @internal */
 export const decodeErrorEnvelope = Schema.decodeUnknownEffect(
@@ -95,9 +98,9 @@ export const readFrame = Effect.fnUntraced(function* (
 /** @internal */
 export function messageSchema(
   schemas: Xrpc.SubscriptionOptions["message"],
-  tag: string,
+  tag: `#${string}`,
 ) {
-  return isMessageTag(tag) ? Rec.get(schemas, tag) : Option.none();
+  return Rec.get(schemas, tag);
 }
 
 function writePair(
