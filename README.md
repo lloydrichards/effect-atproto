@@ -24,7 +24,7 @@ To see how a Create post moves through the stack, run the demo with [local telem
 
 ## Run the read-only showcase
 
-Run `bun run demo up` with Docker Compose. Open [the viewer](http://127.0.0.1:18080), then run `bun run demo alice create "Hello from Alice"` and `bun run demo bob create "Hello from Bob"`. The [local Compose guide](.docs/agents/compose.md) covers rootless Podman, private presenter access, restart recovery and smoke tests. Coolify staging is on hold until service isolation is verified.
+Run `bun run demo up` with Docker Compose. Open [the viewer](http://127.0.0.1:18080), then run `bun run demo alice create "Hello from Alice"` and `bun run demo bob create "Hello from Bob"`. The [local Compose guide](.docs/agents/compose.md) covers rootless Podman, private presenter access, restart recovery and smoke tests. For [Coolify staging](.docs/agents/coolify.md), use the dedicated Raw Compose file and verify service isolation before routing traffic.
 
 ## Data flow
 

@@ -25,5 +25,6 @@
 !tools/demo/
 !infra/Presenter.ts
 !tools/demo/viewer.mjs
+!tools/demo/setup.mjs
 **/node_modules
 **/.env*

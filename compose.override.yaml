@@ -1,4 +1,4 @@
-# Only local Compose loads this override. Coolify uses compose.yaml alone.
+# Only local Compose loads this override. Coolify uses compose.coolify.yaml alone.
 services:
   viewer:
     ports:

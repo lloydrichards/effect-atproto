@@ -52,21 +52,6 @@ The smoke test creates two temporary posts, compares timeline URIs and CIDs, edi
 2. Before an upgrade, record the last working Git revision, stop all services, and take a consistent backup of all four volumes and matching credentials. Avoid overlapping writers. To roll back, redeploy that revision against the same volume set and keys. Restore the matched backup first if a schema or event format changed. Verify the saved receipts and repeat the smoke test. Never restore just the Relay under a newer index.
 3. For a **destructive local reset**, verify the project with `bun run demo ps`. Run `bun run demo down --volumes` only for disposable data. Keep the credentials to reuse the two test identities, or securely archive the old file and let the launcher generate fresh credentials. Start again and create one post per account.
 
-## Coolify staging is on hold
+## Stage on Coolify
 
-**Keep this demo local.** Do not enter signing keys or tokens in Coolify's application-wide environment. In v4.7.13, the standard Git Compose deployment [adds the shared environment file to the services](https://github.com/coollabsio/coolify/blob/cd400c4d1364390b203de10fed508b63a067990b/app/Jobs/ApplicationDeploymentJob.php#L1066-L1107). The [Compose parser](https://github.com/coollabsio/coolify/blob/cd400c4d1364390b203de10fed508b63a067990b/bootstrap/helpers/parsers.php#L2056-L2058) also joins the services to a common network [reachable by the proxy](https://github.com/coollabsio/coolify/blob/cd400c4d1364390b203de10fed508b63a067990b/app/Jobs/ApplicationDeploymentJob.php#L1036-L1051). This can expose both accounts' credentials to the viewer and let the proxy reach private services.
-
-Before publishing deployment steps, test a candidate configuration such as Raw Compose on the intended Coolify version. Check isolation in two stages.
-
-1. **Render only.** Use six distinct marker strings for the keys, public pins and tokens. Inspect the generated Compose configuration, build arguments, injected environment files, mounts and networks. Stop if any value reaches an unintended service.
-2. **Runtime rehearsal.** The PDS and Relay validate keys at startup. To test the WebSockets, run `bun tools/demo/setup.mjs` in a fresh local checkout with dependencies installed. Use its two disposable signing keys, matching public pins and distinct write tokens with empty test volumes. Supply private values only through a service-specific mechanism. Inspect the running containers and actual network memberships without logging credentials. Discard the test credentials and volumes together after rehearsal.
-
-Require all of the following before staging.
-
-- Each PDS receives only its own signing key and token. The Relay receives the public pins. No private values reach the build, Relay, AppView, viewer, browser assets or logs.
-- Only the viewer joins the proxy network, on HTTP port 8080. The proxy cannot reach either PDS, the Relay or the AppView. No host ports or local override are present. The three private WebSocket subscriptions work.
-- Each SQLite volume has a single owner and one replica. Stop the old instance before starting a replacement. Rehearse restart and rollback with the matching volumes and credentials.
-
-A future staging check must verify HTTPS, same-origin timeline reads and desktop and mobile hydration. Confirm that public writes return 405, requests for `/.env`, `/admin` and `/oauth/authorize` return 404, and public WebSocket upgrades fail. Compare presenter receipts from both accounts with the timeline, then test editing, deletion and continued indexing after restart.
-
-This is an isolated demonstration with synthetic identities. Public federation, moderation and multi-tenant hosting remain outside the demo.
+Follow the [Coolify staging guide](coolify.md) with the standalone Raw Compose file. Each hosted PDS generates its own credentials on first boot. Keep this local stack's `.env.demo.local` on the development machine.
