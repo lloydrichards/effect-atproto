@@ -239,64 +239,80 @@ it("decodes generated repo stream messages from CBOR frames", () => {
   return Effect.runPromise(withClient(program, fixture.construct));
 });
 
-it("traces the decoded frame under the causal parent supplied by the caller", () => {
-  const fixture = scriptedSocket((socket) => {
-    socket.open();
-    socket.message(frame({ op: 1, t: "#future" }, { seq: 5 }));
-    socket.message(commitFrame(7));
-  });
-
-  const parent = Tracer.externalSpan({
-    traceId: "11111111111111111111111111111111",
-    spanId: "2222222222222222",
-  });
-
-  const spans: Array<Tracer.Span> = [];
-
-  const tracer = Tracer.make({
-    span(options) {
-      const span = new Tracer.NativeSpan(options);
-      spans.push(span);
-
-      return span;
-    },
-  });
-
-  const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient;
-
-    const stream = xrpc.subscribe(feed, {
-      origin,
-      params: {},
-      traceFrame: (message) =>
-        Predicate.isTagged(message, "#commit")
-          ? Effect.succeed({
-              name: "receive commit",
-              parent,
-              attributes: { seq: message.payload.seq },
-            })
-          : Effect.undefined,
+it.each([true, false])(
+  "traces the decoded frame under its causal parent with timing enabled=%s",
+  (timing) => {
+    const fixture = scriptedSocket((socket) => {
+      socket.open();
+      socket.message(frame({ op: 1, t: "#future" }, { seq: 5 }));
+      socket.message(commitFrame(7));
     });
 
-    expect(yield* Stream.runCollect(Stream.take(stream, 1))).toEqual([
-      commit(7),
-    ]);
-    expect(spans).toHaveLength(1);
-
-    expect(spans[0]).toMatchObject({
-      name: "receive commit",
-      kind: "consumer",
-      traceId: parent.traceId,
-      parent: { _tag: "Some", value: parent },
-      status: { _tag: "Ended" },
+    const parent = Tracer.externalSpan({
+      traceId: "11111111111111111111111111111111",
+      spanId: "2222222222222222",
     });
-    expect(spans[0]?.attributes.get("seq")).toBe(7);
-  });
 
-  return Effect.runPromise(
-    withClient(program, fixture.construct).pipe(Effect.withTracer(tracer)),
-  );
-});
+    const spans: Array<Tracer.Span> = [];
+
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+
+        return span;
+      },
+    });
+
+    const program = Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+
+      const stream = xrpc.subscribe(feed, {
+        origin,
+        params: {},
+        traceFrame: (message) =>
+          Predicate.isTagged(message, "#commit")
+            ? Effect.succeed({
+                name: "receive commit",
+                parent,
+                attributes: { seq: message.payload.seq },
+              })
+            : Effect.undefined,
+      });
+
+      expect(yield* Stream.runCollect(Stream.take(stream, 1))).toEqual([
+        commit(7),
+      ]);
+      expect(spans).toHaveLength(1);
+
+      expect(spans[0]).toMatchObject({
+        name: "receive commit",
+        kind: "consumer",
+        traceId: parent.traceId,
+        parent: { _tag: "Some", value: parent },
+        status: { _tag: "Ended" },
+      });
+      expect(spans[0]?.attributes.get("seq")).toBe(7);
+
+      const status = spans[0]?.status;
+      expect(status?._tag).toBe("Ended");
+
+      if (status?._tag === "Ended")
+        expect(
+          status.startTime > 0n && status.endTime >= status.startTime,
+        ).toBe(timing);
+
+      if (!timing) expect(status).toMatchObject({ startTime: 0n, endTime: 0n });
+    });
+
+    return Effect.runPromise(
+      withClient(program, fixture.construct).pipe(
+        Effect.withTracer(tracer),
+        Effect.withTracerTiming(timing),
+      ),
+    );
+  },
+);
 
 it.each(["handshake", "read"] as const)(
   "closes the socket when a fiber is interrupted during %s",
