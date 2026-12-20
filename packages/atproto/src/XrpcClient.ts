@@ -558,12 +558,14 @@ const decodeMessage = Effect.fnUntraced(function* (
 ) {
   const { nsid } = endpoint;
 
+  const tracing = traceFrame !== undefined && (yield* References.TracerEnabled);
+
   const clock =
-    traceFrame && (yield* References.TracerEnabled)
+    tracing && (yield* References.TracerTimingEnabled)
       ? yield* Clock.Clock
       : undefined;
 
-  const startTime = clock?.currentTimeNanosUnsafe();
+  const startTime = clock?.currentTimeNanosUnsafe() ?? 0n;
 
   const frame = yield* readFrame(bytes).pipe(
     Effect.mapError(
@@ -608,8 +610,8 @@ const decodeMessage = Effect.fnUntraced(function* (
 
   const message = { _tag: type, payload: value };
 
-  if (clock && startTime !== undefined && traceFrame) {
-    const endTime = clock.currentTimeNanosUnsafe();
+  if (tracing) {
+    const endTime = clock?.currentTimeNanosUnsafe() ?? 0n;
     const trace = yield* traceFrame(message);
 
     if (trace?.parent.sampled) {

@@ -65,14 +65,7 @@ class ReadPostTrace extends Query.Service<ReadPostTrace>()(
         Effect.map((trace) => ({
           trace,
           expired,
-          settled: failed
-            ? Arr.some(
-                trace.spans,
-                (span) =>
-                  span.traceId === traceId &&
-                  span.name === PostTraceSpan.browser,
-              )
-            : postTraceTiming(trace, traceId).complete,
+          settled: !failed && postTraceTiming(trace, traceId).complete,
         })),
         Effect.mapError(() => ({ expired })),
       );

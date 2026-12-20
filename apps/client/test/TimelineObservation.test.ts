@@ -1,5 +1,6 @@
 import {
   PostTimelineReadLimit,
+  type PostTrace,
   PostTraceObservedAt,
   PostTraceSpan,
 } from "@repo/domain/PostTrace";
@@ -128,8 +129,63 @@ const mockTimelineReads = (
   });
 };
 
+const expectLatePdsSpan = (page: Page, origin: string) =>
+  Effect.gen(function* () {
+    const activity = page.getByRole("region", { name: "Activity" });
+
+    const traceId = yield* Effect.promise(() =>
+      activity.locator(".trace-id code").textContent(),
+    ).pipe(Effect.flatMap(Effect.fromNullishOr));
+
+    const root = {
+      service: "browser",
+      name: PostTraceSpan.browser,
+      id: "0000000000000001",
+      traceId,
+      startMs: 0,
+      durationMs: 30,
+      status: "error",
+    } satisfies PostTrace["spans"][number];
+
+    const pds = {
+      service: "pds-a",
+      name: "Pds.verifyOAuth",
+      id: "0000000000000002",
+      parentSpanId: root.id,
+      traceId,
+      startMs: 5,
+      durationMs: 10,
+      status: "error",
+    } satisfies PostTrace["spans"][number];
+
+    let includePds = false;
+
+    yield* Effect.promise(() =>
+      page.route(origin + "/__telemetry/post/" + traceId, (route) =>
+        route.fulfill({ json: { spans: includePds ? [root, pds] : [root] } }),
+      ),
+    );
+    yield* Effect.promise(() =>
+      activity.getByText("Inspect spans", { exact: true }).click(),
+    );
+    yield* Effect.promise(() =>
+      activity.getByText(root.name, { exact: true }).waitFor(),
+    );
+
+    expect(
+      yield* Effect.promise(() =>
+        activity.getByText(pds.name, { exact: true }).count(),
+      ),
+    ).toBe(0);
+    includePds = true;
+
+    yield* Effect.promise(() =>
+      activity.getByText(pds.name, { exact: true }).waitFor(),
+    );
+  });
+
 it(
-  "links the first visible read even before the receipt and keeps a failed Create trace",
+  "links the first visible read before the receipt and collects late spans for a failed Create",
   () =>
     Effect.gen(function* () {
       const spans: Array<ExportedSpan> = [];
@@ -283,6 +339,8 @@ it(
       yield* Effect.promise(() =>
         expect.poll(failed, { timeout: 8_000 }).toBe(true),
       );
+
+      yield* expectLatePdsSpan(page, stack.client);
 
       expect(
         Arr.filter(spans, ({ name }) => name === PostTraceSpan.observed),
