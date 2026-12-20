@@ -37,7 +37,6 @@ import {
 } from "../../relay/src/Relay.js";
 import { RelayStore } from "../../relay/src/Store.js";
 import { AppViewRoutes, ingestion } from "../src/AppView.js";
-import { projectPosts } from "../src/Projection.js";
 import { AppViewStore } from "../src/Store.js";
 
 const token = Text.repeat("c", 64);
@@ -118,6 +117,26 @@ function startAppView(
     AppViewRoutes.pipe(Layer.provide(workers), Layer.provide(store)),
   );
 }
+
+const waitForDisconnect = Effect.fnUntraced(function* (
+  sockets: Array<WebSocket>,
+) {
+  let socket = Arr.head(sockets);
+
+  while (Option.isNone(socket)) {
+    yield* Effect.sleep("25 millis");
+    socket = Arr.head(sockets);
+  }
+
+  const connection = socket.value;
+
+  if (connection.readyState !== WebSocket.CLOSED)
+    yield* Effect.callback<void>((resume) => {
+      connection.addEventListener("close", () => resume(Effect.void), {
+        once: true,
+      });
+    });
+});
 
 const post = Effect.fn("Test.post")(function* (
   source: { readonly did: string; readonly origin: string },
@@ -354,21 +373,7 @@ it(
           sockets,
         );
 
-        let socket = Arr.head(sockets);
-
-        while (Option.isNone(socket)) {
-          yield* Effect.sleep("25 millis");
-          socket = Arr.head(sockets);
-        }
-
-        const connection = socket.value;
-
-        if (connection.readyState !== WebSocket.CLOSED)
-          yield* Effect.callback<void>((resume) => {
-            connection.addEventListener("close", () => resume(Effect.void), {
-              once: true,
-            });
-          });
+        yield* waitForDisconnect(sockets);
 
         expect(yield* readTimeline(unchanged)).toEqual({ posts: expected });
       }).pipe(
@@ -592,7 +597,34 @@ const commitEvent = (write: SignedRepo.StagedWrite, seq: number): Commit => ({
   blobs: [],
 });
 
-it("projects rich signed posts, retires unreadable or labeled edits and resumes at the next commit", () =>
+const append = Effect.fnUntraced(function* (
+  write: SignedRepo.StagedWrite,
+  seq: number,
+  event = commitEvent(write, seq),
+) {
+  const store = yield* RelayStore;
+  const repositories = yield* SignedRepo.Repository;
+  const body = yield* Schema.encodeEffect(LexCbor.from(Commit))(event);
+
+  yield* store.append(source.origin, seq - 1, {
+    cursor: seq,
+    snapshot: write.snapshot,
+    body,
+  });
+
+  return yield* repositories.open(source.did, write.snapshot);
+});
+
+const replayServices = Layer.mergeAll(
+  Core,
+  BunFileSystem.layer,
+  SignedRepo.Repository.layer,
+  RelayStore.layer([source]).pipe(
+    Layer.provide(SqliteClient.layer({ filename: ":memory:" })),
+  ),
+);
+
+it("projects rich signed posts, retires hidden edits and resumes at the next commit", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const directory = yield* FileSystem.FileSystem.use((fs) =>
@@ -600,29 +632,15 @@ it("projects rich signed posts, retires unreadable or labeled edits and resumes 
       );
 
       const database = directory + "/rich.sqlite";
-      const store = yield* RelayStore;
       const relay = yield* launch(RelayRoutes);
       const repositories = yield* SignedRepo.Repository;
       const key = yield* Effect.promise(() => Secp256k1Keypair.create());
-
-      const append = Effect.fnUntraced(function* (
-        write: SignedRepo.StagedWrite,
-        seq: number,
-      ) {
-        const body = yield* Schema.encodeEffect(LexCbor.from(Commit))(
-          commitEvent(write, seq),
-        );
-
-        yield* store.append(source.origin, seq - 1, {
-          cursor: seq,
-          snapshot: write.snapshot,
-          body,
-        });
-
-        return yield* repositories.open(source.did, write.snapshot);
-      });
-
       const initial = yield* repositories.open(source.did, null);
+
+      // The repository's LexMap type omits bigint, but its CBOR writer signs it.
+      const extension = { caption: "unrecognized" };
+      Reflect.set(extension, "max", 9223372036854775807n);
+      Reflect.set(extension, "min", -9223372036854775808n);
 
       const rich = yield* initial.stageCreate(key, PostCollection, firstKey, {
         ...basePost,
@@ -635,7 +653,7 @@ it("projects rich signed posts, retires unreadable or labeled edits and resumes 
         ],
         embed: {
           $type: "com.example.future",
-          data: { caption: "unrecognized" },
+          data: extension,
         },
       });
 
@@ -690,14 +708,40 @@ it("projects rich signed posts, retires unreadable or labeled edits and resumes 
         4,
       );
 
-      const last = yield* fourth.stageCreate(
+      const visible = yield* append(
+        yield* fourth.stageCreate(
+          key,
+          PostCollection,
+          "3jui7kd2z2y2i",
+          basePost,
+        ),
+        5,
+      );
+
+      const hidden = yield* append(
+        yield* visible.stageUpdate(key, PostCollection, "3jui7kd2z2y2i", {
+          ...basePost,
+          text: "",
+          embed: {
+            $type: "app.bsky.embed.external",
+            external: {
+              uri: "https://example.org/",
+              title: "External",
+              description: "",
+            },
+          },
+        }),
+        6,
+      );
+
+      const last = yield* hidden.stageCreate(
         key,
         PostCollection,
         "3jui7kd2z2y2g",
         { ...basePost, text: "Still indexing" },
       );
 
-      const tip = yield* append(last, 5);
+      const tip = yield* append(last, 7);
       yield* Effect.scoped(
         Effect.gen(function* () {
           const view = yield* startAppView(database, relay, cursors);
@@ -727,57 +771,91 @@ it("projects rich signed posts, retires unreadable or labeled edits and resumes 
         { ...basePost, text: "After restart", createdAt: later },
       );
 
-      yield* append(final, 6);
+      yield* append(final, 8);
       expect(
         Arr.map(yield* waitForPosts(resumed, 2), (post) => post.text),
       ).toEqual(["After restart", "Still indexing"]);
-      expect(cursors).toEqual(["0", "2", "5"]);
+      expect(cursors).toEqual(["0", "2", "7"]);
     }).pipe(
       Effect.scoped,
-      Effect.provide([
-        Core,
-        BunFileSystem.layer,
-        SignedRepo.Repository.layer,
-        RelayStore.layer([source]).pipe(
-          Layer.provide(SqliteClient.layer({ filename: ":memory:" })),
-        ),
-      ]),
+      Effect.provide(replayServices),
       Effect.timeout("8 seconds"),
     ),
   ));
 
-it("rejects a mismatched root or a missing record block before applying the commit", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
-      const empty = yield* repositories.open(source.did, null);
+it.each(["mismatched root", "missing block"])(
+  "preserves the timeline and checkpoint after a %s",
+  (fault) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const repositories = yield* SignedRepo.Repository;
+        const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+        const empty = yield* repositories.open(source.did, null);
 
-      const first = yield* empty.stageCreate(
-        key,
-        PostCollection,
-        firstKey,
-        basePost,
-      );
+        const first = yield* empty.stageCreate(
+          key,
+          PostCollection,
+          firstKey,
+          basePost,
+        );
 
-      const head = yield* repositories.open(source.did, first.snapshot);
+        const head = yield* repositories.open(source.did, first.snapshot);
 
-      const other = yield* head.stageCreate(key, PostCollection, secondKey, {
-        ...basePost,
-        text: "other",
-      });
+        const other = yield* head.stageCreate(key, PostCollection, secondKey, {
+          ...basePost,
+          text: "other",
+        });
 
-      const event = commitEvent(first, 1);
+        const directory = yield* FileSystem.FileSystem.use((fs) =>
+          fs.makeTempDirectoryScoped(),
+        );
 
-      const root = yield* Effect.flip(
-        projectPosts({ ...event, commit: other.diff.commit }),
-      );
+        const database = directory + "/index.sqlite";
+        const relay = yield* launch(RelayRoutes);
+        const sockets: Array<WebSocket> = [];
+        yield* append(first, 1);
+        const view = yield* startAppView(database, relay, [], sockets);
+        const posts = yield* waitForPosts(view, 1);
+        expect(posts[0]?.cid).toBe(first.recordCid.toString());
 
-      const missing = yield* Effect.flip(
-        projectPosts({ ...event, ops: other.diff.ops }),
-      );
+        const event = commitEvent(other, 2);
+        yield* append(
+          other,
+          2,
+          fault === "mismatched root"
+            ? { ...event, commit: first.diff.commit }
+            : {
+                ...event,
+                ops: [
+                  {
+                    action: "create",
+                    path: `${PostCollection}/${secondKey}`,
+                    cid: first.recordCid,
+                  },
+                ],
+              },
+        );
+        yield* waitForDisconnect(sockets);
+        expect(yield* readTimeline(view)).toEqual({ posts });
 
-      expect(root.message).toContain("root");
-      expect(missing.message).toContain("missing");
-    }).pipe(Effect.provide(SignedRepo.Repository.layer)),
-  ));
+        const checkpoint = yield* AppViewStore.use(
+          (store) => store.checkpoint,
+        ).pipe(
+          Effect.provide(
+            AppViewStore.layer(relay).pipe(
+              Layer.provide(SqliteClient.layer({ filename: database })),
+            ),
+          ),
+        );
+
+        expect(checkpoint).toEqual({
+          seq: 1,
+          commitCid: first.diff.commit.toString(),
+        });
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(replayServices),
+        Effect.timeout("8 seconds"),
+      ),
+    ),
+);
