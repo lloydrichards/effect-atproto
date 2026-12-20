@@ -221,6 +221,14 @@ export default defineConfig({
       }
     },
     {
+      // The reverse probe launches Bun and verifies the raw CAR with the official SDK, independently of our client.
+      "files": ["experiments/oauth-reference/lex-probe.mjs"],
+      "rules": {
+        "effecttsgo/global-fetch": "off",
+        "effecttsgo/node-builtin-import": "off"
+      }
+    },
+    {
       // The official issuer consumes a Node HTTP listener and a native Fetch adapter.
       "files": ["apps/pds/src/pds/LocalOAuth.ts"],
       "rules": {

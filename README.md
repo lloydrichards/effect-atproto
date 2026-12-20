@@ -53,6 +53,12 @@ bun run build
 
 See the [project guides](.docs/README.md) for contributor commands. The app templates come from [Stack Effect](https://stack-effect.lloydrichards.dev/). The repository uses Bun, Effect 4.2.0, and TypeScript 7 with type-aware Effect linting.
 
+For a separate [two-way official SDK check](experiments/oauth-reference/README.md#verify-both-directions-for-01), install the experiment with native SQLite support and run `bun run test:interop`.
+
+## Release and demo roadmap
+
+The [0.1.0 tracker](https://github.com/lloydrichards/proj_effect-atproto/issues/31) links implementation proposals, interoperability checks and the Coolify showcase plan. See the [SDK coverage report](.docs/research/atproto/sdks/effect-coverage.md) for measured coverage and the remaining work for each app.
+
 ## Prepare the first npm release
 
 The `effect-atproto` package uses the [MIT license](packages/atproto/LICENSE). Its manifest has `private: true` until the first release is approved.

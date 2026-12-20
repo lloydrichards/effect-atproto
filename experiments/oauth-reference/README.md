@@ -35,4 +35,28 @@ npm ci --prefix experiments/oauth-reference
 npm run --prefix experiments/oauth-reference probe:sync
 ```
 
-The probe publishes one test record, reads the stock PDS's identity, account, sync, and commit events through generated `Sync.subscribeRepos`, and fetches a full snapshot through `Sync.getRepo`. It checks the commit and record CIDs from the stream against the CARs and verifies the revision and stored record in the snapshot.
+The probe publishes a post with a language tag, reads the stock PDS's identity, account, sync, and commit events through generated `Sync.subscribeRepos`, and fetches a full snapshot through `Sync.getRepo`. It checks the commit and record CIDs from the stream against the CARs and verifies the revision and stored record in the snapshot. It reads the same record with `Repo.collection`, moves it to a new key with a delete and create in one `Repo.applyWrites` batch, then checks the ordered result tags and retained fields.
+
+## Verify both directions for 0.1
+
+Run the compatibility gate from the repository root with Node 26, npm, Bun and loopback access. Install workspace dependencies first. The stock PDS requires native SQLite bindings, so allow the experiment's install scripts for this check.
+
+```sh
+npm ci --prefix experiments/oauth-reference
+bun run test:interop
+```
+
+The command builds `effect-atproto`, runs both disposable probes and runs the AppView integration test with locally signed rich posts. It needs no account, remote PDS or browser. It runs separately from the default tests.
+
+| Caller                                                         | Server               | Evidence                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Effect 4.2.0 with the workspace SDK and `@atproto/repo` 0.12.2 | `@atproto/pds` 0.7.2 | Create and read through bound descriptors. Compare the response commit CID and revision, operation path, record CID and snapshot content. Move the post with `applyWrites`, page two records, edit without dropping `langs` or an unknown object, then delete. Check declared `InvalidSwap` and `RecordNotFound` errors. |
+| `@atproto/lex` 0.8.4 using its own built-in repo descriptors   | Effect PDS on Bun    | Exercise all five operations, two one-item pages, a conflicting write and a missing record. Verify a signed CAR independently with `@atproto/repo` 0.13.0 and the public key generated with `@atproto/crypto` 0.5.9. Confirm the demo writer rejects unknown fields with `InvalidRequest`.                               |
+
+The probe uses a changed body for stale writes. The stock PDS accepts a byte-identical put as a no-op before it checks the swap. Check the [upstream implementation](https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/packages/pds/src/api/com/atproto/repo/putRecord.ts) when updating the pin.
+
+### Event coverage
+
+The stock probe decodes `#identity`, `#account`, `#sync` and `#commit`. Only the demo commit path is verified, persisted, replayed and indexed across services. The Relay handles an `OutdatedCursor` informational message by recovering a snapshot. The AppView stops at its saved checkpoint if the Relay loses that history. Neither service applies identity rotations, deactivations or upstream sync resets. Those remain [external federation work](https://github.com/lloydrichards/proj_effect-atproto/issues/27).
+
+The AppView test separately exercises a signed fixture with rich fields, hidden edits and restart recovery. It makes no public firehose connection. Browser OAuth refresh and revocation use the separate `npm run probe` described above.

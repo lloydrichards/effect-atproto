@@ -9,3 +9,39 @@ Use the [package design skill](.agents/skills/atproto-design/SKILL.md) for publi
 ## Work with Effect
 
 Before changing Effect code, read the [Effect guidance](.docs/agents/effect-guidance.md) and start API lookups in the version-matched `.references/effect/LLMS.md`.
+
+## Compare AT Protocol implementations
+
+Use the [SDK assessment](.docs/research/atproto/sdks/effect-coverage.md) for the package map and tested revisions. Keep upstream source in the ignored `.references/` directory, separate from workspace dependencies. From the root, set `repo` to the needed Bluesky repository and run the following commands.
+
+```sh
+repo=atproto
+path=".references/$repo"
+if [ -d "$path/.git" ]; then
+  git -C "$path" fetch --depth 1 origin main
+else
+  git clone --depth 1 "https://github.com/bluesky-social/$repo.git" "$path"
+fi
+git -C "$path" rev-parse HEAD origin/main
+```
+
+Fetching leaves the working files at `HEAD`. For a current comparison, inspect `origin/main` with `git show` or switch a clean reference checkout with `git -C "$path" switch --detach origin/main`. Record the commit you read.
+
+| Repository              | Where to look                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| `atproto`               | `packages/README.md`, package exports, source and tests under `packages/`, and `lexicons/com/atproto` |
+| `bsky`                  | `packages/sdk`, `packages/jetstream`, and the `app.bsky` and `chat.bsky` documents under `lexicons/`  |
+| `indigo`                | Go Relay in `cmd/relay`, Tap in `cmd/tap`, and verification in `atproto/repo`                         |
+| `atproto-interop-tests` | Syntax, data model, Lexicon, firehose and repository fixtures                                         |
+
+With `atproto`, `bsky` and `atproto-interop-tests` checked out, run `bun experiments/sdk-coverage.mjs` to compare the bundled Lexicons, test generator coverage and inspect fixture differences offline.
+
+For installed behavior, check the lockfile and read the matching release. For example, to inspect the optional repository peer without changing the checkout, run the following commands with the version from `packages/atproto/package.json`.
+
+```sh
+tag='@atproto/repo@0.12.2'
+git -C .references/atproto fetch --depth 1 origin tag "$tag"
+git -C .references/atproto show "$tag:packages/repo/src/index.ts"
+```
+
+If a tag is unavailable, inspect the installed package. Resolve disagreements against the [protocol specifications](https://atproto.com/specs/atp) and record any differences from the SDK or fixtures.

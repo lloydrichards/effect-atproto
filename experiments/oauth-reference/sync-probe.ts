@@ -22,8 +22,10 @@ import { startReferencePds } from "./reference-pds.ts";
 const entry = new URL("../../packages/atproto/dist/index.js", import.meta.url);
 const {
   Car,
+  Collection,
   Identity,
   LexCbor,
+  Repo,
   SignedRepo,
   Sync,
   Syntax,
@@ -39,17 +41,20 @@ const Created = Schema.Struct({
   cid: Syntax.Cid,
   commit: Schema.Struct({ cid: Syntax.Cid, rev: Tid.Tid }),
 });
-const Post = Schema.Struct({
-  $type: Schema.Literal(collection),
-  text: Schema.String,
-  createdAt: Syntax.Datetime,
+const posts = Collection.make(collection, {
+  key: Tid.Tid,
+  fields: { text: Schema.String, createdAt: Syntax.Datetime },
 });
+
+const { getRecord, listRecords, createRecord, putRecord, deleteRecord } =
+  Repo.collection(posts);
 
 const seed = Effect.fn("ReferencePds.seed")(function* ({
   account,
   origin,
   password,
 }: Awaited<ReturnType<typeof startReferencePds>>) {
+  const did = yield* Schema.decodeUnknownEffect(Identity.Did)(account.did);
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
   const signIn = yield* HttpClientRequest.post(
     `${origin}/xrpc/com.atproto.server.createSession`,
@@ -61,19 +66,24 @@ const seed = Effect.fn("ReferencePds.seed")(function* ({
   const record = {
     $type: collection,
     text: "One post from the reference PDS",
+    langs: ["en"],
+    futureField: { version: 1 },
     createdAt: DateTime.formatIso(yield* DateTime.now),
   } as const;
-  const create = yield* HttpClientRequest.post(
-    `${origin}/xrpc/com.atproto.repo.createRecord`,
-  ).pipe(
-    HttpClientRequest.bearerToken(accessJwt),
-    HttpClientRequest.bodyJson({ repo: account.did, collection, rkey, record }),
-  );
-  const created = yield* http
-    .execute(create)
-    .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Created)));
+  const xrpc = yield* XrpcClient;
+  const created = yield* xrpc
+    .procedure(createRecord, {
+      origin,
+      input: { repo: did, collection, rkey, record },
+    })
+    .pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        headers: { authorization: `Bearer ${accessJwt}` },
+      }),
+      Effect.flatMap(Schema.decodeUnknownEffect(Created)),
+    );
 
-  return { created, record };
+  return { did, created, record, accessJwt };
 });
 
 const program = Effect.gen(function* () {
@@ -82,10 +92,7 @@ const program = Effect.gen(function* () {
     ({ close }) => Effect.promise(close),
   );
   const { origin } = fixture;
-  const did = yield* Schema.decodeUnknownEffect(Identity.Did)(
-    fixture.account.did,
-  );
-  const { created, record } = yield* seed(fixture);
+  const { did, created, record, accessJwt } = yield* seed(fixture);
   const xrpc = yield* XrpcClient;
   const events = yield* xrpc
     .subscribe(Sync.subscribeRepos, { origin, params: { cursor: 0 } })
@@ -156,16 +163,125 @@ const program = Effect.gen(function* () {
   assert.equal(stored?.cid.toString(), created.cid);
   assert.ok(stored);
   assert.deepEqual(
-    yield* Schema.decodeEffect(LexCbor.from(Post))(stored.bytes),
+    yield* Schema.decodeEffect(LexCbor.from(posts.record))(stored.bytes),
     record,
   );
 
-  yield* Effect.log("Reference PDS stream and snapshot agree", {
-    events: Arr.map(events, (message) => message._tag),
-    sequence: commit.seq,
-    commit: created.commit.cid,
-    record: created.cid,
+  const target = { repo: did, collection, rkey } as const;
+  const read = yield* xrpc.query(getRecord, { origin, params: target });
+  assert.deepEqual(read.value, record);
+
+  const next = "3lt72uct3d22b";
+  const batch = xrpc
+    .procedure(Repo.applyWrites, {
+      origin,
+      input: {
+        repo: did,
+        swapCommit: created.commit.cid,
+        writes: [
+          { $type: "com.atproto.repo.applyWrites#delete", collection, rkey },
+          {
+            $type: "com.atproto.repo.applyWrites#create",
+            collection,
+            rkey: next,
+            value: record,
+          },
+        ],
+      },
+    })
+    .pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        headers: { authorization: `Bearer ${accessJwt}` },
+      }),
+    );
+
+  const moved = yield* batch;
+  assert.deepEqual(
+    Arr.map(moved.results ?? [], (item) => item.$type),
+    [
+      "com.atproto.repo.applyWrites#deleteResult",
+      "com.atproto.repo.applyWrites#createResult",
+    ],
+  );
+  const movedPost = yield* xrpc.query(getRecord, {
+    origin,
+    params: { ...target, rkey: next },
   });
+  assert.deepEqual(movedPost.value, record);
+
+  const other = { ...record, text: "A second record" };
+  const auth = Effect.provideService(FetchHttpClient.RequestInit, {
+    headers: { authorization: `Bearer ${accessJwt}` },
+  });
+  const second = yield* xrpc
+    .procedure(createRecord, {
+      origin,
+      input: { ...target, record: other },
+    })
+    .pipe(auth);
+  const page = { repo: did, collection, limit: 1 } as const;
+  const first = yield* xrpc.query(listRecords, { origin, params: page });
+  assert.ok(first.cursor);
+  const last = yield* xrpc.query(listRecords, {
+    origin,
+    params: { ...page, cursor: first.cursor },
+  });
+  assert.deepEqual(
+    Arr.map(first.records, (item) => item.uri),
+    [movedPost.uri],
+  );
+  assert.deepEqual(
+    Arr.map(last.records, (item) => item.uri),
+    [second.uri],
+  );
+
+  const edit = { ...movedPost.value, text: "Edited through the Effect client" };
+  const atNext = { ...target, rkey: next };
+  const update = xrpc
+    .procedure(putRecord, {
+      origin,
+      input: { ...atNext, record: edit, swapRecord: created.cid },
+    })
+    .pipe(auth);
+  const updated = yield* update;
+  const stale = yield* Effect.flip(
+    xrpc
+      .procedure(putRecord, {
+        origin,
+        input: { ...atNext, record, swapRecord: created.cid },
+      })
+      .pipe(auth),
+  );
+  assert.ok(stale._tag === "XrpcRemoteError");
+  assert.equal(stale.status, 400);
+  assert.equal(stale.reason._tag, "Declared");
+  assert.equal(stale.reason.code, "InvalidSwap");
+  const edited = yield* xrpc.query(getRecord, { origin, params: atNext });
+  assert.deepEqual(edited.value, { ...record, text: edit.text });
+  assert.equal(edited.cid, updated.cid);
+
+  yield* xrpc
+    .procedure(deleteRecord, {
+      origin,
+      input: { ...atNext, swapRecord: updated.cid },
+    })
+    .pipe(auth);
+  const missing = yield* Effect.flip(
+    xrpc.query(getRecord, { origin, params: atNext }),
+  );
+  assert.ok(missing._tag === "XrpcRemoteError");
+  assert.equal(missing.reason._tag, "Declared");
+  assert.equal(missing.reason.code, "RecordNotFound");
+
+  yield* Effect.log(
+    "Effect client → reference PDS passed CRUD, pagination, stale write, extension, stream, snapshot and batch checks",
+    {
+      events: Arr.map(events, (message) => message._tag),
+      sequence: commit.seq,
+      commit: created.commit.cid,
+      record: created.cid,
+    },
+  );
 });
 
 const layer = Layer.mergeAll(

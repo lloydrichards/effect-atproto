@@ -4,14 +4,18 @@
   "type": "module",
   "scripts": {
     "probe": "LOG_ENABLED=false node --experimental-strip-types probe.ts",
-    "probe:sync": "LOG_ENABLED=false node --experimental-strip-types sync-probe.ts"
+    "probe:sync": "LOG_ENABLED=false node --experimental-strip-types sync-probe.ts",
+    "probe:lex": "node lex-probe.mjs"
   },
   "dependencies": {
+    "@atproto/crypto": "0.5.9",
     "@atproto/jwk-jose": "0.3.0",
+    "@atproto/lex": "0.8.4",
     "@atproto/oauth-client": "0.11.1",
     "@atproto/oauth-client-node": "0.6.1",
     "@atproto/oauth-provider": "0.30.1",
     "@atproto/pds": "0.7.2",
+    "@atproto/repo": "0.13.0",
     "@did-plc/lib": "1.0.0",
     "effect": "4.2.0",
     "playwright-core": "1.65.2"
