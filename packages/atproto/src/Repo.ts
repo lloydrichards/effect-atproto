@@ -2,7 +2,15 @@
  * Specializes generated AT Protocol repository endpoints with caller-supplied
  * record codecs. Use {@link streamRecords} to follow collection pages.
  */
-import { Data, Effect, Option, Schema, Stream, String as Text } from "effect";
+import {
+  Data,
+  Effect,
+  Option,
+  Result,
+  Schema,
+  Stream,
+  String as Text,
+} from "effect";
 import { XrpcClient } from "./XrpcClient.js";
 import type { ParamsInput } from "./XrpcTypes.js";
 import { endpoints } from "./RepoLexicons.js";
@@ -174,3 +182,111 @@ export const putRecord = <S extends Schema.Top>(record: S) => ({
  * A response may omit `commit` when the record was already absent.
  */
 export const deleteRecord = endpoints["com.atproto.repo.deleteRecord"];
+
+/**
+ * Send a batch of creates, updates and deletes as one repository transaction
+ * to a PDS supporting `com.atproto.repo.applyWrites`. Each write and result
+ * has its own closed `$type` union. The PDS enforces `swapCommit` and validates
+ * the individual records.
+ */
+export const applyWrites = endpoints["com.atproto.repo.applyWrites"];
+
+/**
+ * Specialize the five repository endpoints for a collection definition.
+ * Pass the definition's `nsid` as `collection` in requests. Both the request
+ * key and returned record URIs must match the definition's key rule.
+ * The PDS can assign a key when creating a record without an explicit key.
+ */
+export function collection<
+  const Id extends string,
+  Key extends Schema.Codec<string, string>,
+  RecordSchema extends Schema.Top & {
+    readonly Type: { readonly $type: NoInfer<Id> };
+  },
+>(definition: {
+  readonly nsid: Id;
+  readonly key: Key;
+  readonly record: RecordSchema;
+}) {
+  const { nsid, key: rkey, record } = definition;
+  const collection = Schema.Literal(nsid);
+  const decodeKey = Schema.decodeUnknownResult(rkey);
+
+  const uri = recordUri.check(
+    Schema.makeFilter(
+      (value) => {
+        const parts = Text.split(value, "/");
+
+        return parts[3] === nsid && Result.isSuccess(decodeKey(parts[4]));
+      },
+      { description: `a record URI in ${nsid} with a matching key` },
+    ),
+  );
+
+  const read = getRecord(record);
+  const page = listRecords(record);
+  const insert = createRecord(record);
+  const upsert = putRecord(record);
+
+  return {
+    getRecord: {
+      ...read,
+      params: read.params.mapFields((fields) => ({
+        ...fields,
+        collection,
+        rkey,
+      })),
+      output: XrpcBody.json(
+        read.output.schema.mapFields((fields) => ({ ...fields, uri })),
+      ),
+    },
+    listRecords: {
+      ...page,
+      params: page.params.mapFields((fields) => ({ ...fields, collection })),
+      output: XrpcBody.json(
+        page.output.schema.mapFields((fields) => ({
+          ...fields,
+          records: Schema.Array(
+            fields.records.value.mapFields((entry) => ({ ...entry, uri })),
+          ),
+        })),
+      ),
+    },
+    createRecord: {
+      ...insert,
+      input: XrpcBody.json(
+        insert.input.schema.mapFields((fields) => ({
+          ...fields,
+          collection,
+          rkey: Schema.optionalKey(rkey),
+        })),
+      ),
+      output: XrpcBody.json(
+        insert.output.schema.mapFields((fields) => ({ ...fields, uri })),
+      ),
+    },
+    putRecord: {
+      ...upsert,
+      input: XrpcBody.json(
+        upsert.input.schema.mapFields((fields) => ({
+          ...fields,
+          collection,
+          rkey,
+        })),
+      ),
+      output: XrpcBody.json(
+        upsert.output.schema.mapFields((fields) => ({ ...fields, uri })),
+      ),
+    },
+    deleteRecord: {
+      ...deleteRecord,
+      input: XrpcBody.json(
+        deleteRecord.input.schema.mapFields((fields) => ({
+          ...fields,
+          collection,
+          rkey,
+        })),
+      ),
+    },
+  };
+}

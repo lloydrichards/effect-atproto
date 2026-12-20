@@ -2,9 +2,13 @@ export const greet = (name: string) => `Hello, ${name}!`;
 
 export * as Car from "./Car.js";
 
+export * as Collection from "./Collection.js";
+
 export * as Identity from "./Identity.js";
 
 export * as LexCbor from "./LexCbor.js";
+
+export * as Lexicon from "./Lexicon.js";
 
 export * as LexiconJson from "./LexiconJson.js";
 

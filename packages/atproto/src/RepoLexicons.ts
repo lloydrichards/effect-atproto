@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import * as Xrpc from "./Xrpc.js";
 import { Tid } from "./Tid.js";
 import * as Identity from "./Identity.js";
+import * as Lexicon from "./Lexicon.js";
 import * as LexCbor from "./LexCbor.js";
 import * as LexiconJson from "./LexiconJson.js";
 import * as Syntax from "./Syntax.js";
@@ -12,6 +13,85 @@ const utf8 = new TextEncoder();
 
 /** XRPC contracts generated from the bundled Lexicons. */
 export const endpoints = {
+  "com.atproto.repo.applyWrites": Xrpc.procedure(
+    "com.atproto.repo.applyWrites",
+    {
+      input: XrpcBody.json(
+        Schema.Struct({
+          repo: Syntax.AtIdentifier,
+          validate: Schema.optionalKey(Schema.Boolean),
+          writes: Schema.Array(
+            LexiconJson.JsonObject.pipe(
+              Schema.decodeTo(
+                Schema.Union([
+                  Lexicon.typedObject("com.atproto.repo.applyWrites#create", {
+                    collection: Syntax.Nsid,
+                    rkey: Schema.optionalKey(
+                      Syntax.RecordKey.check(
+                        Schema.makeFilter(
+                          (value) => utf8.encode(value).byteLength <= 512,
+                          { description: "at most 512 UTF-8 bytes" },
+                        ),
+                      ),
+                    ),
+                    value: LexiconJson.JsonObject,
+                  }),
+                  Lexicon.typedObject("com.atproto.repo.applyWrites#update", {
+                    collection: Syntax.Nsid,
+                    rkey: Syntax.RecordKey,
+                    value: LexiconJson.JsonObject,
+                  }),
+                  Lexicon.typedObject("com.atproto.repo.applyWrites#delete", {
+                    collection: Syntax.Nsid,
+                    rkey: Syntax.RecordKey,
+                  }),
+                ]),
+              ),
+            ),
+          ),
+          swapCommit: Schema.optionalKey(Syntax.Cid),
+        }),
+      ),
+      output: XrpcBody.json(
+        Schema.Struct({
+          commit: Schema.optionalKey(
+            Schema.Struct({ cid: Syntax.Cid, rev: Tid }),
+          ),
+          results: Schema.optionalKey(
+            Schema.Array(
+              LexiconJson.JsonObject.pipe(
+                Schema.decodeTo(
+                  Schema.Union([
+                    Lexicon.typedObject(
+                      "com.atproto.repo.applyWrites#createResult",
+                      {
+                        uri: Syntax.AtUri,
+                        cid: Syntax.Cid,
+                        validationStatus: Schema.optionalKey(Schema.String),
+                      },
+                    ),
+                    Lexicon.typedObject(
+                      "com.atproto.repo.applyWrites#updateResult",
+                      {
+                        uri: Syntax.AtUri,
+                        cid: Syntax.Cid,
+                        validationStatus: Schema.optionalKey(Schema.String),
+                      },
+                    ),
+                    Lexicon.typedObject(
+                      "com.atproto.repo.applyWrites#deleteResult",
+                      {},
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        }),
+      ),
+      errors: ["InvalidSwap"],
+    },
+  ),
   "com.atproto.repo.createRecord": Xrpc.procedure(
     "com.atproto.repo.createRecord",
     {

@@ -96,6 +96,46 @@ Use `Repo.streamRecords(recordSchema, { origin, params })` to follow the collect
 
 Use `Repo.putRecord(recordSchema)` to write at a fixed record key and `Repo.deleteRecord` to remove the record. Pass the version's CID as `swapRecord` to reject a stale edit or delete. For `putRecord`, a null `swapRecord` requires the key to be unused. [Put record Lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/putRecord.json) · [Delete record Lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/deleteRecord.json)
 
+## Define a collection
+
+Use one schema for the collection NSID, record key and required `$type`. The example reads a profile with the fixed key `self` and keeps unrecognized fields for a later edit.
+
+```ts
+import { Collection, Repo } from "effect-atproto";
+import { Schema } from "effect";
+
+const profile = Collection.make("app.bsky.actor.profile", {
+  key: Schema.Literal("self"),
+  fields: { displayName: Schema.optionalKey(Schema.String) },
+});
+const { getRecord, putRecord } = Repo.collection(profile);
+const params = {
+  repo: "did:plc:z72i7hdynmk6r22z27h6tvur",
+  collection: profile.nsid,
+  rkey: "self",
+} as const;
+```
+
+Pass `getRecord` and `{ origin, params }` to the client above. To edit, spread the decoded record into the replacement, change the desired field and send `putRecord` through the account's authenticated client with the current CID as `swapRecord`. A text-only projection is insufficient for replacing a full record. The collection retains extensions at the top level. Nested field codecs control their own retention.
+
+For timestamp keys use `Tid.Tid`, for NSID keys use `Syntax.Nsid`, and for unrestricted keys use `Syntax.RecordKey`. `Repo.collection` returns descriptors for get, list, create, put and delete. It checks request collection names and keys and validates returned URI collection and key syntax. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
+
+### Nested unions and batch writes
+
+```ts
+import { Lexicon } from "effect-atproto";
+import { Schema } from "effect";
+
+const image = Lexicon.typedObject("com.example.embed#image", {
+  alt: Schema.String,
+});
+const embeds = Schema.Array(Lexicon.openUnion([image]));
+```
+
+A future tag retains its fields. An image missing `alt` fails validation. Use `Schema.Union` with typed objects for closed variants. For an open union, validate with the member schema before relying on its fields because a future member's discriminator has type `string`.
+
+`Repo.applyWrites` describes a single batch request to a compatible PDS. Each element of `writes` uses the full tag such as `com.atproto.repo.applyWrites#create`. The corresponding record goes in `value`. Supply `swapCommit` to require a specific repository head. The descriptor validates the operation envelopes. The caller supplies collection-specific record validation. The local demo PDS currently implements only single-record writes.
+
 ## Work with signed repository snapshots
 
 Install the optional backend in the application that provides `SignedRepo.Repository.layer`.
@@ -204,7 +244,7 @@ The verifier uses the deployment's public origin and audience to authenticate th
 
 ## Generate XRPC descriptors
 
-The [checked-in Lexicons](https://github.com/lloydrichards/proj_effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots of the upstream `createRecord`, `putRecord`, `deleteRecord`, `getRecord`, `listRecords`, shared `defs`, `getRepo`, and `subscribeRepos` documents. They omit descriptive prose. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Repo` adapts those descriptors to caller-supplied codecs. `Sync` exports the snapshot query and subscription. [Upstream repository Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo) · [Upstream sync Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/sync)
+The [checked-in Lexicons](https://github.com/lloydrichards/proj_effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots of the upstream `applyWrites`, `createRecord`, `putRecord`, `deleteRecord`, `getRecord`, `listRecords`, shared `defs`, `getRepo`, and `subscribeRepos` documents. They omit descriptive prose. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Repo` adapts those descriptors to caller-supplied codecs. `Sync` exports the snapshot query and subscription. [Upstream repository Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo) · [Upstream sync Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/sync)
 
 After editing the local Lexicons, run these commands from the workspace root.
 
@@ -215,7 +255,7 @@ bun run --cwd packages/atproto lexicon:check
 
 The package type check detects stale output. The build compiles the checked-in TypeScript.
 
-The generator covers Lexicon v1 queries and procedures with JSON object or media-only byte bodies, and subscriptions whose message union references local object definitions. Subscription payloads preserve CBOR bytes and CID links. The XRPC client uses the frame header to select a payload schema and skips unfamiliar message tags. Optional and nullable fields are independent. Optional query defaults go on the wire, so an omitted `listRecords` limit sends `50`. `knownValues` keeps a field open to other strings. The generator reports unsupported reachable definitions with their location, including record declarations, nested unions, recursive references, and JSON field defaults. [Lexicon specification](https://atproto.com/specs/lexicon) · [Event stream framing](https://atproto.com/specs/event-stream#framing)
+The generator emits `collections` for supported Lexicon v1 record definitions and `endpoints` for queries and procedures with JSON object, union or media-only byte bodies, and subscriptions whose message union references local object definitions. Subscription payloads preserve CBOR bytes and CID links. The XRPC client uses the frame header to select a payload schema and skips unfamiliar message tags. Optional and nullable fields are independent. Optional query defaults go on the wire, so an omitted `listRecords` limit sends `50`. `knownValues` keeps a field open to other strings. The generator reports unsupported reachable definitions with their location, including recursive references, blob declarations, grapheme bounds and JSON field defaults. Nested unions support local and external object references. The optional `closed` flag restricts a union to the declared members. [Lexicon specification](https://atproto.com/specs/lexicon) · [Event stream framing](https://atproto.com/specs/event-stream#framing)
 
 ## Develop
 

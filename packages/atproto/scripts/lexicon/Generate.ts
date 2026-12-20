@@ -13,7 +13,7 @@ import {
 import * as Identity from "../../src/Identity.js";
 import * as Syntax from "../../src/Syntax.js";
 import { Tid } from "../../src/Tid.js";
-import { Document, Node, Operation } from "./Document.js";
+import { Document, Node, Operation, RecordNode } from "./Document.js";
 
 export interface Source {
   readonly name: string;
@@ -139,6 +139,8 @@ function stringSchema(
 
   const checks = byteLengthBounds(node.minLength, node.maxLength);
 
+  if (node.format === undefined || checks.length > 0) ctx.imports.add("Schema");
+
   if (checks.length > 0) ctx.imports.add("utf8");
 
   return checked(schema, checks);
@@ -148,11 +150,10 @@ type ObjectMode = "json" | "cbor";
 
 type Mode = ObjectMode | "params" | "param-item";
 
-const resolve = Effect.fnUntraced(function* (
+const reference = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
   ref: string,
-  mode: ObjectMode,
 ) {
   const [namespace, name = "main", extra] = Text.split(ref, "#");
   const id = namespace === "" ? at.document.id : namespace;
@@ -182,12 +183,61 @@ const resolve = Effect.fnUntraced(function* (
       `Reference ${literal(ref)} must target an object definition.`,
     );
 
-  return yield* emitNode(
-    ctx,
-    { document, path: [name], active: [...at.active, canonical] },
+  return {
+    position: { document, path: [name], active: [...at.active, canonical] },
+    tag: name === "main" ? id : canonical,
     definition,
-    mode,
-  );
+  };
+});
+
+const resolve = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  ref: string,
+  mode: ObjectMode,
+): Effect.fn.Return<string, GenerationError> {
+  const target = yield* reference(ctx, at, ref);
+
+  return yield* emitNode(ctx, target.position, target.definition, mode);
+});
+
+const emitUnion = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  node: Extract<Node, { readonly type: "union" }>,
+  mode: ObjectMode,
+): Effect.fn.Return<string, GenerationError> {
+  if (node.closed && node.refs.length === 0)
+    return yield* failure(at, "A closed union must have a reference.");
+
+  const tags = new Set<string>();
+  const members: Array<string> = [];
+  ctx.imports.add("Lexicon");
+
+  for (const ref of node.refs) {
+    const { position, tag, definition } = yield* reference(ctx, at, ref);
+
+    if (tags.has(tag))
+      return yield* failure(at, `Duplicate union tag ${literal(tag)}.`);
+    tags.add(tag);
+    const object = yield* readNode(position, definition);
+
+    if (object.type !== "object" || Rec.has(object.properties, "$type"))
+      return yield* failure(
+        position,
+        "Expected an object without an explicit $type.",
+      );
+    const fields = yield* emitFields(ctx, position, object, mode);
+    members.push(`Lexicon.typedObject(${literal(tag)}, ${fields})`);
+  }
+
+  const union = `${node.closed ? "Schema.Union" : "Lexicon.openUnion"}([${Arr.join(members, ", ")}])`;
+
+  if (mode === "cbor") return union;
+  ctx.imports.add("LexiconJson");
+  ctx.imports.add("Schema");
+
+  return `LexiconJson.JsonObject.pipe(Schema.decodeTo(${union}))`;
 });
 
 const emit = Effect.fnUntraced(function* (
@@ -204,13 +254,19 @@ const emit = Effect.fnUntraced(function* (
 
   switch (node.type) {
     case "boolean":
+      ctx.imports.add("Schema");
+
       return "Schema.Boolean";
     case "integer":
+      ctx.imports.add("Schema");
+
       return checked("Schema.Int", numericBounds(node.minimum, node.maximum));
     case "string":
       return stringSchema(ctx, node);
     case "array": {
       if (mode === "param-item") break;
+
+      ctx.imports.add("Schema");
 
       const item = yield* emitNode(
         ctx,
@@ -225,6 +281,10 @@ const emit = Effect.fnUntraced(function* (
       );
     }
 
+    case "union":
+      if (mode === "json" || mode === "cbor")
+        return yield* emitUnion(ctx, at, node, mode);
+      break;
     case "object":
       if (mode === "json" || mode === "cbor")
         return yield* emitStruct(ctx, at, node, mode);
@@ -337,14 +397,12 @@ function withPresence(
   return `Schema.optionalKey(${expression})`;
 }
 
-const emitStruct = Effect.fnUntraced(function* (
+const emitFields = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
   object: ObjectFields,
   mode: ObjectMode | "params",
 ): Effect.fn.Return<string, GenerationError> {
-  ctx.imports.add("Schema");
-
   const required = new Set(object.required);
   const nullable = new Set(object.nullable);
 
@@ -379,6 +437,9 @@ const emitStruct = Effect.fnUntraced(function* (
 
         const expression = yield* emit(ctx, position, node, mode);
 
+        if (nullable.has(name) || !required.has(name))
+          ctx.imports.add("Schema");
+
         const schema = nullable.has(name)
           ? `Schema.NullOr(${expression})`
           : expression;
@@ -389,7 +450,74 @@ const emitStruct = Effect.fnUntraced(function* (
       }),
   );
 
-  return `Schema.Struct({${Arr.join(fields, ", ")}})`;
+  return `{${Arr.join(fields, ", ")}}`;
+});
+
+const emitStruct = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  object: ObjectFields,
+  mode: ObjectMode | "params",
+): Effect.fn.Return<string, GenerationError> {
+  ctx.imports.add("Schema");
+
+  const fields = yield* emitFields(ctx, at, object, mode);
+
+  return `Schema.Struct(${fields})`;
+});
+
+const emitRecord = Effect.fnUntraced(function* (
+  ctx: Context,
+  document: Document,
+) {
+  const at = { document, path: ["main"], active: [`${document.id}#main`] };
+
+  const node = yield* Schema.decodeUnknownEffect(RecordNode)(
+    document.defs["main"],
+    strict,
+  ).pipe(
+    Effect.mapError((cause) =>
+      failure(at, "Invalid record definition.", cause),
+    ),
+  );
+
+  if (Rec.has(node.record.properties, "$type"))
+    return yield* failure(at, "Record fields cannot redeclare $type.");
+  let rule: string;
+
+  switch (node.key) {
+    case "tid":
+      ctx.imports.add("Tid");
+      rule = "Tid";
+      break;
+    case "nsid":
+    case "any":
+      ctx.imports.add("Syntax");
+      rule = node.key === "nsid" ? "Syntax.Nsid" : "Syntax.RecordKey";
+      break;
+    default: {
+      const fixed = Text.slice(node.key, "literal:".length);
+
+      if (
+        !Text.startsWith(node.key, "literal:") ||
+        !Schema.is(Syntax.RecordKey)(fixed)
+      )
+        return yield* failure(child(at, "key"), "Invalid record key rule.");
+      ctx.imports.add("Schema");
+      rule = `Schema.Literal(${literal(fixed)})`;
+    }
+  }
+
+  ctx.imports.add("Collection");
+
+  const fields = yield* emitFields(
+    ctx,
+    child(at, "record"),
+    node.record,
+    "json",
+  );
+
+  return `${key(document.id)}: Collection.make(${literal(document.id)}, {key: ${rule}, fields: ${fields}})`;
 });
 
 type SubscriptionUnion = Extract<
@@ -486,10 +614,14 @@ const emitOperation = Effect.fnUntraced(function* (
       const position = child(at, role);
       const node = yield* readNode(position, body.schema);
 
-      if (node.type !== "object" && node.type !== "ref")
+      if (
+        node.type !== "object" &&
+        node.type !== "ref" &&
+        node.type !== "union"
+      )
         return yield* failure(
           position,
-          "A JSON body must use an object or an object reference in this generator.",
+          "A JSON body must use an object, an object reference or a union in this generator.",
         );
 
       const schema = yield* emit(ctx, position, node, "json");
@@ -512,6 +644,7 @@ const emitOperation = Effect.fnUntraced(function* (
 function moduleSource(
   imports: ReadonlySet<string>,
   operations: ReadonlyArray<string>,
+  collections: ReadonlyArray<string>,
 ) {
   const lines = [
     "// Generated by bun run lexicon:generate. Edit the source Lexicons instead.",
@@ -522,12 +655,14 @@ function moduleSource(
       `import { ${imports.has("Effect") ? "Effect, " : ""}Schema } from "effect";`,
     );
 
-  lines.push('import * as Xrpc from "./Xrpc.js";');
+  if (operations.length > 0) lines.push('import * as Xrpc from "./Xrpc.js";');
 
   if (imports.has("Tid")) lines.push('import { Tid } from "./Tid.js";');
 
   for (const name of [
+    "Collection",
     "Identity",
+    "Lexicon",
     "LexCbor",
     "LexiconJson",
     "Syntax",
@@ -539,13 +674,23 @@ function moduleSource(
 
   if (imports.has("utf8")) lines.push("", "const utf8 = new TextEncoder();");
 
-  lines.push(
-    "",
-    "/** XRPC contracts generated from the bundled Lexicons. */",
-    "export const endpoints = {",
-    Arr.join(operations, ",\n"),
-    "};",
-  );
+  if (collections.length > 0)
+    lines.push(
+      "",
+      "/** Record collections generated from the bundled Lexicons. */",
+      "export const collections = {",
+      Arr.join(collections, ",\n"),
+      "};",
+    );
+
+  if (operations.length > 0)
+    lines.push(
+      "",
+      "/** XRPC contracts generated from the bundled Lexicons. */",
+      "export const endpoints = {",
+      Arr.join(operations, ",\n"),
+      "};",
+    );
 
   return Arr.join(lines, "\n") + "\n";
 }
@@ -579,24 +724,30 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
   const sorted = Arr.sort(Arr.fromIterable(documents.keys()), Text.Order);
   const imports = new Set<string>();
   const operations: Array<string> = [];
+  const collections: Array<string> = [];
 
   for (const id of sorted) {
     const document = documents.get(id);
     const main = document?.defs["main"];
 
     if (
-      document !== undefined &&
-      main !== undefined &&
-      main["type"] !== "object"
+      document === undefined ||
+      main === undefined ||
+      main["type"] === "object"
     )
+      continue;
+
+    if (main["type"] === "record")
+      collections.push(yield* emitRecord({ documents, imports }, document));
+    else
       operations.push(yield* emitOperation({ documents, imports }, document));
   }
 
-  if (operations.length === 0)
+  if (operations.length === 0 && collections.length === 0)
     return yield* new GenerationError({
       location: "lexicons",
-      message: "No XRPC operations to generate.",
+      message: "No XRPC operations or records to generate.",
     });
 
-  return moduleSource(imports, operations);
+  return moduleSource(imports, operations, collections);
 });
