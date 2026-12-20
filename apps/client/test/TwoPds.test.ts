@@ -11,9 +11,9 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import { chromium, type Locator, type Page } from "playwright";
-import { expect, it } from "vitest";
-import { startHttpsPreview, startStack } from "./support/stack";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { buildViewer, startHttpsPreview, startStack } from "./support/stack";
 
 type Stack = Awaited<ReturnType<typeof startStack>>;
 
@@ -117,6 +117,137 @@ async function publish(
   return response.request();
 }
 
+describe("read-only viewer", () => {
+  const origin = "https://viewer.test";
+  const timeline = origin + "/xrpc/com.example.appview.getTimeline*";
+  const author = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+
+  const post = {
+    author,
+    uri: "at://" + author + "/app.bsky.feed.post/example",
+    createdAt: "2026-01-01T12:00:00.000Z",
+    text: "Before the edit",
+    cid: "initial-cid",
+  };
+
+  let page: Page;
+  let viewer: Awaited<ReturnType<typeof buildViewer>>;
+  let browser: Browser;
+
+  beforeAll(async () => {
+    viewer = await buildViewer();
+
+    return viewer.stop;
+  }, 30000);
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+
+    return () => browser.close();
+  });
+
+  beforeEach(async () => {
+    page = await browser.newPage({ viewport: { width: 375, height: 720 } });
+    page.setDefaultTimeout(5000);
+    await page.route(origin + "/", (route) =>
+      route.fulfill({ path: viewer.directory + "/index.html" }),
+    );
+    await page.route(origin + "/assets/*", (route) =>
+      route.fulfill({
+        path: viewer.directory + new URL(route.request().url()).pathname,
+      }),
+    );
+
+    return () => page.close();
+  });
+
+  it("keeps every service visible at double text size", async () => {
+    await page.route(timeline, (route) =>
+      route.fulfill({ json: { posts: [post] } }),
+    );
+    const session = await page.context().newCDPSession(page);
+    await session.send("Page.setFontSizes", { fontSizes: { standard: 32 } });
+    await page.goto(origin);
+    const flow = page.getByRole("group", { name: "Explore the post flow" });
+
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 720 });
+      expect(
+        await flow.evaluate((group) => {
+          const panel = group.getBoundingClientRect();
+
+          return Array.from(group.querySelectorAll("button"), (button) => {
+            const box = button.getBoundingClientRect();
+
+            return box.left >= panel.left && box.right <= panel.right;
+          });
+        }),
+      ).toEqual([true, true, true, true]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(width);
+    }
+  });
+
+  it("distinguishes the selected service in forced colors", async () => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await page.route(timeline, (route) =>
+      route.fulfill({ json: { posts: [] } }),
+    );
+    await page.goto(origin);
+    await page.getByText("No indexed posts yet.").waitFor();
+    await page.getByRole("button", { name: "AppView" }).press("Enter");
+    await page.getByRole("link", { name: "Projection.ts" }).waitFor();
+    await page.keyboard.press("Tab");
+
+    const border = (name: string, pressed: boolean) =>
+      page
+        .getByRole("button", { name, pressed })
+        .evaluate((button) => getComputedStyle(button).borderStyle);
+
+    expect(await border("AppView", true)).not.toBe(
+      await border("Relay", false),
+    );
+  });
+
+  it("keeps the record open and focused across failed polls, recovery and edits", async () => {
+    let failed = false;
+    let current = post;
+    await page.route(timeline, (route) =>
+      route.fulfill(failed ? { status: 502 } : { json: { posts: [current] } }),
+    );
+    await page.goto(origin);
+    const article = page.getByRole("article", { name: "Alice post" });
+    const summary = article.getByText("Inspect record");
+    await summary.press("Enter");
+    await article.getByText(post.cid).waitFor();
+
+    const checkInspector = async () => {
+      expect(
+        await article.getByText(post.uri, { exact: true }).isVisible(),
+      ).toBe(true);
+      expect(
+        await summary.evaluate((element) => element === document.activeElement),
+      ).toBe(true);
+    };
+
+    failed = true;
+
+    const retry = page.getByText(/Retrying/);
+
+    await retry.waitFor();
+    await checkInspector();
+    failed = false;
+    await retry.waitFor({ state: "hidden" });
+    await checkInspector();
+    current = { ...post, text: "After the edit", cid: "edited-cid" };
+    await article.getByText(current.text).waitFor();
+    await article.getByText(current.cid).waitFor();
+    expect(await article.getByText(post.cid).count()).toBe(0);
+    await checkInspector();
+  }, 15000);
+});
+
 const viewerTest = await Effect.runPromise(
   Config.String("DEMO_VIEWER_TEST").pipe(Config.withDefault("0")),
 );
@@ -168,40 +299,6 @@ it.skipIf(viewerTest !== "1")(
         await page.getByRole("button", { name: "AppView" }).press("Enter");
         await page.getByRole("link", { name: "Projection.ts" }).waitFor();
 
-        const author = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-        const uri = "at://" + author + "/app.bsky.feed.post/example";
-        let edited = false;
-
-        await page.route("**/xrpc/com.example.appview.getTimeline*", (route) =>
-          route.fulfill({
-            json: {
-              posts: [
-                {
-                  author,
-                  uri,
-                  createdAt: "2026-01-01T12:00:00.000Z",
-                  text: edited ? "After the edit" : "Before the edit",
-                  cid: edited ? "edited-cid" : "initial-cid",
-                },
-              ],
-            },
-          }),
-        );
-
-        const post = page.getByRole("article", { name: "Alice post" }).filter({
-          hasText: "Before the edit",
-        });
-
-        await post.getByText("Inspect record").press("Enter");
-        await post.getByText("initial-cid").waitFor();
-        edited = true;
-
-        const updated = page.getByRole("article", { name: "Alice post" });
-
-        await updated.getByText("After the edit").waitFor();
-        await updated.getByText("edited-cid").waitFor();
-        await updated.getByText(uri, { exact: true }).waitFor();
-        expect(await updated.getByText("initial-cid").count()).toBe(0);
         expect(
           await page
             .locator("textarea, input, .post-actions, .composer")
