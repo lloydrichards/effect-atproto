@@ -1,7 +1,7 @@
 /**
  * Defines the demo's text-only post and shared repository endpoints.
  */
-import { Repo, Tid, Xrpc, XrpcBody } from "effect-atproto";
+import { Collection, Repo, Tid, Xrpc, XrpcBody } from "effect-atproto";
 import { Array as Arr, Schema } from "effect";
 import { RepoTimestamp } from "./RepoStream.js";
 
@@ -33,14 +33,19 @@ const Text = Schema.String.check(
 );
 
 /**
- * Validates a post with a timezone-bearing creation time and text up to
- * 300 graphemes and 3000 UTF-8 bytes.
+ * Read the text and timestamp of a Bluesky post while retaining extensions
+ * such as self-labels, facets and embeds for projection policy.
  */
-export const TextPost = Schema.Struct({
-  $type: Schema.Literal(PostCollection),
-  text: Text,
-  createdAt: RepoTimestamp,
+export const FeedPost = Collection.make(PostCollection, {
+  key: Tid.Tid,
+  fields: { text: Text, createdAt: RepoTimestamp },
 });
+
+/**
+ * The demo PDS accepts only the declared text fields on writes.
+ * Text is limited to 300 graphemes and 3000 UTF-8 bytes.
+ */
+export const TextPost = FeedPost.record.schema;
 
 /**
  * A decoded {@link TextPost} from a repository record.
