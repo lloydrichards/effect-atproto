@@ -22,6 +22,10 @@ To see how a Create post moves through the stack, run the demo with [local telem
 | [Relay](apps/relay/README.md)     | [http://127.0.0.1:13003/health](http://127.0.0.1:13003/health)                 | Follow both PDS streams and publish one combined stream. |
 | [AppView](apps/appview/README.md) | [http://127.0.0.1:13004/health](http://127.0.0.1:13004/health)                 | Index repository updates and serve a timeline.           |
 
+## Run the read-only showcase
+
+Run `bun run demo up` with Docker Compose. Open [the viewer](http://127.0.0.1:18080), then run `bun run demo alice create "Hello from Alice"` and `bun run demo bob create "Hello from Bob"`. The [Compose and Coolify guide](.docs/agents/compose.md) covers rootless Podman, private presenter access, restart recovery and smoke tests.
+
 ## Data flow
 
 ```mermaid

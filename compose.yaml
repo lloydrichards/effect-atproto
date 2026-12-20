@@ -1,0 +1,97 @@
+x-service: &service
+  build: .
+  restart: unless-stopped
+  # Allow Effect HTTP servers to drain live WebSockets for up to 20s.
+  stop_grace_period: 30s
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 384m
+  cpus: 1.0
+  healthcheck:
+    test:
+      - CMD
+      - bun
+      - -e
+      - "if (!(await fetch('http://127.0.0.1:' + process.env.PORT + '/health')).ok) process.exit(1)"
+    interval: 10s
+    timeout: 4s
+    retries: 6
+    start_period: 5s
+
+x-pds: &pds
+  HOST: 0.0.0.0
+  PORT: "9001"
+  PDS_PRIVATE_DEMO: "true"
+  PDS_DB: /data/pds.sqlite
+
+services:
+  pds-a:
+    <<: *service
+    command: ["pds.js"]
+    networks: [sources]
+    volumes: [alice:/data]
+    environment:
+      <<: *pds
+      PDS_INSTANCE: a
+      PDS_DID: did:plc:aaaaaaaaaaaaaaaaaaaaaaaa
+      PDS_SIGNING_KEY: ${DEMO_A_KEY:?Generate demo credentials first}
+      PDS_WRITE_TOKEN: ${DEMO_A_TOKEN:?Missing Alice token}
+  pds-b:
+    <<: *service
+    command: ["pds.js"]
+    networks: [sources]
+    volumes: [bob:/data]
+    environment:
+      <<: *pds
+      PDS_INSTANCE: b
+      PDS_DID: did:plc:bbbbbbbbbbbbbbbbbbbbbbbb
+      PDS_SIGNING_KEY: ${DEMO_B_KEY:?Missing Bob key}
+      PDS_WRITE_TOKEN: ${DEMO_B_TOKEN:?Missing Bob token}
+  relay:
+    <<: *service
+    command: ["relay.js"]
+    networks: [sources, stream]
+    depends_on:
+      pds-a: { condition: service_healthy }
+      pds-b: { condition: service_healthy }
+    volumes: [relay:/data]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "9003"
+      RELAY_DB: /data/relay.sqlite
+      RELAY_SOURCES: >-
+        [{"origin":"http://pds-a:9001","did":"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa","signingKey":"${DEMO_A_PUBLIC:?Missing Alice pin}"},
+        {"origin":"http://pds-b:9001","did":"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb","signingKey":"${DEMO_B_PUBLIC:?Missing Bob pin}"}]
+  appview:
+    <<: *service
+    command: ["appview.js"]
+    networks: [stream, reads]
+    depends_on:
+      relay: { condition: service_healthy }
+    volumes: [index:/data]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "9004"
+      APPVIEW_DB: /data/appview.sqlite
+      RELAY_ORIGIN: http://relay:9003
+  viewer:
+    <<: *service
+    command: ["viewer.mjs"]
+    networks: [reads, default]
+    depends_on:
+      appview: { condition: service_healthy }
+    expose: ["8080"]
+    environment:
+      PORT: "8080"
+
+networks:
+  sources: { internal: true }
+  stream: { internal: true }
+  reads: { internal: true }
+
+volumes:
+  alice:
+  bob:
+  relay:
+  index:

@@ -39,5 +39,6 @@ bunx okf-graph graph path .docs/research/atproto two-pds-proof-of-concept resear
 Run `rg --files .docs` from the workspace root to find project guides. You can edit the link labels and descriptions. Keep the Guides heading and link destinations so `stack-effect add` can find the entries.
 
 - [Testing](agents/testing.md) — Set up and run Vitest tests in a package.
+- [Docker Compose showcase](agents/compose.md) — Run the isolated demo and stage it on Coolify.
 - [Alchemy stack](agents/alchemy.md) — Run the complete demo locally.
 - [Lint policy and evaluation](agents/linting.md) — Strict Effect linting, workshop comparison, and qualified generator gaps.
