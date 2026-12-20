@@ -4,7 +4,7 @@ The AppView follows the [Relay](../relay/README.md), indexes text posts from bot
 
 ## Which records appear
 
-The AppView reads the text and timestamp of a Bluesky post from the Relay's verified CAR. It can index posts with languages, facets, replies, embeds and future fields. The timeline shows text only. The demo has no label-aware presentation, so it omits any record carrying a `labels` field. This conservative rule does not provide full content moderation.
+The AppView reads the text and timestamp of a Bluesky post from the Relay's verified CAR. It can index posts with languages, facets, replies, embeds and future fields, including 64-bit integers. The text-only timeline omits blank and embed-only posts. The demo has no label-aware presentation, so it omits any record carrying a `labels` field. This conservative rule does not provide full content moderation.
 
 A valid CBOR value with unusable post fields or a hidden edit removes the old timeline entry at that URI. The same transaction saves the cursor, allowing the next commit to be indexed. Corrupt blocks, missing records in the diff, mismatched roots and storage failures still stop ingestion at the last committed checkpoint. This projection expects the demo Relay's verified feed and replay semantics.
 
