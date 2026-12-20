@@ -23,6 +23,7 @@ okf_version: "0.3"
 - [Repository writes and sync events across restart](effect/signed-repo-restart.md) - Kill the writer before it saves the sync event and compare the saved repo with stream replay.
 - [Concurrent account writes on one PDS](effect/concurrent-pds-restart.md) - Replay both accounts from one ordered stream after writer contention and a crash.
 - [Effect SDK design map](effect-sdk-map.md) - Candidate boundaries for shared clients, codecs, and synchronization.
+- [Effect SDK coverage and migration priorities](sdks/effect-coverage.md) - Compare official packages, measured Lexicon coverage and next steps for each app.
 - [Lexicon open union probe](lexicon-open-union-probe.md) - A runnable Effect Schema experiment for discriminators and unknown fields.
 
 ## Investigation tracks
