@@ -4,6 +4,11 @@ import {
   XrpcServer,
   XrpcSubscriptionError,
 } from "effect-atproto";
+import { PostTraceSpan } from "@repo/domain/PostTrace";
+import {
+  traceCommitFrame,
+  withCommitConsumer,
+} from "../../../infra/PostTraceContext.js";
 import { subscribeRepos } from "@repo/domain/RepoStream";
 import { getTimeline } from "@repo/domain/Timeline";
 import { Effect, Layer, Predicate, Schedule, Stream } from "effect";
@@ -26,10 +31,14 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
       });
 
     yield* client
-      .subscribe(subscribeRepos, { origin, params: { cursor } })
+      .subscribe(subscribeRepos, {
+        origin,
+        params: { cursor },
+        traceFrame: traceCommitFrame("relay", "AppView.receiveCommit"),
+      })
       .pipe(
-        Stream.runForEach(
-          Effect.fn("AppView.ingest")(function* (message) {
+        Stream.runForEach((message) => {
+          const process = Effect.gen(function* () {
             if (Predicate.isTagged(message, "#info")) {
               if (message.payload.name === "OutdatedCursor")
                 return yield* new InvalidCommit({
@@ -67,8 +76,18 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
               deleted,
             );
             cursor = event.seq;
-          }),
-        ),
+          });
+
+          return Predicate.isTagged(message, "#info")
+            ? process
+            : process.pipe(
+                withCommitConsumer(
+                  message.payload.commit.toString(),
+                  "relay",
+                  PostTraceSpan.appview,
+                ),
+              );
+        }),
       );
   });
 

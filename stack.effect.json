@@ -8,5 +8,8 @@
   "lint": "oxlint",
   "format": "oxfmt",
   "test": "vitest",
-  "monorepo": "vite-plus"
+  "monorepo": "vite-plus",
+  "telemetry": {
+    "traces": true
+  }
 }

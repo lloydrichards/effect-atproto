@@ -25,3 +25,30 @@ Run `bun run --cwd apps/client build` to prerender the page into `apps/client/di
 Install the pinned Chromium version with `bun run --cwd apps/client playwright install chromium`. Have `openssl` on your path for the HTTPS fixture. Then run `bun run --cwd apps/client test` from the root. Chromium signs into both issuers, publishes with DPoP, and verifies edits and deletes on the combined timeline. The HTTP and HTTPS forwarded cases check that all browser requests stay on the preview origin.
 
 See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#browser-implementation-slice) for the complete write and read paths.
+
+## Follow a Create post trace
+
+Start Stack Effect's local Grafana and OpenTelemetry stack with Docker Compose, then start the demo with tracing enabled. Run both commands from the workspace root.
+
+```sh
+bun run telemetry:up
+bun run dev:telemetry
+```
+
+Open the [frontend](http://127.0.0.1:13000), sign in, and publish a post. Select **View trace** on the composer receipt to jump to **Activity**. The summary shows when the write was accepted, indexed, and visible in the browser's timeline, along with the largest measured interval when a timing path is available.
+
+Expand **Inspect spans** to see OpenTelemetry spans on a shared ruler and access the trace ID. Use **Zoom to timeline read** to inspect the matching read and **Reset zoom** to restore the full trace. Select a span to inspect its timing, IDs, status, and attributes. Use **Inspect parent span** to follow a recorded parent.
+
+Search span names or recorded attributes, pick an available service, or turn on **Errors only** to find actionable errors. The waterfall marks expected DPoP nonce challenges and the inspector retains their reported OpenTelemetry status. Filters combine within the current zoom. Matching rows keep their recorded ancestor spans visible and use the same time ruler.
+
+Open **Critical path** inside **Inspect spans** for the timing breakdown through the PDS, Relay, AppView, and browser. The wait runs from the AppView index transaction completing to the start of the matching read. If the read overlaps indexing, its interval starts at the index commit. Handoff rows show elapsed gaps between recorded operations. The gateway estimates the clock offset from HTTP request windows. Span durations and the timestamps stored in Tempo remain intact.
+
+[Grafana Explore](http://127.0.0.1:3300/explore) can open the trace by ID using the Tempo data source. The browser sends the write context in the HTTP request. The local demo shares a short-lived SQLite store keyed by commit CID so the Relay and AppView can use their producer's span as a parent when consuming the signed commit. When a normal browser timeline read returns a post URI and CID matching the write receipt, the observation span links the publish trace to that read's browser and AppView trace. A single poll can serve several posts. The Collector and the Tempo query API listen on loopback ports 4318 and 3200. The browser sends and reads traces through the frontend origin, including in a forwarded preview.
+
+Stop `dev:telemetry` before running the browser suite. Leave the telemetry stack running so the browser tests can reach the Collector and Tempo.
+
+```sh
+POST_TRACE_TEST=1 bun run --cwd apps/client test
+```
+
+Run `bun run telemetry:down` to stop the telemetry stack. The Compose volume retains captured spans for the next run.

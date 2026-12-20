@@ -94,7 +94,10 @@ async function startPds(
   };
 }
 
-export async function startStack(mode: "direct" | "forwarded" | "https") {
+export async function startStack(
+  mode: "direct" | "forwarded" | "https",
+  telemetry?: { readonly otlp: string; readonly tempo: string },
+) {
   const directory = await mkdtemp(join(tmpdir(), "effect-atproto-browser-"));
   const processes: Array<Bun.Subprocess> = [];
   const preview = mode !== "direct";
@@ -118,7 +121,17 @@ export async function startStack(mode: "direct" | "forwarded" | "https") {
   ) => {
     const child = Bun.spawn(command, {
       cwd: appDirectory,
-      env: { ...process.env, HOST: hostname, ...vars },
+      env: {
+        ...process.env,
+        HOST: hostname,
+        OTEL_TRACES_EXPORTER: telemetry ? "otlp" : "none",
+        OTEL_EXPORTER_OTLP_ENDPOINT: telemetry?.otlp,
+        OTEL_BSP_SCHEDULE_DELAY: telemetry ? "300" : undefined,
+        POST_TRACE_CONTEXT_DB: telemetry
+          ? join(directory, "trace-context.sqlite")
+          : undefined,
+        ...vars,
+      },
       stdout: "ignore",
       stderr: "inherit",
     });
@@ -248,6 +261,9 @@ export async function startStack(mode: "direct" | "forwarded" | "https") {
     await start(
       ["node", vite, "--port", String(ports.client), "--bypass-lock"],
       {
+        POST_TRACE_ENABLED: telemetry ? "1" : "",
+        POST_TRACE_OTLP_ORIGIN: telemetry?.otlp ?? "",
+        POST_TRACE_TEMPO_ORIGIN: telemetry?.tempo ?? "",
         VITE_APPVIEW_ORIGIN: appview,
         VITE_PDS_A_HANDLE: a.handle,
         VITE_PDS_B_HANDLE: b.handle,

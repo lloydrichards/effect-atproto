@@ -1,7 +1,13 @@
+import { PostTraceId, PostTraceSpan } from "@repo/domain/PostTrace";
 import { Array as Arr, Effect, Schema, String as Text } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { BrowserLogin, SessionAccount } from "./BrowserLogin";
+import {
+  FailedPostTrace,
+  PublishedTrace,
+  RecentPostTrace,
+} from "./PublishedTrace";
 import { accounts } from "./services";
 
 const Message = UiSchema.TaggedEnum({
@@ -10,8 +16,15 @@ const Message = UiSchema.TaggedEnum({
   SelectedSession: { account: Schema.NullOr(SessionAccount) },
   EditedPost: { text: Schema.String },
   SubmittedPost: {},
-  AcceptedPost: { uri: Schema.String },
-  Failed: { reason: Schema.String },
+  InspectTrace: { traceId: PostTraceId },
+  AcceptedPost: {
+    uri: Schema.String,
+    trace: Schema.optionalKey(PublishedTrace),
+  },
+  Failed: {
+    reason: Schema.String,
+    trace: Schema.optionalKey(FailedPostTrace),
+  },
 });
 
 const Action = UiSchema.TaggedEnum({
@@ -47,10 +60,41 @@ class Compose extends Command.Service<Compose>()("client/Compose", {
               login
                 .begin(handle)
                 .pipe(Effect.as(Message.SelectedSession({ account: null }))),
-            Publish: ({ handle, text }) =>
-              login
-                .publish(handle, text)
-                .pipe(Effect.map(({ uri }) => Message.AcceptedPost({ uri }))),
+            Publish: ({ handle, text }) => {
+              const publish = login.publish(handle, text);
+
+              return import.meta.env.VITE_POST_TRACE
+                ? Effect.useSpan(
+                    PostTraceSpan.browser,
+                    { root: true },
+                    (span) => {
+                      const trace = {
+                        traceId: span.traceId,
+                        spanId: span.spanId,
+                        startedAt: Number(span.status.startTime) / 1_000_000,
+                      };
+
+                      return publish.pipe(
+                        Effect.withParentSpan(span),
+                        Effect.map(({ uri, cid }) =>
+                          Message.AcceptedPost({
+                            uri,
+                            trace: { ...trace, status: "accepted", uri, cid },
+                          }),
+                        ),
+                        Effect.mapError((reason) =>
+                          Message.Failed({
+                            reason,
+                            trace: { ...trace, status: "failed" },
+                          }),
+                        ),
+                      );
+                    },
+                  ).pipe(Effect.catch(Effect.succeed))
+                : publish.pipe(
+                    Effect.map(({ uri }) => Message.AcceptedPost({ uri })),
+                  );
+            },
           }).pipe(
             Effect.catch((reason) =>
               Effect.succeed(Message.Failed({ reason })),
@@ -62,11 +106,13 @@ class Compose extends Command.Service<Compose>()("client/Compose", {
 
 const Events = UiSchema.TaggedEnum({
   ChangedAccount: { did: Schema.NullOr(Schema.String) },
+  TracedPost: { trace: RecentPostTrace },
+  InspectTrace: { traceId: PostTraceId },
 });
 
 const Notice = UiSchema.TaggedEnum({
-  Accepted: { uri: Schema.String },
-  Failed: { reason: Schema.String },
+  Accepted: { uri: Schema.String, traceId: Schema.optionalKey(PostTraceId) },
+  Failed: { reason: Schema.String, traceId: Schema.optionalKey(PostTraceId) },
 });
 
 const ComposerComponent = Html.component({
@@ -129,10 +175,37 @@ const ComposerComponent = Html.component({
         }),
       );
     },
-    AcceptedPost: ($, { uri }) =>
-      $.evolve({ draft: "", pending: false, notice: Notice.Accepted({ uri }) }),
-    Failed: ($, { reason }) =>
-      $.evolve({ pending: false, notice: Notice.Failed({ reason }) }),
+    AcceptedPost: ($, { uri, trace }) => {
+      const accepted = $.evolve({
+        draft: "",
+        pending: false,
+        notice: Notice.Accepted(
+          trace === undefined ? { uri } : { uri, traceId: trace.traceId },
+        ),
+      });
+
+      return trace === undefined
+        ? accepted
+        : accepted.emit(
+            Events.TracedPost({ trace: { ...trace, handle: $.model.handle } }),
+          );
+    },
+    InspectTrace: ($, { traceId }) =>
+      $.set($.model).emit(Events.InspectTrace({ traceId })),
+    Failed: ($, { reason, trace }) => {
+      const failed = $.evolve({
+        pending: false,
+        notice: Notice.Failed(
+          trace === undefined ? { reason } : { reason, traceId: trace.traceId },
+        ),
+      });
+
+      return trace === undefined
+        ? failed
+        : failed.emit(
+            Events.TracedPost({ trace: { ...trace, handle: $.model.handle } }),
+          );
+    },
   },
   view: (h, model) =>
     h.div.class("composer").children(
@@ -184,16 +257,31 @@ const ComposerComponent = Html.component({
           ),
       model.notice !== null &&
         Notice.match(model.notice, {
-          Accepted: ({ uri }) =>
+          Accepted: ({ uri, traceId }) =>
             h.div
               .class("notice")
-              .attr("role", "status")
               .children(
-                h.p("Accepted by the PDS for " + model.handle + "."),
-                h.code(uri),
+                h.p
+                  .attr("role", "status")
+                  .children("Accepted by the PDS for " + model.handle + "."),
+                traceId !== undefined &&
+                  h.button
+                    .class("secondary")
+                    .attr("type", "button")
+                    .on("click", Message.InspectTrace({ traceId }))
+                    .children("View trace"),
+                h.details.children(h.summary("Record URI"), h.code(uri)),
               ),
-          Failed: ({ reason }) =>
-            h.p.class("error").attr("role", "alert").children(reason),
+          Failed: ({ reason, traceId }) =>
+            h.div.children(
+              h.p.class("error").attr("role", "alert").children(reason),
+              traceId !== undefined &&
+                h.button
+                  .class("secondary")
+                  .attr("type", "button")
+                  .on("click", Message.InspectTrace({ traceId }))
+                  .children("View trace"),
+            ),
         }),
     ),
 });

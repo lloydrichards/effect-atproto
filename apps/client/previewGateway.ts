@@ -249,6 +249,19 @@ async function forward(
     if (Predicate.isString(value)) headers.set(name, value);
   }
 
+  const [path] = Text.split(route.path, "?");
+
+  if (
+    path === "/xrpc/com.atproto.repo.createRecord" ||
+    path === "/xrpc/com.example.appview.getTimeline"
+  ) {
+    for (const name of ["traceparent", "b3"]) {
+      const value = req.headers[name];
+
+      if (Predicate.isString(value)) headers.set(name, value);
+    }
+  }
+
   if (route.issuer) {
     const cookie = req.headers.cookie;
 

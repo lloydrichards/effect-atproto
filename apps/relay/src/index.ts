@@ -13,6 +13,8 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
+import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
+import { postTraceContext } from "../../../infra/PostTraceContext.js";
 import { ingestion, RelayRoutes } from "./Relay.js";
 import { RelayStore } from "./Store.js";
 
@@ -125,6 +127,10 @@ const main = Effect.gen(function* () {
   ).pipe(Layer.provide(upstream), Layer.provide(store));
 
   return HttpRouter.serve(routes).pipe(Layer.provide(server));
-}).pipe(Layer.unwrap, Layer.launch);
+}).pipe(
+  Layer.unwrap,
+  Layer.provide([serverPostTelemetry("relay"), postTraceContext]),
+  Layer.launch,
+);
 
 BunRuntime.runMain(main);

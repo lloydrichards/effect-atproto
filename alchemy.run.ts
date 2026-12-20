@@ -43,11 +43,39 @@ export default Alchemy.Stack(
       "STACK_PORT",
     ).pipe(Config.withDefault(13000));
 
+    const postTrace = yield* Config.String("POST_TRACE_ENABLED").pipe(
+      Config.withDefault(""),
+    );
+
+    const otlpOrigin = yield* Config.String("POST_TRACE_OTLP_ORIGIN").pipe(
+      Config.withDefault("http://127.0.0.1:4318"),
+    );
+
+    const tempoOrigin = yield* Config.String("POST_TRACE_TEMPO_ORIGIN").pipe(
+      Config.withDefault("http://127.0.0.1:3200"),
+    );
+
+    const telemetryEnv =
+      postTrace === "1"
+        ? {
+            OTEL_TRACES_EXPORTER: "otlp",
+            OTEL_EXPORTER_OTLP_ENDPOINT: otlpOrigin,
+            OTEL_BSP_SCHEDULE_DELAY: "300",
+            POST_TRACE_CONTEXT_DB: `.alchemy/demo-${base}-trace-context.sqlite`,
+          }
+        : {};
+
     const client = `http://${hostname}:${base}`;
     const relay = `http://${hostname}:${base + 3}`;
     const appview = `http://${hostname}:${base + 4}`;
     const db = (name: string) => `.alchemy/demo-${base}-${name}.sqlite`;
-    const serverEnv = { HOST: hostname, CLIENT_ORIGIN: client };
+
+    const serverEnv = {
+      ...telemetryEnv,
+      HOST: hostname,
+      CLIENT_ORIGIN: client,
+    };
+
     const a = yield* account("A", "alice.test", base + 1, base + 5);
     const b = yield* account("B", "bob.test", base + 2, base + 6);
 
@@ -75,7 +103,12 @@ export default Alchemy.Stack(
     yield* Command.Dev("Relay", {
       command: "bun --watch run apps/relay/src/index.ts",
       port: base + 3,
-      env: { HOST: hostname, RELAY_DB: db("relay"), RELAY_SOURCES: sources },
+      env: {
+        ...telemetryEnv,
+        HOST: hostname,
+        RELAY_DB: db("relay"),
+        RELAY_SOURCES: sources,
+      },
     });
 
     yield* Command.Dev("AppView", {
@@ -93,6 +126,9 @@ export default Alchemy.Stack(
       cwd: "apps/client",
       port: base,
       env: {
+        POST_TRACE_ENABLED: postTrace,
+        POST_TRACE_OTLP_ORIGIN: otlpOrigin,
+        POST_TRACE_TEMPO_ORIGIN: tempoOrigin,
         VITE_APPVIEW_ORIGIN: appview,
         VITE_PDS_A_HANDLE: a.handle,
         VITE_PDS_A_ORIGIN: a.source.origin,
