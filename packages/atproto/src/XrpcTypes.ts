@@ -1,7 +1,7 @@
 /**
  * Derive the client and handler contracts from XRPC endpoint descriptors.
  */
-import type { Schema, Scope, Stream } from "effect";
+import type { Effect, Schema, Scope, Stream, Tracer } from "effect";
 import type { HttpServerRequest } from "effect/http";
 import type * as Xrpc from "./Xrpc.js";
 import type * as XrpcBody from "./XrpcBody.js";
@@ -78,13 +78,31 @@ export type CallOptions<D, R> = { readonly origin: string } & EndpointOptions<
 >;
 
 /**
- * The destination and query parameters for a WebSocket subscription.
+ * A frame span's name, causal parent, and tracing attributes. The transport
+ * records the appropriate span kind and timing at the frame boundary.
  */
-export type SubscriptionOptions<D> = { readonly origin: string } & WhenDefined<
-  Params<D>,
-  "params",
-  ParamsInput<D>
->;
+export interface SubscriptionFrameSpan {
+  readonly name: string;
+  readonly parent: Tracer.AnySpan;
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+}
+
+/**
+ * Select tracing metadata for a decoded subscription message. Return
+ * `undefined` to skip tracing this frame.
+ */
+export type SubscriptionFrameTrace<D extends Xrpc.Subscription> = (
+  message: Xrpc.SubscriptionMessage<D>,
+) => Effect.Effect<SubscriptionFrameSpan | undefined>;
+
+/**
+ * The destination, query parameters, and optional frame tracing for a WebSocket subscription.
+ */
+export type SubscriptionOptions<D extends Xrpc.Subscription> = {
+  readonly origin: string;
+  /** Correlate the decoding of each valid frame using its decoded message. */
+  readonly traceFrame?: SubscriptionFrameTrace<D>;
+} & WhenDefined<Params<D>, "params", ParamsInput<D>>;
 
 type MessageSchema<D extends Xrpc.Subscription> =
   D["message"][keyof D["message"] & `#${string}`];

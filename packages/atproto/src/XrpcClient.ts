@@ -3,6 +3,7 @@
  * over WebSocket. Pass an explicit origin on each call.
  */
 import {
+  Clock,
   Context,
   Data,
   Effect,
@@ -10,7 +11,9 @@ import {
   Layer,
   Option,
   Predicate,
+  Record as Rec,
   Result,
+  References,
   Schema,
   Scope,
   Stream,
@@ -35,6 +38,7 @@ import type {
   Operation,
   ParamsInput,
   SubscriptionClientServices,
+  SubscriptionFrameTrace,
   SubscriptionOptions,
 } from "./XrpcTypes.js";
 import {
@@ -44,6 +48,7 @@ import {
 } from "./internal/bytes.js";
 import {
   decodeErrorEnvelope,
+  isMessageTag,
   maxFrameBytes,
   messageSchema,
   readFrame,
@@ -249,6 +254,7 @@ export class XrpcClient extends Context.Service<
      * Open one WebSocket each time the returned stream runs. Stopping the
      * stream closes its connection. Pass the cursor in the endpoint's `params`
      * on each attempt and reuse a saved cursor when reconnecting.
+     * Supply `traceFrame` to correlate decoded frames with their causal spans.
      */
     readonly subscribe: <D extends Xrpc.Subscription>(
       endpoint: D,
@@ -492,7 +498,11 @@ function subscribe<D extends Xrpc.Subscription>(
 >;
 function subscribe(
   endpoint: Xrpc.Subscription,
-  options: { readonly origin: string; readonly params?: unknown },
+  options: {
+    readonly origin: string;
+    readonly params?: unknown;
+    readonly traceFrame?: SubscriptionFrameTrace<Xrpc.Subscription>;
+  },
 ): Stream.Stream<unknown, XrpcRequestError | XrpcSubscriptionError, unknown> {
   const { nsid } = endpoint;
 
@@ -534,7 +544,7 @@ function subscribe(
         ),
         Stream.flattenIterable,
         Stream.flatMap((bytes) =>
-          Stream.unwrap(decodeMessage(endpoint, bytes)),
+          Stream.unwrap(decodeMessage(endpoint, bytes, options.traceFrame)),
         ),
       );
     }),
@@ -544,8 +554,16 @@ function subscribe(
 const decodeMessage = Effect.fnUntraced(function* (
   endpoint: Xrpc.Subscription,
   bytes: Uint8Array | string,
+  traceFrame: SubscriptionFrameTrace<Xrpc.Subscription> | undefined,
 ) {
   const { nsid } = endpoint;
+
+  const clock =
+    traceFrame && (yield* References.TracerEnabled)
+      ? yield* Clock.Clock
+      : undefined;
+
+  const startTime = clock?.currentTimeNanosUnsafe();
 
   const frame = yield* readFrame(bytes).pipe(
     Effect.mapError(
@@ -571,6 +589,9 @@ const decodeMessage = Effect.fnUntraced(function* (
   }
 
   const { type, payload } = frame.value;
+
+  if (!isMessageTag(type)) return Stream.empty;
+
   const schema = messageSchema(endpoint.message, type);
 
   if (Option.isNone(schema)) return Stream.empty;
@@ -585,7 +606,35 @@ const decodeMessage = Effect.fnUntraced(function* (
     ),
   );
 
-  return Stream.make({ _tag: type, payload: value });
+  const message = { _tag: type, payload: value };
+
+  if (clock && startTime !== undefined && traceFrame) {
+    const endTime = clock.currentTimeNanosUnsafe();
+    const trace = yield* traceFrame(message);
+
+    if (trace?.parent.sampled) {
+      // The parent is known only after decoding yields the message.
+      const tracer = yield* Effect.tracer;
+
+      const span = tracer.span({
+        name: trace.name,
+        parent: Option.some(trace.parent),
+        annotations: Context.empty(),
+        links: [],
+        startTime,
+        kind: "consumer",
+        root: false,
+        sampled: true,
+      });
+
+      for (const [key, attribute] of Rec.toEntries(trace.attributes ?? {}))
+        span.attribute(key, attribute);
+
+      span.end(endTime, Exit.void);
+    }
+  }
+
+  return Stream.make(message);
 });
 
 function withInput<S extends Schema.Top>(

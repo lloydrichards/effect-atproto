@@ -11,6 +11,7 @@ import {
   Ref,
   Schema,
   Stream,
+  Tracer,
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
 /* oxlint-disable effecttsgo/unstable-api-usage -- These in-process adapters implement the pinned Effect socket and HTTP request interfaces. */
@@ -236,6 +237,65 @@ it("decodes generated repo stream messages from CBOR frames", () => {
   });
 
   return Effect.runPromise(withClient(program, fixture.construct));
+});
+
+it("traces the decoded frame under the causal parent supplied by the caller", () => {
+  const fixture = scriptedSocket((socket) => {
+    socket.open();
+    socket.message(frame({ op: 1, t: "#future" }, { seq: 5 }));
+    socket.message(commitFrame(7));
+  });
+
+  const parent = Tracer.externalSpan({
+    traceId: "11111111111111111111111111111111",
+    spanId: "2222222222222222",
+  });
+
+  const spans: Array<Tracer.Span> = [];
+
+  const tracer = Tracer.make({
+    span(options) {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+
+      return span;
+    },
+  });
+
+  const program = Effect.gen(function* () {
+    const xrpc = yield* XrpcClient;
+
+    const stream = xrpc.subscribe(feed, {
+      origin,
+      params: {},
+      traceFrame: (message) =>
+        Predicate.isTagged(message, "#commit")
+          ? Effect.succeed({
+              name: "receive commit",
+              parent,
+              attributes: { seq: message.payload.seq },
+            })
+          : Effect.undefined,
+    });
+
+    expect(yield* Stream.runCollect(Stream.take(stream, 1))).toEqual([
+      commit(7),
+    ]);
+    expect(spans).toHaveLength(1);
+
+    expect(spans[0]).toMatchObject({
+      name: "receive commit",
+      kind: "consumer",
+      traceId: parent.traceId,
+      parent: { _tag: "Some", value: parent },
+      status: { _tag: "Ended" },
+    });
+    expect(spans[0]?.attributes.get("seq")).toBe(7);
+  });
+
+  return Effect.runPromise(
+    withClient(program, fixture.construct).pipe(Effect.withTracer(tracer)),
+  );
 });
 
 it.each(["handshake", "read"] as const)(
