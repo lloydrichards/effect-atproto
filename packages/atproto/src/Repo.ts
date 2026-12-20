@@ -6,8 +6,8 @@ import {
   Data,
   Effect,
   Option,
-  Result,
   Schema,
+  SchemaGetter,
   Stream,
   String as Text,
 } from "effect";
@@ -195,7 +195,8 @@ export const applyWrites = endpoints["com.atproto.repo.applyWrites"];
  * Specialize the five repository endpoints for a collection definition.
  * Pass the definition's `nsid` as `collection` in requests. Both the request
  * key and returned record URIs must match the definition's key rule.
- * The PDS can assign a key when creating a record without an explicit key.
+ * Omit the create key only for TID or unrestricted key rules. Other rules
+ * require an explicit key before the client sends the request.
  */
 export function collection<
   const Id extends string,
@@ -206,22 +207,26 @@ export function collection<
 >(definition: {
   readonly nsid: Id;
   readonly key: Key;
+  readonly allowGeneratedKey?: boolean;
   readonly record: RecordSchema;
 }) {
   const { nsid, key: rkey, record } = definition;
   const collection = Schema.Literal(nsid);
-  const decodeKey = Schema.decodeUnknownResult(rkey);
+  const decodeKey = Schema.decodeUnknownEffect(rkey);
 
-  const uri = recordUri.check(
-    Schema.makeFilter(
-      (value) => {
-        const parts = Text.split(value, "/");
-
-        return parts[3] === nsid && Result.isSuccess(decodeKey(parts[4]));
-      },
-      { description: `a record URI in ${nsid} with a matching key` },
-    ),
+  const checkKey = SchemaGetter.checkEffect((value: string) =>
+    Effect.isSuccess(decodeKey(Text.split(value, "/")[4])),
   );
+
+  const uri = recordUri
+    .check(
+      Schema.makeFilter((value) => Text.split(value, "/")[3] === nsid, {
+        description: `a record URI in ${nsid}`,
+      }),
+    )
+    .pipe(
+      Schema.decodeTo(Schema.String, { decode: checkKey, encode: checkKey }),
+    );
 
   const read = getRecord(record);
   const page = listRecords(record);
@@ -255,11 +260,22 @@ export function collection<
     createRecord: {
       ...insert,
       input: XrpcBody.json(
-        insert.input.schema.mapFields((fields) => ({
-          ...fields,
-          collection,
-          rkey: Schema.optionalKey(rkey),
-        })),
+        insert.input.schema
+          .mapFields((fields) => ({
+            ...fields,
+            collection,
+            rkey: Schema.optionalKey(rkey),
+          }))
+          .check(
+            Schema.makeFilter(
+              (input) =>
+                definition.allowGeneratedKey === true ||
+                ("rkey" in input && input.rkey !== undefined),
+              {
+                description: `an explicit record key for ${nsid}`,
+              },
+            ),
+          ),
       ),
       output: XrpcBody.json(
         insert.output.schema.mapFields((fields) => ({ ...fields, uri })),

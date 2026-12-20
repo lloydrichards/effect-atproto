@@ -150,10 +150,27 @@ type ObjectMode = "json" | "cbor";
 
 type Mode = ObjectMode | "params" | "param-item";
 
+const readRecord = Effect.fnUntraced(function* (at: Position) {
+  const node = yield* Schema.decodeUnknownEffect(RecordNode)(
+    at.document.defs["main"],
+    strict,
+  ).pipe(
+    Effect.mapError((cause) =>
+      failure(at, "Invalid record definition.", cause),
+    ),
+  );
+
+  if (Rec.has(node.record.properties, "$type"))
+    return yield* failure(at, "Record fields cannot redeclare $type.");
+
+  return node;
+});
+
 const reference = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
   ref: string,
+  kind: "field" | "union",
 ) {
   const [namespace, name = "main", extra] = Text.split(ref, "#");
   const id = namespace === "" ? at.document.id : namespace;
@@ -177,6 +194,26 @@ const reference = Effect.fnUntraced(function* (
 
   const definition = document.defs[name];
 
+  const position = {
+    document,
+    path: [name],
+    active: [...at.active, canonical],
+  };
+
+  if (
+    kind === "union" &&
+    name === "main" &&
+    definition?.["type"] === "record"
+  ) {
+    const node = yield* readRecord(position);
+
+    return {
+      position: child(position, "record"),
+      tag: id,
+      definition: node.record,
+    };
+  }
+
   if (definition?.["type"] !== "object")
     return yield* failure(
       at,
@@ -184,7 +221,7 @@ const reference = Effect.fnUntraced(function* (
     );
 
   return {
-    position: { document, path: [name], active: [...at.active, canonical] },
+    position,
     tag: name === "main" ? id : canonical,
     definition,
   };
@@ -196,7 +233,7 @@ const resolve = Effect.fnUntraced(function* (
   ref: string,
   mode: ObjectMode,
 ): Effect.fn.Return<string, GenerationError> {
-  const target = yield* reference(ctx, at, ref);
+  const target = yield* reference(ctx, at, ref, "field");
 
   return yield* emitNode(ctx, target.position, target.definition, mode);
 });
@@ -215,7 +252,12 @@ const emitUnion = Effect.fnUntraced(function* (
   ctx.imports.add("Lexicon");
 
   for (const ref of node.refs) {
-    const { position, tag, definition } = yield* reference(ctx, at, ref);
+    const { position, tag, definition } = yield* reference(
+      ctx,
+      at,
+      ref,
+      "union",
+    );
 
     if (tags.has(tag))
       return yield* failure(at, `Duplicate union tag ${literal(tag)}.`);
@@ -472,17 +514,7 @@ const emitRecord = Effect.fnUntraced(function* (
 ) {
   const at = { document, path: ["main"], active: [`${document.id}#main`] };
 
-  const node = yield* Schema.decodeUnknownEffect(RecordNode)(
-    document.defs["main"],
-    strict,
-  ).pipe(
-    Effect.mapError((cause) =>
-      failure(at, "Invalid record definition.", cause),
-    ),
-  );
-
-  if (Rec.has(node.record.properties, "$type"))
-    return yield* failure(at, "Record fields cannot redeclare $type.");
+  const node = yield* readRecord(at);
   let rule: string;
 
   switch (node.key) {

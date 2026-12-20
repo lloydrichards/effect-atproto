@@ -211,7 +211,7 @@ it("generates a standalone collection with nested open unions and canonical exte
         "com.example.entry",
         `{
       "main":{"type":"record","key":"literal:self","record":{"type":"object","nullable":["items"],"properties":{
-        "items":{"type":"array","items":{"type":"union","refs":["#image","com.example.link#main"]}}
+        "items":{"type":"array","items":{"type":"union","refs":["#image","com.example.link#main","com.example.note"]}}
       }}},
       "image":{"type":"object","required":["alt"],"properties":{"alt":{"type":"string"}}}
     }`,
@@ -222,7 +222,12 @@ it("generates a standalone collection with nested open unions and canonical exte
         '{"main":{"type":"object","properties":{}}}',
       );
 
-      const emitted = yield* generate([record, link]);
+      const note = source(
+        "com.example.note",
+        '{"main":{"type":"record","key":"tid","record":{"type":"object","required":["text"],"properties":{"text":{"type":"string"}}}}}',
+      );
+
+      const emitted = yield* generate([record, link, note]);
 
       expect(emitted).toContain(
         'Collection.make("com.example.entry", {key: Schema.Literal("self")',
@@ -234,6 +239,9 @@ it("generates a standalone collection with nested open unions and canonical exte
         'Lexicon.openUnion([Lexicon.typedObject("com.example.entry#image"',
       );
       expect(emitted).toContain('Lexicon.typedObject("com.example.link", {})');
+      expect(emitted).toContain(
+        'Lexicon.typedObject("com.example.note", {text: Schema.String})',
+      );
       expect(emitted).not.toContain("Xrpc");
     }),
   ));

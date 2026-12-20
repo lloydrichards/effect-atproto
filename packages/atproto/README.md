@@ -118,7 +118,7 @@ const params = {
 
 Pass `getRecord` and `{ origin, params }` to the client above. To edit, spread the decoded record into the replacement, change the desired field and send `putRecord` through the account's authenticated client with the current CID as `swapRecord`. A text-only projection is insufficient for replacing a full record. The collection retains extensions at the top level. Nested field codecs control their own retention.
 
-For timestamp keys use `Tid.Tid`, for NSID keys use `Syntax.Nsid`, and for unrestricted keys use `Syntax.RecordKey`. `Repo.collection` returns descriptors for get, list, create, put and delete. It checks request collection names and keys and validates returned URI collection and key syntax. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
+For timestamp keys use `Tid.Tid`, for NSID keys use `Syntax.Nsid`, and for unrestricted keys use `Syntax.RecordKey`. `Repo.collection` returns descriptors for get, list, create, put and delete. For `createRecord`, pass `rkey` explicitly for singleton, NSID and custom rules. Only `Tid.Tid`, `Syntax.RecordKey` and `Schema.String` allow the PDS to generate a TID. It checks request collection names and keys and validates returned URI collection and key syntax. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
 
 ### Nested unions and batch writes
 
