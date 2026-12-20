@@ -2,7 +2,10 @@
   "extends": "../packages/config-typescript/base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["bun"]
+    "types": ["bun"],
+    "paths": {
+      "effect-atproto": ["../packages/atproto/src/index.ts"]
+    }
   },
   "include": ["../alchemy.run.ts", "*.ts"]
 }
