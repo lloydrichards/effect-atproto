@@ -203,3 +203,105 @@ it("rejects a query default that violates the generated bounds", () =>
       expect(error.message).toContain("default does not satisfy its schema");
     }),
   ));
+
+it("generates a standalone collection with nested open unions and canonical external tags", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const record = source(
+        "com.example.entry",
+        `{
+      "main":{"type":"record","key":"literal:self","record":{"type":"object","nullable":["items"],"properties":{
+        "items":{"type":"array","items":{"type":"union","refs":["#image","com.example.link#main"]}}
+      }}},
+      "image":{"type":"object","required":["alt"],"properties":{"alt":{"type":"string"}}}
+    }`,
+      );
+
+      const link = source(
+        "com.example.link",
+        '{"main":{"type":"object","properties":{}}}',
+      );
+
+      const emitted = yield* generate([record, link]);
+
+      expect(emitted).toContain(
+        'Collection.make("com.example.entry", {key: Schema.Literal("self")',
+      );
+      expect(emitted).toContain(
+        "Schema.optionalKey(Schema.NullOr(Schema.Array(",
+      );
+      expect(emitted).toContain(
+        'Lexicon.openUnion([Lexicon.typedObject("com.example.entry#image"',
+      );
+      expect(emitted).toContain('Lexicon.typedObject("com.example.link", {})');
+      expect(emitted).not.toContain("Xrpc");
+    }),
+  ));
+
+it.each([
+  ['"key":"any"', "Syntax.RecordKey"],
+  ['"key":"nsid"', "Syntax.Nsid"],
+  ['"key":"tid"', "key: Tid"],
+])("generates the %s record key rule", (rule, emitted) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const result = yield* generate([
+        source(
+          "com.example.entry",
+          `{"main":{"type":"record",${rule},"record":{"type":"object","properties":{}}}}`,
+        ),
+      ]);
+
+      expect(result).toContain(emitted);
+    }),
+  ),
+);
+
+it.each([
+  ['{"type":"union","closed":true,"refs":[]}', "closed union"],
+  [
+    '{"type":"union","refs":["#image","com.example.read#image"]}',
+    "Duplicate union tag",
+  ],
+  ['{"type":"union","refs":["#absent"]}', "Unresolved reference"],
+])("diagnoses malformed nested unions at their field %s", (union, message) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        generate([
+          source(
+            "com.example.read",
+            `{
+      "main":{"type":"query","output":{"encoding":"application/json","schema":{
+        "type":"object","properties":{"embed":${union}}
+      }}},
+      "image":{"type":"object","properties":{}}
+    }`,
+          ),
+        ]),
+      );
+
+      expect(error.location).toBe("com.example.read#main.output.embed");
+      expect(error.message).toContain(message);
+    }),
+  ),
+);
+
+it("emits a standalone record with only format imports when all fields use named codecs", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const generated = yield* generate([
+        source(
+          "com.example.follow",
+          `{
+      "main": {"type":"record", "key":"tid","record":{
+        "type":"object","required":["subject"],"properties":{"subject":{"type":"string","format":"did"}}
+      }}
+    }`,
+        ),
+      ]);
+
+      expect(generated).toContain("subject: Identity.Did");
+      expect(generated).not.toContain('from "effect"');
+    }),
+  ));

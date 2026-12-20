@@ -64,9 +64,22 @@ const ObjectNode = Schema.Struct({
 
 const Parameters = Schema.Struct({ ...Kind("params"), ...ObjectFields });
 
+const UnionNode = Schema.Struct({
+  ...Kind("union"),
+  refs: Schema.Array(Schema.String),
+  closed: Schema.optionalKey(Schema.Boolean),
+});
+
+export const RecordNode = Schema.Struct({
+  ...Kind("record"),
+  key: Schema.String,
+  record: ObjectNode,
+});
+
 export const Node = Schema.Union([
   Scalar,
   ArrayNode,
+  UnionNode,
   ObjectNode,
   Schema.Struct({ ...Kind("bytes"), ...Bounds }),
   Schema.Struct(Kind("cid-link")),
@@ -123,11 +136,7 @@ export const Operation = Schema.Union([
     ...Endpoint,
     message: Schema.Struct({
       description: Schema.optionalKey(Schema.String),
-      schema: Schema.Struct({
-        ...Kind("union"),
-        refs: Schema.Array(Schema.String),
-        closed: Schema.optionalKey(Schema.Boolean),
-      }),
+      schema: UnionNode,
     }),
   }),
 ]);

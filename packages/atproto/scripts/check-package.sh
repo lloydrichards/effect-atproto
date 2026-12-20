@@ -15,7 +15,23 @@ test ! -e node_modules/@atproto/repo
 
 cat > consumer.mts <<'EOF'
 import { Effect, Schema } from "effect";
-import { Repo, SignedRepo, Sync } from "effect-atproto";
+import { Collection, Lexicon, Repo, SignedRepo, Sync } from "effect-atproto";
+
+const profile = Collection.make("app.bsky.actor.profile", {
+  key: Schema.Literal("self"),
+  fields: { displayName: Schema.optionalKey(Schema.String) },
+});
+const { getRecord } = Repo.collection(profile);
+const key: "self" = Schema.decodeUnknownSync(getRecord.params)({
+  repo: "user.example.com", collection: profile.nsid, rkey: "self",
+}).rkey;
+const future = Schema.decodeUnknownSync(Lexicon.openUnion([]))({
+  $type: "com.example.embed#future", caption: "retained",
+});
+if (key !== "self" || future.caption !== "retained" ||
+    Repo.applyWrites.nsid !== "com.atproto.repo.applyWrites") {
+  throw new Error("Unexpected collection or union behavior");
+}
 
 const endpoint: "com.atproto.sync.subscribeRepos" = Sync.subscribeRepos.nsid;
 const info = Schema.decodeUnknownSync(Sync.subscribeRepos.message["#info"])({
@@ -41,9 +57,9 @@ EOF
 node consumer.mts
 
 cat > browser.mjs <<'EOF'
-import { SignedRepo, XrpcClient } from "effect-atproto";
+import { Collection, Lexicon, Repo, SignedRepo, XrpcClient } from "effect-atproto";
 
-export { SignedRepo, XrpcClient };
+export { Collection, Lexicon, Repo, SignedRepo, XrpcClient };
 EOF
 
 bun build browser.mjs --target=browser --outdir=dist
