@@ -16,6 +16,8 @@ import {
   String as Text,
 } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
+import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
+import { postTraceContext } from "../../../infra/PostTraceContext.js";
 import { localSession } from "./pds/LocalSession.js";
 import { localIdentity, localOAuth } from "./pds/LocalOAuth.js";
 import { PdsRepository } from "./pds/Repository.js";
@@ -183,7 +185,13 @@ const main = Effect.gen(function* () {
   const Cors = HttpRouter.cors({
     allowedOrigins: [clientOrigin],
     allowedMethods: ["GET", "POST"],
-    allowedHeaders: ["authorization", "content-type", "dpop"],
+    allowedHeaders: [
+      "authorization",
+      "content-type",
+      "dpop",
+      "traceparent",
+      "b3",
+    ],
     exposedHeaders: ["dpop-nonce", "www-authenticate"],
   });
 
@@ -195,6 +203,7 @@ const main = Effect.gen(function* () {
         websocket: { closeOnBackpressureLimit: true },
       }),
     ),
+    Layer.provide([serverPostTelemetry("pds-" + instance), postTraceContext]),
   );
 }).pipe(Layer.unwrap, Layer.launch);
 

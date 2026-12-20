@@ -13,6 +13,8 @@ bun run dev
 
 Open the [frontend](http://127.0.0.1:13000). Alchemy starts the full demo and generates passwords for `alice.test` and `bob.test` in `.alchemy/local.env`. Choose an account, sign in, and publish to the combined timeline. See the [Alchemy guide](.docs/agents/alchemy.md) for local data and ports.
 
+To see how a Create post moves through the stack, run the demo with [local telemetry and the Activity panel](apps/client/README.md#follow-a-create-post-trace).
+
 | App                               | Local endpoint                                                                 | Role in the stack                                        |
 | --------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------- |
 | [Frontend](apps/client/README.md) | [http://127.0.0.1:13000](http://127.0.0.1:13000)                               | Publish through the account’s PDS and read the timeline. |

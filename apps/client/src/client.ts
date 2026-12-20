@@ -1,6 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import { Router } from "effect/ui";
 import { BrowserRouter, HtmlHydrate } from "effect/ui/html";
+import { browserPostTelemetry } from "../../../infra/PostTelemetry";
 import { App, Routes } from "./app";
 import "./styles.css";
 
@@ -18,6 +19,11 @@ if (root && state?.textContent) {
             routes: Routes,
             base: import.meta.env.BASE_URL,
           }),
+        ),
+        Layer.provide(
+          import.meta.env.VITE_POST_TRACE
+            ? browserPostTelemetry(window.location.origin)
+            : Layer.empty,
         ),
         Layer.launch,
       ),

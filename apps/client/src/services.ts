@@ -21,10 +21,13 @@ export const BrowserXrpc = XrpcClient.layer.pipe(
 );
 
 export const browserRequest =
-  (options: RequestInit) =>
+  (options: RequestInit, propagateTrace = false) =>
   <A, E, R>(request: Effect.Effect<A, E, R>) =>
     request.pipe(
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+      Effect.provideService(
+        HttpClient.TracerPropagationEnabled,
+        propagateTrace,
+      ),
       Effect.provideService(FetchHttpClient.RequestInit, {
         ...options,
         credentials: "omit",

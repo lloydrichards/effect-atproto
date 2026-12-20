@@ -27,6 +27,7 @@ import {
   Ref,
   Schema,
   String as Text,
+  Tracer,
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import {
@@ -52,6 +53,85 @@ class IdentityMismatch extends Data.TaggedError("LocalIdentityMismatch")<{
 class AuthenticatedRequestFailed extends Data.TaggedError(
   "AuthenticatedRequestFailed",
 )<{ readonly cause: unknown }> {}
+
+const sampledTraceParent =
+  /^00-((?!0{32})[a-f0-9]{32})-((?!0{16})[a-f0-9]{16})-01$/u;
+
+const tracedResourceFetch = Effect.gen(function* () {
+  const run = Effect.runPromiseWith(yield* Effect.context());
+
+  const send: typeof fetch = (input, init) => {
+    if (!(input instanceof Request) || init !== undefined)
+      return previewFetch(input, init);
+
+    const url = new URL(input.url);
+
+    if (
+      input.method !== "POST" ||
+      url.pathname !== "/xrpc/" + createRecord.nsid ||
+      !Arr.some(accounts, ({ origin }) => origin === url.origin)
+    )
+      return previewFetch(input);
+
+    const matches = sampledTraceParent.exec(
+      input.headers.get("traceparent") ?? "",
+    );
+
+    const traceId = matches?.[1];
+    const spanId = matches?.[2];
+
+    if (!traceId || !spanId) return previewFetch(input);
+
+    const parent = Tracer.externalSpan({ traceId, spanId });
+
+    return run(
+      Effect.useSpan(
+        "BrowserLogin.requestAttempt",
+        {
+          parent,
+          kind: "client",
+          attributes: {
+            "http.request.method": input.method,
+            "xrpc.nsid": createRecord.nsid,
+          },
+        },
+        (span) =>
+          Effect.tryPromise({
+            try: () => {
+              const headers = new Headers(input.headers);
+
+              headers.set(
+                "traceparent",
+                `00-${span.traceId}-${span.spanId}-01`,
+              );
+              headers.set(
+                "b3",
+                `${span.traceId}-${span.spanId}-1-${parent.spanId}`,
+              );
+
+              return previewFetch(input, { headers });
+            },
+            catch: (cause) => new AuthenticatedRequestFailed({ cause }),
+          }).pipe(
+            Effect.tap((response) =>
+              Effect.sync(() => {
+                span.attribute("http.response.status_code", response.status);
+
+                if (
+                  response.status === 401 &&
+                  response.headers.get("WWW-Authenticate") ===
+                    'DPoP error="use_dpop_nonce"'
+                )
+                  span.attribute("atproto.auth.challenge", "nonce_required");
+              }),
+            ),
+          ),
+      ),
+    );
+  };
+
+  return send;
+});
 
 const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
   function* (handle: string) {
@@ -118,9 +198,12 @@ export const SessionAccount = Schema.Struct({
 /** The display handle and DID of the verified session. */
 export type SessionAccount = typeof SessionAccount.Type;
 
-const finishWrite = <A>(request: Effect.Effect<A, XrpcError>) =>
+const finishWrite = <A>(
+  request: Effect.Effect<A, XrpcError>,
+  propagate = false,
+) =>
   request.pipe(
-    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+    Effect.provideService(HttpClient.TracerPropagationEnabled, propagate),
     Effect.timeout("8 seconds"),
     Effect.mapError((error) => {
       if (Predicate.isTagged(error, "XrpcRemoteError")) {
@@ -164,6 +247,10 @@ export class BrowserLogin extends Context.Service<
       const identityResolver = yield* Identity.Resolver;
       const run = Effect.runPromiseWith(yield* Effect.context<XrpcClient>());
 
+      const fetch = import.meta.env.VITE_POST_TRACE
+        ? yield* tracedResourceFetch
+        : previewFetch;
+
       const active = yield* Ref.make<{
         readonly handle: string;
         readonly session: OAuthSession;
@@ -181,7 +268,7 @@ export class BrowserLogin extends Context.Service<
                   ],
                   scope,
                 }),
-                fetch: previewFetch,
+                fetch,
                 handleResolver: {
                   resolve: (handle, options) =>
                     run(
@@ -335,6 +422,7 @@ export class BrowserLogin extends Context.Service<
           account.procedure(createRecord, {
             input: { repo: session.did, collection: PostCollection, record },
           }),
+          import.meta.env.VITE_POST_TRACE,
         );
       });
 

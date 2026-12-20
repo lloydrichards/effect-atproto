@@ -22,6 +22,7 @@ import {
   Data,
   Effect,
   Layer,
+  Predicate,
   Redacted,
   String as Text,
 } from "effect";
@@ -306,7 +307,17 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
                 nonce,
               })
             : new AccountVerifierUnavailable({ nonce, cause }),
-      });
+      }).pipe(
+        Effect.tapError((failure) =>
+          Predicate.isTagged(failure, "XrpcAccountChallenge") &&
+          failure.reason === "NonceRequired"
+            ? Effect.annotateCurrentSpan(
+                "atproto.auth.challenge",
+                "nonce_required",
+              )
+            : Effect.void,
+        ),
+      );
 
       if (token.sub !== did)
         return yield* new AccountChallenge({ reason: "InvalidToken", nonce });

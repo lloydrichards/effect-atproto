@@ -19,6 +19,7 @@
     "./Api": "./src/Api.ts",
     "./Identity": "./src/Identity.ts",
     "./Post": "./src/Post.ts",
+    "./PostTrace": "./src/PostTrace.ts",
     "./RepoStream": "./src/RepoStream.ts",
     "./Timeline": "./src/Timeline.ts"
   }

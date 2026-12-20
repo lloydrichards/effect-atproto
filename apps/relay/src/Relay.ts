@@ -11,7 +11,14 @@ import {
   XrpcRemoteError,
   XrpcTransportError,
   XrpcSubscriptionError,
+  type Xrpc,
 } from "effect-atproto";
+import { PostTraceSpan } from "@repo/domain/PostTrace";
+import {
+  rememberCommitSpan,
+  traceCommitFrame,
+  withCommitConsumer,
+} from "../../../infra/PostTraceContext.js";
 import { Commit, subscribeRepos } from "@repo/domain/RepoStream";
 import { Effect, Layer, Predicate, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -56,94 +63,121 @@ const follow = Effect.fn("Relay.follow")(function* (configured: RelaySource) {
       .subscribe(subscribeRepos, {
         origin: source.origin,
         params: { cursor: checkpoint.cursor },
+        traceFrame: traceCommitFrame("pds", "Relay.receiveCommit"),
       })
       .pipe(
         Stream.runForEach(
-          Effect.fn("Relay.ingest")(function* (message) {
-            if (Predicate.isTagged(message, "#info")) {
-              if (message.payload.name === "OutdatedCursor") recovery ??= null;
+          Effect.fnUntraced(
+            function* (
+              message: Xrpc.SubscriptionMessage<typeof subscribeRepos>,
+            ) {
+              if (Predicate.isTagged(message, "#info")) {
+                if (message.payload.name === "OutdatedCursor")
+                  recovery ??= null;
 
-              return;
-            }
+                return;
+              }
 
-            const event = message.payload;
+              const event = message.payload;
 
-            if (event.repo !== source.did)
-              return yield* new RejectedCommit({
-                message: "The update belongs to a different upstream account.",
-              });
-
-            const boundary = firstCommit && event.seq === checkpoint.cursor;
-            firstCommit = false;
-
-            const upstreamBody = yield* encodeEvent(event);
-
-            // A reconnect can replay the original upstream event at the cursor,
-            // even when the Relay published a recovered transition there.
-            if (
-              boundary &&
-              checkpoint.body &&
-              Buffer.from(checkpoint.body).equals(upstreamBody)
-            )
-              return;
-
-            if (event.seq <= lastSeen)
-              return yield* new RejectedCommit({
-                message: "The upstream sequence repeated or moved backwards.",
-              });
-
-            lastSeen = event.seq;
-
-            let snapshot =
-              recovery !== undefined
-                ? null
-                : yield* verifyCommit(source, checkpoint.snapshot, event).pipe(
-                    Effect.catchIf(isGap, () => Effect.succeed(null)),
-                  );
-
-            let body = upstreamBody;
-
-            if (snapshot === null) {
-              if (
-                Predicate.isNullish(recovery) ||
-                recovery.diff.rev < event.rev
-              )
-                recovery = yield* backfill(source, checkpoint.snapshot);
-
-              // The export can be ahead of a queued event. Wait for its
-              // signed head to appear on this upstream stream before saving a cursor.
-              if (recovery.diff.rev > event.rev) return;
-
-              if (
-                recovery.diff.rev !== event.rev ||
-                !recovery.diff.commit.equals(event.commit)
-              )
+              if (event.repo !== source.did)
                 return yield* new RejectedCommit({
                   message:
-                    "The recovery snapshot does not match the upstream commit.",
+                    "The update belongs to a different upstream account.",
                 });
 
-              snapshot = recovery.snapshot;
-              body = yield* encodeEvent({
-                ...recovery.diff,
-                seq: event.seq,
-                time: event.time,
-                rebase: false,
-                tooBig: false,
-                blobs: [],
+              const boundary = firstCommit && event.seq === checkpoint.cursor;
+              firstCommit = false;
+
+              const upstreamBody = yield* encodeEvent(event);
+
+              // A reconnect can replay the original upstream event at the cursor,
+              // even when the Relay published a recovered transition there.
+              if (
+                boundary &&
+                checkpoint.body &&
+                Buffer.from(checkpoint.body).equals(upstreamBody)
+              )
+                return;
+
+              if (event.seq <= lastSeen)
+                return yield* new RejectedCommit({
+                  message: "The upstream sequence repeated or moved backwards.",
+                });
+
+              lastSeen = event.seq;
+
+              let snapshot =
+                recovery !== undefined
+                  ? null
+                  : yield* verifyCommit(
+                      source,
+                      checkpoint.snapshot,
+                      event,
+                    ).pipe(Effect.catchIf(isGap, () => Effect.succeed(null)));
+
+              let body = upstreamBody;
+
+              if (snapshot === null) {
+                if (
+                  Predicate.isNullish(recovery) ||
+                  recovery.diff.rev < event.rev
+                )
+                  recovery = yield* backfill(source, checkpoint.snapshot);
+
+                // The export can be ahead of a queued event. Wait for its
+                // signed head to appear on this upstream stream before saving a cursor.
+                if (recovery.diff.rev > event.rev) return;
+
+                if (
+                  recovery.diff.rev !== event.rev ||
+                  !recovery.diff.commit.equals(event.commit)
+                )
+                  return yield* new RejectedCommit({
+                    message:
+                      "The recovery snapshot does not match the upstream commit.",
+                  });
+
+                snapshot = recovery.snapshot;
+                body = yield* encodeEvent({
+                  ...recovery.diff,
+                  seq: event.seq,
+                  time: event.time,
+                  rebase: false,
+                  tooBig: false,
+                  blobs: [],
+                });
+              }
+
+              const ingestSpan = yield* Effect.option(Effect.currentSpan);
+
+              yield* rememberCommitSpan(
+                event.commit.toString(),
+                "relay",
+                ingestSpan,
+              );
+
+              yield* store.append(source.origin, checkpoint.cursor, {
+                cursor: event.seq,
+                snapshot,
+                body,
+                upstreamBody: body === upstreamBody ? undefined : upstreamBody,
               });
-            }
 
-            yield* store.append(source.origin, checkpoint.cursor, {
-              cursor: event.seq,
-              snapshot,
-              body,
-              upstreamBody: body === upstreamBody ? undefined : upstreamBody,
-            });
-
-            checkpoint = { cursor: event.seq, snapshot, body: upstreamBody };
-            recovery = undefined;
-          }),
+              checkpoint = { cursor: event.seq, snapshot, body: upstreamBody };
+              recovery = undefined;
+            },
+            (process, message) =>
+              Predicate.isTagged(message, "#info")
+                ? process
+                : process.pipe(
+                    withCommitConsumer(
+                      message.payload.commit.toString(),
+                      "pds",
+                      PostTraceSpan.relay,
+                    ),
+                  ),
+          ),
         ),
       );
   });
@@ -193,20 +227,23 @@ export const ingestion = (sources: ReadonlyArray<RelaySource>) =>
 const RepoStream = XrpcGroup.make("relay", subscribeRepos);
 
 const Handlers = XrpcServer.handlers(RepoStream, (builder) =>
-  builder.handle(subscribeRepos, ({ params }) =>
-    Stream.unwrap(
-      Effect.map(RelayStore, (store) =>
-        store.events(params.cursor).pipe(
-          Stream.map((payload) => ({ _tag: "#commit" as const, payload })),
-          Stream.catchTags({
-            RelayFutureCursor: () =>
-              Stream.fail(XrpcServer.error("FutureCursor")),
-            RelayStoreError: () =>
-              Stream.fail(XrpcServer.error("InternalServerError")),
-          }),
+  builder.handle(
+    subscribeRepos,
+    ({ params }) =>
+      Stream.unwrap(
+        Effect.map(RelayStore, (store) =>
+          store.events(params.cursor).pipe(
+            Stream.map((payload) => ({ _tag: "#commit" as const, payload })),
+            Stream.catchTags({
+              RelayFutureCursor: () =>
+                Stream.fail(XrpcServer.error("FutureCursor")),
+              RelayStoreError: () =>
+                Stream.fail(XrpcServer.error("InternalServerError")),
+            }),
+          ),
         ),
       ),
-    ),
+    { traceFrame: traceCommitFrame("relay", "RelayStore.sendCommit") },
   ),
 );
 

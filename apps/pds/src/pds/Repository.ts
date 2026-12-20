@@ -2,6 +2,7 @@
  * Signs repository updates and stores the head and public event in one transaction.
  */
 import { LexCbor, SignedRepo, Tid } from "effect-atproto";
+import { PostTraceCommit, PostTraceSpan } from "@repo/domain/PostTrace";
 import { Commit } from "@repo/domain/RepoStream";
 import {
   Context,
@@ -15,6 +16,7 @@ import {
   Struct,
 } from "effect";
 import { SqlClient } from "effect/sql";
+import { rememberCommitSpan } from "../../../../infra/PostTraceContext.js";
 import { PostCollection, type PostCreated, TextPost } from "./Contract.js";
 
 class WriteRejected extends Data.TaggedError("PdsWriteRejected")<{
@@ -171,7 +173,7 @@ export class PdsRepository extends Context.Service<
 
         const readSnapshot = readHead.pipe(Effect.flatMap(open));
 
-        const write = Effect.fn("PdsRepository.write")(
+        const write = Effect.fn(PostTraceSpan.pds)(
           function* <A>(
             swap: string | undefined,
             prepare: (snapshot: SignedRepo.Snapshot) => Effect.Effect<
@@ -207,6 +209,7 @@ export class PdsRepository extends Context.Service<
             });
 
             const commit = staged.diff.commit.toString();
+            const writeSpan = yield* Effect.option(Effect.currentSpan);
 
             yield* sql.withTransaction(
               Effect.gen(function* () {
@@ -219,8 +222,11 @@ export class PdsRepository extends Context.Service<
                   return yield* new WriteRejected({ code: "RepoBusy" });
 
                 yield* sql`INSERT INTO pds_repo_event (body) VALUES (${event})`;
+                yield* rememberCommitSpan(commit, "pds", writeSpan);
               }),
             );
+
+            yield* Effect.annotateCurrentSpan(PostTraceCommit, commit);
 
             return result;
           },

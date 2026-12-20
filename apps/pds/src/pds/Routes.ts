@@ -17,6 +17,7 @@ import {
   Stream,
   String as Text,
 } from "effect";
+import { traceCommitFrame } from "../../../../infra/PostTraceContext.js";
 import {
   CreatePostScope,
   createRecord,
@@ -270,21 +271,24 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
         },
       },
     )
-    .handle(subscribeRepos, ({ params }) =>
-      Stream.unwrap(
-        Effect.map(PdsRepository, (repository) =>
-          repository.events(params.cursor).pipe(
-            Stream.map((payload) => commitMessage({ payload })),
-            Stream.mapError((error) =>
-              XrpcServer.error(
-                Predicate.isTagged(error, "PdsFutureCursor")
-                  ? "FutureCursor"
-                  : "InternalServerError",
+    .handle(
+      subscribeRepos,
+      ({ params }) =>
+        Stream.unwrap(
+          Effect.map(PdsRepository, (repository) =>
+            repository.events(params.cursor).pipe(
+              Stream.map((payload) => commitMessage({ payload })),
+              Stream.mapError((error) =>
+                XrpcServer.error(
+                  Predicate.isTagged(error, "PdsFutureCursor")
+                    ? "FutureCursor"
+                    : "InternalServerError",
+                ),
               ),
             ),
           ),
         ),
-      ),
+      { traceFrame: traceCommitFrame("pds", "PdsRepository.sendCommit") },
     ),
 );
 

@@ -4,6 +4,8 @@ import { XrpcClient } from "effect-atproto";
 import { Config, Data, Effect, Layer, Option } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
+import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
+import { postTraceContext } from "../../../infra/PostTraceContext.js";
 import { AppViewRoutes, ingestion } from "./AppView.js";
 import { AppViewStore } from "./Store.js";
 
@@ -67,6 +69,7 @@ const main = Effect.gen(function* () {
   const Cors = HttpRouter.cors({
     allowedOrigins: [clientOrigin],
     allowedMethods: ["GET"],
+    allowedHeaders: ["b3", "traceparent"],
   });
 
   const routes = Layer.mergeAll(Health, AppViewRoutes, Cors).pipe(
@@ -75,6 +78,10 @@ const main = Effect.gen(function* () {
   );
 
   return HttpRouter.serve(routes).pipe(Layer.provide(server));
-}).pipe(Layer.unwrap, Layer.launch);
+}).pipe(
+  Layer.unwrap,
+  Layer.provide([serverPostTelemetry("appview"), postTraceContext]),
+  Layer.launch,
+);
 
 BunRuntime.runMain(main);

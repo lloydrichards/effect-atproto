@@ -1,9 +1,12 @@
-import { Schema } from "effect";
-import { Component, Route, UiSchema } from "effect/ui";
+import { PostTraceId } from "@repo/domain/PostTrace";
+import { Array as Arr, Effect, Schema } from "effect";
+import { Command, Component, Route, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Composer } from "./Composer";
-import { Timeline } from "./Timeline";
+import { RecordPublishedPost, Timeline } from "./Timeline";
 import { BrowserLogin } from "./BrowserLogin";
+import { Activity } from "./Activity";
+import { RecentPostTrace } from "./PublishedTrace";
 
 export const Routes = Route.union(
   { Home: Route.make("/") },
@@ -16,17 +19,53 @@ export const Routes = Route.union(
 
 const Message = UiSchema.TaggedEnum({
   ChangedAccount: { did: Schema.NullOr(Schema.String) },
+  TracedPost: { trace: RecentPostTrace },
+  SelectedTrace: { traceId: PostTraceId },
+  InspectTrace: { traceId: PostTraceId },
 });
+
+class FocusActivity extends Command.Service<FocusActivity>()(
+  "client/FocusActivity",
+  {
+    success: Schema.Void,
+  },
+) {
+  static readonly layer = this.toLayer(() =>
+    Effect.sync(() => document.getElementById("activity-title")?.focus()),
+  );
+}
 
 export const App = Html.component({
   name: "App",
   props: Schema.Struct({ route: Routes }),
-  model: Schema.Struct({ accountDid: Schema.NullOr(Schema.String) }),
+  model: Schema.Struct({
+    accountDid: Schema.NullOr(Schema.String),
+    recent: Schema.Array(RecentPostTrace),
+    selectedTrace: Schema.NullOr(PostTraceId),
+  }),
   message: Message,
 })
   .make({
-    init: () => ({ accountDid: null }),
-    update: { ChangedAccount: ($, { did }) => $.evolve({ accountDid: did }) },
+    init: () => ({ accountDid: null, recent: [], selectedTrace: null }),
+    update: {
+      ChangedAccount: ($, { did }) => $.evolve({ accountDid: did }),
+      TracedPost: ($, { trace }) => {
+        const recent = $.evolve({
+          recent: Arr.take(Arr.prepend($.model.recent, trace), 6),
+        });
+
+        return trace.status === "accepted"
+          ? recent.run(
+              RecordPublishedPost.make({ post: trace }).pipe(Command.asNoop),
+            )
+          : recent;
+      },
+      SelectedTrace: ($, { traceId }) => $.evolve({ selectedTrace: traceId }),
+      InspectTrace: ($, { traceId }) =>
+        $.evolve({ selectedTrace: traceId }).run(
+          FocusActivity.make().pipe(Command.asNoop),
+        ),
+    },
     view: (h, model) =>
       h.main.class("workspace").children(
         h.header
@@ -46,22 +85,43 @@ export const App = Html.component({
               Composer(h, {
                 onEmit: {
                   ChangedAccount: ({ did }) => Message.ChangedAccount({ did }),
+                  TracedPost: ({ trace }) => Message.TracedPost({ trace }),
+                  InspectTrace: ({ traceId }) =>
+                    Message.InspectTrace({ traceId }),
                 },
               }),
             ),
-          h.section
-            .class("surface")
-            .attr("aria-labelledby", "timeline-title")
-            .children(
-              h.h2.attr("id", "timeline-title").children("AppView timeline"),
-              h.p
-                .class("section-description")
-                .children(
-                  "Posts from both PDSes appear here as the AppView indexes them.",
-                ),
-              Timeline(h, { props: { accountDid: model.accountDid } }),
-            ),
+          h.div.class("workspace-stream").children(
+            import.meta.env.VITE_POST_TRACE &&
+              Activity(h, {
+                props: { recent: model.recent, selected: model.selectedTrace },
+                onEmit: {
+                  Selected: ({ traceId }) => Message.SelectedTrace({ traceId }),
+                },
+              }),
+            h.section
+              .class("surface")
+              .attr("aria-labelledby", "timeline-title")
+              .children(
+                h.h2.attr("id", "timeline-title").children("AppView timeline"),
+                h.p
+                  .class("section-description")
+                  .children(
+                    "Posts from both PDSes appear here as the AppView indexes them.",
+                  ),
+                Timeline(h, {
+                  props: { accountDid: model.accountDid },
+                }),
+              ),
+          ),
         ),
       ),
   })
-  .pipe(Component.provide(BrowserLogin.layer, { server: false }));
+  .pipe(
+    Component.provide(
+      [BrowserLogin.layer, FocusActivity.layer, RecordPublishedPost.layer],
+      {
+        server: false,
+      },
+    ),
+  );
