@@ -4,6 +4,7 @@
  */
 import { Schema } from "effect";
 import { typedObject } from "./Lexicon.js";
+import { Tid } from "./Tid.js";
 import { Nsid, RecordKey } from "./Syntax.js";
 
 /**
@@ -15,6 +16,7 @@ import { Nsid, RecordKey } from "./Syntax.js";
  *
  * Use `Tid.Tid`, `Syntax.Nsid`, `Syntax.RecordKey` or a literal such as
  * `Schema.Literal("self")`. All keys must also satisfy repository key syntax.
+ * Only the built-in TID and unrestricted rules allow PDS-generated keys.
  * Invalid NSIDs and attempts to redefine `$type` throw at definition time.
  *
  * **Example** (Define a singleton profile)
@@ -39,6 +41,10 @@ export function make<
 
   return {
     nsid,
+    allowGeneratedKey:
+      options.key === Tid ||
+      options.key === RecordKey ||
+      options.key === Schema.String,
     key: RecordKey.pipe(Schema.decodeTo(options.key)),
     record: typedObject(nsid, options.fields),
   } as const;

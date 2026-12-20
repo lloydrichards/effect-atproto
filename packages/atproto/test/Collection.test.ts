@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema, SchemaGetter } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { expect, expectTypeOf, it, vi } from "vitest";
 import { Collection, Repo, Syntax, Tid, XrpcClient } from "../src/index.js";
@@ -167,6 +167,86 @@ it("rejects a bad TID before dispatching an authenticated create", () => {
 
       expect(failure._tag).toBe("XrpcRequestError");
       expect(request).not.toHaveBeenCalled();
+    }).pipe(
+      Effect.provide(
+        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+      ),
+      Effect.provideService(FetchHttpClient.Fetch, request),
+    ),
+  );
+});
+
+it("requires explicit singleton and NSID keys before dispatch but allows generated TIDs", () => {
+  const request = vi.fn<typeof fetch>();
+
+  const define = (key: Schema.Codec<string>) =>
+    Repo.collection(Collection.make(profile.nsid, { key, fields: {} }));
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+
+      const input = {
+        repo,
+        collection: profile.nsid,
+        record: { ...value, count: 23 },
+      } as const;
+
+      const failure = yield* Effect.flip(
+        xrpc.procedure(endpoints.createRecord, { origin, input }),
+      );
+
+      expect(failure._tag).toBe("XrpcRequestError");
+      expect(request).not.toHaveBeenCalled();
+      expect(
+        Schema.is(define(Syntax.Nsid).createRecord.input.schema)(input),
+      ).toBe(false);
+
+      for (const rule of [Tid.Tid, Syntax.RecordKey]) {
+        request.mockResolvedValueOnce(
+          Response.json({
+            uri: `at://${repo}/${profile.nsid}/3jui7kd2z2y2e`,
+            cid,
+          }),
+        );
+        yield* xrpc.procedure(define(rule).createRecord, { origin, input });
+      }
+
+      expect(request).toHaveBeenCalledTimes(2);
+    }).pipe(
+      Effect.provide(
+        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+      ),
+      Effect.provideService(FetchHttpClient.Fetch, request),
+    ),
+  );
+});
+
+it("awaits asynchronous key validation on repository response URIs", () => {
+  const key = Schema.String.pipe(
+    Schema.decodeTo(Schema.String.check(Schema.isPattern(/^self$/)), {
+      decode: SchemaGetter.transformEffect((s: string) =>
+        Effect.as(Effect.yieldNow, s),
+      ),
+      encode: SchemaGetter.passthrough(),
+    }),
+  );
+
+  const { getRecord } = Repo.collection(
+    Collection.make(profile.nsid, { key, fields: {} }),
+  );
+
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ uri, value }))
+    .mockResolvedValueOnce(Response.json({ uri: uri + "2", value }));
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+      const query = xrpc.query(getRecord, { origin, params: target });
+      expect((yield* query).uri).toBe(uri);
+      expect((yield* Effect.flip(query))._tag).toBe("XrpcResponseError");
     }).pipe(
       Effect.provide(
         XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
