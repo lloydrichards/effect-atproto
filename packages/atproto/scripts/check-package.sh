@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if (( $# > 1 )) || [[ $# == 1 && $1 != --discovery ]]; then
+  echo 'Usage: check-package.sh [--discovery]' >&2
+  exit 1
+fi
+
 package_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 consumer_dir="$(mktemp -d)"
 trap 'rm -rf -- "$consumer_dir"' EXIT
@@ -34,7 +39,7 @@ if find node_modules -type d \( -name "@atproto" -o -name "multiformats" \) -pri
   exit 1
 fi
 
-# Type-check each published example as a separate consumer module, offline.
+# Give exported examples stable names so the live probe runs the published code.
 node --input-type=module <<'EOF'
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -42,11 +47,53 @@ for (const doc of ["README", "GUIDE"]) {
   const markdown = readFileSync(`node_modules/effect-atproto/${doc}.md`, "utf8");
   let count = 0;
   for (const [, code] of markdown.matchAll(/^```ts\r?\n([\s\S]*?)^```\r?$/gm)) {
-    writeFileSync(`example-${doc}-${++count}.mts`, code);
+    const name = /^export const (\w+)\b/m.exec(code)?.[1] ?? String(count);
+    writeFileSync(`example-${doc}-${name}.mts`, code, { flag: "wx" });
+    count++;
   }
   if (!count) throw new Error(`No TypeScript examples in ${doc}.md`);
 }
 EOF
+
+if [[ ${1:-} == --discovery ]]; then
+  cat > discovery.mjs <<'EOF'
+import assert from "node:assert/strict";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { XrpcClient } from "effect-atproto";
+import { describe } from "./example-GUIDE-describe.mts";
+import { inspect } from "./example-GUIDE-inspect.mts";
+import { readTwoPages } from "./example-GUIDE-readTwoPages.mts";
+import { downloadBlob } from "./example-GUIDE-downloadBlob.mts";
+
+const [, , origin, handle, did, cid] = process.argv;
+const discovery = Effect.gen(function* () {
+  const repo = yield* describe(origin, handle);
+  assert.equal(repo.did, did);
+  assert.equal(repo.handle, handle);
+  assert.ok(repo.collections.includes("com.example.file"));
+
+  const { status, commit } = yield* inspect(origin, repo.did);
+  assert.equal(status.active, true);
+  assert.ok(commit);
+  const repos = yield* readTwoPages(origin);
+  const listed = repos.find((entry) => entry.did === did);
+  assert.equal(listed?.head, commit.cid);
+  assert.equal(listed?.rev, status.rev);
+
+  const chunks = [];
+  const blob = yield* downloadBlob(origin, repo.did, cid, (chunk) =>
+    Effect.sync(() => chunks.push(chunk)),
+  );
+  assert.equal(blob.contentType, "application/octet-stream");
+  assert.deepEqual(Buffer.concat(chunks), Buffer.from([1, 2, 3]));
+});
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+await Effect.runPromise(discovery.pipe(Effect.provide(layer)));
+EOF
+  bun run --cwd "$package_dir/../../experiments/oauth-reference" probe:sync "$PWD"
+  exit 0
+fi
 
 cat > consumer.mts <<'EOF'
 import { Context, Effect, Layer, Schema, SchemaGetter } from "effect";

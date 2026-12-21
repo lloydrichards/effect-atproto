@@ -43,16 +43,34 @@ The probe reads the same record with `Repo.collection`, moves it to a new key wi
 
 The official `@atproto/lex` client uploads three bytes. Before any record references the blob, an anonymous `Sync.getBlob` query returns `BlobNotFound`. Once the client publishes the reference, the probe checks the same raw CID, response type, length and bytes without credentials. The SDK's loopback HTTP test checks that interrupting a reader releases the server stream.
 
-## Verify both directions for 0.1
+## Verify discovery and sync
 
-Run the compatibility gate from the repository root with Node 24.22.1 or Node 26, npm, Bun and loopback access. Install workspace dependencies first. The stock PDS requires native SQLite bindings, so allow the experiment's install scripts for this check.
+Run the [CI interop job](../../.github/workflows/ci.yml) locally from the workspace root with npm, Bun and loopback access. Use Node 24 (24.22.1 or later) or Node 26. Allow install scripts for the reference PDS and repeat the npm install after switching Node versions to rebuild the native SQLite bindings.
 
 ```sh
+bun install --frozen-lockfile
 npm ci --prefix experiments/oauth-reference
 bun run test:interop
 ```
 
-The command checks the [offline fixture baseline](../interop/README.md), builds `effect-atproto`, runs both disposable probes and runs the AppView integration test with locally signed rich posts. It needs no account, remote PDS or browser. It runs separately from the default tests.
+The job checks the [offline fixtures](../interop/README.md), type-checks the sync probe and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/atproto/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, DID and blob CID. All six reads are anonymous.
+
+| Guide example                                                                               | Query                    | Stock PDS 0.7.2                                        | Demo PDS with OAuth            |
+| ------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ | ------------------------------ |
+| [describe](../../packages/atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Identity.resolveHandle` | Returns the account DID                                | Resolves its configured handle |
+| [describe](../../packages/atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Repo.describeRepo`      | Returns the DID document and collections               | 404                            |
+| [inspect](../../packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getRepoStatus`     | Reports active and deactivated accounts                | 404                            |
+| [inspect](../../packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getLatestCommit`   | Matches the snapshot head or returns `RepoDeactivated` | 404                            |
+| [readTwoPages](../../packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status) | `Sync.listRepos`         | Lists both accounts, including the inactive one        | 404                            |
+| [downloadBlob](../../packages/atproto/GUIDE.md#stream-a-public-blob)                        | `Sync.getBlob`           | Returns the referenced bytes or `BlobNotFound`         | 404                            |
+
+The [browser suite](../../apps/client/test/TwoPds.test.ts) exercises handle lookup on the OAuth-enabled PDS. The [reverse probe](lex-probe.mjs) starts the demo with a write token and checks that all six routes return empty HTTP 404 responses. The demo [Relay](../../apps/relay/src/Relay.ts) and [AppView](../../apps/appview/src/AppView.ts) expose none of these queries.
+
+An empty 404 gives the SDK an `XrpcResponseError` with reason `error-envelope`. A supported route can return an `XrpcRemoteError` with a declared code such as `HandleNotFound` or `BlobNotFound`. Check the error before treating a resource as missing.
+
+## Verify both directions for 0.1
+
+The [same job](#verify-discovery-and-sync) runs the original record and snapshot checks and the AppView integration test with locally signed rich posts. It needs no external account, remote PDS or browser.
 
 | Caller                                                         | Server               | Evidence                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

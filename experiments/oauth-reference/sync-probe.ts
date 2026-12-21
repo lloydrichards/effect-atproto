@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { Client, getBlobCidString } from "@atproto/lex";
 import {
   Array as Arr,
@@ -199,6 +201,7 @@ const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
     Buffer.concat(yield* Stream.runCollect(download.body)),
     Buffer.from(bytes),
   );
+  return cid;
 });
 
 const program = Effect.gen(function* () {
@@ -428,7 +431,20 @@ const program = Effect.gen(function* () {
   assert.equal(missing.reason._tag, "Declared");
   assert.equal(missing.reason.code, "RecordNotFound");
 
-  yield* checkBlobRead(origin, did, accessJwt);
+  const cid = yield* checkBlobRead(origin, did, accessJwt);
+
+  // Only the public fixture identifiers cross into the isolated npm install.
+  const consumerDir = process.argv[2];
+  if (consumerDir) {
+    yield* Effect.promise((signal) =>
+      promisify(execFile)(
+        process.execPath,
+        ["discovery.mjs", origin, handle, did, cid],
+        { cwd: consumerDir, signal },
+      ),
+    );
+    yield* Effect.log("Packed SDK guide passed all six public reads");
+  }
 
   yield* Effect.log(
     "Effect client → reference PDS passed discovery, CRUD, pagination, stale write, extension, stream, snapshot, batch and blob checks",
