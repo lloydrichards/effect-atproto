@@ -9,9 +9,9 @@ Identify the caller, the promise it relies on, and the regression a test should 
 
 ## Place tests by owner
 
-- Put package tests in the owning workspace's `test/<PublicModule>.test.ts`. Match the name to the public module under test. For the root `greet` export in `@repo/atproto`, use `packages/atproto/test/index.test.ts`. Group cases for the same contract and environment in that file. Share protocol samples and test utilities under `test/fixtures/` or `test/support/` as needed.
+- Put package tests in the owning workspace's `test/<PublicModule>.test.ts`. Match the name to the public module under test. For example, test `Repo.collection` through the `effect-atproto` entry in `packages/atproto/test/Collection.test.ts`. Group cases for the same contract and environment in that file. Share protocol samples and test utilities under `test/fixtures/` or `test/support/` as needed.
 - Test cross-app behavior in the workspace that owns the boundary, such as HTTP requests against the server or user interactions through the client. A live PDS, Relay, or AppView experiment belongs in `experiments/` when it is a research probe. Use controlled dependencies for the default test suite.
-- Import the public entry identified by the package's `exports`. For source-level tests of a compiled package, the source module behind that entry is also valid. For example, `../src/index.js` exercises the named exports of the `@repo/atproto` root while you develop. Verify the built entry using the package specifier when the build or packaging is part of the contract. Never import from `src/internal/`, test internal helpers directly, or export them to make them testable.
+- Import the public entry identified by the package's `exports`. For source-level tests of a compiled package, the source module behind that entry is also valid. For example, `../src/index.js` exercises the named exports of the `effect-atproto` root while you develop. Verify the built entry using the package specifier when the build or packaging is part of the contract. Never import from `src/internal/`, test internal helpers directly, or export them to make them testable.
 
 ## Assert observable behavior
 

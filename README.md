@@ -67,11 +67,12 @@ The [0.1.0 tracker](https://github.com/lloydrichards/proj_effect-atproto/issues/
 
 ## Prepare the first npm release
 
-The `effect-atproto` package uses the [MIT license](packages/atproto/LICENSE). Its manifest has `private: true` until the first release is approved.
+The [0.1.0 changelog](packages/atproto/CHANGELOG.md) covers the first release of the [MIT-licensed SDK](packages/atproto/LICENSE). Publishing requires separate maintainer approval after the release PR merges.
 
-1. In the release PR, run `bun run changeset version` to write the planned `0.1.0` version and changelog. Run `bun install --lockfile-only` to update `bun.lock`.
-2. Remove `private: true` from `packages/atproto/package.json` and run `bun run --cwd packages/atproto pack:check`. Review and merge the release PR.
+1. Review the Changesets version, changelog and lockfile together. Run `bun run check`, `bun run test` and the [interoperability checks](experiments/oauth-reference/README.md#verify-both-directions-for-01).
+2. Run `bun run --cwd packages/atproto pack:check` to test both clean installs, the published examples and the browser build. Review the file list with `npm pack --dry-run` from `packages/atproto`.
 3. Sign in to the npm maintainer account with two-factor authentication enabled. Check the name with `npm view effect-atproto version --registry=https://registry.npmjs.org`. A 404 means npm has no public package under that name at the time of the check.
 4. From `packages/atproto` at the merged release commit, run `npm publish --access public`. To approve the upload separately, run `npm stage publish` and approve the staged package with 2FA. [Publishing an unscoped npm package](https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages/)
+5. In a fresh directory, run `npm install effect-atproto@0.1.0 effect@4.2.0` and try the [public profile example](packages/atproto/README.md#read-a-public-profile). Check that the response identifies `bsky.app`.
 
-For later releases, configure trusted publishing for `lloydrichards/proj_effect-atproto` using the exact release workflow filename. Use a GitHub-hosted runner and npm 11.5.1 or later. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+For later releases, run `bun run changeset version` and `bun install --lockfile-only` in the release PR. Configure trusted publishing for `lloydrichards/proj_effect-atproto` using the exact release workflow filename. Use a GitHub-hosted runner and npm 11.5.1 or later. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)

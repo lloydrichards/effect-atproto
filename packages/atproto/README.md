@@ -4,13 +4,15 @@ Define AT Protocol clients and servers with shared Effect Schema descriptors. Us
 
 ## Install
 
-Use Node.js 24 or later. The first npm release is pending. To try the package now, [build the workspace example](#develop).
-
-When the package is available on npm, install it with its Effect 4.2.0 peer.
+Use Node.js 24 or later with ES modules. Version 0.1.0 requires Effect 4.2.0.
 
 ```sh
-npm install effect-atproto effect@4.2.0
+npm install effect-atproto@0.1.0 effect@4.2.0
 ```
+
+To try a checkout before publication, [build the workspace example](#develop).
+
+The public entry point is `effect-atproto`. Browser clients can bundle the XRPC and record APIs without the optional [repository backend](#work-with-signed-repository-snapshots). Supply your own HTTP client, WebSocket constructor and OAuth transport as needed. The SDK provides protocol operations. Applications own credential storage, reconnection, durable checkpoints and recovery policy.
 
 ## Read a public profile
 
@@ -234,10 +236,36 @@ Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcSession
 Attach `RequireAccount` with `group.middleware(endpoint, RequireAccount)`. Provide `RequireAccount.layer` with your `AccountVerifier` alongside the handlers.
 
 ```ts
-const Auth = RequireAccount.layer.pipe(Layer.provide(AccountVerifierLive));
-const Routes = XrpcServer.layer(ProtectedApi).pipe(
-  Layer.provide([Handlers, Auth]),
+import {
+  AccountVerifier,
+  CurrentAccount,
+  RequireAccount,
+  Xrpc,
+  XrpcBody,
+  XrpcGroup,
+  XrpcServer,
+} from "effect-atproto";
+import { Effect, Layer, Schema } from "effect";
+
+const whoAmI = Xrpc.query("com.example.account.whoAmI", {
+  output: XrpcBody.json(Schema.Struct({ did: Schema.String })),
+});
+const api = XrpcGroup.make("account", whoAmI).middleware(
+  whoAmI,
+  RequireAccount,
 );
+const handlers = XrpcServer.handlers(api, (builder) =>
+  builder.handle(whoAmI, () =>
+    Effect.map(CurrentAccount, ({ did }) => ({ did })),
+  ),
+);
+
+const routes = (verifier: AccountVerifier["Service"]) => {
+  const auth = RequireAccount.layer.pipe(
+    Layer.provide(Layer.succeed(AccountVerifier, verifier)),
+  );
+  return XrpcServer.layer(api).pipe(Layer.provide([handlers, auth]));
+};
 ```
 
 The verifier uses the deployment's public origin and audience to authenticate the request metadata. The middleware stops on a challenge before decoding the body, and supplies `CurrentAccount` to handlers on verified requests. Check the account's grants before performing the requested operation. The built-in middleware owns challenge responses and adds the verifier's DPoP nonce to the protected route's rendered response.
@@ -267,7 +295,7 @@ bun run dev           # watch and compile src/ into dist/
 bun run type-check
 bun run test
 bun run build
-bun run pack:check    # install and check the tarball in a clean npm project
+bun run pack:check    # test clean installs with and without the repository backend
 ```
 
 Build the package before importing it from another workspace. The root `bun run dev` rebuilds the package when its source changes.
