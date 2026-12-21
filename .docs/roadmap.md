@@ -2,7 +2,7 @@
 
 **Pick up [#32] first.** Aim to ship six public reads in 0.2.0. A developer should be able to resolve an account, inspect its repository, check its sync state and download a blob from a compatible personal data server (PDS). Then prove that the Relay and AppView can index a stock PDS alongside the two demo servers and recover after a restart.
 
-Track progress in [#47](https://github.com/lloydrichards/proj_effect-atproto/issues/47). The baseline is [0.1.1 at 8c876ee](https://github.com/lloydrichards/proj_effect-atproto/pull/46) with a [successful publish job](https://github.com/lloydrichards/proj_effect-atproto/actions/runs/50869803925).
+Track progress in [#47](https://github.com/lloydrichards/effect-atproto/issues/47). The baseline is [0.1.1 at 8c876ee](https://github.com/lloydrichards/effect-atproto/pull/46) with a [successful publish job](https://github.com/lloydrichards/effect-atproto/actions/runs/50869803925).
 
 ## Issue order
 
@@ -36,14 +36,14 @@ Open **A1 against main**, then stack A2 on A1, A3 on A2 and A4 on A3. The first 
 
 Keep [#27] as the parent. Plan one PR for each linked issue. B1 can start from main during the first stack. B3 uses A1 and A2. Blob downloads and OAuth can ship independently of replay. Merge each tested step before branching the next.
 
-| PR                                                                   | Proposed child issue                                 | Acceptance test                                                                                                                                                                                                                                                                               |
-| -------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [B1](https://github.com/lloydrichards/proj_effect-atproto/issues/48) | Specify replay at the saved cursor                   | Test inclusive and exclusive providers, identical and conflicting duplicates, expired and future cursors, a paused consumer and interruption. Preserve the local Relay's strict replay check.                                                                                                 |
-| [B2](https://github.com/lloydrichards/proj_effect-atproto/issues/49) | Separate provider progress from account heads        | After B1, migrate the [Relay store](../apps/relay/src/Store.ts) and [source configuration](../apps/relay/src/index.ts). Replay two interleaved DIDs on one host. Keep a cursor per provider and endpoint, a head per DID and a separate downstream sequence. Restart from existing demo data. |
-| [B3](https://github.com/lloydrichards/proj_effect-atproto/issues/50) | Refresh identities across key rotation and migration | Re-resolve the account after an identity event. Accept verified changes of key or host and reject updates from the former host after migration.                                                                                                                                               |
-| [B4](https://github.com/lloydrichards/proj_effect-atproto/issues/51) | Reconcile sync resets and expired cursors            | Recover from a verified snapshot and include writes arriving during recovery. A bad proof leaves progress unchanged while a second host advances.                                                                                                                                             |
-| [B5](https://github.com/lloydrichards/proj_effect-atproto/issues/52) | Apply account status through the AppView             | Carry lifecycle events through the shared stream. Hide inactive accounts and restore content only after reconciliation. Restart on a non-commit event and detect a replaced log. Persist projection changes and the checkpoint together.                                                      |
-| [B6](https://github.com/lloydrichards/proj_effect-atproto/issues/53) | Prove mixed-server replay end to end                 | Index a rich post from a stock PDS alongside both demo servers. Disconnect, edit, delete and restart. Compare the timeline and heads with a clean rebuild. Compare replay behavior with Indigo or Tap.                                                                                        |
+| PR                                                              | Proposed child issue                                 | Acceptance test                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [B1](https://github.com/lloydrichards/effect-atproto/issues/48) | Specify replay at the saved cursor                   | Test inclusive and exclusive providers, identical and conflicting duplicates, expired and future cursors, a paused consumer and interruption. Preserve the local Relay's strict replay check.                                                                                                 |
+| [B2](https://github.com/lloydrichards/effect-atproto/issues/49) | Separate provider progress from account heads        | After B1, migrate the [Relay store](../apps/relay/src/Store.ts) and [source configuration](../apps/relay/src/index.ts). Replay two interleaved DIDs on one host. Keep a cursor per provider and endpoint, a head per DID and a separate downstream sequence. Restart from existing demo data. |
+| [B3](https://github.com/lloydrichards/effect-atproto/issues/50) | Refresh identities across key rotation and migration | Re-resolve the account after an identity event. Accept verified changes of key or host and reject updates from the former host after migration.                                                                                                                                               |
+| [B4](https://github.com/lloydrichards/effect-atproto/issues/51) | Reconcile sync resets and expired cursors            | Recover from a verified snapshot and include writes arriving during recovery. A bad proof leaves progress unchanged while a second host advances.                                                                                                                                             |
+| [B5](https://github.com/lloydrichards/effect-atproto/issues/52) | Apply account status through the AppView             | Carry lifecycle events through the shared stream. Hide inactive accounts and restore content only after reconciliation. Restart on a non-commit event and detect a replaced log. Persist projection changes and the checkpoint together.                                                      |
+| [B6](https://github.com/lloydrichards/effect-atproto/issues/53) | Prove mixed-server replay end to end                 | Index a rich post from a stock PDS alongside both demo servers. Disconnect, edit, delete and restart. Compare the timeline and heads with a clean rebuild. Compare replay behavior with Indigo or Tap.                                                                                        |
 
 The [SDK already decodes all five message types](../packages/atproto/src/Sync.ts). The [demo contract](../packages/domain/src/RepoStream.ts) accepts only commits and info, and the [AppView checkpoint](../apps/appview/src/AppView.ts) requires a commit CID. B5 needs a way to identify a replayed lifecycle event that has no commit CID. Test this before widening the downstream feed. Treat `#info` as a stream signal without a sequence.
 
@@ -58,11 +58,11 @@ After B6, decide whether to extract a scoped `Sync.follow` from the proven consu
 
 Run the [workspace checks](agents/testing.md#checks) for each stack. For SDK changes include `bun run test`, for generated artifacts run `bun run --cwd packages/atproto pack:check`, and for wire changes run `bun run test:interop`. The browser [OAuth probe](../experiments/oauth-reference/README.md#run) is separate.
 
-[#26]: https://github.com/lloydrichards/proj_effect-atproto/issues/26
-[#27]: https://github.com/lloydrichards/proj_effect-atproto/issues/27
-[#28]: https://github.com/lloydrichards/proj_effect-atproto/issues/28
-[#29]: https://github.com/lloydrichards/proj_effect-atproto/issues/29
-[#30]: https://github.com/lloydrichards/proj_effect-atproto/issues/30
-[#31]: https://github.com/lloydrichards/proj_effect-atproto/issues/31
-[#32]: https://github.com/lloydrichards/proj_effect-atproto/issues/32
-[#33]: https://github.com/lloydrichards/proj_effect-atproto/issues/33
+[#26]: https://github.com/lloydrichards/effect-atproto/issues/26
+[#27]: https://github.com/lloydrichards/effect-atproto/issues/27
+[#28]: https://github.com/lloydrichards/effect-atproto/issues/28
+[#29]: https://github.com/lloydrichards/effect-atproto/issues/29
+[#30]: https://github.com/lloydrichards/effect-atproto/issues/30
+[#31]: https://github.com/lloydrichards/effect-atproto/issues/31
+[#32]: https://github.com/lloydrichards/effect-atproto/issues/32
+[#33]: https://github.com/lloydrichards/effect-atproto/issues/33
