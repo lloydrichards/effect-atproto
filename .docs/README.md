@@ -1,6 +1,6 @@
 # Project guides
 
-For installation and package locations, see the [project README](../README.md).
+For installation and package locations, see the [project README](../README.md). The [experiment guide](../experiments/README.md) maps lessons and probes to their source files, dependencies and generated outputs.
 
 For version-matched Effect APIs and coding conventions, see [Effect guidance](agents/effect-guidance.md).
 
@@ -39,6 +39,7 @@ bunx okf-graph graph path .docs/research/atproto two-pds-proof-of-concept resear
 Run `rg --files .docs` from the workspace root to find project guides. You can edit the link labels and descriptions. Keep the Guides heading and link destinations so `stack-effect add` can find the entries.
 
 - [Testing](agents/testing.md) — Set up and run Vitest tests in a package.
+- [Impeccable for Codex](agents/impeccable/README.md) — Review the viewer, understand the project hooks and refresh the skill.
 - [Docker Compose showcase](agents/compose.md) — Run the isolated demo locally.
 - [Coolify staging](agents/coolify.md) — Rehearse the hosted stack, verify isolation and publish the viewer through Caddy.
 - [Alchemy stack](agents/alchemy.md) — Run the complete demo locally.

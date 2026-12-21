@@ -1,7 +1,7 @@
 ---
 type: Tutorial
 title: Interactive AT Protocol lessons
-description: Read from an AppView and a PDS, then follow two simulated posts through the planned Effect stack.
+description: Read from an AppView and a PDS, then follow two simulated posts through a simulation of the Effect stack.
 tags: [atproto, effect, tutorial, pds, relay, appview]
 sources:
   - id: build
@@ -20,7 +20,7 @@ sources:
 
 # Interactive AT Protocol lessons
 
-Read a Bluesky profile, find the host that stores a public post, then follow a new post through the planned Effect stack. Each report works offline. The first two also offer live public reads.[^build][^stack]
+Read a Bluesky profile, find the host that stores a public post, then follow a new post through a simulation of the Effect stack. Each report works offline. The first two also offer live public reads.[^build][^stack]
 
 ## Build the reports
 
@@ -44,7 +44,7 @@ Open `experiments/profile-walkthrough/dist/profile-walkthrough.html` in a browse
 3. Disconnect PDS A from the Relay. Publish as both authors again and repeat the three steps. Bo's second post appears in the timeline. Ana's second post is already saved and stays available on PDS A.[^simulation]
 4. Reconnect PDS A. Select **Collect updates** and check the Relay's message. Resuming at the saved cursor can replay the boundary event. The simulation skips that event and forwards Ana's second post. Index and read again to see it once.[^cursor][^simulation]
 
-This exercise uses in-browser records and controls for each handoff. The [two-PDS proof of concept](two-pds-proof-of-concept.md) describes the networked demo. The [research questions](research-questions.md#research-for-the-two-pds-demo) cover implementing and verifying the real writes, signed commits, streams, and feed index.
+This exercise uses in-browser records and controls for each handoff. The [two-PDS proof of concept](two-pds-proof-of-concept.md) describes the networked demo. The [research questions](research-questions.md#research-for-the-two-pds-demo) cover interoperability and recovery beyond the two demo accounts.
 
 [^build]: Standalone report build in `experiments/build-learning-reports.ts`.
 
