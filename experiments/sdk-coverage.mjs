@@ -11,12 +11,7 @@ import {
 } from "effect";
 import { isDeepStrictEqual } from "node:util";
 import { generate } from "../packages/atproto/scripts/lexicon/Generate.ts";
-import {
-  Identity,
-  LexiconJson,
-  Syntax,
-  Tid,
-} from "../packages/atproto/src/index.js";
+import { checkFixtures, reportDifferences } from "./interop/fixtures.mjs";
 
 const json = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 const withoutDescriptions = Schema.decodeEffect(
@@ -104,50 +99,6 @@ function* inspectCatalog(docs, namespace, records = false) {
   };
 }
 
-const fixtures = Effect.gen(function* () {
-  const root = ".references/atproto-interop-tests";
-  const formats = {
-    atidentifier: Syntax.AtIdentifier,
-    aturi: Syntax.AtUri,
-    cid: Syntax.Cid,
-    datetime: Syntax.Datetime,
-    did: Identity.Did,
-    handle: Identity.Handle,
-    nsid: Syntax.Nsid,
-    recordkey: Syntax.RecordKey,
-    tid: Tid.Tid,
-  };
-  const mismatches = [];
-  let syntax = 0;
-  let objects = 0;
-  for (const kind of ["valid", "invalid"]) {
-    const expected = kind === "valid";
-    for (const [format, schema] of Rec.toEntries(formats)) {
-      const check = Schema.is(schema);
-      const path = `${root}/syntax/${format}_syntax_${kind}.txt`;
-      const source = yield* read(path, "text");
-      const values = Arr.filter(
-        Text.split(source, /\r?\n/),
-        (value) => value && !Text.startsWith(value, "#"),
-      );
-      syntax += values.length;
-      for (const value of Arr.filter(
-        values,
-        (value) => check(value) !== expected,
-      )) {
-        mismatches.push({ format, kind, value });
-      }
-    }
-    const cases = yield* read(`${root}/data-model/data-model-${kind}.json`);
-    for (const { json, note } of cases) {
-      objects++;
-      if (Schema.is(LexiconJson.JsonObject)(json) !== expected)
-        mismatches.push({ format: "JsonObject", kind, note });
-    }
-  }
-  return { syntax, objects, mismatches };
-});
-
 await Effect.runPromise(
   Effect.gen(function* () {
     const protocol = yield* documents(".references/atproto/lexicons");
@@ -174,11 +125,12 @@ await Effect.runPromise(
         protocol: yield* inspectCatalog(docs, "com.atproto", true),
         bluesky: yield* inspectCatalog(docs, "app.bsky", true),
       },
-      fixtures: yield* fixtures,
+      fixtures: yield* checkFixtures({ reference: true }),
     };
     const format = Schema.encodeEffect(
       Schema.fromJsonString(Schema.Json, { space: 2 }),
     );
     yield* Console.log(yield* format(report));
+    yield* reportDifferences(report.fixtures);
   }),
 );
