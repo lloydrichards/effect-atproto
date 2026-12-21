@@ -138,43 +138,63 @@ A future tag retains its fields. An image missing `alt` fails validation. Use `S
 
 Use `Sync.getRepoStatus` to check whether a PDS or Relay hosts an active repository. The answer applies to the queried host. An inactive repository can have no `status` reason. A missing repository can produce the declared `RepoNotFound` error.
 
+For a single query, use `XrpcClient.use` and pipe the result into an Effect operation. Provide `XrpcClient.layer` with your HTTP client when running the program.
+
 ```ts
 import { Sync, XrpcClient, type Identity } from "effect-atproto";
 import { Effect } from "effect";
 
-export const inspect = (origin: string, did: Identity.Did) =>
-  Effect.gen(function* () {
-    const client = yield* XrpcClient;
-    const request = { origin, params: { did } };
-    const status = yield* client.query(Sync.getRepoStatus, request);
-    if (!status.active) return { status };
+export const isActive = (origin: string, did: Identity.Did) =>
+  XrpcClient.use((client) =>
+    client.query(Sync.getRepoStatus, { origin, params: { did } }),
+  ).pipe(Effect.map((status) => status.active));
+```
 
-    const commit = yield* client.query(Sync.getLatestCommit, request);
-    return { status, commit };
-  });
+When you need the head too, get the client once and skip the commit query for an inactive account.
+
+```ts
+import { Sync, XrpcClient, type Identity } from "effect-atproto";
+import { Effect } from "effect";
+
+export const inspect = Effect.fnUntraced(function* (
+  origin: string,
+  did: Identity.Did,
+) {
+  const client = yield* XrpcClient;
+  const request = { origin, params: { did } };
+  const status = yield* client.query(Sync.getRepoStatus, request);
+  if (!status.active) return { status };
+
+  const commit = yield* client.query(Sync.getLatestCommit, request);
+  return { status, commit };
+});
 ```
 
 `Sync.getLatestCommit` returns the commit CID in `cid` and the repository revision in `rev`. The repository can change between requests. A later read can fail with `RepoDeactivated` even if the status check succeeded.
 
 Use `Sync.listRepos` to read one page at a time. Pass `params: {}` for the default of 500 repositories, or choose a limit from 1 to 1000. Each entry contains `did`, `head` (the commit CID) and `rev`. The host can omit `active` and `status`.
 
+**On Bluesky's Relay (`bsky.network`), use a limit of at least 2.** With `limit: 1`, [Indigo omits the cursor](https://github.com/bluesky-social/indigo/blob/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/relay/handlers.go#L162-L166) even when more repositories exist. The Relay [lists only active accounts](https://github.com/bluesky-social/indigo/blob/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/relay/relay/account.go#L310-L320). Check a specific DID with `Sync.getRepoStatus`. The stock PDS supports single-item pages and can include inactive accounts.
+
 ```ts
 import { Sync, XrpcClient } from "effect-atproto";
 import { Effect } from "effect";
 
-export const readTwoPages = (origin: string) =>
-  Effect.gen(function* () {
-    const client = yield* XrpcClient;
-    const params = { limit: 100 };
-    const first = yield* client.query(Sync.listRepos, { origin, params });
-    if (first.cursor === undefined) return first.repos;
+export const readTwoPages = Effect.fnUntraced(function* (
+  origin: string,
+  limit = 100,
+) {
+  const client = yield* XrpcClient;
+  const params = { limit };
+  const first = yield* client.query(Sync.listRepos, { origin, params });
+  if (first.cursor === undefined) return first.repos;
 
-    const second = yield* client.query(Sync.listRepos, {
-      origin,
-      params: { ...params, cursor: first.cursor },
-    });
-    return [...first.repos, ...second.repos];
+  const second = yield* client.query(Sync.listRepos, {
+    origin,
+    params: { ...params, cursor: first.cursor },
   });
+  return [...first.repos, ...second.repos];
+});
 ```
 
 Pass the cursor unchanged to the same host. It identifies a page boundary and cannot resume a repository subscription. The [reference PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) exercises these queries. The demo PDS and Relay do not serve them.
