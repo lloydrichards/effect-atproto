@@ -27,6 +27,7 @@ jobs:
       - run: bash tools/demo/check-coolify.sh
       - run: bun run check
       - run: bun run format:check
+      - run: bun run test:fixtures
       - run: bun run --cwd apps/client playwright install --with-deps chromium
       - run: bun run test
       - run: bun run build

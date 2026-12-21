@@ -46,7 +46,7 @@ npm ci --prefix experiments/oauth-reference
 bun run test:interop
 ```
 
-The command builds `effect-atproto`, runs both disposable probes and runs the AppView integration test with locally signed rich posts. It needs no account, remote PDS or browser. It runs separately from the default tests.
+The command checks the [offline fixture baseline](../interop/README.md), builds `effect-atproto`, runs both disposable probes and runs the AppView integration test with locally signed rich posts. It needs no account, remote PDS or browser. It runs separately from the default tests.
 
 | Caller                                                         | Server               | Evidence                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
