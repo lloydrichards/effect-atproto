@@ -56,25 +56,7 @@
     "oxlint-disable-next-line effecttsgo/node-builtin-import -- The crash barrier writes synchronously while SQLite holds the transaction.\nimport { mkdirSync, mkdtempSync, writeSync } from \"node:fs\";",
     "oxlint-disable-next-line effecttsgo/async-function -- Await the native child process and always reap it.\nasync function runChild(path: string, mode: Mode, commit: StagedCommit) {"
   ],
-  "packages/atproto/scripts/example.mjs": [
-    "oxlint-disable effecttsgo/unstable-api-usage -- This compiled package example uses the pinned Effect HTTP Web handler and Fetch services.",
-    "oxlint-disable-next-line effecttsgo/strict-effect-provide -- The example is an entry point and selects its HTTP transport here.\nEffect.provide(client),"
-  ],
   "packages/atproto/src/XrpcClient.ts": [
-    "oxlint-disable effecttsgo/unstable-api-usage -- This module adapts the version-pinned Effect HTTP client, request builder, and response scope.",
-    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The private interpreter erases endpoint schemas; the public call overload carries their exact requirements.",
     "oxlint-disable-next-line effecttsgo/leaking-requirements -- Callers supply the requirements of their endpoint schemas. The layer supplies only the HTTP transport.\nexport class XrpcClient extends Context.Service<"
-  ],
-  "packages/atproto/src/XrpcServer.ts": [
-    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The router interprets erased schemas. The handler Layer tracks their concrete requirements."
-  ],
-  "packages/atproto/src/internal/eventStream.ts": [
-    "oxlint-disable effecttsgo/any-unknown-in-error-context -- The event interpreter erases schemas whose requirements are tracked by the public descriptors."
-  ],
-  "packages/atproto/test/RequireAccount.test.ts": [
-    "oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The next assertion intentionally rejects this handler chain.\nXrpcServer.handlers(Notes, (builder) =>"
-  ],
-  "packages/atproto/test/XrpcSubscription.test.ts": [
-    "oxlint-disable effecttsgo/unstable-api-usage -- These in-process adapters implement the pinned Effect socket and HTTP request interfaces."
   ]
 }

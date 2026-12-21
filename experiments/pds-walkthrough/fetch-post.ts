@@ -24,21 +24,16 @@ function isService(entry: unknown): entry is DidDocument["service"][number] {
   return isObject(entry) && typeof entry["id"] === "string";
 }
 
-function readDocument(json: unknown): DidDocument {
-  if (!isObject(json)) throw new Error("Expected a DID document.");
+function isDidDocument(json: unknown): json is DidDocument {
+  if (!isObject(json)) return false;
   const { id, alsoKnownAs, service } = json;
-  if (
-    typeof id !== "string" ||
-    !isArray(alsoKnownAs) ||
-    !alsoKnownAs.every((alias) => typeof alias === "string") ||
-    !isArray(service) ||
-    !service.every(isService)
-  ) {
-    throw new Error(
-      "Expected a DID document with an id, aliases, and services.",
-    );
-  }
-  return { id, alsoKnownAs, service };
+  return (
+    typeof id === "string" &&
+    isArray(alsoKnownAs) &&
+    alsoKnownAs.every((alias) => typeof alias === "string") &&
+    isArray(service) &&
+    service.every(isService)
+  );
 }
 
 function isRecordPointer(entry: unknown): entry is { uri: string } {
@@ -66,7 +61,12 @@ export async function readFetchPost(
   }
   const { did } = identity;
 
-  const document = readDocument(await getJson(didUrl(did), request));
+  const document = await getJson(didUrl(did), request);
+  if (!isDidDocument(document)) {
+    throw new Error(
+      "Expected a DID document with an id, aliases, and services.",
+    );
+  }
   const pds = pdsFromDocument(did, handle, document);
 
   const list = await getJson(listUrl(pds, did), request);
