@@ -5,6 +5,15 @@ node_modules/.vite/task-cache
 # local source checkouts
 /.references/
 
+# Local Codex attachments and Impeccable runtime files
+/.codex-attachments/
+/.agents/skills/impeccable/scripts/bin/
+.impeccable/config.local.json
+.impeccable/hook.*.json
+.impeccable/shots/
+.impeccable/audit/
+.impeccable/critique/
+
 # build
 dist
 build
