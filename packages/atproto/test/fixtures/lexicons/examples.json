@@ -184,7 +184,10 @@
       "defs": {
         "main": {
           "type": "object",
-          "properties": {}
+          "required": ["url"],
+          "properties": {
+            "url": { "type": "string" }
+          }
         }
       }
     },
