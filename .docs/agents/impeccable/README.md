@@ -2,6 +2,8 @@
 
 The project includes [Impeccable](https://github.com/pbakaus/impeccable) 4.13.16 under [`.agents/skills/impeccable`](../../../.agents/skills/impeccable/SKILL.md). Its [agents](../../../.agents/skills/impeccable/agents/) support design review, motion, assets, documentation and manual edits. The viewer build and CI do not depend on this tooling.
 
+Codex discovers the five [project agents](../../../.codex/agents/) in a trusted checkout. Each TOML file there is a relative symlink to the corresponding role in the skill. Use a checkout that preserves symlinks and start a new Codex session after changing roles.
+
 The [Codex hooks](../../../.codex/hooks.json) invoke the project launcher after edits and when Codex stops. The launcher looks for a compatible engine and can download version 0.1.51 into a user cache. It verifies downloads against the [bundled checksums](../../../.agents/skills/impeccable/scripts/engine-checksums.txt). Review the hooks before enabling them. The launcher also works directly from the repository root.
 
 ```sh
@@ -20,6 +22,12 @@ npx --yes impeccable@4.13.16 install -y --providers=codex --scope=project
 ```
 
 Keep the upstream bundle intact. The formatter and linter skip only this skill within the agent directory. Update the version references and notices when refreshing it.
+
+When the installer adds, renames or removes a role, review its instructions and update the matching link in `.codex/agents/`. To check discovery from the project root, compare the names below with the `name` fields in the skill's TOML files.
+
+```sh
+codex debug prompt-input | grep -oE 'impeccable_[a-z_]+' | sort -u
+```
 
 ## Third-party notices
 

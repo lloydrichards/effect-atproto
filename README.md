@@ -28,7 +28,7 @@ To see how a Create post moves through the stack, run the demo with [local telem
 
 Run `bun run demo up` with Docker Compose. Open [the viewer](http://127.0.0.1:18080), then run `bun run demo alice create "Hello from Alice"` and `bun run demo bob create "Hello from Bob"`. The [local Compose guide](.docs/agents/compose.md) covers rootless Podman, private presenter access, restart recovery and smoke tests. For [Coolify staging](.docs/agents/coolify.md), use the dedicated Raw Compose file and verify service isolation before routing traffic.
 
-## Local composer data flow
+## Data flow
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ flowchart LR
     UI -->|Timeline reads| AppView
 ```
 
-The Relay opens the upstream subscriptions to the PDSes, and the AppView subscribes to the Relay. In the [read-only showcase](#run-the-read-only-showcase), the private presenter sends writes and the browser only reads the timeline. See the [two-PDS proof of concept](.docs/research/atproto/two-pds-proof-of-concept.md) for the reconnect and recovery paths.
+The arrows on the stream path show data flow. The Relay opens the upstream subscriptions to the PDSes, and the AppView subscribes to the Relay. The [two-PDS proof of concept](.docs/research/atproto/two-pds-proof-of-concept.md) defines the acceptance flow and reconnect case.
 
 [effect-atproto](packages/atproto/README.md) owns the shared protocol API. The apps own configuration, runtime composition, and state such as repositories, cursors, and the feed index. The [research bundle](.docs/research/atproto/index.md) records the design and experiments. Start with the [interactive AT Protocol lessons](.docs/research/atproto/stack-walkthrough.md) for a walkthrough of the flow.
 
@@ -63,7 +63,7 @@ For a separate [two-way official SDK check](experiments/oauth-reference/README.m
 
 ## Release and demo roadmap
 
-The [0.1.0 tracker](https://github.com/lloydrichards/proj_effect-atproto/issues/31) links the [package release](https://github.com/lloydrichards/proj_effect-atproto/issues/25) and [community walkthrough](https://github.com/lloydrichards/proj_effect-atproto/issues/26). See the [SDK coverage report](.docs/research/atproto/sdks/effect-coverage.md) for measured coverage and the [experiment guide](experiments/README.md) to reproduce the checks.
+The [0.1.0 tracker](https://github.com/lloydrichards/proj_effect-atproto/issues/31) links implementation proposals, interoperability checks and the Coolify showcase plan. See the [SDK coverage report](.docs/research/atproto/sdks/effect-coverage.md) for measured coverage and the remaining work for each app.
 
 ## Prepare the first npm release
 
