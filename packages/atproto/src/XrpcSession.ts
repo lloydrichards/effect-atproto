@@ -53,7 +53,7 @@ export interface Client {
    */
   readonly query: <D extends BufferedQuery>(
     endpoint: D,
-    options: EndpointOptions<NoInfer<D>, never>,
+    options: EndpointOptions<D, never>,
   ) => Effect.Effect<
     ClientOutput<D, XrpcResponseError>,
     XrpcError<ErrorCode<D>>,
@@ -65,7 +65,7 @@ export interface Client {
    */
   readonly procedure: <D extends BufferedProcedure>(
     endpoint: D,
-    options: EndpointOptions<NoInfer<D>, never>,
+    options: EndpointOptions<D, never>,
   ) => Effect.Effect<
     ClientOutput<D, XrpcResponseError>,
     XrpcError<ErrorCode<D>>,

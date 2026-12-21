@@ -1,8 +1,14 @@
 import { Context, Effect, Layer, Result, Schema, SchemaGetter } from "effect";
 import type { Scope } from "effect/Scope";
 import { FetchHttpClient } from "effect/http";
-import { expect, expectTypeOf, it, vi } from "vitest";
-import { Xrpc, XrpcBody, XrpcClient, type XrpcError } from "../src/index.js";
+import { assert, expect, expectTypeOf, it, vi } from "vitest";
+import {
+  Xrpc,
+  XrpcBody,
+  XrpcClient,
+  type XrpcError,
+  type XrpcResponseError,
+} from "../src/index.js";
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -274,6 +280,58 @@ class DisplayPrefix extends Context.Service<DisplayPrefix, string>()(
   "test/DisplayPrefix",
 ) {}
 
+class ActorPrefix extends Context.Service<ActorPrefix, string>()(
+  "test/ActorPrefix",
+) {}
+
+it("uses the caller's encoder for procedure parameters and JSON input", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const prefixed = <R>(service: Effect.Effect<string, never, R>) =>
+        Schema.String.pipe(
+          Schema.decode({
+            decode: SchemaGetter.passthrough(),
+            encode: SchemaGetter.transformEffect((value) =>
+              Effect.map(service, (prefix) => prefix + value),
+            ),
+          }),
+        );
+
+      const save = Xrpc.procedure("com.example.profile.save", {
+        params: Schema.Struct({ actor: prefixed(ActorPrefix) }),
+        input: XrpcBody.json(
+          Schema.Struct({ handle: prefixed(DisplayPrefix) }),
+        ),
+      });
+
+      const request = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+      const client = yield* XrpcClient;
+
+      const call = client.procedure(save, {
+        origin: options.origin,
+        params: { actor: "alice" },
+        input: { handle: "bob" },
+      });
+
+      expectTypeOf<Effect.Services<typeof call>>().toEqualTypeOf<
+        ActorPrefix | DisplayPrefix
+      >();
+      yield* call.pipe(
+        Effect.provideService(ActorPrefix, "did:"),
+        Effect.provideService(DisplayPrefix, "@"),
+        Effect.provideService(FetchHttpClient.Fetch, request),
+      );
+
+      const args = request.mock.calls[0];
+      assert.isDefined(args);
+      const sent = new Request(...args);
+      expect(new URL(sent.url).searchParams.get("actor")).toBe("did:alice");
+      expect(yield* Effect.promise(() => sent.json())).toEqual({
+        handle: "@bob",
+      });
+    }).pipe(Effect.provide(layer)),
+  ));
+
 const scopedHandle = (onRelease: () => void) =>
   Schema.String.pipe(
     Schema.decode({
@@ -327,3 +385,110 @@ it("keeps the response schema's services and resource lifetime in the caller", (
       expect(released).toBe(true);
     }),
   ));
+
+it("retains results and services when choosing a query at runtime", () =>
+  Effect.runPromise(
+    run(
+      Effect.gen(function* () {
+        const client = yield* XrpcClient;
+        const { origin } = options;
+
+        const named = Xrpc.query("com.example.profile.name", {
+          output: XrpcBody.json(scopedHandle(vi.fn())),
+        });
+
+        const empty = Xrpc.query(named.nsid, {});
+
+        const photo = Xrpc.query("com.example.profile.photo", {
+          output: XrpcBody.bytes("image/png"),
+        });
+
+        const read = (enabled: boolean) =>
+          client.query(enabled ? named : empty, { origin });
+
+        const download = (endpoint: typeof photo | typeof empty) =>
+          client.query(endpoint, { origin });
+
+        const call = read(true);
+
+        expectTypeOf<Effect.Success<typeof call>>().toEqualTypeOf<
+          string | void
+        >();
+        expectTypeOf<Effect.Services<typeof call>>().toEqualTypeOf<
+          DisplayPrefix | Scope
+        >();
+        expectTypeOf<
+          Effect.Success<ReturnType<typeof download>>
+        >().toEqualTypeOf<XrpcBody.ByteBody<XrpcResponseError> | void>();
+        expectTypeOf<
+          Effect.Services<ReturnType<typeof download>>
+        >().toEqualTypeOf<Scope>();
+
+        const result = yield* call.pipe(
+          Effect.provideService(DisplayPrefix, "@"),
+          Effect.scoped,
+        );
+
+        expect(result).toBe("@alice");
+      }),
+      vi.fn<typeof fetch>().mockResolvedValue(Response.json("alice")),
+    ),
+  ));
+
+it("requires concrete body descriptors when reusing endpoint options", () => {
+  const params = Schema.Struct({ name: Schema.String });
+
+  const shared = {
+    params,
+    output: XrpcBody.json(Schema.String),
+  } satisfies Xrpc.QueryOptions;
+
+  const query = Xrpc.query("com.example.profile.name", shared);
+
+  expectTypeOf(query.output).toEqualTypeOf<
+    XrpcBody.Json<typeof Schema.String>
+  >();
+
+  const ambiguous = (
+    input: Pick<Xrpc.ProcedureOptions, "input">,
+    output: Pick<Xrpc.ProcedureOptions, "output">,
+    client: typeof XrpcClient.Service,
+    endpoint: typeof query | typeof profile,
+  ) => {
+    // @ts-expect-error An optional JSON or byte output cannot determine the result.
+    Xrpc.query(query.nsid, output);
+    // @ts-expect-error A POST must identify its input body kind.
+    Xrpc.procedure("com.example.profile.save", input);
+    // @ts-expect-error A POST must identify its output body kind.
+    Xrpc.procedure("com.example.profile.save", output);
+
+    return client.query(endpoint, {
+      origin: "https://example.test",
+      // @ts-expect-error A runtime choice must accept these parameters on both branches.
+      params: { name: "bob" },
+    });
+  };
+
+  expectTypeOf(ambiguous).toBeFunction();
+});
+
+it("requires a concrete parameter schema for each kind of endpoint", () => {
+  const optional = (options: { readonly params?: typeof profile.params }) => {
+    // @ts-expect-error An optional schema could leave the handler without params.
+    Xrpc.query(profile.nsid, options);
+    // @ts-expect-error Procedures have the same parameter contract.
+    Xrpc.procedure("com.example.profile.save", options);
+    // @ts-expect-error A subscription must also know whether it takes params.
+    Xrpc.subscription("com.example.profile.events", {
+      ...options,
+      message: {},
+    });
+  };
+
+  const conditional = (flag: boolean) =>
+    // @ts-expect-error Choose between whole endpoints so arguments must fit both schemas.
+    Xrpc.query(profile.nsid, { params: flag ? profile.params : record.params });
+
+  expectTypeOf(optional).toBeFunction();
+  expectTypeOf(conditional).toBeFunction();
+});

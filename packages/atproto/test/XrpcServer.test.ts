@@ -6,6 +6,7 @@ import {
   Ref,
   Result,
   Schema,
+  SchemaGetter,
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, expectTypeOf, it } from "vitest";
@@ -310,4 +311,96 @@ it("rejects an explicit empty query array before dispatch while allowing empty J
         ).toBeUndefined();
       }),
     ),
+  ));
+
+class ParamPrefix extends Context.Service<ParamPrefix, string>()(
+  "test/ParamPrefix",
+) {}
+
+class InputPrefix extends Context.Service<InputPrefix, string>()(
+  "test/InputPrefix",
+) {}
+
+class OutputPrefix extends Context.Service<OutputPrefix, string>()(
+  "test/OutputPrefix",
+) {}
+
+it("supplies parameter and input decoders and the output encoder from the handler Layer", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const prefixed = <R>(service: Effect.Effect<string, never, R>) =>
+          Schema.String.pipe(
+            Schema.decode({
+              decode: SchemaGetter.transformEffect((value) =>
+                Effect.map(service, (prefix) => prefix + value),
+              ),
+              encode: SchemaGetter.passthrough(),
+            }),
+          );
+
+        const output = Schema.String.pipe(
+          Schema.decode({
+            decode: SchemaGetter.passthrough(),
+            encode: SchemaGetter.transformEffect((value) =>
+              Effect.map(OutputPrefix, (prefix) => prefix + value),
+            ),
+          }),
+        );
+
+        const save = Xrpc.procedure("com.example.notes.save", {
+          params: Schema.Struct({ id: prefixed(ParamPrefix) }),
+          input: XrpcBody.json(Schema.Struct({ text: prefixed(InputPrefix) })),
+          output: XrpcBody.json(output),
+        });
+
+        const group = XrpcGroup.make("save", save);
+
+        const handlers = XrpcServer.handlers(group, (builder) =>
+          builder.handle(
+            save,
+            Effect.fnUntraced(function* ({ params, input }) {
+              expectTypeOf(params.id).toEqualTypeOf<string>();
+
+              return params.id + input.text;
+            }),
+          ),
+        );
+
+        expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<
+          ParamPrefix | InputPrefix | OutputPrefix
+        >();
+
+        const routes = XrpcServer.layer(group).pipe(
+          Layer.provide(handlers),
+          Layer.provide([
+            Layer.succeed(ParamPrefix, "note-"),
+            Layer.succeed(InputPrefix, " says "),
+            Layer.succeed(OutputPrefix, "saved "),
+            HttpServer.layerServices,
+          ]),
+        );
+
+        const app = yield* Effect.acquireRelease(
+          Effect.sync(() => HttpRouter.toWebHandler(routes)),
+          (app) => Effect.promise(() => app.dispose()),
+        );
+
+        const client = yield* XrpcClient;
+
+        const result = yield* client
+          .procedure(save, {
+            origin,
+            params: { id: "1" },
+            input: { text: "hello" },
+          })
+          .pipe(
+            Effect.provideService(FetchHttpClient.Fetch, (url, init) =>
+              app.handler(new Request(url, init)),
+            ),
+          );
+
+        expect(result).toBe("saved note-1 says hello");
+      }),
+    ).pipe(Effect.provide(clientLayer)),
   ));

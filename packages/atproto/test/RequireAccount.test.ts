@@ -1,4 +1,15 @@
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Result,
+  Schema,
+  SchemaGetter,
+  Stream,
+} from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { expect, expectTypeOf, it, vi } from "vitest";
 import {
@@ -167,13 +178,147 @@ it("checks CurrentAccount per endpoint and requires the verifier layer only for 
   expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<never>();
 
   const invalid = () =>
-    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The next assertion intentionally rejects this handler chain.
-    XrpcServer.handlers(Notes, (builder) =>
+    XrpcServer.handlers<typeof Notes, never>(Notes, (builder) =>
       // @ts-expect-error Protection on write cannot satisfy CurrentAccount on read.
       builder
         .handle(read, () => Effect.as(CurrentAccount, { ready: true }))
         .handle(write, resolveAccount, { errorStatus }),
     );
+
+  expectTypeOf(invalid).toBeFunction();
+
+  const other = Xrpc.query("com.example.notes.other", { output: read.output });
+
+  const choose = (endpoint: typeof read | typeof other) => {
+    const group = XrpcGroup.make("dynamic", read, other);
+
+    // @ts-expect-error One runtime choice cannot protect both routes.
+    group.middleware(endpoint, RequireAccount);
+
+    return XrpcServer.handlers(group, (builder) =>
+      // @ts-expect-error A single binding cannot implement both routes.
+      builder.handle(endpoint, readStatus),
+    );
+  };
+
+  expectTypeOf(choose).toBeFunction();
+});
+
+it("rejects cached public bindings when a group requires authentication", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const secured = PublicNotes.middleware(read, RequireAccount);
+
+        type Build = Parameters<
+          typeof XrpcServer.handlers<typeof PublicNotes, never>
+        >[1];
+
+        let cached: ReturnType<Build> | undefined;
+
+        const build: Build = (builder) =>
+          (cached ??= builder.handle(read, readStatus));
+
+        yield* Layer.build(XrpcServer.handlers(PublicNotes, build));
+
+        const exit = yield* Effect.exit(
+          Layer.build(XrpcServer.handlers(secured, build)),
+        );
+
+        expect(
+          Exit.isFailure(exit) &&
+            Result.getOrUndefined(Cause.findDefect(exit.cause)),
+        ).toEqual(new TypeError(`Invalid account protection for ${read.nsid}`));
+      }),
+    ),
+  ));
+
+it("requires a concrete group protection policy when registering handlers", () => {
+  const group = XrpcGroup.make("both", read, write);
+  const readOnly = group.middleware(read, RequireAccount);
+  const writeOnly = group.middleware(write, RequireAccount);
+  const both = readOnly.middleware(write, RequireAccount);
+  const status = () => Effect.as(CurrentAccount, { ready: true });
+
+  const handlers = XrpcServer.handlers(both, (builder) =>
+    builder.handle(read, status).handle(write, resolveAccount, { errorStatus }),
+  );
+
+  expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<never>();
+
+  const invalid = (flag: boolean) => {
+    const selected = flag ? readOnly : writeOnly;
+    const optional = flag ? writeOnly : group;
+
+    // @ts-expect-error Choosing a policy at runtime does not protect both endpoints.
+    XrpcServer.handlers<typeof selected, never>(selected, (builder) =>
+      builder
+        .handle(read, status)
+        .handle(write, resolveAccount, { errorStatus }),
+    );
+
+    // @ts-expect-error A protected group must remain distinct from its public base.
+    XrpcServer.handlers<typeof optional, never>(optional, (builder) =>
+      builder
+        .handle(read, readStatus)
+        .handle(write, resolveAccount, { errorStatus }),
+    );
+
+    const publicGroup: XrpcGroup.Group<"both", typeof group.endpoints> = group;
+
+    return XrpcServer.handlers<typeof publicGroup, never>(
+      publicGroup,
+      (builder) =>
+        // @ts-expect-error A group annotation cannot grant account access.
+        builder
+          .handle(read, readStatus)
+          .handle(write, resolveAccount, { errorStatus }),
+    );
+  };
+
+  expectTypeOf(invalid).toBeFunction();
+});
+
+it("requires account middleware for response encoders and streamed bodies", () => {
+  const owner = Schema.String.pipe(
+    Schema.decode({
+      decode: SchemaGetter.passthrough(),
+      encode: SchemaGetter.transformEffect((value) =>
+        Effect.as(CurrentAccount, value),
+      ),
+    }),
+  );
+
+  const json = Xrpc.query("com.example.notes.owner", {
+    output: XrpcBody.json(owner),
+  });
+
+  const bytes = Xrpc.query("com.example.notes.export", {
+    output: XrpcBody.bytes("text/plain"),
+  });
+
+  const owners = XrpcGroup.make("owner", json);
+  const exports = XrpcGroup.make("export", bytes);
+
+  const invalid = () => {
+    XrpcServer.handlers<typeof owners, never>(owners, (builder) =>
+      // @ts-expect-error Only the output encoder requires CurrentAccount.
+      builder.handle(json, () => Effect.succeed("notes")),
+    );
+
+    return XrpcServer.handlers<typeof exports, never>(exports, (builder) =>
+      // @ts-expect-error Only the stream source requires CurrentAccount.
+      builder.handle(bytes, () =>
+        Effect.succeed({
+          body: Stream.fromEffect(
+            Effect.map(CurrentAccount, ({ did }) =>
+              new TextEncoder().encode(did),
+            ),
+          ),
+        }),
+      ),
+    );
+  };
 
   expectTypeOf(invalid).toBeFunction();
 });

@@ -18,8 +18,6 @@ import {
   Scope,
   Stream,
 } from "effect";
-/* oxlint-disable effecttsgo/unstable-api-usage -- This module adapts the version-pinned Effect HTTP client, request builder, and response scope. */
-/* oxlint-disable effecttsgo/any-unknown-in-error-context -- The private interpreter erases endpoint schemas; the public call overload carries their exact requirements. */
 import {
   HttpClient,
   HttpClientRequest,
@@ -35,8 +33,7 @@ import type {
   ClientServices,
   Endpoint,
   ErrorCode,
-  Operation,
-  ParamsInput,
+  OutgoingBytes,
   SubscriptionClientServices,
   SubscriptionFrameTrace,
   SubscriptionOptions,
@@ -55,6 +52,8 @@ import {
 } from "./internal/eventStream.js";
 import { encodeParams } from "./internal/queryParams.js";
 import {
+  type UnaryEndpoint,
+  type SubscriptionEndpoint,
   isNsid,
   jsonMediaType,
   path,
@@ -196,9 +195,9 @@ function endpointUrl(nsid: string, origin: string) {
   );
 }
 
-function endpointParams<D extends Operation>(
-  endpoint: D,
-  value: NoInfer<ParamsInput<D>>,
+function endpointParams<P extends Schema.Top>(
+  endpoint: { readonly nsid: string; readonly params?: P },
+  value: NoInfer<P["~type.make.in"]>,
 ) {
   return endpoint.params
     ? encodeParams(endpoint.params, value).pipe(
@@ -230,7 +229,7 @@ export class XrpcClient extends Context.Service<
      */
     readonly query: <D extends Xrpc.Query>(
       endpoint: D,
-      options: CallOptions<NoInfer<D>, never>,
+      options: CallOptions<D, never>,
     ) => Effect.Effect<
       ClientOutput<D, XrpcResponseError>,
       XrpcError<ErrorCode<D>>,
@@ -239,11 +238,12 @@ export class XrpcClient extends Context.Service<
 
     /**
      * Send a POST using the descriptor's request body. A byte input is sent
-     * as one attempt and may require services from the caller's environment.
+     * as one attempt. The transport scopes the upload stream. The caller
+     * supplies its other services and scopes any byte response.
      */
     readonly procedure: <D extends Xrpc.Procedure, R>(
       endpoint: D,
-      options: CallOptions<NoInfer<D>, R>,
+      options: CallOptions<D, R>,
     ) => Effect.Effect<
       ClientOutput<D, XrpcResponseError>,
       XrpcError<ErrorCode<D>>,
@@ -252,13 +252,14 @@ export class XrpcClient extends Context.Service<
 
     /**
      * Open one WebSocket each time the returned stream runs. Stopping the
-     * stream closes its connection. Pass the cursor in the endpoint's `params`
+     * stream closes its connection. The stream scopes parameter encoding
+     * and message decoding. Pass the cursor in the endpoint's `params`
      * on each attempt and reuse a saved cursor when reconnecting.
      * Supply `traceFrame` to correlate decoded frames with their causal spans.
      */
     readonly subscribe: <D extends Xrpc.Subscription>(
       endpoint: D,
-      options: SubscriptionOptions<NoInfer<D>>,
+      options: SubscriptionOptions<D>,
     ) => Stream.Stream<
       Xrpc.SubscriptionMessage<D>,
       XrpcRequestError | XrpcSubscriptionError<ErrorCode<D>>,
@@ -276,6 +277,42 @@ export class XrpcClient extends Context.Service<
       XrpcClient.of({ ...xrpcUnaryOperations(http), subscribe }),
     ),
   );
+}
+
+type RequestOptions<P extends Schema.Top> = {
+  readonly origin: string;
+  readonly params?: P["~type.make.in"];
+};
+
+type Upload<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  R,
+> = [
+  endpoint: UnaryEndpoint<P, I, O> & { readonly input: XrpcBody.Bytes<string> },
+  options: RequestOptions<P> & { readonly input: OutgoingBytes<string, R> },
+];
+
+type UnaryCall<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  R,
+> =
+  | Upload<P, I, O, R>
+  | [
+      endpoint: UnaryEndpoint<P, I, O> & { readonly input?: XrpcBody.Json<I> },
+      options: RequestOptions<P> & { readonly input?: I["Type"] },
+    ];
+
+function isUpload<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  R,
+>(call: UnaryCall<P, I, O, R>): call is Upload<P, I, O, R> {
+  return Predicate.isTagged(call[0].input, "Bytes");
 }
 
 /** @internal */
@@ -419,20 +456,20 @@ export function xrpcUnaryOperations(
   // The overload carries the descriptor's concrete output and service requirements.
   function call<D extends Endpoint, R>(
     endpoint: D,
-    options: CallOptions<NoInfer<D>, R>,
+    options: CallOptions<D, R>,
   ): Effect.Effect<
     ClientOutput<D, XrpcResponseError>,
     XrpcError<ErrorCode<D>>,
     ClientServices<D, R>
   >;
-  function call(
-    endpoint: Endpoint,
-    options: {
-      readonly origin: string;
-      readonly params?: unknown;
-      readonly input?: unknown;
-    },
-  ): Effect.Effect<unknown, XrpcError, unknown> {
+  function call<
+    P extends Schema.Top,
+    I extends Schema.Top,
+    O extends Schema.Top,
+    R,
+  >(...args: UnaryCall<P, I, O, R>) {
+    const [endpoint, options] = args;
+
     return Effect.gen(function* () {
       const { nsid, output } = endpoint;
       const url = yield* endpointUrl(nsid, options.origin);
@@ -451,13 +488,7 @@ export function xrpcUnaryOperations(
         urlParams: query,
       });
 
-      const input = Predicate.isTagged(endpoint, "Procedure")
-        ? endpoint.input
-        : undefined;
-
-      const outgoing = yield* input
-        ? withInput(request, input, options.input, nsid)
-        : Effect.succeed(request);
+      const outgoing = yield* withInput(request, args);
 
       if (Predicate.isTagged(output, "Bytes"))
         return yield* openDownload(endpoint, outgoing, output);
@@ -490,20 +521,20 @@ export function xrpcUnaryOperations(
 
 function subscribe<D extends Xrpc.Subscription>(
   endpoint: D,
-  options: SubscriptionOptions<NoInfer<D>>,
+  options: SubscriptionOptions<D>,
 ): Stream.Stream<
   Xrpc.SubscriptionMessage<D>,
   XrpcRequestError | XrpcSubscriptionError<ErrorCode<D>>,
   Socket.WebSocketConstructor | SubscriptionClientServices<D>
 >;
-function subscribe(
-  endpoint: Xrpc.Subscription,
+function subscribe<P extends Schema.Top, M extends Schema.Top>(
+  endpoint: SubscriptionEndpoint<P, M>,
   options: {
     readonly origin: string;
-    readonly params?: unknown;
+    readonly params?: P["~type.make.in"];
     readonly traceFrame?: SubscriptionFrameTrace<Xrpc.Subscription>;
   },
-): Stream.Stream<unknown, XrpcRequestError | XrpcSubscriptionError, unknown> {
+) {
   const { nsid } = endpoint;
 
   return Stream.unwrap(
@@ -551,8 +582,8 @@ function subscribe(
   );
 }
 
-const decodeMessage = Effect.fnUntraced(function* (
-  endpoint: Xrpc.Subscription,
+const decodeMessage = Effect.fnUntraced(function* <M extends Schema.Top>(
+  endpoint: SubscriptionEndpoint<Schema.Top, M>,
   bytes: Uint8Array | string,
   traceFrame: SubscriptionFrameTrace<Xrpc.Subscription> | undefined,
 ) {
@@ -639,38 +670,50 @@ const decodeMessage = Effect.fnUntraced(function* (
   return Stream.make(message);
 });
 
-function withInput<S extends Schema.Top>(
-  request: HttpClientRequest.HttpClientRequest,
-  descriptor: XrpcBody.Json<S> | XrpcBody.Bytes<string>,
-  input: unknown,
-  nsid: string,
-) {
-  if (Predicate.isTagged(descriptor, "Bytes")) {
+function withInput<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  R,
+>(request: HttpClientRequest.HttpClientRequest, call: UnaryCall<P, I, O, R>) {
+  const { nsid } = call[0];
+
+  if (isUpload(call)) {
+    const [endpoint, options] = call;
+
     return Effect.gen(function* () {
-      const bytes = outgoingBytes(descriptor.mediaType, input);
+      const context = yield* Effect.context<Exclude<R, Scope.Scope>>();
 
-      if (!bytes)
-        return yield* new XrpcRequestError({
-          nsid,
-          reason: "input",
-          message:
-            "Expected a byte stream with a matching concrete media type and valid length.",
-        });
-
-      const context = Context.omit(Scope.Scope)(
-        yield* Effect.context<unknown>(),
+      const { body, ...metadata } = yield* outgoingBytes(
+        endpoint.input.mediaType,
+        options.input,
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new XrpcRequestError({
+              nsid,
+              reason: "input",
+              message:
+                "Expected a byte stream with a matching concrete media type and valid length.",
+              cause,
+            }),
+        ),
       );
 
       return HttpClientRequest.bodyStream(
         request,
-        Stream.provideContext(bytes.body, context),
-        { contentType: bytes.contentType, contentLength: bytes.contentLength },
+        Stream.provideContext(Stream.scoped(body), context),
+        metadata,
       );
     });
   }
 
+  const [{ input: descriptor }, options] = call;
+
+  if (!descriptor) return Effect.succeed(request);
+
   return Schema.encodeUnknownEffect(Schema.toCodecJson(descriptor.schema))(
-    input,
+    options.input,
   ).pipe(
     Effect.flatMap((body) => HttpClientRequest.bodyJson(request, body)),
     Effect.mapError(

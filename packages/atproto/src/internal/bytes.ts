@@ -1,4 +1,5 @@
-import { Predicate, Schema, Stream, String as Text } from "effect";
+import { Effect, Schema, Stream, String as Text } from "effect";
+import type { OutgoingBytes } from "../XrpcTypes.js";
 
 // HTTP token and quoted-string syntax. An actual media type cannot contain a wildcard.
 const concreteType =
@@ -47,42 +48,41 @@ export function reportedContentLength(value: string | undefined) {
 
 const decodeChunk = Schema.decodeUnknownEffect(Schema.Uint8Array);
 
+const validateStream = Schema.decodeUnknownEffect(
+  Schema.declare(Stream.isStream, { expected: "a byte stream" }),
+);
+
 /** @internal */
-export function outgoingBytes(pattern: string, value: unknown) {
-  if (!Predicate.hasProperty(value, "body") || !Stream.isStream(value.body))
-    return undefined;
-  const body = value.body;
-
-  const suppliedType = Predicate.hasProperty(value, "contentType")
-    ? value.contentType
-    : undefined;
-
+export const outgoingBytes = Effect.fnUntraced(function* <R>(
+  pattern: string,
+  value: OutgoingBytes<string, R>,
+) {
   const wildcard = pattern === "*/*" || typeWildcard.test(pattern);
 
-  if (!wildcard && suppliedType !== undefined) return undefined;
-  const contentType = wildcard ? suppliedType : pattern;
+  const metadata = Schema.Struct({
+    contentLength: Schema.optional(Schema.Natural),
+    contentType: wildcard
+      ? Schema.String
+      : Schema.optionalKey(Schema.Undefined),
+  }).check(
+    Schema.makeFilter(
+      ({ contentType }) => matchContentType(pattern, contentType ?? pattern),
+      {
+        message: `Expected a concrete media type matching ${pattern}.`,
+      },
+    ),
+  );
 
-  if (
-    !Predicate.isString(contentType) ||
-    !matchContentType(pattern, contentType)
-  )
-    return undefined;
+  const { contentType, contentLength } =
+    yield* Schema.decodeUnknownEffect(metadata)(value);
 
-  const contentLength = Predicate.hasProperty(value, "contentLength")
-    ? value.contentLength
-    : undefined;
-
-  if (
-    contentLength !== undefined &&
-    (!Predicate.isNumber(contentLength) ||
-      !Number.isSafeInteger(contentLength) ||
-      contentLength < 0)
-  )
-    return undefined;
+  // Read the source once and preserve its service requirements through validation.
+  const body = value.body;
+  yield* Effect.asVoid(validateStream(body));
 
   return {
-    body: body.pipe(Stream.mapEffect((chunk) => decodeChunk(chunk))),
-    contentType,
+    body: Stream.mapEffect(body, (chunk) => decodeChunk(chunk)),
+    contentType: contentType ?? pattern,
     contentLength,
   };
-}
+});

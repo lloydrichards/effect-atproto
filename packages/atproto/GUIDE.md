@@ -16,6 +16,8 @@ Use `Effect.catchTag` to handle an invalid request (`XrpcRequestError`), transpo
 
 Provide an Effect `HttpClient` that returns responses for error statuses so XRPC can decode them. Pass an explicit HTTP or HTTPS origin on every call. Use `Xrpc.procedure` for POST. Omit its output descriptor when success has no body.
 
+Use `satisfies Xrpc.QueryOptions` or `satisfies Xrpc.ProcedureOptions` to keep the exact schema types when reusing options. Each descriptor needs a definite parameter schema and body kind for each declared field. If those vary at runtime, choose between complete descriptors. Pass arguments accepted by every possible endpoint and provide all the services they need. Narrow the endpoint first when their inputs differ.
+
 ## Read a repository record
 
 To read a record directly from its Personal Data Server (PDS), find the PDS in the account's DID document. Pass your record schema to `Repo.getRecord`.
@@ -124,7 +126,7 @@ The [reference PDS experiment](https://github.com/lloydrichards/proj_effect-atpr
 
 ## Stream an HTTP body
 
-Use `XrpcBody.bytes("application/vnd.ipld.car")` for a fixed type or `XrpcBody.bytes("image/*")` to accept any image type. An upload takes `input: { body }` with a `Stream` of `Uint8Array` chunks. For a wildcard, add a concrete `contentType` such as `"image/png"`. You can also pass `contentLength` if known. The transport controls whether that header goes on the wire.
+Use `XrpcBody.bytes("application/vnd.ipld.car")` for a fixed type or `XrpcBody.bytes("image/*")` to accept any image type. An upload takes `input: { body }` with a `Stream` of `Uint8Array` chunks. For a wildcard, add a concrete `contentType` such as `"image/png"`. You can also pass `contentLength` if known. The transport controls whether that header goes on the wire. It scopes the upload stream and releases its resources when streaming stops. Supply any other services the stream requires.
 
 Open a download inside `Effect.scoped` to inspect its `contentType` and optional `contentLength` before reading. Consume the body once within that scope. The HTTP attempt closes when reading stops or the owning scope closes.
 
@@ -153,11 +155,13 @@ const downloadRepo = (
 
 Call `XrpcGroup.make` with the shared descriptors. Use `XrpcServer.handlers(group, builder => ...)` to register each handler with `.handle(endpoint, fn)`. A handler receives decoded `params` and `input` where declared. Use `Effect.fail(XrpcServer.error(code))` for a declared failure, and supply its HTTP status in the binding's `errorStatus` map. Provide the handler Layer to `XrpcServer.layer(group)`. The application supplies the Effect router and platform HTTP server.
 
+Register one concrete descriptor with a literal NSID per `.handle` or `.middleware` call. Narrow the group before calling `XrpcServer.handlers` when account protection varies at runtime. Build the handlers with the supplied builder each time. The Layer rejects cached bindings whose account protection differs from the group's policy.
+
 The compiled example runs a query through those layers using Effect's in-process Web handler.
 
 ## Subscribe to an event stream
 
-Supply a `Socket.WebSocketConstructor` such as Effect's global WebSocket Layer alongside the client. Each run opens one socket and closes it when reading stops.
+Supply a `Socket.WebSocketConstructor` such as Effect's global WebSocket Layer alongside the client. Each run opens one socket and closes it when reading stops. The stream scopes parameter encoding and message decoding. If the set of wire tags varies at runtime, define a subscription per message map and choose between the complete descriptors.
 
 ```ts
 import { Xrpc, XrpcClient } from "effect-atproto";

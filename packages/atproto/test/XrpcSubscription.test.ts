@@ -1,6 +1,7 @@
 import {
   Array as Arr,
   Cause,
+  Context,
   Data,
   Deferred,
   Effect,
@@ -12,6 +13,7 @@ import {
   Ref,
   Result,
   Schema,
+  SchemaGetter,
   Stream,
   Tracer,
 } from "effect";
@@ -620,6 +622,103 @@ function request(query: string, upgrade?: Socket.Socket) {
 
   return incoming;
 }
+
+class Sender extends Context.Service<Sender, string>()("test/Sender") {}
+
+class Receiver extends Context.Service<Receiver, string>()("test/Receiver") {}
+
+it("uses the handler's encoder and the subscriber's decoder for the same message", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const released = yield* Deferred.make<void>();
+
+      const name = Schema.String.pipe(
+        Schema.decode({
+          encode: SchemaGetter.transformEffect((value) =>
+            Effect.map(Sender, (prefix) => prefix + value),
+          ),
+          decode: SchemaGetter.transformEffect((value) =>
+            Effect.acquireRelease(
+              Effect.map(Receiver, (prefix) => prefix + value),
+              () => Deferred.succeed(released, undefined),
+            ),
+          ),
+        }),
+      );
+
+      const events = Xrpc.subscription(feed.nsid, {
+        message: { "#info": Schema.Struct({ name }) },
+      });
+
+      const group = XrpcGroup.make("events", events);
+
+      const handlers = XrpcServer.handlers(group, (builder) =>
+        builder.handle(events, () =>
+          Stream.make(messages["#info"]({ payload: { name: "hello" } })),
+        ),
+      );
+
+      expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<Sender>();
+      const socket = serverSocket();
+
+      const app = yield* HttpRouter.toHttpEffect(
+        XrpcServer.layer(group).pipe(
+          Layer.provide(handlers),
+          Layer.provide(Layer.succeed(Sender, "sent:")),
+        ),
+      );
+
+      yield* Effect.provideService(
+        app,
+        HttpServerRequest.HttpServerRequest,
+        request("", socket.socket),
+      );
+
+      const fixture = scriptedSocket((peer) => {
+        peer.open();
+
+        for (const bytes of socket.messages) peer.message(bytes);
+
+        peer.peerClose(1000);
+      });
+
+      const client = yield* XrpcClient;
+
+      const other = Xrpc.subscription("com.example.repos.state", {
+        message: { "#ready": Schema.Struct({}) },
+      });
+
+      const ambiguous = (flag: boolean) =>
+        // @ts-expect-error A single descriptor must know which message schemas it accepts.
+        Xrpc.subscription(feed.nsid, {
+          message: flag ? events.message : other.message,
+        });
+
+      expectTypeOf(ambiguous).toBeFunction();
+
+      const subscribe = (endpoint: typeof events | typeof other) =>
+        client.subscribe(endpoint, { origin });
+
+      const incoming = subscribe(events);
+
+      expectTypeOf<Stream.Success<typeof incoming>["_tag"]>().toEqualTypeOf<
+        "#info" | "#ready"
+      >();
+      expectTypeOf<Stream.Services<typeof incoming>>().toEqualTypeOf<
+        Receiver | Socket.WebSocketConstructor
+      >();
+
+      const received = yield* Stream.runCollect(Stream.take(incoming, 1)).pipe(
+        Effect.provideService(Socket.WebSocketConstructor, fixture.construct),
+        Effect.provideService(Receiver, "received:"),
+      );
+
+      expect(yield* Deferred.isDone(released)).toBe(true);
+      expect(received).toEqual([
+        { _tag: "#info", payload: { name: "received:sent:hello" } },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ));
 
 it("omits undefined optional fields and preserves explicit null across a subscription", () =>
   check(

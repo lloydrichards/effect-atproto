@@ -1,8 +1,10 @@
 import {
   Array as Arr,
+  Cause,
   Context,
   Deferred,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Schema,
@@ -194,10 +196,14 @@ it("streams fixed and wildcard uploads through shared descriptors", () =>
       Effect.gen(function* () {
         const xrpc = yield* XrpcClient;
 
+        const release = vi.fn();
+
         const call = xrpc.procedure(upload, {
           origin,
           input: {
-            body: Stream.fromEffect(UploadData),
+            body: Stream.fromEffect(
+              Effect.acquireRelease(UploadData, () => Effect.sync(release)),
+            ),
             contentType: png,
             contentLength: 3,
           },
@@ -211,12 +217,21 @@ it("streams fixed and wildcard uploads through shared descriptors", () =>
           size: 3,
         });
 
+        expect(release).toHaveBeenCalledOnce();
+
+        const openBody = vi.fn(() => Stream.make(data, data));
+
         const fixed = yield* xrpc.procedure(replace, {
           origin,
-          input: { body: Stream.make(data, data) },
+          input: {
+            get body() {
+              return openBody();
+            },
+          },
         });
 
         expect(fixed).toEqual({ size: 6, contentType: "image/png" });
+        expect(openBody).toHaveBeenCalledOnce();
         expect(Arr.map(sent, ({ url }) => new URL(url).pathname)).toEqual([
           uploadPath,
           fixedPath,
@@ -263,6 +278,12 @@ it("rejects invalid upload metadata before dispatch or reading the source", () =
           { body, contentType: "text/plain" },
           { body, contentType: "image/*" },
           { body, contentType: png, contentLength: -1 },
+          { body, contentType: png, contentLength: 1.5 },
+          {
+            body,
+            contentType: png,
+            contentLength: Number.MAX_SAFE_INTEGER + 1,
+          },
         ]) {
           const error = yield* Effect.flip(
             xrpc.procedure(upload, { origin, input }),
@@ -271,8 +292,23 @@ it("rejects invalid upload metadata before dispatch or reading the source", () =
           expect(error).toMatchObject({
             _tag: "XrpcRequestError",
             reason: "input",
+            cause: expect.any(Schema.SchemaError),
           });
         }
+
+        const invalid = Xrpc.procedure(replace.nsid, {
+          input: { ...replace.input, mediaType: "invalid" },
+        });
+
+        expect(
+          yield* Effect.flip(
+            xrpc.procedure(invalid, { origin, input: { body } }),
+          ),
+        ).toMatchObject({
+          _tag: "XrpcRequestError",
+          reason: "input",
+          cause: expect.any(Schema.SchemaError),
+        });
 
         expect(sent).toHaveLength(0);
         expect(pull).not.toHaveBeenCalled();
@@ -528,6 +564,10 @@ it("cancels a pending download read and aborts the attempt when the reader fiber
         yield* wait(pulled);
         expect(fixture.aborted()).toBe(false);
         yield* Fiber.interrupt(reader);
+        const exit = yield* Fiber.await(reader);
+        expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(
+          true,
+        );
         expect(fixture.cancel).toHaveBeenCalledOnce();
         expect(fixture.aborted()).toBe(true);
       }),
@@ -612,6 +652,10 @@ it("releases an unfinished upload when the call is interrupted before response h
       yield* wait(entered);
       expect(fixture.aborted()).toBe(false);
       yield* Fiber.interrupt(call);
+      const exit = yield* Fiber.await(call);
+      expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(
+        true,
+      );
       yield* wait(released);
       expect(fixture.aborted()).toBe(true);
     }),
