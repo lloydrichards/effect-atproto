@@ -309,8 +309,15 @@ describe("read-only viewer", () => {
     await page.getByText(post.text).waitFor();
 
     const replay = page.getByRole("button", { name: "Replay" });
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
     const diagram = page.getByRole("group", { name: "Explore the post flow" });
     const current = page.locator('[aria-current="step"]');
+
+    const inViewport = (element: Element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+
+      return top >= 0 && bottom <= window.innerHeight;
+    };
 
     await replay.press("Enter");
 
@@ -323,6 +330,11 @@ describe("read-only viewer", () => {
       ["Browser", "Read timeline"],
     ] as const) {
       await current.getByText(action, { exact: true }).waitFor();
+      await expect.poll(() => current.evaluate(inViewport)).toBe(true);
+      expect(await stop.evaluate(inViewport)).toBe(true);
+      expect(
+        await stop.evaluate((button) => button === document.activeElement),
+      ).toBe(true);
 
       if (action === "Wait for next poll")
         await page.getByText(/Waiting for the next poll took 81%/u).waitFor();

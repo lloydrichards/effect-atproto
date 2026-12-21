@@ -2,6 +2,7 @@ import { type PostTrace, PostTraceSpan } from "@repo/domain/PostTrace";
 import { Array as Arr } from "effect";
 import { expect, it } from "vitest";
 import { postTraceTiming } from "../src/PostCriticalPath";
+import { recordedJourney } from "../src/RecordedTrace";
 
 type Span = PostTrace["spans"][number];
 
@@ -102,6 +103,19 @@ it("charges only the time after the index commit when the matching poll overlaps
   expect(
     Arr.reduce(path?.steps ?? [], 0, (sum, step) => sum + step.durationMs),
   ).toBe(150);
+});
+
+it("replays all five spans without a wait when the read overlaps indexing", () => {
+  const journey = recordedJourney(trace(132, 16, 150), publishId);
+
+  expect(Arr.map(journey?.steps ?? [], (step) => step.name)).toEqual([
+    PostTraceSpan.browser,
+    PostTraceSpan.pds,
+    PostTraceSpan.relay,
+    PostTraceSpan.appview,
+    PostTraceSpan.timeline,
+  ]);
+  expect(journey?.waitShare).toBeUndefined();
 });
 
 it("clips an overlapping producer at the start of its consumer", () => {

@@ -1,4 +1,6 @@
 import type { PostTrace } from "@repo/domain/PostTrace";
+import { Array as Arr, Option } from "effect";
+import { postTraceTiming } from "./PostCriticalPath";
 
 /** Root of Alice’s recorded Create post action on the disposable two-PDS stack. */
 export const publishId = "12d3e2a9d25255dccb64b1a5ff54e892";
@@ -485,4 +487,69 @@ export const aliceCreate: PostTrace = {
       durationMs: 0.1,
     },
   ],
+};
+
+/** Build the replay from recorded spans, adding a wait only for a gap after indexing. */
+export const recordedJourney = (trace: PostTrace, traceId: string) => {
+  const { path } = postTraceTiming(trace, traceId);
+
+  if (!path) return undefined;
+
+  const { publish, write, relay, appview, read } = path.spans;
+
+  const wait = Option.getOrUndefined(
+    Arr.findFirst(path.steps, (step) => step.kind === "wait"),
+  );
+
+  const waitShare =
+    wait && Math.round((100 * wait.durationMs) / path.durationMs) + "%";
+
+  const steps = [
+    {
+      ...publish,
+      action: "Publish post",
+      caption: "Alice publishes a post in her browser.",
+      edge: "publish",
+    },
+    {
+      ...write,
+      action: "Sign and save",
+      caption: "PDS A saves the post and signs the commit.",
+      edge: "commit",
+    },
+    {
+      ...relay,
+      action: "Verify and store",
+      caption: "The Relay verifies and stores the commit.",
+      edge: "index-post",
+    },
+    {
+      ...appview,
+      action: "Index post",
+      caption: "AppView indexes the post for the timeline.",
+      edge: "none",
+    },
+    ...(wait
+      ? [
+          {
+            name: null,
+            service: "browser" as const,
+            action: "Wait for next poll",
+            caption:
+              "Waiting for the next poll took " + waitShare + " of the time.",
+            edge: "none",
+            startMs: read.startMs - wait.durationMs,
+            durationMs: wait.durationMs,
+          },
+        ]
+      : []),
+    {
+      ...read,
+      action: "Read timeline",
+      caption: "The browser reads the post from AppView.",
+      edge: "return",
+    },
+  ] as const;
+
+  return { steps, waitShare, durationMs: path.durationMs };
 };
