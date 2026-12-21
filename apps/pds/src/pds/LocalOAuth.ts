@@ -10,12 +10,11 @@ import {
   AccountChallenge,
   AccountVerifier,
   AccountVerifierUnavailable,
+  Identity,
   XrpcGroup,
   XrpcServer,
   type AccountRequest,
-  type Identity,
 } from "effect-atproto";
-import { resolveHandle } from "@repo/domain/Identity";
 import { CreatePostScope, PostWriteScope } from "@repo/domain/Post";
 import {
   Array as Arr,
@@ -31,7 +30,7 @@ import { createServer } from "node:http";
 import { localOAuthStore } from "./OAuthStore.js";
 
 const localHost = "127.0.0.1";
-const IdentityApi = XrpcGroup.make("local-identity", resolveHandle);
+const IdentityApi = XrpcGroup.make("local-identity", Identity.resolveHandle);
 
 interface OAuthConfig {
   readonly resourcePort: number;
@@ -206,7 +205,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
 
   const handlers = XrpcServer.handlers(IdentityApi, (builder) =>
     builder.handle(
-      resolveHandle,
+      Identity.resolveHandle,
       ({ params }) =>
         Text.toLowerCase(params.handle) === config.handle
           ? Effect.succeed({ did })

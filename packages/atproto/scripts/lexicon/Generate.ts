@@ -10,7 +10,6 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import * as Identity from "../../src/Identity.js";
 import * as Syntax from "../../src/Syntax.js";
 import { Tid } from "../../src/Tid.js";
 import { Document, Node, Operation, RecordNode } from "./Document.js";
@@ -33,8 +32,8 @@ const formats = {
   "at-uri": ["Syntax.AtUri", Schema.is(Syntax.AtUri)],
   cid: ["Syntax.Cid", Schema.is(Syntax.Cid)],
   datetime: ["Syntax.Datetime", Schema.is(Syntax.Datetime)],
-  did: ["Identity.Did", Schema.is(Identity.Did)],
-  handle: ["Identity.Handle", Schema.is(Identity.Handle)],
+  did: ["Syntax.Did", Schema.is(Syntax.Did)],
+  handle: ["Syntax.Handle", Schema.is(Syntax.Handle)],
   nsid: ["Syntax.Nsid", Schema.is(Syntax.Nsid)],
   "record-key": ["Syntax.RecordKey", Schema.is(Syntax.RecordKey)],
   tid: ["Tid", Schema.is(Tid)],
@@ -132,8 +131,6 @@ function stringSchema(
     node.format === undefined ? "Schema.String" : formats[node.format][0];
 
   if (Text.startsWith(schema, "Syntax.")) ctx.imports.add("Syntax");
-
-  if (Text.startsWith(schema, "Identity.")) ctx.imports.add("Identity");
 
   if (schema === "Tid") ctx.imports.add("Tid");
 
@@ -693,7 +690,6 @@ function moduleSource(
 
   for (const name of [
     "Collection",
-    "Identity",
     "Lexicon",
     "LexCbor",
     "LexiconJson",

@@ -18,6 +18,30 @@ Provide an Effect `HttpClient` that returns responses for error statuses so XRPC
 
 Use `satisfies Xrpc.QueryOptions` or `satisfies Xrpc.ProcedureOptions` to keep the exact schema types when reusing options. Each descriptor needs a definite parameter schema and body kind for each declared field. If those vary at runtime, choose between complete descriptors. Pass arguments accepted by every possible endpoint and provide all the services they need. Narrow the endpoint first when their inputs differ.
 
+## Look up a handle and describe a repository
+
+Ask a provider for the DID behind a handle with `Identity.resolveHandle`. On a PDS that serves `Repo.describeRepo`, pass a handle or DID to list the collections with stored records. This example assumes the caller already knows the PDS origin.
+
+```ts
+import { Identity, Repo, XrpcClient } from "effect-atproto";
+import { Effect } from "effect";
+
+export const describe = (origin: string, handle: Identity.Handle) =>
+  Effect.gen(function* () {
+    const client = yield* XrpcClient;
+    const { did } = yield* client.query(Identity.resolveHandle, {
+      origin,
+      params: { handle },
+    });
+    return yield* client.query(Repo.describeRepo, {
+      origin,
+      params: { repo: did },
+    });
+  });
+```
+
+The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim. The local demo PDS supports handle lookup and does not implement `describeRepo`. The [stock PDS probe](https://github.com/lloydrichards/proj_effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) exercises both.
+
 ## Read a repository record
 
 To read a record directly from its Personal Data Server (PDS), find the PDS in the account's DID document. Pass your record schema to `Repo.getRecord`.
@@ -58,7 +82,7 @@ const program = Effect.gen(function* () {
 await Effect.runPromise(program.pipe(Effect.provide(layer)));
 ```
 
-Pass a record schema to `Repo.listRecords` to read a collection or to `Repo.createRecord` to write through an authenticated client. `Identity.Resolver` supports `did:plc` and hostname-level `did:web`. Use `resolveHandle` or `resolveDid` when you also need to verify the handle binding.
+Pass a record schema to `Repo.listRecords` to read a collection or to `Repo.createRecord` to write through an authenticated client. `Identity.Resolver` supports `did:plc` and hostname-level `did:web`. Call the resolver’s `resolveHandle` or `resolveDid` method to verify the handle binding.
 
 Use `Repo.streamRecords(recordSchema, { origin, params })` to follow the collection's pages as an Effect Stream. Supply the same repo, collection, and optional page size and direction you would pass to `Repo.listRecords`. For example, `Stream.take(10)` stops requesting pages once it has ten records. The stream reports a repeated cursor as `Repo.RepeatedCursor`. [XRPC cursors and pagination](https://atproto.com/specs/xrpc#cursors-and-pagination)
 
@@ -242,7 +266,7 @@ The verifier uses the deployment's public origin and audience to authenticate th
 
 Run the generator from a repository checkout. The npm package includes the generated descriptors.
 
-The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots of the upstream `applyWrites`, `createRecord`, `putRecord`, `deleteRecord`, `getRecord`, `listRecords`, shared `defs`, `getRepo`, and `subscribeRepos` documents. They omit descriptive prose. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Repo` adapts those descriptors to caller-supplied codecs. `Sync` exports the snapshot query and subscription. [Upstream repository Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo) · [Upstream sync Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/sync)
+The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots that omit descriptive prose. The [upstream documents at c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto) include `identity.resolveHandle` and `repo.describeRepo`. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Identity` exposes the handle query, `Repo` exports repository queries and writes, and `Sync` exports the snapshot query and subscription.
 
 After editing the local Lexicons, run these commands from the workspace root.
 

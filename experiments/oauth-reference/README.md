@@ -35,7 +35,7 @@ npm ci --prefix experiments/oauth-reference
 npm run --prefix experiments/oauth-reference probe:sync
 ```
 
-The probe publishes a post with a language tag, reads the stock PDS's identity, account, sync, and commit events through generated `Sync.subscribeRepos`, and fetches a full snapshot through `Sync.getRepo`. It checks the commit and record CIDs from the stream against the CARs and verifies the revision and stored record in the snapshot. It reads the same record with `Repo.collection`, moves it to a new key with a delete and create in one `Repo.applyWrites` batch, then checks the ordered result tags and retained fields.
+The probe publishes a post with a language tag. It resolves the fixture handle with `Identity.resolveHandle`, then checks the account, DID document and collection returned by `Repo.describeRepo`. It reads the stock PDS's identity, account, sync, and commit events through generated `Sync.subscribeRepos`, and fetches a full snapshot through `Sync.getRepo`. It checks the commit and record CIDs from the stream against the CARs and verifies the revision and stored record in the snapshot. It reads the same record with `Repo.collection`, moves it to a new key with a delete and create in one `Repo.applyWrites` batch, then checks the ordered result tags and retained fields.
 
 ## Verify both directions for 0.1
 

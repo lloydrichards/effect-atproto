@@ -3,7 +3,45 @@
  */
 import { isCidString } from "./internal/cid.js";
 import { DateTime, Option, Schema, String as Text } from "effect";
-import { Did, Handle } from "./Identity.js";
+
+/**
+ * AT Protocol handle syntax. Accepts ASCII case variants and retains the input
+ * spelling. Reserved domains are checked during resolution.
+ */
+export const Handle = Schema.TemplateLiteral([
+  Schema.String,
+  ".",
+  Schema.String,
+]).check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i,
+  ),
+);
+
+/**
+ * A syntactically valid {@link Handle}.
+ */
+export type Handle = typeof Handle.Type;
+
+/**
+ * Case-sensitive DID syntax for AT Protocol. Use `Identity.Resolver` to check
+ * method support and resolve an identifier to a document.
+ */
+export const Did = Schema.TemplateLiteral([
+  "did:",
+  Schema.String,
+  ":",
+  Schema.String,
+]).check(
+  Schema.isMaxLength(2048),
+  Schema.isPattern(/^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/),
+);
+
+/**
+ * A syntactically valid {@link Did}.
+ */
+export type Did = typeof Did.Type;
 
 /**
  * Validates a general repository key. A collection can require a narrower

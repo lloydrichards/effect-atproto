@@ -2,7 +2,7 @@
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { expect, it, vi } from "vitest";
-import { Identity } from "../src/index.js";
+import { Identity, XrpcClient } from "../src/index.js";
 
 const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const otherDid = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
@@ -21,6 +21,77 @@ const provideResolver = <A, E>(
     ),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
   );
+
+// ../lexicons/com.atproto.identity.resolveHandle.json
+it("looks up a handle in one XRPC request and leaves reverse verification to the resolver", () => {
+  const origin = "https://lookup.example.com";
+  const handle = "alice.example.com";
+
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ did }));
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+
+      const result = yield* xrpc.query(Identity.resolveHandle, {
+        origin,
+        params: { handle },
+      });
+
+      expect(result).toEqual({ did });
+      expect(request).toHaveBeenCalledExactlyOnceWith(
+        new URL(
+          `${origin}/xrpc/com.atproto.identity.resolveHandle?handle=${handle}`,
+        ),
+        expect.objectContaining({ method: "GET" }),
+      );
+    }).pipe(
+      Effect.provide(
+        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+      ),
+      Effect.provideService(FetchHttpClient.Fetch, request),
+    ),
+  );
+});
+
+it("distinguishes a missing handle from malformed lookup data", () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ error: "HandleNotFound" }, { status: 400 }),
+    )
+    .mockResolvedValueOnce(Response.json({ did: "invalid" }));
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+
+      const lookup = (handle: Identity.Handle) =>
+        xrpc.query(Identity.resolveHandle, {
+          origin: "https://lookup.example.com",
+          params: { handle },
+        });
+
+      const invalid = yield* Effect.flip(lookup("bad-.example.com"));
+      expect(invalid._tag).toBe("XrpcRequestError");
+      expect(request).not.toHaveBeenCalled();
+      const missing = yield* Effect.flip(lookup("missing.example.com"));
+      expect(missing).toMatchObject({
+        _tag: "XrpcRemoteError",
+        reason: { _tag: "Declared", code: "HandleNotFound" },
+      });
+      const malformed = yield* Effect.flip(lookup("alice.example.com"));
+      expect(malformed._tag).toBe("XrpcResponseError");
+    }).pipe(
+      Effect.provide(
+        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+      ),
+      Effect.provideService(FetchHttpClient.Fetch, request),
+    ),
+  );
+});
 
 it("validates identifier syntax independently of resolution policy", () => {
   const isHandle = Schema.is(Identity.Handle);

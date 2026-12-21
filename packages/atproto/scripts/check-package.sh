@@ -128,9 +128,9 @@ cp "$fixtures/check.mts" generated/
 node generated/check.mjs
 
 cat > browser.mjs <<'EOF'
-import { Collection, Lexicon, Repo, SignedRepo, XrpcClient } from "effect-atproto";
+import { Collection, Identity, Lexicon, Repo, SignedRepo, XrpcClient } from "effect-atproto";
 
-export { Collection, Lexicon, Repo, SignedRepo, XrpcClient };
+export { Collection, Identity, Lexicon, Repo, SignedRepo, XrpcClient };
 EOF
 
 bun build browser.mjs --target=browser --outdir=dist

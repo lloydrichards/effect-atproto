@@ -2,7 +2,6 @@
 import { Effect, Schema } from "effect";
 import * as Xrpc from "./Xrpc.js";
 import { Tid } from "./Tid.js";
-import * as Identity from "./Identity.js";
 import * as Lexicon from "./Lexicon.js";
 import * as LexCbor from "./LexCbor.js";
 import * as LexiconJson from "./LexiconJson.js";
@@ -13,6 +12,14 @@ const utf8 = new TextEncoder();
 
 /** XRPC contracts generated from the bundled Lexicons. */
 export const endpoints = {
+  "com.atproto.identity.resolveHandle": Xrpc.query(
+    "com.atproto.identity.resolveHandle",
+    {
+      params: Schema.Struct({ handle: Syntax.Handle }),
+      output: XrpcBody.json(Schema.Struct({ did: Syntax.Did })),
+      errors: ["HandleNotFound"],
+    },
+  ),
   "com.atproto.repo.applyWrites": Xrpc.procedure(
     "com.atproto.repo.applyWrites",
     {
@@ -147,6 +154,18 @@ export const endpoints = {
       errors: ["InvalidSwap"],
     },
   ),
+  "com.atproto.repo.describeRepo": Xrpc.query("com.atproto.repo.describeRepo", {
+    params: Schema.Struct({ repo: Syntax.AtIdentifier }),
+    output: XrpcBody.json(
+      Schema.Struct({
+        handle: Syntax.Handle,
+        did: Syntax.Did,
+        didDoc: LexiconJson.JsonObject,
+        collections: Schema.Array(Syntax.Nsid),
+        handleIsCorrect: Schema.Boolean,
+      }),
+    ),
+  }),
   "com.atproto.repo.getRecord": Xrpc.query("com.atproto.repo.getRecord", {
     params: Schema.Struct({
       repo: Syntax.AtIdentifier,
@@ -219,10 +238,7 @@ export const endpoints = {
     errors: ["InvalidSwap"],
   }),
   "com.atproto.sync.getRepo": Xrpc.query("com.atproto.sync.getRepo", {
-    params: Schema.Struct({
-      did: Identity.Did,
-      since: Schema.optionalKey(Tid),
-    }),
+    params: Schema.Struct({ did: Syntax.Did, since: Schema.optionalKey(Tid) }),
     output: XrpcBody.bytes("application/vnd.ipld.car"),
     errors: [
       "RepoNotFound",
@@ -240,7 +256,7 @@ export const endpoints = {
           seq: Schema.Int,
           rebase: Schema.Boolean,
           tooBig: Schema.Boolean,
-          repo: Identity.Did,
+          repo: Syntax.Did,
           commit: LexCbor.CidLink,
           rev: Tid,
           since: Schema.NullOr(Tid),
@@ -259,20 +275,20 @@ export const endpoints = {
         }),
         "#sync": Schema.Struct({
           seq: Schema.Int,
-          did: Identity.Did,
+          did: Syntax.Did,
           blocks: Schema.Uint8Array.check(Schema.isMaxLength(10000)),
           rev: Schema.String,
           time: Syntax.Datetime,
         }),
         "#identity": Schema.Struct({
           seq: Schema.Int,
-          did: Identity.Did,
+          did: Syntax.Did,
           time: Syntax.Datetime,
-          handle: Schema.optionalKey(Identity.Handle),
+          handle: Schema.optionalKey(Syntax.Handle),
         }),
         "#account": Schema.Struct({
           seq: Schema.Int,
-          did: Identity.Did,
+          did: Syntax.Did,
           time: Syntax.Datetime,
           active: Schema.Boolean,
           status: Schema.optionalKey(Schema.String),
