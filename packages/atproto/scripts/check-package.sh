@@ -78,7 +78,31 @@ const discovery = Effect.gen(function* () {
   assert.equal(status.active, true);
   assert.ok(commit);
   assert.equal(yield* isActive(origin, inactiveDid), false);
-  const repos = yield* readTwoPages(origin, 1);
+
+  // The combined rows alone can't distinguish two single-item pages from one full page.
+  const pages = [];
+  const repos = yield* readTwoPages(origin, 1).pipe(
+    Effect.provideService(FetchHttpClient.Fetch, async (input, init) => {
+      const response = await fetch(input, init);
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.pathname === "/xrpc/com.atproto.sync.listRepos") {
+        const page = await response.clone().json();
+        pages.push({ url, page });
+      }
+      return response;
+    }),
+  );
+  assert.equal(pages.length, 2);
+  for (const { url, page } of pages) {
+    assert.equal(url.origin, origin);
+    assert.deepEqual(url.searchParams.getAll("limit"), ["1"]);
+    assert.equal(page.repos.length, 1);
+  }
+  const [first, second] = pages;
+  assert.equal(first.url.searchParams.has("cursor"), false);
+  assert.ok(first.page.cursor);
+  assert.deepEqual(second.url.searchParams.getAll("cursor"), [first.page.cursor]);
+
   assert.deepEqual(repos.map((entry) => entry.did), [did, inactiveDid]);
   assert.equal(repos[0].active, true);
   assert.equal(repos[0].head, commit.cid);
