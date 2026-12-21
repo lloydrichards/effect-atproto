@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Client, getBlobCidString } from "@atproto/lex";
 import {
   Array as Arr,
   DateTime,
@@ -153,6 +154,51 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
   assert.equal(secondPage.repos[0]?.did, inactiveDid);
   assert.equal(secondPage.repos[0]?.active, false);
   assert.equal(secondPage.repos[0]?.status, "deactivated");
+});
+
+const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
+  origin: string,
+  did: Atproto.Syntax.Did,
+  accessJwt: string,
+) {
+  const writer = new Client(origin);
+  const headers = { authorization: `Bearer ${accessJwt}` };
+  const bytes = Uint8Array.of(1, 2, 3);
+  const encoding = "application/octet-stream";
+  const {
+    body: { blob },
+  } = yield* Effect.promise((signal) =>
+    writer.uploadBlob(bytes, { encoding, headers, signal }),
+  );
+  const cid = getBlobCidString(blob);
+  assert.equal(
+    cid,
+    "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
+  );
+
+  const xrpc = yield* XrpcClient;
+  const read = xrpc.query(Sync.getBlob, { origin, params: { did, cid } });
+  // The stock PDS only serves a blob once a repository record references it.
+  const missing = yield* Effect.flip(read);
+  assert.ok(missing._tag === "XrpcRemoteError");
+  assert.equal(missing.reason._tag, "Declared");
+  assert.equal(missing.reason.code, "BlobNotFound");
+
+  yield* Effect.promise((signal) =>
+    writer.createRecord({ $type: "com.example.file", file: blob }, "self", {
+      repo: did,
+      headers,
+      signal,
+      validate: false,
+    }),
+  );
+  const download = yield* read;
+  assert.equal(download.contentType, encoding);
+  assert.equal(download.contentLength, bytes.length);
+  assert.deepEqual(
+    Buffer.concat(yield* Stream.runCollect(download.body)),
+    Buffer.from(bytes),
+  );
 });
 
 const program = Effect.gen(function* () {
@@ -382,8 +428,10 @@ const program = Effect.gen(function* () {
   assert.equal(missing.reason._tag, "Declared");
   assert.equal(missing.reason.code, "RecordNotFound");
 
+  yield* checkBlobRead(origin, did, accessJwt);
+
   yield* Effect.log(
-    "Effect client → reference PDS passed discovery, CRUD, pagination, stale write, extension, stream, snapshot and batch checks",
+    "Effect client → reference PDS passed discovery, CRUD, pagination, stale write, extension, stream, snapshot, batch and blob checks",
     {
       events: Arr.map(events, (message) => message._tag),
       sequence: commit.seq,

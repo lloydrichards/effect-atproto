@@ -41,6 +41,8 @@ The probe compares `Sync.getLatestCommit` with the snapshot head and checks the 
 
 The probe reads the same record with `Repo.collection`, moves it to a new key with a delete and create in one `Repo.applyWrites` batch, then checks the ordered result tags and retained fields.
 
+The official `@atproto/lex` client uploads three bytes. Before any record references the blob, an anonymous `Sync.getBlob` query returns `BlobNotFound`. Once the client publishes the reference, the probe checks the same raw CID, response type, length and bytes without credentials. The SDK's loopback HTTP test checks that interrupting a reader releases the server stream.
+
 ## Verify both directions for 0.1
 
 Run the compatibility gate from the repository root with Node 24.22.1 or Node 26, npm, Bun and loopback access. Install workspace dependencies first. The stock PDS requires native SQLite bindings, so allow the experiment's install scripts for this check.

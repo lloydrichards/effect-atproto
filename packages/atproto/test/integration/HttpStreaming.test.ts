@@ -3,9 +3,12 @@
 import { BunHttpServer } from "@effect/platform-bun";
 import {
   Array as Arr,
+  Cause,
   Context,
   Deferred,
   Effect,
+  Exit,
+  Fiber,
   Layer,
   Schema,
   Stream,
@@ -13,6 +16,7 @@ import {
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, it } from "vitest";
 import {
+  Sync,
   Xrpc,
   XrpcBody,
   XrpcClient,
@@ -64,29 +68,32 @@ function fileRoutes(
   return XrpcServer.layer(files).pipe(Layer.provide(handlers));
 }
 
+const serve = Effect.fnUntraced(function* (
+  routes: ReturnType<typeof fileRoutes>,
+) {
+  const server = yield* Layer.build(
+    HttpRouter.serve(routes, {
+      disableLogger: true,
+      disableListenLog: true,
+    }).pipe(
+      Layer.provideMerge(
+        BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }),
+      ),
+    ),
+  );
+
+  return HttpServer.formatAddress(
+    Context.get(server, HttpServer.HttpServer).address,
+  );
+});
+
 it("uploads bytes over HTTP and releases the server stream when the reader stops early", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const released = yield* Deferred.make<void>();
       const stored = yield* Deferred.make<Uint8Array>();
 
-      const routes = fileRoutes(stored, released);
-
-      const server = yield* Layer.build(
-        HttpRouter.serve(routes, {
-          disableLogger: true,
-          disableListenLog: true,
-        }).pipe(
-          Layer.provideMerge(
-            BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }),
-          ),
-        ),
-      );
-
-      const origin = HttpServer.formatAddress(
-        Context.get(server, HttpServer.HttpServer).address,
-      );
-
+      const origin = yield* serve(fileRoutes(stored, released));
       const client = yield* XrpcClient;
       const body = Stream.make(Uint8Array.of(1, 2), Uint8Array.of(3, 4, 5));
 
@@ -107,6 +114,73 @@ it("uploads bytes over HTTP and releases the server stream when the reader stops
       );
 
       expect(bytes).toEqual([1, 2, 3, 4, 5]);
+      yield* Deferred.await(released).pipe(Effect.timeout("3 seconds"));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+      ),
+    ),
+  ));
+
+// ../../lexicons/com.atproto.sync.getBlob.json
+it("releases the PDS stream when the blob reader is interrupted inside its scope", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const released = yield* Deferred.make<void>();
+      const received = yield* Deferred.make<void>();
+      const blobs = XrpcGroup.make("blobs", Sync.getBlob);
+
+      const handlers = XrpcServer.handlers(blobs, (builder) =>
+        builder.handle(
+          Sync.getBlob,
+          () =>
+            Effect.succeed({
+              contentType: "application/octet-stream",
+              body: Stream.make(Uint8Array.of(1)).pipe(
+                Stream.concat(Stream.never),
+                Stream.ensuring(Deferred.succeed(released, undefined)),
+              ),
+            }),
+          {
+            errorStatus: {
+              BlobNotFound: 400,
+              RepoNotFound: 400,
+              RepoTakendown: 400,
+              RepoSuspended: 400,
+              RepoDeactivated: 400,
+            },
+          },
+        ),
+      );
+
+      const origin = yield* serve(
+        XrpcServer.layer(blobs).pipe(Layer.provide(handlers)),
+      );
+
+      const client = yield* XrpcClient;
+
+      const download = yield* client.query(Sync.getBlob, {
+        origin,
+        params: {
+          did: "did:plc:z72i7hdynmk6r22z27h6tvur",
+          cid: "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
+        },
+      });
+
+      const reader = yield* Effect.forkChild(
+        Stream.runForEach(download.body, () =>
+          Deferred.succeed(received, undefined),
+        ),
+      );
+
+      yield* Deferred.await(received).pipe(Effect.timeout("3 seconds"));
+      expect(yield* Deferred.isDone(released)).toBe(false);
+      yield* Fiber.interrupt(reader);
+      const exit = yield* Fiber.await(reader);
+      expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(
+        true,
+      );
       yield* Deferred.await(released).pipe(Effect.timeout("3 seconds"));
     }).pipe(
       Effect.scoped,

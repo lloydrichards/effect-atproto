@@ -1,8 +1,15 @@
 /**
  * Discover hosted repositories, inspect their current heads, download
- * snapshots and follow repository events.
+ * blobs and snapshots, and follow repository events.
  */
 import { endpoints } from "./RepoLexicons.js";
+
+/**
+ * Download a public blob from a PDS by account DID and blob CID. Inspect
+ * `contentType` and the optional `contentLength` before consuming `body`
+ * once within the caller's scope. The stream does not verify the CID.
+ */
+export const getBlob = endpoints["com.atproto.sync.getBlob"];
 
 /**
  * Query a repository by DID for the current commit CID and revision.

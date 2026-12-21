@@ -237,6 +237,17 @@ export const endpoints = {
     ),
     errors: ["InvalidSwap"],
   }),
+  "com.atproto.sync.getBlob": Xrpc.query("com.atproto.sync.getBlob", {
+    params: Schema.Struct({ did: Syntax.Did, cid: Syntax.Cid }),
+    output: XrpcBody.bytes("*/*"),
+    errors: [
+      "BlobNotFound",
+      "RepoNotFound",
+      "RepoTakendown",
+      "RepoSuspended",
+      "RepoDeactivated",
+    ],
+  }),
   "com.atproto.sync.getLatestCommit": Xrpc.query(
     "com.atproto.sync.getLatestCommit",
     {
