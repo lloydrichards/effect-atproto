@@ -8,6 +8,12 @@ sources:
   - id: package
     resource: ../../../../packages/atproto/package.json
     title: Published surface and dependency boundaries
+  - id: package-check
+    resource: ../../../../packages/atproto/scripts/check-package.sh
+    title: Clean installs and browser consumer
+  - id: published-sdk
+    resource: https://www.npmjs.com/package/effect-atproto/v/0.1.0
+    title: Published 0.1.0 baseline
   - id: exports
     resource: ../../../../packages/atproto/src/index.ts
     title: Public Effect modules
@@ -98,7 +104,7 @@ Use the [official Lex SDK](official-lex-sdk.md) as the TypeScript baseline and [
 | Official packages and responsibilities                                                                                                                                      | Effect boundary and remaining work                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `syntax`, `did`, `identity` and the `@atproto-labs` resolvers parse identifiers, resolve handles and verify bindings.                                                       | Keep `Syntax`, `Tid` and `Identity.Resolver`. Add URI and language formats, record URI construction, DNS TXT lookup, cache expiry and forced refresh. Keep network policy in the resolver Layer. Use the [official resolver](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/packages/identity) or guarded outbound transport for untrusted hosts. |
-| `lex-data`, `lex-json`, `lex-cbor` and `car` handle data values, links, bytes and archives.                                                                                 | Keep `LexiconJson` wire validation, `LexCbor.from` and `Car`. Already using `lex-data` and `lex-cbor` 0.1.13. Add typed blob and strong references, JSON-to-native round trips and bounded CAR reading. Compare with the official codecs before adding custom conversions.                                                                                                                 |
+| `lex-data`, `lex-json`, `lex-cbor` and `car` handle data values, links, bytes and archives.                                                                                 | Keep `LexiconJson` wire validation, `LexCbor.from` and `Car`. The SDK now handles CBOR and CID links locally. Add typed blob and strong references, JSON-to-native round trips and bounded CAR reading. Compare with the official codecs before adding custom conversions.                                                                                                                 |
 | `lex`, `lex-installer`, `lex-resolver`, `lex-document`, `lex-builder` and `lex-schema` supply CLI, acquisition, validation, generation and runtime schemas.                 | Reuse installation and CID pinning for wider catalogs. Generate Effect Schema and XRPC values from reviewed inputs. Records, key rules and nested unions now work for supported fields. Add named scalar refs, constants, enums, defaults and lazy recursive refs. Keep unsupported nodes as located errors.                                                                               |
 | `lex-rpc`, `lex-client`, `ws-client` and `lex-server` cover routing, transport, subscriptions, account helpers and handlers. The reference services also use `xrpc-server`. | Keep `Xrpc`, `XrpcBody`, `XrpcClient`, `XrpcGroup` and `XrpcServer`. Share descriptors and typed failures across both sides. Add typed proxy and labeler headers, response metadata such as repository revision, and a reconnect policy above single-socket streams.                                                                                                                       |
 | `oauth-client` with browser, Node and Expo adapters, `oauth-provider`, `oauth-resolver`, `oauth-scopes`, `oauth-types` and the JWK packages implement authorization.        | Use the [agreed session API](../effect/oauth-client-api-design.md) around official clients. Keep `XrpcSession`, `RequireAccount`, `AccountVerifier` and `CurrentAccount`. The app supplies grant policy. Reuse discovery, PAR, PKCE, DPoP, refresh and verification. Give each session a single owner for refresh and replay.                                                              |
@@ -126,7 +132,17 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 
 ## Package decision and order of work
 
-The current root already serves all four apps. Its runtime dependencies are two small-purpose Lex libraries, with Effect as a peer and `@atproto/repo` loaded only by the signed repository Layer. OAuth dependencies live in the apps. A package per role would introduce version coordination across shared descriptors without isolating much additional code.
+All four apps share one runtime. Effect is the only required peer. Only the signed repository Layer loads `@atproto/repo`. OAuth dependencies live in the apps.
+
+The [package comparison for #30](https://github.com/lloydrichards/proj_effect-atproto/issues/30) shows that removing the two Lex dependencies eliminated six packages from a clean client install. The minified browser example shrank by 12% while the SDK's declarations grew by 14%. Keep one runtime and measure the cost of generated modules separately before splitting the package.
+
+| Clean client with Effect 4.2.0              | Published 0.1.0 | 0.1.1 candidate (`5af52e3`) |
+| ------------------------------------------- | --------------: | --------------------------: |
+| Installed packages including SDK and Effect |               8 |                           2 |
+| Minified browser bundle (bytes)             |         273,570 |                     240,068 |
+| SDK declarations (bytes)                    |         100,254 |                     114,037 |
+
+To reproduce, install each tarball in a separate empty project with npm 11.20.0 and omit the optional peer. Count installed packages in the lockfile and sum the sizes of all `dist/**/*.d.ts` files in the SDK. Use Bun 1.4.2 to run `bun build browser.mjs --target=browser --minify --outdir=dist` on the package check's entry point, which re-exports `Collection`, `Lexicon`, `Repo`, `SignedRepo` and `XrpcClient`. Application bundles vary with the imports they use.[^package-check] [^published-sdk]
 
 1. **Keep the root stable.** Import from `effect-atproto` in 0.1.0. Add explicit subpaths such as `effect-atproto/Repo`, `/Sync` and `/XrpcClient` as consumers need them. Re-export the same values and service identifiers. Keep `@repo/domain` private for demo policy. Test the packed root with and without the optional backend and bundle the browser client without it.
 2. **Extract tooling first when another project generates its own Lexicons.** A proposed `@effect-atproto/codegen` can depend on installer and document tooling at build time. Generated modules should import public runtime entry points. Today's generator emits relative imports into the package itself.
@@ -140,8 +156,8 @@ The [0.1.0 tracker](https://github.com/lloydrichards/proj_effect-atproto/issues/
 
 The collection API, nested unions and rich post ingestion (#20–22) have landed. The [compatibility checks](#compatibility-findings) cover both directions (#23). The [read-only showcase](../two-pds-proof-of-concept.md#read-only-showcase) runs the two PDSes, Relay and AppView behind one viewer (#24).
 
-- **Package release (#25).** Check clean installs with and without repository support, retain the stock PDS and generator probes, and review the Changesets release PR before publishing 0.1.0.
-- **Community walkthrough (#26).** Install the published package, define a collection and trace a write through verification and indexing. Rehearse a stale write and a reconnect with a redacted offline fallback.
+- **[Package release (#25)](https://github.com/lloydrichards/proj_effect-atproto/issues/25).** The published 0.1.0 tarball passed clean installs with and without repository support.
+- **[Community walkthrough (#26)](https://github.com/lloydrichards/proj_effect-atproto/issues/26).** The rehearsal covered stale writes and reconnects. A recorded trace is available for offline playback.
 - **Follow-up.** Discovery reads (#32), lifecycle and external replay (#27), session adapters (#28), local batch writes and media (#29), reusable tooling (#30) and durable multi-account hosting (#33) remain separate work.
 
 ## Reproduce the assessment
@@ -163,3 +179,7 @@ The original workspace run and reference probes passed with the two telemetry ch
 [^interop-probes]: Reference fixture setup, operation matrix and known differences.
 
 [^release-checks]: The `test:interop` script runs the sync and Lex probes and the AppView rich-post test.
+
+[^package-check]: The clean client check defines the browser imports and verifies that the optional backend stays out of the install.
+
+[^published-sdk]: Compare the registry tarball with the output of `npm pack` in the candidate's SDK workspace.
