@@ -1,5 +1,3 @@
-export const greet = (name: string) => `Hello, ${name}!`;
-
 export * as Car from "./Car.js";
 
 export * as Collection from "./Collection.js";

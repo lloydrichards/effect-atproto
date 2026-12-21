@@ -6,16 +6,38 @@ consumer_dir="$(mktemp -d)"
 trap 'rm -rf -- "$consumer_dir"' EXIT
 
 cd "$package_dir"
-npm pack --pack-destination "$consumer_dir"
+archive=$(npm pack --silent --pack-destination "$consumer_dir")
+backend=$(node -p 'require("./package.json").peerDependencies["@atproto/repo"]')
+tsc="$package_dir/../../node_modules/.bin/tsc"
 
-cd "$consumer_dir"
-npm install --ignore-scripts --no-audit --no-fund --no-save ./effect-atproto-*.tgz
-test -s node_modules/effect-atproto/LICENSE
+install_consumer() {
+  mkdir "$consumer_dir/$1"
+  cd "$consumer_dir/$1"
+  shift
+  echo '{"private":true,"type":"module"}' > package.json
+  npm install --ignore-scripts --no-audit --no-fund --no-save "../$archive" "$@"
+}
+
+install_consumer client
+for file in LICENSE README.md CHANGELOG.md dist/index.js dist/index.d.ts; do
+  test -s "node_modules/effect-atproto/$file"
+done
 test ! -e node_modules/@atproto/repo
 
+# Type-check each published example as a separate consumer module, offline.
+node --input-type=module <<'EOF'
+import { readFileSync, writeFileSync } from "node:fs";
+
+const readme = readFileSync("node_modules/effect-atproto/README.md", "utf8");
+for (const [index, match] of [...readme.matchAll(/^```ts\n([\s\S]*?)^```$/gm)].entries()) {
+  writeFileSync(`example-${index + 1}.mts`, match[1]);
+}
+EOF
+
 cat > consumer.mts <<'EOF'
-import { Effect, Schema } from "effect";
-import { Collection, Lexicon, Repo, SignedRepo, Sync } from "effect-atproto";
+import { Context, Effect, Layer, Schema, SchemaGetter } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Collection, Lexicon, Repo, SignedRepo, Sync, Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
 
 const profile = Collection.make("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
@@ -50,10 +72,28 @@ const error = await Effect.runPromise(
 if (error._tag !== "SignedRepositoryError" || !error.message.includes("@atproto/repo")) {
   throw new Error("Expected an actionable missing repository backend error");
 }
+
+// A consumer's response codec can require a service at the call site.
+class Prefix extends Context.Service<Prefix, string>()("example/Prefix") {}
+const handle = Schema.String.pipe(Schema.decode({
+  decode: SchemaGetter.transformEffect(value => Effect.map(Prefix, prefix => prefix + value)),
+  encode: SchemaGetter.passthrough(),
+}));
+const read = Xrpc.query("com.example.account.handle", { output: XrpcBody.json(handle) });
+const result = await Effect.runPromise(
+  Effect.gen(function* () {
+    const client = yield* XrpcClient;
+    return yield* client.query(read, { origin: "https://example.test" });
+  }).pipe(
+    Effect.provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Effect.provideService(FetchHttpClient.Fetch, async () => Response.json("alice.test")),
+    Effect.provideService(Prefix, "@"),
+  ),
+);
+if (result !== "@alice.test") throw new Error("Response codec did not receive its service");
 EOF
 
-"$package_dir/../../node_modules/.bin/tsc" --noEmit --strict --module NodeNext \
-  --lib esnext,dom,dom.iterable consumer.mts
+"$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable consumer.mts example-*.mts
 node consumer.mts
 
 cat > browser.mjs <<'EOF'
@@ -63,3 +103,19 @@ export { Collection, Lexicon, Repo, SignedRepo, XrpcClient };
 EOF
 
 bun build browser.mjs --target=browser --outdir=dist
+
+install_consumer server "@atproto/repo@$backend"
+cat > server.mts <<'EOF'
+import { Effect } from "effect";
+import { SignedRepo } from "effect-atproto";
+
+const snapshot = await Effect.runPromise(
+  Effect.gen(function* () {
+    const repository = yield* SignedRepo.Repository;
+    return yield* repository.open("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", null);
+  }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+);
+if (snapshot.head !== null) throw new Error("Expected an empty repository");
+EOF
+"$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable server.mts
+node server.mts
