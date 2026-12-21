@@ -2,8 +2,9 @@
 import { Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { Sync, XrpcClient } from "../src/index.js";
+import { scriptedHttp } from "./support/http.js";
 import { parseLink } from "./support/properties.js";
 import { frame, scriptedSocket } from "./support/socket.js";
 
@@ -12,26 +13,11 @@ const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const rev = "2222222222222";
 const head = "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4";
 
-const run = <A, E>(
-  program: Effect.Effect<A, E, XrpcClient>,
-  request: typeof fetch,
-) =>
-  Effect.runPromise(
-    program.pipe(
-      Effect.provide(
-        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-      ),
-      Effect.provideService(FetchHttpClient.Fetch, request),
-    ),
-  );
-
 // ../lexicons/com.atproto.sync.getLatestCommit.json
 it("reads the current commit CID and revision by DID", () => {
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ cid: head, rev }));
+  const http = scriptedHttp(Response.json({ cid: head, rev }));
 
-  return run(
+  return Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* XrpcClient;
 
@@ -41,14 +27,13 @@ it("reads the current commit CID and revision by DID", () => {
       });
 
       expect(yield* latest).toEqual({ cid: head, rev });
-      expect(request).toHaveBeenCalledExactlyOnceWith(
-        new URL(
-          `${origin}/xrpc/com.atproto.sync.getLatestCommit?did=${encodeURIComponent(did)}`,
-        ),
-        expect.objectContaining({ method: "GET" }),
-      );
-    }),
-    request,
+      expect(http.requests).toMatchObject([
+        {
+          url: `${origin}/xrpc/com.atproto.sync.getLatestCommit?did=${encodeURIComponent(did)}`,
+          method: "GET",
+        },
+      ]);
+    }).pipe(Effect.provide(http.client)),
   );
 });
 
@@ -56,7 +41,7 @@ it.each([
   { cid: "invalid", rev },
   { cid: head, rev: "invalid" },
 ])("rejects malformed commit metadata %o", (body) =>
-  run(
+  Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* XrpcClient;
 
@@ -65,8 +50,7 @@ it.each([
       );
 
       expect(error._tag).toBe("XrpcResponseError");
-    }),
-    vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(body)),
+    }).pipe(Effect.provide(scriptedHttp(Response.json(body)).client)),
   ),
 );
 
@@ -75,15 +59,13 @@ it("accepts absent and new inactivity reasons and reports missing repositories s
   const inactive = { did, active: false };
   const future = { ...inactive, status: "new-status" };
 
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json(inactive))
-    .mockResolvedValueOnce(Response.json(future))
-    .mockResolvedValueOnce(
-      Response.json({ error: "RepoNotFound" }, { status: 400 }),
-    );
+  const http = scriptedHttp(
+    Response.json(inactive),
+    Response.json(future),
+    Response.json({ error: "RepoNotFound" }, { status: 400 }),
+  );
 
-  return run(
+  return Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* XrpcClient;
 
@@ -98,8 +80,7 @@ it("accepts absent and new inactivity reasons and reports missing repositories s
         _tag: "XrpcRemoteError",
         reason: { _tag: "Declared", code: "RepoNotFound" },
       });
-    }),
-    request,
+    }).pipe(Effect.provide(http.client)),
   );
 });
 
@@ -108,21 +89,23 @@ it("keeps the page cursor intact and defaults to 500 repositories", () => {
   const cursor = "next/+%2F&=";
   const repo = { did, head, rev };
 
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ repos: [repo], cursor }))
-    .mockResolvedValueOnce(Response.json({ repos: [] }));
+  const http = scriptedHttp(
+    Response.json({ repos: [repo], cursor }),
+    Response.json({ repos: [] }),
+  );
 
-  return run(
+  return Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* XrpcClient;
       const first = yield* client.query(Sync.listRepos, { origin, params: {} });
 
       expect(first).toEqual({ repos: [repo], cursor });
-      expect(request).toHaveBeenCalledExactlyOnceWith(
-        new URL(`${origin}/xrpc/com.atproto.sync.listRepos?limit=500`),
-        expect.objectContaining({ method: "GET" }),
-      );
+      expect(http.requests).toMatchObject([
+        {
+          url: `${origin}/xrpc/com.atproto.sync.listRepos?limit=500`,
+          method: "GET",
+        },
+      ]);
 
       if (first.cursor === undefined)
         return yield* Effect.die("Expected a cursor");
@@ -132,22 +115,22 @@ it("keeps the page cursor intact and defaults to 500 repositories", () => {
         params: { cursor: first.cursor, limit: 1000 },
       });
 
-      const url = request.mock.calls[1]?.[0];
+      const second = http.requests[1];
 
-      if (!(url instanceof URL))
-        return yield* Effect.die("Expected a request URL");
+      if (!second) return yield* Effect.die("Expected a second page request");
+
+      const url = new URL(second.url);
       expect(url.searchParams.get("cursor")).toBe(cursor);
       expect(url.searchParams.get("limit")).toBe("1000");
       expect(last).toEqual({ repos: [] });
-    }),
-    request,
+    }).pipe(Effect.provide(http.client)),
   );
 });
 
 it("rejects repository page sizes outside 1 to 1000 before dispatch", () => {
-  const request = vi.fn<typeof fetch>();
+  const http = scriptedHttp();
 
-  return run(
+  return Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* XrpcClient;
 
@@ -159,9 +142,8 @@ it("rejects repository page sizes outside 1 to 1000 before dispatch", () => {
         expect(error._tag).toBe("XrpcRequestError");
       }
 
-      expect(request).not.toHaveBeenCalled();
-    }),
-    request,
+      expect(http.requests).toHaveLength(0);
+    }).pipe(Effect.provide(http.client)),
   );
 });
 

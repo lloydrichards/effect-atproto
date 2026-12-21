@@ -141,10 +141,10 @@ Use `Sync.getRepoStatus` to check whether a PDS or Relay hosts an active reposit
 For a single query, use `XrpcClient.use` and pipe the result into an Effect operation. Provide `XrpcClient.layer` with your HTTP client when running the program.
 
 ```ts
-import { Sync, XrpcClient, type Identity } from "effect-atproto";
+import { Sync, XrpcClient, type Syntax } from "effect-atproto";
 import { Effect } from "effect";
 
-export const isActive = (origin: string, did: Identity.Did) =>
+export const isActive = (origin: string, did: Syntax.Did) =>
   XrpcClient.use((client) =>
     client.query(Sync.getRepoStatus, { origin, params: { did } }),
   ).pipe(Effect.map((status) => status.active));
@@ -153,12 +153,12 @@ export const isActive = (origin: string, did: Identity.Did) =>
 When you need the head too, get the client once and skip the commit query for an inactive account.
 
 ```ts
-import { Sync, XrpcClient, type Identity } from "effect-atproto";
+import { Sync, XrpcClient, type Syntax } from "effect-atproto";
 import { Effect } from "effect";
 
 export const inspect = Effect.fnUntraced(function* (
   origin: string,
-  did: Identity.Did,
+  did: Syntax.Did,
 ) {
   const client = yield* XrpcClient;
   const request = { origin, params: { did } };
