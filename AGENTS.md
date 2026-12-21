@@ -2,6 +2,12 @@
 
 Run `bun run check` from the workspace root. Before changing a feature, read its [project guide](.docs/README.md) and the README in the app or package you are changing.
 
+## Viewer and research
+
+For UI work, use the [Impeccable skill](.agents/skills/impeccable/SKILL.md). Check both the local composer and the [read-only viewer](apps/client/README.md#production-viewer) when changing shared components. See [Impeccable setup](.docs/agents/impeccable/README.md) for the Codex hooks and local artifacts.
+
+For research updates, start at the [OKF index](.docs/research/atproto/index.md). Use [okf](.agents/skills/okf/SKILL.md) to record decisions, [okf-dream](.agents/skills/okf-dream/SKILL.md) to consolidate findings, and [okf-validate](.agents/skills/okf-validate/SKILL.md) to check the bundle. Check the [experiment guide](experiments/README.md) before retiring a probe or lesson.
+
 ## Package conventions
 
 Use the [package design skill](.agents/skills/atproto-design/SKILL.md) for public and internal module boundaries, the [testing skill](.agents/skills/atproto-testing/SKILL.md) for public API coverage, and the [JSDoc skill](.agents/skills/atproto-jsdocs/SKILL.md) for public declarations. See [coding taste](.agents/TASTE.md) for TypeScript and Effect conventions.

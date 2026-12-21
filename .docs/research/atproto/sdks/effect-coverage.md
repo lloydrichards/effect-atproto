@@ -35,6 +35,12 @@ sources:
   - id: projection
     resource: ../../../../apps/appview/src/Projection.ts
     title: Text post decoding
+  - id: interop-probes
+    resource: ../../../../experiments/oauth-reference/README.md#verify-both-directions-for-01
+    title: Independent SDK and PDS checks for the first release
+  - id: release-checks
+    resource: ../../../../package.json
+    title: Workspace interoperability command
   - id: official
     resource: https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff
     title: TypeScript SDK, protocol Lexicons, PDS and AppView
@@ -76,6 +82,8 @@ The probe ran each query, procedure and subscription separately with the definit
 The [post schema](https://github.com/bluesky-social/bsky/blob/54361bce6296160fee0f836b992013e9cdf40b75/lexicons/app/bsky/feed/post.json) is a better milestone than a percentage. It exercises record keys, grapheme and UTF-8 byte limits, language tags, replies, facets, embeds and open unions. Generating every admin method would do little for those cases.
 
 ### Compatibility findings
+
+The two-way check runs the workspace SDK against a disposable official PDS and the official `@atproto/lex` client against the Effect PDS. Both paths exercise record creation, reads, paginated listing, edits and deletion. They check a stale write with a changed body and a missing record. The stock PDS can accept an identical put as a no-op before checking the precondition. The demo writer accepts a narrower text-post shape than the indexer can read.[^interop-probes]
 
 - **The AppView now projects rich posts.** Adding only `langs: ["en"]` previously stopped ingestion. A regression test now follows signed posts with facets, an unknown embed, a reply, an invalid update and a labeled update across two restarts. The text-only view hides records carrying `labels` and removes stale rows when a replacement is unusable. Integrity and storage failures still stop the checkpoint. This is a projection of the fields needed by the demo. Full post schema generation remains open.
 - **The new descriptors work with the stock PDS.** The reference probe checked the language extension on the snapshot and the collection-bound query. A single `Repo.applyWrites` request moved the record by deleting and creating under a new key. Both ordered result tags and the reread matched. The demo PDS still needs local batch staging.
@@ -130,25 +138,28 @@ The current root already serves all four apps. Its runtime dependencies are two 
 
 The [0.1.0 tracker](https://github.com/lloydrichards/proj_effect-atproto/issues/31) links the proposed APIs, research and acceptance tests. Keep the package and the hosted demo on separate tracks.
 
-| Stage                  | Exit criteria                                                                                                                                                                                                                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Current session        | Review the collection and record API (#20), nested unions (#21) and rich post ingestion (#22). Retain the stock PDS probe and standalone generation checks.                                                                                                                           |
-| Package candidate      | Exercise both directions with an independent client and PDS (#23), document limitations and test clean installs with and without repository support. Use a reviewed Changesets release PR for 0.1.0 (#25).                                                                            |
-| Demo staging           | Package the two private PDSes, Relay, AppView and frontend for [Coolify Compose](https://coolify.io/docs/applications/builds/docker-compose) (#24). Expose a read-only viewer, keep presenter writes private, persist independent keys and stores, and rehearse restart and rollback. |
-| Community presentation | Install the published package, define a collection and trace a write through verification and indexing. Rehearse stale writes and a reconnect with a redacted offline fallback (#26).                                                                                                 |
-| Follow-up              | Add discovery reads (#32), lifecycle and external replay (#27), session adapters (#28), local batch writes and media (#29), reusable tooling (#30) and durable multi-account hosting (#33).                                                                                           |
+The collection API, nested unions and rich post ingestion (#20–22) have landed. The [compatibility checks](#compatibility-findings) cover both directions (#23). The [read-only showcase](../two-pds-proof-of-concept.md#read-only-showcase) runs the two PDSes, Relay and AppView behind one viewer (#24).
+
+- **Package release (#25).** Check clean installs with and without repository support, retain the stock PDS and generator probes, and review the Changesets release PR before publishing 0.1.0.
+- **Community walkthrough (#26).** Install the published package, define a collection and trace a write through verification and indexing. Rehearse a stale write and a reconnect with a redacted offline fallback.
+- **Follow-up.** Discovery reads (#32), lifecycle and external replay (#27), session adapters (#28), local batch writes and media (#29), reusable tooling (#30) and durable multi-account hosting (#33) remain separate work.
 
 ## Reproduce the assessment
 
 Use the reference instructions in the root contributor guide. The checkouts used here were [atproto c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff), [bsky 54361bc](https://github.com/bluesky-social/bsky/tree/54361bce6296160fee0f836b992013e9cdf40b75), [indigo 1d18feb](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92) and [interop fixtures 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b). The workspace pins [repo 0.12.2](https://github.com/bluesky-social/atproto/tree/5f7d2bfb9a7e1eb7f48f13e11867163a8d627498/packages/repo). The scanned branch has 0.13.0, which adds `BlobStore.deleteAll`. Keep version upgrades separate from the API port.
 
-Run from the workspace root after setup. The first command uses the local atproto, bsky and interop checkouts. It prints per-operation results and the first failure location, fixture differences and structural drift. It leaves generated files untouched. The last two commands use the installed experimental dependencies and disposable loopback PDS accounts.
+Run from the workspace root after setup. The coverage command reads the local atproto, bsky and interop checkouts without writing generated files. It prints per-operation results, the first failure location, fixture differences and structural drift. The reference probes use disposable loopback accounts and require native SQLite bindings. The OAuth probe also needs Chromium.[^interop-probes][^release-checks]
 
 ```sh
 bun experiments/sdk-coverage.mjs
 bun run test
-npm run --prefix experiments/oauth-reference probe:sync
+npm ci --prefix experiments/oauth-reference
+bun run test:interop
 npm run --prefix experiments/oauth-reference probe
 ```
 
-The workspace suite and the reference probes passed. The two opt-in telemetry checks were skipped. These checks exercise local interoperability. Public federation, production load, every generated operation's wire behavior and full Bluesky feature parity remain untested.
+The original workspace run and reference probes passed with the two telemetry checks skipped. The local probes leave public federation, production load, wire behavior across the full catalog and Bluesky feature parity untested.
+
+[^interop-probes]: Reference fixture setup, operation matrix and known differences.
+
+[^release-checks]: The `test:interop` script runs the sync and Lex probes and the AppView rich-post test.

@@ -6,14 +6,14 @@ okf_version: "0.3"
 
 ## Start here
 
-- [Interactive AT Protocol lessons](stack-walkthrough.md) - Build the three reports and follow a post through the planned Effect stack.
+- [Interactive AT Protocol lessons](stack-walkthrough.md) - Build the three reports and follow a post through a simulation of the Effect stack.
 - [AT Protocol for frontend engineers](getting-started.md) - Follow a post from the author's account to a feed, then see where Effect fits.
 - [Read a public Bluesky profile](profile-walkthrough.md) - Run the same request with native Fetch and Effect in an interactive lesson.
 - [Read a public post from its PDS](pds-walkthrough.md) - Resolve a handle and read its repository record with Fetch and Effect.
 
 ## Design and experiments
 
-- [Two-PDS proof of concept](two-pds-proof-of-concept.md) - Publish from two PDSes into one timeline using an Effect UI frontend, Relay, and AppView.
+- [Two-PDS proof of concept](two-pds-proof-of-concept.md) - Compare the local composer with the [read-only showcase](two-pds-proof-of-concept.md#read-only-showcase) and trace a post through verification and indexing.
 - [Agreed XRPC API](effect/xrpc-api-design.md) - Share descriptors across the explicit-origin client, server handlers, and streams.
 - [First end-to-end XRPC slice](effect/public-xrpc-api.md) - Run the unary client and server together through the in-process HTTP router.
 - [Agreed OAuth client API](effect/oauth-client-api-design.md) - Sign in, bind a client, recover a rotated session, and sign out.

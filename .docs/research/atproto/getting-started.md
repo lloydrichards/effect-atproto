@@ -129,7 +129,7 @@ An upload can use Effect's `Stream` to send bytes as they become available. The 
 
 If you build your own feed index, your code listens to a stream of updates and tracks a **cursor**, the position where it can resume after a disconnect. **Jetstream** offers filtered JSON events for consumers that trust the service providing them. A mirror that verifies its own copy uses repository exports and the original **firehose**, the stream of repository changes. That work needs binary decoding, content checks, and signature verification. See [synchronization](protocol/synchronization.md).[^sync][^jetstream]
 
-The [interactive AT Protocol lessons](stack-walkthrough.md) let you try these reads and follow a publish through the planned Effect frontend, PDS, Relay, and AppView. The [two-PDS proof of concept](two-pds-proof-of-concept.md) defines what the demo should prove. The [Effect SDK design map](effect-sdk-map.md) describes shared client, identity, session, and sync code.
+Use the [interactive lessons](stack-walkthrough.md) to simulate a disconnect and replay. To try the running stack, [publish from the local composer](two-pds-proof-of-concept.md#browser-implementation-slice) or [inspect a record in the read-only viewer](two-pds-proof-of-concept.md#read-only-showcase). The [Effect SDK design map](effect-sdk-map.md) describes shared client, identity, session, and sync code.
 
 [^overview]: [AT Protocol overview](https://atproto.com/guides/overview)
 

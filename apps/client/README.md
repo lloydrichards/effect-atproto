@@ -24,6 +24,8 @@ Run `bun run --cwd apps/client build` to prerender the page into `apps/client/di
 
 Install the pinned Chromium version with `bun run --cwd apps/client playwright install chromium`. Have `openssl` on your path for the HTTPS fixture. Then run `bun run --cwd apps/client test` from the root. Chromium signs into both issuers, publishes with DPoP, and verifies edits and deletes on the combined timeline. The HTTP and HTTPS forwarded cases check that all browser requests stay on the preview origin.
 
+The default suite also builds the read-only viewer in a temporary directory. Chromium uses controlled timeline responses to check enlarged text, service selection in forced colors, and an open record through a failed refresh, recovery and edit. To run just these tests without Docker, use `bun run --cwd apps/client test -t "read-only viewer"` from the root. The separate [Compose check](../../.docs/agents/compose.md#boundaries-and-checks) exercises the running gateway over HTTPS.
+
 See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#browser-implementation-slice) for the complete write and read paths.
 
 ## Follow a Create post trace
