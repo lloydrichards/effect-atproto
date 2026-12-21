@@ -1,8 +1,8 @@
 // https://atproto.com/specs/sync and the bundled com.atproto.sync Lexicons.
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Schema, type Scope, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { expect, it } from "vitest";
+import { expect, expectTypeOf, it } from "vitest";
 import { Sync, XrpcClient } from "../src/index.js";
 import { scriptedHttp } from "./support/http.js";
 import { parseLink } from "./support/properties.js";
@@ -12,6 +12,68 @@ const origin = "https://events.test";
 const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const rev = "2222222222222";
 const head = "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4";
+
+// ../lexicons/com.atproto.sync.getBlob.json
+const blobCid = "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe";
+
+it("requests a public blob by DID and raw CID and streams the reported media type", () => {
+  const bytes = Uint8Array.of(1, 2, 3);
+  const contentType = "application/vnd.example.data; version=1";
+
+  const http = scriptedHttp(
+    new Response(bytes, { headers: { "content-type": contentType } }),
+  );
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const client = yield* XrpcClient;
+
+      const call = client.query(Sync.getBlob, {
+        origin,
+        params: { did, cid: blobCid },
+      });
+
+      expectTypeOf<Effect.Services<typeof call>>().toEqualTypeOf<Scope.Scope>();
+      const download = yield* call;
+      const [request] = http.requests;
+
+      if (!request) return yield* Effect.die("Expected a blob request");
+
+      const url = new URL(request.url);
+      expect(url.pathname).toBe("/xrpc/com.atproto.sync.getBlob");
+      expect(url.searchParams.get("did")).toBe(did);
+      expect(url.searchParams.get("cid")).toBe(blobCid);
+      expect(request.method).toBe("GET");
+      expect(request.headers.get("accept")).toBe("*/*");
+      expect(download.contentType).toBe(contentType);
+      expect(download.contentLength).toBeUndefined();
+      expect(yield* Stream.runCollect(download.body)).toEqual([bytes]);
+    }).pipe(Effect.scoped, Effect.provide(http.client)),
+  );
+});
+
+it("rejects malformed blob CIDs before dispatch and reports BlobNotFound for a missing blob", () => {
+  const http = scriptedHttp(
+    Response.json({ error: "BlobNotFound" }, { status: 400 }),
+  );
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const client = yield* XrpcClient;
+
+      const read = (cid: string) =>
+        client.query(Sync.getBlob, { origin, params: { did, cid } });
+
+      const invalid = yield* Effect.flip(read("invalid"));
+      expect(invalid._tag).toBe("XrpcRequestError");
+      expect(http.requests).toHaveLength(0);
+      expect(yield* Effect.flip(read(blobCid))).toMatchObject({
+        _tag: "XrpcRemoteError",
+        reason: { _tag: "Declared", code: "BlobNotFound" },
+      });
+    }).pipe(Effect.scoped, Effect.provide(http.client)),
+  );
+});
 
 // ../lexicons/com.atproto.sync.getLatestCommit.json
 it("reads the current commit CID and revision by DID", () => {

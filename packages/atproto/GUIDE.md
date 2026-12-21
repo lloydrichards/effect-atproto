@@ -5,6 +5,7 @@ Start with [a public profile query](README.md#read-a-public-profile). All exampl
 | Task                   | Examples                                                                                                                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Read and write records | [Find a PDS](#read-a-repository-record) · [Define a collection](#define-a-collection) · [Batch writes](#nested-unions-and-batch-writes)                                                                 |
+| Download media         | [Stream a public blob](#stream-a-public-blob)                                                                                                                                                           |
 | Follow updates         | [Hosting status](#inspect-repository-heads-and-hosting-status) · [Signed snapshots](#work-with-signed-repository-snapshots) · [Repository events](#subscribe-to-repository-events-and-fetch-a-snapshot) |
 | Build an XRPC API      | [Errors](#handle-xrpc-errors) · [HTTP bodies](#stream-an-http-body) · [Handlers](#serve-a-group) · [Subscriptions](#subscribe-to-an-event-stream)                                                       |
 | Authenticate           | [Client sessions](#send-authenticated-requests) · [Protected routes](#protect-a-server-endpoint)                                                                                                        |
@@ -219,6 +220,40 @@ Query `Sync.getRepo` with the account DID and omit `since` to fetch a full repos
 
 The [reference PDS experiment](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md) exercises both generated endpoints against the published Bluesky PDS.
 
+## Stream a public blob
+
+Pass the account DID and the raw CID from a record's blob reference to `Sync.getBlob`. Use the account's PDS origin. Inspect the response's `contentType` and optional `contentLength` before reading. Consume the body once inside `Effect.scoped`.
+
+```ts
+import { Sync, XrpcClient, type Syntax } from "effect-atproto";
+import { Effect, Stream } from "effect";
+
+export const downloadBlob = (
+  origin: string,
+  did: Syntax.Did,
+  cid: string,
+  writeChunk: (bytes: Uint8Array) => Effect.Effect<void>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const client = yield* XrpcClient;
+      const blob = yield* client.query(Sync.getBlob, {
+        origin,
+        params: { did, cid },
+      });
+      yield* Stream.runForEach(blob.body, writeChunk);
+      return {
+        contentType: blob.contentType,
+        contentLength: blob.contentLength,
+      };
+    }),
+  );
+```
+
+Interrupting the reader closes the download. The SDK checks the CID syntax and leaves verification of the downloaded bytes to the caller.
+
+The [stock PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) receives `BlobNotFound` for an upload until a record references it. The demo PDS does not serve blobs.
+
 ## Stream an HTTP body
 
 Use `XrpcBody.bytes("application/vnd.ipld.car")` for a fixed type or `XrpcBody.bytes("image/*")` to accept any image type. An upload takes `input: { body }` with a `Stream` of `Uint8Array` chunks. For a wildcard, add a concrete `contentType` such as `"image/png"`. You can also pass `contentLength` if known. The transport controls whether that header goes on the wire. It scopes the upload stream and releases its resources when streaming stops. Supply any other services the stream requires.
@@ -337,7 +372,7 @@ The verifier uses the deployment's public origin and audience to authenticate th
 
 Run the generator from a repository checkout. The npm package includes the generated descriptors.
 
-The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots that omit descriptive prose. The [upstream documents at c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto) include `identity.resolveHandle` and `repo.describeRepo`. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Identity` exposes the handle query, `Repo` exports repository queries and writes, and `Sync` exports repository discovery, snapshot and subscription descriptors.
+The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots that omit descriptive prose. The [upstream documents at c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto) include [`sync.getBlob`](https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto/sync/getBlob.json), `identity.resolveHandle` and `repo.describeRepo`. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Identity` exposes the handle query, `Repo` exports repository queries and writes, and `Sync` exports discovery queries, blob and snapshot downloads, and the repository subscription.
 
 After editing the local Lexicons, run these commands from the workspace root.
 
