@@ -14,10 +14,10 @@ cd packages/atproto
 bun run build
 ```
 
-**From npm**, install both packages after the [0.1.0 release](https://github.com/lloydrichards/proj_effect-atproto/issues/25).
+**From [npm](https://www.npmjs.com/package/effect-atproto)**, install the SDK and its Effect peer dependency.
 
 ```sh
-npm install effect-atproto@0.1.0 \
+npm install effect-atproto \
   effect@4.2.0
 ```
 

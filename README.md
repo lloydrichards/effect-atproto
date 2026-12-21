@@ -29,6 +29,6 @@ Open the [local app](http://127.0.0.1:13000). Sign in as `alice.test` with `PDS_
 - [Run the read-only viewer with Docker Compose](.docs/agents/compose.md) and [present a live edit](apps/client/README.md#present-a-live-edit).
 - [Find local ports and data](.docs/agents/alchemy.md), [run the checks](.docs/agents/testing.md#checks) or browse the [project guides](.docs/README.md).
 
-## Prepare the first npm release
+## SDK releases
 
-See the [release checklist](.changeset/README.md) and [0.1.0 roadmap](https://github.com/lloydrichards/proj_effect-atproto/issues/31).
+[npm package](https://www.npmjs.com/package/effect-atproto) · [Changelog](packages/atproto/CHANGELOG.md) · [Release checklist](.changeset/README.md)
