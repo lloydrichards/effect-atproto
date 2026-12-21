@@ -62,11 +62,12 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { XrpcClient } from "effect-atproto";
 import { describe } from "./example-GUIDE-describe.mts";
+import { isActive } from "./example-GUIDE-isActive.mts";
 import { inspect } from "./example-GUIDE-inspect.mts";
 import { readTwoPages } from "./example-GUIDE-readTwoPages.mts";
 import { downloadBlob } from "./example-GUIDE-downloadBlob.mts";
 
-const [, , origin, handle, did, cid] = process.argv;
+const [, , origin, handle, did, inactiveDid, cid] = process.argv;
 const discovery = Effect.gen(function* () {
   const repo = yield* describe(origin, handle);
   assert.equal(repo.did, did);
@@ -76,14 +77,26 @@ const discovery = Effect.gen(function* () {
   const { status, commit } = yield* inspect(origin, repo.did);
   assert.equal(status.active, true);
   assert.ok(commit);
-  const repos = yield* readTwoPages(origin);
-  const listed = repos.find((entry) => entry.did === did);
-  assert.equal(listed?.head, commit.cid);
-  assert.equal(listed?.rev, status.rev);
+  assert.equal(yield* isActive(origin, inactiveDid), false);
+  const repos = yield* readTwoPages(origin, 1);
+  assert.deepEqual(repos.map((entry) => entry.did), [did, inactiveDid]);
+  assert.equal(repos[0].active, true);
+  assert.equal(repos[0].head, commit.cid);
+  assert.equal(repos[0].rev, status.rev);
+  assert.equal(repos[1].active, false);
+  assert.equal(repos[1].status, "deactivated");
 
   const chunks = [];
-  const blob = yield* downloadBlob(origin, repo.did, cid, (chunk) =>
-    Effect.sync(() => chunks.push(chunk)),
+  const write = (chunk) => Effect.sync(() => { chunks.push(chunk); });
+  const rejected = yield* Effect.flip(
+    downloadBlob(origin, repo.did, cid, () => false, write),
+  );
+  assert.equal(rejected, "Unexpected blob type or length");
+  assert.deepEqual(chunks, []);
+  const blob = yield* downloadBlob(
+    origin, repo.did, cid,
+    (type, size) => type === "application/octet-stream" && size === 3,
+    write,
   );
   assert.equal(blob.contentType, "application/octet-stream");
   assert.deepEqual(Buffer.concat(chunks), Buffer.from([1, 2, 3]));

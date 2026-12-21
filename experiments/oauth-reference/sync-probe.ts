@@ -156,6 +156,7 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
   assert.equal(secondPage.repos[0]?.did, inactiveDid);
   assert.equal(secondPage.repos[0]?.active, false);
   assert.equal(secondPage.repos[0]?.status, "deactivated");
+  return inactiveDid;
 });
 
 const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
@@ -323,7 +324,7 @@ const program = Effect.gen(function* () {
     record,
   );
 
-  yield* checkSyncReads(fixture, did, snapshot.head);
+  const inactiveDid = yield* checkSyncReads(fixture, did, snapshot.head);
 
   const target = { repo: did, collection, rkey } as const;
   const read = yield* xrpc.query(getRecord, { origin, params: target });
@@ -439,7 +440,7 @@ const program = Effect.gen(function* () {
     yield* Effect.promise((signal) =>
       promisify(execFile)(
         process.execPath,
-        ["discovery.mjs", origin, handle, did, cid],
+        ["discovery.mjs", origin, handle, did, inactiveDid, cid],
         { cwd: consumerDir, signal },
       ),
     );
