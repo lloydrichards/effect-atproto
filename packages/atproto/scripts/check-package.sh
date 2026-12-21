@@ -22,7 +22,17 @@ install_consumer client
 for file in LICENSE README.md GUIDE.md CHANGELOG.md dist/index.js dist/index.d.ts; do
   test -s "node_modules/effect-atproto/$file"
 done
-test ! -e node_modules/@atproto/repo
+node --input-type=module <<'EOF'
+import assert from "node:assert/strict";
+import pkg from "./node_modules/effect-atproto/package.json" with { type: "json" };
+
+assert.deepEqual(Object.keys(pkg.dependencies ?? {}), []);
+assert.deepEqual(Object.keys(pkg.peerDependencies).filter(name => !pkg.peerDependenciesMeta?.[name]?.optional), ["effect"]);
+EOF
+if find node_modules -type d \( -name "@atproto" -o -name "multiformats" \) -print -quit | grep -q .; then
+  echo "Unexpected @atproto or multiformats dependency in the clean client install" >&2
+  exit 1
+fi
 
 # Type-check each published example as a separate consumer module, offline.
 node --input-type=module <<'EOF'
@@ -41,7 +51,16 @@ EOF
 cat > consumer.mts <<'EOF'
 import { Context, Effect, Layer, Schema, SchemaGetter } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Collection, Lexicon, Repo, SignedRepo, Sync, Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+import { type CidLink, Collection, LexCbor, Lexicon, Repo, SignedRepo, Sync, Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+
+const link = LexCbor.from(LexCbor.CidLink);
+const hex = "d82a5825000171122071d8c9321428a923e42e25900bf53ea4ddf1060dfdfb4b86ca444063aeacda67";
+const wire = Schema.decodeSync(Schema.Uint8ArrayFromHex)(hex);
+const cid: CidLink = Schema.decodeSync(link)(wire);
+if (cid.toString() !== "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4" ||
+    Schema.encodeSync(Schema.Uint8ArrayFromHex)(Schema.encodeSync(link)(cid)) !== hex) {
+  throw new Error("Unexpected CBOR link in the standalone client");
+}
 
 const profile = Collection.make("app.bsky.actor.profile", {
   key: Schema.Literal("self"),

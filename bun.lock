@@ -100,10 +100,6 @@
     "packages/atproto": {
       "name": "effect-atproto",
       "version": "0.1.0",
-      "dependencies": {
-        "@atproto/lex-cbor": "0.1.13",
-        "@atproto/lex-data": "0.1.13",
-      },
       "devDependencies": {
         "@atproto/crypto": "0.5.9",
         "@atproto/repo": "0.12.2",

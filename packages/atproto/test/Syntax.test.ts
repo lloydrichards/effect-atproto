@@ -1,6 +1,43 @@
 import { Effect, Schema, String as Text } from "effect";
 import { expect, it } from "vitest";
-import { Syntax } from "../src/index.js";
+import { LexCbor, Syntax } from "../src/index.js";
+import { block, check, identify } from "./support/properties.js";
+
+it("preserves canonical raw and DAG-CBOR CID strings", () =>
+  check(block, (input) =>
+    Effect.gen(function* () {
+      const cid = yield* identify(input);
+      const value = yield* Schema.decodeEffect(Syntax.Cid)(cid.toString());
+
+      const decoded = yield* Schema.decodeEffect(LexCbor.CidLinkFromString)(
+        value,
+      );
+
+      const encoded = yield* Schema.encodeEffect(LexCbor.CidLinkFromString)(
+        cid,
+      );
+
+      return (
+        decoded.equals(cid) &&
+        encoded === value &&
+        !Schema.is(Syntax.Cid)(Text.slice(value, 0, -1) + "b")
+      );
+    }),
+  ));
+
+it("limits the NSID authority independently of its final name", () =>
+  check(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 59 })),
+    (width) => {
+      const label = Text.repeat("a", 63);
+      const authority = `${label}.${label}.${label}.${Text.repeat("b", width)}.${Text.repeat("c", 60 - width)}`;
+      const accepts = Schema.is(Syntax.Nsid);
+
+      return Effect.succeed(
+        accepts(`${authority}.${label}`) && !accepts(`${authority}x.a`),
+      );
+    },
+  ));
 
 it("preserves timezone offsets and submillisecond precision on the wire", () =>
   Effect.runPromise(

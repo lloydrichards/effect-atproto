@@ -1,6 +1,8 @@
 import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
 import { LexiconJson } from "../src/index.js";
+import valid from "./fixtures/data-model-valid.json" with { type: "json" };
+import invalid from "./fixtures/data-model-invalid.json" with { type: "json" };
 
 const recordCid = "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4";
 const rawCid = "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe";
@@ -46,20 +48,22 @@ it.each([null, 1, ["a", "b"], { $link: recordCid }, { $bytes: "AP8" }, blob])(
 );
 
 it.each([
-  { nested: [1.5] },
   { nested: [Number.MAX_SAFE_INTEGER + 1] },
   { nested: new Uint8Array([1, 2]) },
-  { nested: { $link: "invalid" } },
-  { nested: { $link: rawCid, extra: true } },
   { nested: { $bytes: "Ab-=" } },
   { nested: { $bytes: "A" } },
   { nested: { $bytes: "YQ=" } },
   { nested: { $bytes: "YQ==\n" } },
-  { nested: { $bytes: "AP8=", extra: true } },
-  { nested: { $bytes: true } },
-  { nested: { $type: false } },
   { nested: { ...blob, ref: { $link: recordCid } } },
   { nested: { ...blob, size: -1 } },
 ])("rejects an invalid nested AT Protocol value %j", (wire) => {
   expect(Schema.is(LexiconJson.JsonObject)(wire)).toBe(false);
+});
+
+it.each(valid)("accepts the official JSON case $note", ({ json }) => {
+  expect(Schema.is(LexiconJson.JsonObject)(json)).toBe(true);
+});
+
+it.each(invalid)("rejects the official JSON case $note", ({ json }) => {
+  expect(Schema.is(LexiconJson.JsonObject)(json)).toBe(false);
 });

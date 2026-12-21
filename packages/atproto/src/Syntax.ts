@@ -1,7 +1,7 @@
 /**
  * Validates the wire representation of common AT Protocol Lexicon formats.
  */
-import { parseCidSafe } from "@atproto/lex-data";
+import { isCidString } from "./internal/cid.js";
 import { DateTime, Option, Schema, String as Text } from "effect";
 import { Did, Handle } from "./Identity.js";
 
@@ -83,13 +83,7 @@ export type AtUri = typeof AtUri.Type;
  * Validates a DASL CID in the lowercase base32 wire representation.
  */
 export const Cid = Schema.String.check(
-  Schema.isPattern(/^b[a-z2-7]+$/),
-  Schema.makeFilter(
-    (value) => parseCidSafe(value, { flavor: "dasl" }) !== null,
-    {
-      description: "a base32 DASL CID string",
-    },
-  ),
+  Schema.makeFilter(isCidString, { description: "a base32 DASL CID string" }),
 );
 
 /**

@@ -1,58 +1,75 @@
 /**
  * Compose AT Protocol DRISL-CBOR bytes with an Effect Schema using {@link from}.
  */
-import { decode, encode } from "@atproto/lex-cbor";
 import {
-  isCid,
-  isLexScalar,
-  isLexValue,
-  isPlainObject,
-  type Cid,
-  type LexValue,
-} from "@atproto/lex-data";
-import {
-  Array as Arr,
   Effect,
   Predicate,
-  Record as Rec,
   Schema,
   SchemaGetter,
   SchemaIssue,
+  SchemaTransformation,
 } from "effect";
+import { decode, encode, prepareValue } from "./internal/cbor.js";
+import { Cid } from "./Syntax.js";
+import {
+  cidString,
+  decodeCid,
+  equivalent,
+  isClonedLink,
+  isLink,
+  parseCid,
+} from "./internal/cid.js";
 
 /**
- * Validates the CID object produced by decoding a CBOR link.
+ * A native content identifier used for CBOR links and repository blocks.
  */
-export const CidLink = Schema.declare((value): value is Cid => isCid(value), {
-  expected: "a CID link",
-});
-
-/**
- * A content identifier carried by {@link CidLink}.
- */
-export type CidLink = typeof CidLink.Type;
-
-// The native decoder returns bigint outside the safe number range even
-// though the upstream LexValue type omits it. Decoded CBOR trees are acyclic.
-function isDecodedValue(value: LexValue | bigint): boolean {
-  const pending: Array<unknown> = [value];
-
-  while (pending.length > 0) {
-    const item = pending.pop();
-
-    if (Predicate.isBigInt(item)) {
-      if (BigInt.asIntN(64, item) !== item) return false;
-    } else if (Predicate.isNumber(item)) {
-      if (!Number.isSafeInteger(item)) return false;
-    } else if (Arr.isArray(item)) {
-      for (const entry of item) pending.push(entry);
-    } else if (isPlainObject(item)) {
-      for (const entry of Rec.values(item)) pending.push(entry);
-    } else if (!isLexScalar(item)) return false;
-  }
-
-  return true;
+export interface CidLink {
+  readonly version: 0 | 1;
+  readonly code: number;
+  readonly multihash: { readonly code: number; readonly digest: Uint8Array };
+  readonly bytes: Uint8Array;
+  equals(other: CidLink): boolean;
+  toString(): string;
 }
+
+// A guard must only narrow objects that already have link methods. Restore
+// structured clones at codec boundaries, where we can return a new value.
+const restoreLink = (issue: SchemaIssue.Issue) =>
+  isClonedLink(issue.input)
+    ? Effect.succeedSome(decodeCid(issue.input.bytes))
+    : Effect.fail(issue);
+
+/**
+ * Validate a raw or DAG-CBOR CIDv1 link with a SHA-256 digest. Restore the
+ * native methods of links copied by `structuredClone`.
+ */
+export const CidLink: Schema.Codec<CidLink> =
+  Schema.declareConstructor<CidLink>()(
+    [],
+    () => (value, ast, options) => {
+      if (isLink(value)) return Effect.succeed(value);
+
+      return Effect.fail(
+        new SchemaIssue.InvalidType(
+          ast,
+          value,
+          isClonedLink(value) ? { reportInput: true } : options,
+        ),
+      );
+    },
+    { expected: "a CID link", toEquivalence: () => equivalent },
+  ).pipe(Schema.catchDecoding(restoreLink), Schema.catchEncoding(restoreLink));
+
+/**
+ * Decode a lowercase base32 CID into a native link for CBOR or CAR values.
+ * Encoding returns the canonical string derived from the link bytes.
+ */
+export const CidLinkFromString = Cid.pipe(
+  Schema.decodeTo(
+    CidLink,
+    SchemaTransformation.transform({ decode: parseCid, encode: cidString }),
+  ),
+);
 
 const invalidValue = (cause: unknown) =>
   new SchemaIssue.InvalidValue({
@@ -85,27 +102,17 @@ export function from<S extends Schema.Constraint>(
     Schema.decodeTo(schema, {
       decode: SchemaGetter.transformEffect((bytes: Uint8Array) =>
         Effect.try({
-          try: () => {
-            const value = decode(bytes);
-
-            if (!isDecodedValue(value))
-              throw new TypeError("Expected an AT Protocol data value.");
-
-            return value;
-          },
+          try: () => decode(bytes),
           catch: invalidValue,
         }),
       ),
       encode: SchemaGetter.transformEffect((value) =>
-        Effect.try({
-          try: () => {
-            if (!isLexValue(value))
-              throw new TypeError("Expected an AT Protocol data value.");
-
-            return encode(value);
-          },
-          catch: invalidValue,
-        }),
+        prepareValue(value).pipe(
+          Effect.mapError((error) => error.issue),
+          Effect.flatMap((prepared) =>
+            Effect.try({ try: () => encode(prepared), catch: invalidValue }),
+          ),
+        ),
       ),
     }),
   );

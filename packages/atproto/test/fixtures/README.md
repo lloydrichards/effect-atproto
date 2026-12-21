@@ -1,0 +1,1 @@
+The three data model files come from [Bluesky's CC0 interoperability suite at 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). Copy all three together when refreshing them. The tests run offline.

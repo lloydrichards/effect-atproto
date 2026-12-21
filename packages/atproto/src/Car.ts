@@ -2,14 +2,15 @@
  * Read and write buffered AT Protocol CAR v1 archives with {@link read} and
  * {@link write}. Both operations validate the block hashes and declared roots.
  */
+import { Array as Arr, Data, Effect, Option, Schema } from "effect";
 import {
+  cidLength,
   decodeCid,
+  cidString,
   isCborCid,
   isCidForBytes,
   isDaslCid,
-  type DaslCid,
-} from "@atproto/lex-data";
-import { Array as Arr, Data, Effect, Option, Schema } from "effect";
+} from "./internal/cid.js";
 import * as LexCbor from "./LexCbor.js";
 
 /**
@@ -61,7 +62,7 @@ export interface Archive {
   readonly get: (cid: LexCbor.CidLink) => Option.Option<Uint8Array>;
 }
 
-const cidLength = 36;
+type DaslCid = typeof DaslLink.Type;
 
 const DaslLink = LexCbor.CidLink.pipe(
   Schema.refine(isDaslCid, { expected: "a DASL CID link" }),
@@ -147,14 +148,10 @@ export const read = Effect.fn("Car.read")(function* (
         new DecodeError({ offset, message: "Invalid CAR block CID.", cause }),
     });
 
-    const validCid = options.cborOnly ? isCborCid(cid) : isDaslCid(cid);
-
-    if (!validCid)
+    if (options.cborOnly && !isCborCid(cid))
       return yield* new DecodeError({
         offset,
-        message: options.cborOnly
-          ? "Expected a DAG-CBOR block CID."
-          : "Expected a DASL block CID.",
+        message: "Expected a DAG-CBOR block CID.",
       });
 
     const block = section.subarray(cidLength);
@@ -190,7 +187,7 @@ export const read = Effect.fn("Car.read")(function* (
   return {
     roots,
     blocks: Arr.fromIterable(blocks.values()),
-    get: (cid) => Option.fromNullishOr(blocks.get(cid.toString())?.bytes),
+    get: (cid) => Option.fromNullishOr(blocks.get(cidString(cid))?.bytes),
   };
 });
 
@@ -231,13 +228,12 @@ export const write = Effect.fn("Car.write")(function* (
   const present = new Set<string>();
 
   for (const { cid, bytes } of blocks) {
-    const id = cid.toString();
-
     if (!isDaslCid(cid))
       return yield* new EncodeError({
-        cid: id,
         message: "Expected a DASL block CID.",
       });
+
+    const id = cidString(cid);
 
     const valid = yield* Effect.tryPromise({
       try: () => isCidForBytes(cid, bytes),
@@ -260,7 +256,7 @@ export const write = Effect.fn("Car.write")(function* (
   }
 
   for (const root of roots) {
-    const cid = root.toString();
+    const cid = cidString(root);
 
     if (!present.has(cid))
       return yield* new EncodeError({

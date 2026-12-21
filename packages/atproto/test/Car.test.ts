@@ -1,7 +1,7 @@
-import { parseCid } from "@atproto/lex-data";
-import { Effect, Option, Schema, String as Text } from "effect";
+import { Effect, Equal, Option, Schema, String as Text } from "effect";
 import { expect, it } from "vitest";
 import { Car, LexCbor } from "../src/index.js";
+import { parseLink, block, check, identify } from "./support/properties.js";
 
 const fromHex = (hex: string) =>
   Schema.decodeEffect(Schema.Uint8ArrayFromHex)(hex).pipe(Effect.orDie);
@@ -39,23 +39,54 @@ it("writes the same headers and multibyte sections as the reference writer", () 
     }),
   ));
 
-it("rejects a missing root or a block whose bytes disagree with its CID", () =>
-  Effect.runPromise(
+it("preserves verified roots and bytes and rejects changed content", () =>
+  check(block, (input) =>
     Effect.gen(function* () {
-      const cid = parseCid(
-        "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
+      const cid = yield* identify(input);
+      const { bytes } = input;
+      const encoded = yield* Car.write([cid], [{ cid, bytes }]);
+      const archive = yield* Car.read(encoded);
+      const changed = Uint8Array.of(...bytes, 1);
+
+      const error = yield* Effect.flip(
+        Car.write([cid], [{ cid, bytes: changed }]),
       );
 
-      const missing = yield* Effect.flip(Car.write([cid], []));
+      return (
+        archive.roots[0]?.equals(cid) === true &&
+        Equal.equals(archive.get(cid), Option.some(bytes)) &&
+        error.cid === cid.toString()
+      );
+    }),
+  ));
 
-      const corrupt = yield* Effect.flip(
-        Car.write([cid], [{ cid, bytes: new Uint8Array([1, 2, 4]) }]),
+it("requires the actual root block even when two links have the same display string", () =>
+  check(block, (input) =>
+    Effect.gen(function* () {
+      const root = yield* identify(input);
+      const bytes = Uint8Array.of(...input.bytes, 1);
+      const other = yield* identify({ ...input, bytes });
+
+      const misleading = {
+        version: other.version,
+        code: other.code,
+        multihash: other.multihash,
+        bytes: other.bytes,
+        equals: () => false,
+        toString: () => root.toString(),
+      };
+
+      const missing = yield* Effect.flip(Car.write([root], []));
+
+      const error = yield* Effect.flip(
+        Car.write([root], [{ cid: misleading, bytes }]),
       );
 
-      expect(missing).toMatchObject({ cid: cid.toString() });
-      expect(missing.message).toContain("missing a declared root");
-      expect(corrupt).toMatchObject({ cid: cid.toString() });
-      expect(corrupt.message).toContain("do not match");
+      return (
+        error.cid === root.toString() &&
+        error.message === missing.message &&
+        !Schema.is(LexCbor.CidLink)(misleading)
+      );
     }),
   ));
 
@@ -68,7 +99,7 @@ it("reads multiple roots, duplicate blocks, and multibyte section lengths", () =
 
       const [record, raw] = archive.roots;
 
-      const large = parseCid(
+      const large = parseLink(
         "bafkreib53ki65vidpi5kyhyndzawveckze3lv5xwkbqgbe56jxrczkdqai",
       );
 

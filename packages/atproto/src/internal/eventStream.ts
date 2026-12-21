@@ -1,6 +1,12 @@
-import { decodeAll, encode, type LexValue } from "@atproto/lex-cbor";
+import {
+  decode,
+  encode,
+  isMap,
+  isText,
+  prepareMap,
+  readFirst,
+} from "./cbor.js";
 import { Data, Effect, Option, Predicate, Record as Rec, Schema } from "effect";
-/* oxlint-disable effecttsgo/any-unknown-in-error-context -- The event interpreter erases schemas whose requirements are tracked by the public descriptors. */
 import type * as Xrpc from "../Xrpc.js";
 
 /** @internal */
@@ -26,17 +32,6 @@ export const decodeErrorEnvelope = Schema.decodeUnknownEffect(
   }),
 );
 
-type LexMap = Extract<LexValue, Record<string, LexValue | undefined>>;
-
-function isMap(value: LexValue): value is LexMap;
-function isMap(value: unknown): value is object;
-function isMap(value: unknown): value is object {
-  if (typeof value !== "object" || value === null) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-
-  return prototype === Object.prototype || prototype === null;
-}
-
 function readPair(bytes: Uint8Array | string) {
   if (Predicate.isString(bytes))
     throw new TypeError("Expected a binary XRPC WebSocket message.");
@@ -44,20 +39,13 @@ function readPair(bytes: Uint8Array | string) {
   if (bytes.byteLength > maxFrameBytes)
     throw new RangeError("XRPC WebSocket message exceeds the size limit.");
 
-  const values = decodeAll(bytes);
-  const header = values.next();
-  const payload = values.next();
+  const [header, rest] = readFirst(bytes);
+  const payload = decode(rest);
 
-  if (
-    header.done ||
-    payload.done ||
-    !isMap(header.value) ||
-    !isMap(payload.value) ||
-    !values.next().done
-  )
+  if (!isMap(header) || !isMap(payload))
     throw new TypeError("Expected exactly two CBOR maps in an XRPC message.");
 
-  return { header: header.value, payload: payload.value };
+  return { header, payload };
 }
 
 class FrameDecodingError extends Data.TaggedError("XrpcFrameDecodingError")<{
@@ -105,17 +93,18 @@ export function messageSchema(
 
 function writePair(
   header: { readonly op: number; readonly t?: string },
-  payload: LexValue,
+  payload: Uint8Array,
 ) {
+  if (header.t !== undefined && !isText(header.t))
+    throw new TypeError("Invalid XRPC message tag.");
   const first = encode(header);
-  const second = encode(payload);
-  const size = first.byteLength + second.byteLength;
+  const size = first.byteLength + payload.byteLength;
 
   if (size > maxFrameBytes)
     throw new RangeError("XRPC WebSocket message exceeds the size limit.");
   const frame = new Uint8Array(size);
   frame.set(first);
-  frame.set(second, first.byteLength);
+  frame.set(payload, first.byteLength);
 
   return frame;
 }
@@ -138,22 +127,25 @@ export const writeMessage = Effect.fnUntraced(function* (
 
   const payload = yield* Schema.encodeUnknownEffect(schema.value)(
     message.payload,
-  ).pipe(Effect.mapError((cause) => new FrameEncodingError({ cause })));
+  ).pipe(
+    Effect.flatMap(prepareMap),
+    Effect.mapError((cause) => new FrameEncodingError({ cause })),
+  );
 
   return yield* Effect.try({
-    try: () => {
-      if (!isMap(payload))
-        throw new TypeError("Expected a CBOR map for the XRPC payload.");
-
-      return writePair({ op: 1, t: message._tag }, payload);
-    },
+    // Schema.optional permits an explicit undefined. The wire omits that key.
+    try: () => writePair({ op: 1, t: message._tag }, encode(payload, true)),
     catch: (cause) => new FrameEncodingError({ cause }),
   });
 });
 
 /** @internal */
-export const writeError = (code: string, message?: string) =>
-  writePair(
-    { op: -1 },
-    message === undefined ? { error: code } : { error: code, message },
-  );
+export const writeError = (code: string, message?: string) => {
+  if (!isText(code) || (message !== undefined && !isText(message)))
+    throw new TypeError("Invalid XRPC error payload.");
+
+  const payload =
+    message === undefined ? { error: code } : { error: code, message };
+
+  return writePair({ op: -1 }, encode(payload));
+};

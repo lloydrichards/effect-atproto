@@ -1,5 +1,6 @@
 import type * as Reference from "@atproto/repo";
-import { isCborCid, type CborCid } from "@atproto/lex-data";
+import { prepareMap } from "./cbor.js";
+import { equivalent, isCborCid, isDaslCid, type CborCid } from "./cid.js";
 import { Array as Arr, Effect, Schema, String as Text } from "effect";
 import * as Car from "../Car.js";
 import type * as LexCbor from "../LexCbor.js";
@@ -358,6 +359,13 @@ const locate = Effect.fnUntraced(function* (
   return { path, cid, collection };
 });
 
+const invalidRecord = (cause: unknown) =>
+  new RepositoryError({
+    operation: "stage",
+    message: "Expected an AT Protocol record.",
+    cause,
+  });
+
 const stage = Effect.fnUntraced(function* (
   did: string,
   current: Opened | null,
@@ -365,18 +373,28 @@ const stage = Effect.fnUntraced(function* (
   key: SigningKey,
   operation: Reference.RecordWriteOp,
 ) {
+  const write =
+    operation.action === WriteOpAction.Delete
+      ? operation
+      : {
+          ...operation,
+          // SAFETY: The peer's writer supports signed 64-bit integers even
+          // though LexMap omits bigint. prepareMap enforces that range.
+          record: (yield* prepareMap(operation.record).pipe(
+            Effect.mapError(invalidRecord),
+          )) as typeof operation.record,
+        };
+
   const update = yield* attempt(
     "stage",
     "Could not sign the repository commit.",
     () => {
-      if (current !== null) return current.repo.formatCommit(operation, key);
+      if (current !== null) return current.repo.formatCommit(write, key);
 
-      if (operation.action !== WriteOpAction.Create)
+      if (write.action !== WriteOpAction.Create)
         return Promise.reject(new Error("The repository has no head."));
 
-      return Repo.formatInitCommit(new MemoryBlockstore(), did, key, [
-        operation,
-      ]);
+      return Repo.formatInitCommit(new MemoryBlockstore(), did, key, [write]);
     },
   );
 
@@ -474,6 +492,20 @@ const describeWrite = (
   }
 };
 
+function matchesCid(
+  actual: LexCbor.CidLink | null | undefined,
+  expected: LexCbor.CidLink | null | undefined,
+) {
+  if (expected === undefined || expected === null) return actual === expected;
+
+  return (
+    actual !== undefined &&
+    actual !== null &&
+    isDaslCid(actual) &&
+    equivalent(actual, expected)
+  );
+}
+
 /** @internal */
 export const verify = Effect.fn("SignedRepo.verify")(function* (
   did: string,
@@ -498,7 +530,7 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
 
   if (
     event.since !== (head?.rev ?? null) ||
-    String(event.prevData) !== String(head?.data)
+    !matchesCid(event.prevData, head?.data)
   )
     return yield* new RepositoryError({
       operation: "verify",
@@ -515,7 +547,7 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
   );
 
   if (
-    !diff.commit.cid.equals(event.commit) ||
+    !matchesCid(event.commit, diff.commit.cid) ||
     diff.commit.rev !== event.rev ||
     (head && event.rev <= head.rev)
   )
@@ -538,12 +570,12 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
 
       return (
         operation?.action === verified.action &&
-        String(operation.cid) === String(verified.cid) &&
+        matchesCid(operation.cid, verified.cid) &&
         (verified.cid === null || blocks.has(verified.cid)) &&
         (operation.action === "create" ||
           operation.prev === undefined ||
           (verified.action !== "create" &&
-            String(operation.prev) === String(verified.prev)))
+            matchesCid(operation.prev, verified.prev)))
       );
     });
 
