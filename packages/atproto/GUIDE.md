@@ -2,13 +2,13 @@
 
 Start with [a public profile query](README.md#read-a-public-profile). All examples use the `effect-atproto` entry point and Effect 4.2.0.
 
-| Task                   | Examples                                                                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read and write records | [Find a PDS](#read-a-repository-record) · [Define a collection](#define-a-collection) · [Batch writes](#nested-unions-and-batch-writes)           |
-| Follow updates         | [Signed snapshots](#work-with-signed-repository-snapshots) · [Repository events](#subscribe-to-repository-events-and-fetch-a-snapshot)            |
-| Build an XRPC API      | [Errors](#handle-xrpc-errors) · [HTTP bodies](#stream-an-http-body) · [Handlers](#serve-a-group) · [Subscriptions](#subscribe-to-an-event-stream) |
-| Authenticate           | [Client sessions](#send-authenticated-requests) · [Protected routes](#protect-a-server-endpoint)                                                  |
-| Contribute             | [Generate descriptors](#generate-xrpc-descriptors) · [Build and test](#develop)                                                                   |
+| Task                   | Examples                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read and write records | [Find a PDS](#read-a-repository-record) · [Define a collection](#define-a-collection) · [Batch writes](#nested-unions-and-batch-writes)                                                                 |
+| Follow updates         | [Hosting status](#inspect-repository-heads-and-hosting-status) · [Signed snapshots](#work-with-signed-repository-snapshots) · [Repository events](#subscribe-to-repository-events-and-fetch-a-snapshot) |
+| Build an XRPC API      | [Errors](#handle-xrpc-errors) · [HTTP bodies](#stream-an-http-body) · [Handlers](#serve-a-group) · [Subscriptions](#subscribe-to-an-event-stream)                                                       |
+| Authenticate           | [Client sessions](#send-authenticated-requests) · [Protected routes](#protect-a-server-endpoint)                                                                                                        |
+| Contribute             | [Generate descriptors](#generate-xrpc-descriptors) · [Build and test](#develop)                                                                                                                         |
 
 ## Handle XRPC errors
 
@@ -133,6 +133,51 @@ const embeds = Schema.Array(Lexicon.openUnion([image]));
 A future tag retains its fields. An image missing `alt` fails validation. Use `Schema.Union` with typed objects for closed variants. For an open union, validate with the member schema before relying on its fields because a future member's discriminator has type `string`.
 
 `Repo.applyWrites` describes a single batch request to a compatible PDS. Each element of `writes` uses the full tag such as `com.atproto.repo.applyWrites#create`. The corresponding record goes in `value`. Supply `swapCommit` to require a specific repository head. The descriptor validates the operation envelopes. The caller supplies collection-specific record validation. The local demo PDS currently implements only single-record writes.
+
+## Inspect repository heads and hosting status
+
+Use `Sync.getRepoStatus` to check whether a PDS or Relay hosts an active repository. The answer applies to the queried host. An inactive repository can have no `status` reason. A missing repository can produce the declared `RepoNotFound` error.
+
+```ts
+import { Sync, XrpcClient, type Identity } from "effect-atproto";
+import { Effect } from "effect";
+
+export const inspect = (origin: string, did: Identity.Did) =>
+  Effect.gen(function* () {
+    const client = yield* XrpcClient;
+    const request = { origin, params: { did } };
+    const status = yield* client.query(Sync.getRepoStatus, request);
+    if (!status.active) return { status };
+
+    const commit = yield* client.query(Sync.getLatestCommit, request);
+    return { status, commit };
+  });
+```
+
+`Sync.getLatestCommit` returns the commit CID in `cid` and the repository revision in `rev`. The repository can change between requests. A later read can fail with `RepoDeactivated` even if the status check succeeded.
+
+Use `Sync.listRepos` to read one page at a time. Pass `params: {}` for the default of 500 repositories, or choose a limit from 1 to 1000. Each entry contains `did`, `head` (the commit CID) and `rev`. The host can omit `active` and `status`.
+
+```ts
+import { Sync, XrpcClient } from "effect-atproto";
+import { Effect } from "effect";
+
+export const readTwoPages = (origin: string) =>
+  Effect.gen(function* () {
+    const client = yield* XrpcClient;
+    const params = { limit: 100 };
+    const first = yield* client.query(Sync.listRepos, { origin, params });
+    if (first.cursor === undefined) return first.repos;
+
+    const second = yield* client.query(Sync.listRepos, {
+      origin,
+      params: { ...params, cursor: first.cursor },
+    });
+    return [...first.repos, ...second.repos];
+  });
+```
+
+Pass the cursor unchanged to the same host. It identifies a page boundary and cannot resume a repository subscription. The [reference PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) exercises these queries. The demo PDS and Relay do not serve them.
 
 ## Work with signed repository snapshots
 
@@ -272,7 +317,7 @@ The verifier uses the deployment's public origin and audience to authenticate th
 
 Run the generator from a repository checkout. The npm package includes the generated descriptors.
 
-The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots that omit descriptive prose. The [upstream documents at c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto) include `identity.resolveHandle` and `repo.describeRepo`. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Identity` exposes the handle query, `Repo` exports repository queries and writes, and `Sync` exports the snapshot query and subscription.
+The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots that omit descriptive prose. The [upstream documents at c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto) include `identity.resolveHandle` and `repo.describeRepo`. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Identity` exposes the handle query, `Repo` exports repository queries and writes, and `Sync` exports repository discovery, snapshot and subscription descriptors.
 
 After editing the local Lexicons, run these commands from the workspace root.
 

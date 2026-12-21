@@ -166,25 +166,32 @@ export async function startReferencePds() {
       response.send("Login returned to the experiment.");
     });
     await pds.start({ socket });
-    const password = randomBytes(24).toString("hex");
-    const created = await fetch(
-      `${origin}/xrpc/com.atproto.server.createAccount`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          email: "alice@example.com",
-          handle: "alice.test",
-          password,
-        }),
-      },
-    );
-    if (!created.ok)
-      throw new Error(`Fixture account setup returned HTTP ${created.status}`);
-    const account = Schema.decodeUnknownSync(Account)(await created.json());
+    const createAccount = async (name: string) => {
+      const password = randomBytes(24).toString("hex");
+      const created = await fetch(
+        `${origin}/xrpc/com.atproto.server.createAccount`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email: `${name}@example.com`,
+            handle: `${name}.test`,
+            password,
+          }),
+        },
+      );
+      if (!created.ok)
+        throw new Error(
+          `Fixture account setup returned HTTP ${created.status}`,
+        );
+      const account = Schema.decodeUnknownSync(Account)(await created.json());
+      return { account, password };
+    };
+    const { account, password } = await createAccount("alice");
     return {
       pds,
       provider,
+      createAccount,
       account,
       password,
       plcUrl,

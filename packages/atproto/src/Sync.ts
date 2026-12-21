@@ -1,13 +1,34 @@
 /**
- * Describes repository synchronization requests and event streams.
+ * Discover hosted repositories, inspect their current heads, download
+ * snapshots and follow repository events.
  */
 import { endpoints } from "./RepoLexicons.js";
+
+/**
+ * Query a repository by DID for the current commit CID and revision.
+ * A host can reject this read for an inactive repository. Use
+ * {@link getRepoStatus} to check its hosting status.
+ */
+export const getLatestCommit = endpoints["com.atproto.sync.getLatestCommit"];
 
 /**
  * Download a repository as a CAR byte stream. Supply the account DID and
  * omit `since` for a full snapshot. Consume the body within its Effect scope.
  */
 export const getRepo = endpoints["com.atproto.sync.getRepo"];
+
+/**
+ * Ask a PDS or Relay whether it hosts an active repository for a DID.
+ * The host may omit the current revision or the reason for inactivity.
+ */
+export const getRepoStatus = endpoints["com.atproto.sync.getRepoStatus"];
+
+/**
+ * Read one page of repository heads from a PDS or Relay. The default limit
+ * is 500 and the allowed range is 1 to 1000. Pass the returned `cursor`
+ * unchanged to request another page from the same host.
+ */
+export const listRepos = endpoints["com.atproto.sync.listRepos"];
 
 /**
  * Follow a PDS or Relay's public repository event stream. Omit `cursor` to

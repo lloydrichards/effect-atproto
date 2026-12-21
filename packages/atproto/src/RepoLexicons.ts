@@ -237,6 +237,19 @@ export const endpoints = {
     ),
     errors: ["InvalidSwap"],
   }),
+  "com.atproto.sync.getLatestCommit": Xrpc.query(
+    "com.atproto.sync.getLatestCommit",
+    {
+      params: Schema.Struct({ did: Syntax.Did }),
+      output: XrpcBody.json(Schema.Struct({ cid: Syntax.Cid, rev: Tid })),
+      errors: [
+        "RepoNotFound",
+        "RepoTakendown",
+        "RepoSuspended",
+        "RepoDeactivated",
+      ],
+    },
+  ),
   "com.atproto.sync.getRepo": Xrpc.query("com.atproto.sync.getRepo", {
     params: Schema.Struct({ did: Syntax.Did, since: Schema.optionalKey(Tid) }),
     output: XrpcBody.bytes("application/vnd.ipld.car"),
@@ -246,6 +259,47 @@ export const endpoints = {
       "RepoSuspended",
       "RepoDeactivated",
     ],
+  }),
+  "com.atproto.sync.getRepoStatus": Xrpc.query(
+    "com.atproto.sync.getRepoStatus",
+    {
+      params: Schema.Struct({ did: Syntax.Did }),
+      output: XrpcBody.json(
+        Schema.Struct({
+          did: Syntax.Did,
+          active: Schema.Boolean,
+          status: Schema.optionalKey(Schema.String),
+          rev: Schema.optionalKey(Tid),
+        }),
+      ),
+      errors: ["RepoNotFound"],
+    },
+  ),
+  "com.atproto.sync.listRepos": Xrpc.query("com.atproto.sync.listRepos", {
+    params: Schema.Struct({
+      limit: Schema.Int.check(
+        Schema.isGreaterThanOrEqualTo(1),
+        Schema.isLessThanOrEqualTo(1000),
+      ).pipe(
+        Schema.withDecodingDefaultKey(Effect.succeed(500)),
+        Schema.withConstructorDefault(Effect.succeed(500)),
+      ),
+      cursor: Schema.optionalKey(Schema.String),
+    }),
+    output: XrpcBody.json(
+      Schema.Struct({
+        cursor: Schema.optionalKey(Schema.String),
+        repos: Schema.Array(
+          Schema.Struct({
+            did: Syntax.Did,
+            head: Syntax.Cid,
+            rev: Tid,
+            active: Schema.optionalKey(Schema.Boolean),
+            status: Schema.optionalKey(Schema.String),
+          }),
+        ),
+      }),
+    ),
   }),
   "com.atproto.sync.subscribeRepos": Xrpc.subscription(
     "com.atproto.sync.subscribeRepos",

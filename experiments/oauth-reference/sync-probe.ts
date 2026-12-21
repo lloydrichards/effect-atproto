@@ -86,6 +86,66 @@ const seed = Effect.fn("ReferencePds.seed")(function* ({
   return { did, created, record, accessJwt };
 });
 
+const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
+  fixture: Awaited<ReturnType<typeof startReferencePds>>,
+  did: Atproto.Identity.Did,
+  head: Atproto.SignedRepo.Head,
+) {
+  const { origin } = fixture;
+  const xrpc = yield* XrpcClient;
+  const latest = yield* xrpc.query(Sync.getLatestCommit, {
+    origin,
+    params: { did },
+  });
+  assert.deepEqual(latest, {
+    cid: head.cid.toString(),
+    rev: head.rev,
+  });
+  const status = yield* xrpc.query(Sync.getRepoStatus, {
+    origin,
+    params: { did },
+  });
+  assert.deepEqual(status, { did, active: true, rev: latest.rev });
+
+  const bob = yield* Effect.promise(() => fixture.createAccount("bob"));
+  const inactiveDid = yield* Schema.decodeUnknownEffect(Identity.Did)(
+    bob.account.did,
+  );
+  yield* Effect.promise(() =>
+    fixture.pds.ctx.accountManager.deactivateAccount(inactiveDid),
+  );
+  const inactive = { origin, params: { did: inactiveDid } };
+  const hosting = yield* xrpc.query(Sync.getRepoStatus, inactive);
+  assert.deepEqual(hosting, {
+    did: inactiveDid,
+    active: false,
+    status: "deactivated",
+  });
+  const unavailable = yield* Effect.flip(
+    xrpc.query(Sync.getLatestCommit, inactive),
+  );
+  assert.ok(unavailable._tag === "XrpcRemoteError");
+  assert.equal(unavailable.reason._tag, "Declared");
+  assert.equal(unavailable.reason.code, "RepoDeactivated");
+
+  const firstPage = yield* xrpc.query(Sync.listRepos, {
+    origin,
+    params: { limit: 1 },
+  });
+  assert.ok(firstPage.cursor);
+  const secondPage = yield* xrpc.query(Sync.listRepos, {
+    origin,
+    params: { limit: 1, cursor: firstPage.cursor },
+  });
+  assert.deepEqual(firstPage.repos, [
+    { did, head: latest.cid, rev: latest.rev, active: true },
+  ]);
+  assert.equal(secondPage.repos.length, 1);
+  assert.equal(secondPage.repos[0]?.did, inactiveDid);
+  assert.equal(secondPage.repos[0]?.active, false);
+  assert.equal(secondPage.repos[0]?.status, "deactivated");
+});
+
 const program = Effect.gen(function* () {
   const fixture = yield* Effect.acquireRelease(
     Effect.promise(startReferencePds),
@@ -196,13 +256,16 @@ const program = Effect.gen(function* () {
   );
   const stored = yield* snapshot.getRecord(collection, rkey);
 
-  assert.equal(snapshot.head?.rev, commit.rev);
+  assert.ok(snapshot.head);
+  assert.equal(snapshot.head.rev, commit.rev);
   assert.equal(stored?.cid.toString(), created.cid);
   assert.ok(stored);
   assert.deepEqual(
     yield* Schema.decodeEffect(LexCbor.from(posts.record))(stored.bytes),
     record,
   );
+
+  yield* checkSyncReads(fixture, did, snapshot.head);
 
   const target = { repo: did, collection, rkey } as const;
   const read = yield* xrpc.query(getRecord, { origin, params: target });
