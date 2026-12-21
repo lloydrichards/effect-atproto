@@ -18,6 +18,7 @@ export default defineConfig({
     { name: "effect", specifier: "./tools/oxlint/effect/index.ts" },
   ],
   ignorePatterns: [
+    ".agents/skills/impeccable/**",
     ".references/**",
     "**/dist/**",
     "**/build/**",

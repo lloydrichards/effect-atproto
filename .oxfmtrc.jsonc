@@ -10,6 +10,7 @@
   "sortTailwindcss": false,
   "sortPackageJson": false,
   "ignorePatterns": [
+    ".agents/skills/impeccable/**",
     "**/node_modules/**",
     "**/dist/**",
     "**/build/**",
