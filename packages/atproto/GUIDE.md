@@ -47,7 +47,9 @@ export const describe = Effect.fnUntraced(function* (
 });
 ```
 
-The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim. The local demo PDS supports handle lookup and does not implement `describeRepo`. The [stock PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) exercises both.
+The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim.
+
+The [host support table](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#verify-discovery-and-sync) covers this example, repository status, paging and blob downloads. The stock PDS serves all six queries. The demo PDS serves only handle lookup, and only with local OAuth enabled. Its unsupported routes return an empty HTTP 404, which the SDK reports as `XrpcResponseError` with reason `error-envelope`.
 
 ## Read a repository record
 

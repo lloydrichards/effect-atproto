@@ -53,6 +53,25 @@ try {
     await delay(100);
   }
   const client = new Client(origin);
+  // This write-token fixture has no OAuth handle route. See the SDK's
+  // com.atproto identity, repo and sync Lexicons for the public queries.
+  for (const query of [
+    "identity.resolveHandle?handle=alice.test",
+    "repo.describeRepo?repo=" + repo,
+    "sync.getLatestCommit?did=" + repo,
+    "sync.getRepoStatus?did=" + repo,
+    "sync.listRepos?limit=1",
+    "sync.getBlob?did=" +
+      repo +
+      "&cid=bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
+  ]) {
+    const response = await fetch(origin + "/xrpc/com.atproto." + query, {
+      signal,
+    });
+    assert.equal(response.status, 404, query);
+    assert.equal(await response.text(), "", query);
+  }
+
   const read = { repo, signal };
   const write = { ...read, headers: { authorization: `Bearer ${token}` } };
   const rkey = "3lt72uct3d22a";

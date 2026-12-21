@@ -28,7 +28,7 @@
     "lint:directives": "bun tools/oxlint/check-directives.mjs",
     "test": "bun run --cwd packages/atproto build && vp run -r test:integration && vp run --filter effect-atproto test",
     "test:fixtures": "bun experiments/interop/fixtures.mjs",
-    "test:interop": "bun run test:fixtures && bun run --cwd packages/atproto build && tsc -p experiments/oauth-reference/tsconfig.sync.json && bun run --cwd experiments/oauth-reference probe:sync && bun run --cwd experiments/oauth-reference probe:lex && bun run --cwd apps/appview test:integration -t \"projects rich signed posts\"",
+    "test:interop": "bun run test:fixtures && tsc -p experiments/oauth-reference/tsconfig.sync.json && bun run --cwd packages/atproto pack:check --discovery && bun run --cwd experiments/oauth-reference probe:lex && bun run --cwd apps/appview test:integration -t \"projects rich signed posts\"",
     "changeset": "changeset",
     "release:version": "changeset version && bun install --lockfile-only --ignore-scripts && oxfmt packages/atproto/CHANGELOG.md packages/atproto/package.json",
     "prepare": "effect-tsgo patch --oxlint"

@@ -177,9 +177,11 @@ export default defineConfig({
       }
     },
     {
-      // The sync probe exercises the version-pinned HTTP and WebSocket adapters against the reference PDS.
+      // The sync probe uses pinned HTTP and WebSocket adapters and launches
+      // a separate Node process to isolate the packed client from the PDS.
       "files": ["experiments/oauth-reference/sync-probe.ts"],
       "rules": {
+        "effecttsgo/node-builtin-import": "off",
         "effecttsgo/unstable-api-usage": "off"
       }
     },
