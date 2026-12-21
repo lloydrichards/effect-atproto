@@ -72,7 +72,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           bun run changeset status --output "$RUNNER_TEMP/status.json"
-          jq -e '.changesets == []' "$RUNNER_TEMP/status.json" || {
+          jq -e '.releases == []' "$RUNNER_TEMP/status.json" || {
             echo "::error::Merge the Changesets release PR first."
             exit 1
           }
@@ -106,6 +106,16 @@ jobs:
       - *checkout
       - *node
       - *bun
+      - name: Require an unused release tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag="effect-atproto@$VERSION"
+          existing=$(git tag --list "$tag")
+          if [[ -n "$existing" ]]; then
+            echo "::error::Git tag $tag already exists. Resolve it before publishing."
+            exit 1
+          fi
       - *install
       - uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
