@@ -1,0 +1,242 @@
+{
+  "Operations": [
+    {
+      "lexicon": 1,
+      "id": "com.example.query",
+      "defs": {
+        "main": {
+          "type": "query",
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "ref",
+              "ref": "com.example.object"
+            }
+          }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.object",
+      "defs": {
+        "main": {
+          "type": "object",
+          "required": ["label"],
+          "nullable": ["label"],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.download",
+      "defs": {
+        "main": {
+          "type": "query",
+          "output": {
+            "encoding": "application/vnd.ipld.car"
+          }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.stream",
+      "defs": {
+        "main": {
+          "type": "subscription",
+          "parameters": {
+            "type": "params",
+            "properties": {
+              "cursor": {
+                "type": "integer"
+              }
+            }
+          },
+          "message": {
+            "schema": {
+              "type": "union",
+              "refs": ["#commit", "com.example.stream#info"]
+            }
+          },
+          "errors": [
+            {
+              "name": "FutureCursor"
+            }
+          ]
+        },
+        "commit": {
+          "type": "object",
+          "required": ["blocks", "op"],
+          "properties": {
+            "blocks": {
+              "type": "bytes",
+              "minLength": 1,
+              "maxLength": 400
+            },
+            "op": {
+              "type": "ref",
+              "ref": "#repoOp"
+            }
+          }
+        },
+        "repoOp": {
+          "type": "object",
+          "required": ["cid"],
+          "nullable": ["cid"],
+          "properties": {
+            "cid": {
+              "type": "cid-link"
+            }
+          }
+        },
+        "info": {
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "knownValues": ["OutdatedCursor"]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "Bodyless": [
+    {
+      "lexicon": 1,
+      "id": "com.example.nothing",
+      "defs": {
+        "main": {
+          "type": "procedure"
+        }
+      }
+    }
+  ],
+  "Collections": [
+    {
+      "lexicon": 1,
+      "id": "com.example.entry",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "record": {
+            "type": "object",
+            "nullable": ["items"],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "union",
+                  "refs": [
+                    "#image",
+                    "com.example.link#main",
+                    "com.example.note"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "image": {
+          "type": "object",
+          "required": ["alt"],
+          "properties": {
+            "alt": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.note",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "tid",
+          "record": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.link",
+      "defs": {
+        "main": {
+          "type": "object",
+          "properties": {}
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.any",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "record": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.nsid",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "nsid",
+          "record": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      }
+    }
+  ],
+  "Follow": [
+    {
+      "lexicon": 1,
+      "id": "com.example.follow",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "tid",
+          "record": {
+            "type": "object",
+            "required": ["subject"],
+            "properties": {
+              "subject": {
+                "type": "string",
+                "format": "did"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
