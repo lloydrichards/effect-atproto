@@ -6,7 +6,7 @@ import {
   PostTraceObservedAt,
   PostTraceSpan,
 } from "@repo/domain/PostTrace";
-import { getTimeline, type TimelinePost } from "@repo/domain/Timeline";
+import { getTimeline, TimelinePost } from "@repo/domain/Timeline";
 import {
   Array as Arr,
   Clock,
@@ -256,6 +256,8 @@ const traceRead = Effect.fnUntraced(function* (
   );
 });
 
+const viewer = import.meta.env.VITE_READ_ONLY === "1";
+
 class ReadTimeline extends Query.InfiniteService<ReadTimeline>()(
   "client/ReadTimeline",
   {
@@ -265,7 +267,7 @@ class ReadTimeline extends Query.InfiniteService<ReadTimeline>()(
     cursor: Schema.String,
     next: (page) => Option.fromNullishOr(page.cursor),
     error: Schema.String,
-    staleTime: "1 second",
+    staleTime: viewer ? 0 : "1 second",
     // A refresh replaces all visible pages. Space it by the number of reads.
     refetchInterval: (result) =>
       AsyncResult.isSuccess(result) ? result.value.length * 1000 : "1 second",
@@ -297,7 +299,21 @@ const dateLabel = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 });
 
-const Message = UiSchema.TaggedEnum({ LoadOlder: {}, TimelineReceived: {} });
+const Message = UiSchema.TaggedEnum({
+  LoadOlder: {},
+  TimelineReceived: {},
+  ToggleUpdates: {},
+  RecordFocus: { uri: Schema.NullOr(Schema.String) },
+});
+
+class FocusTimeline extends Command.Service<FocusTimeline>()(
+  "client/FocusTimeline",
+  { success: Schema.Void },
+) {
+  static readonly layer = this.toLayer(() =>
+    Effect.sync(() => document.getElementById("timeline-title")?.focus()),
+  );
+}
 
 class AdoptTimeline extends Command.Service<AdoptTimeline>()(
   "client/AdoptTimeline",
@@ -336,14 +352,19 @@ const TimelineComponent = Html.component({
   props: Schema.Struct({
     accountDid: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Null,
+  model: Schema.Struct({
+    snapshot: Schema.NullOr(Schema.Array(TimelinePost)),
+    focused: Schema.NullOr(Schema.String),
+    removed: Schema.Boolean,
+  }),
   message: Message,
   queries: {
     posts: {
       query: ReadTimeline,
-      args: () => ({}),
+      // Stop polling while the snapshot is visible. An in-flight refresh can still fill the cache.
+      args: ({ model }) => (model.snapshot === null ? {} : undefined),
       onChange: (result) =>
-        import.meta.env.VITE_POST_TRACE &&
+        (viewer || import.meta.env.VITE_POST_TRACE) &&
         AsyncResult.isSuccess(result) &&
         !result.waiting
           ? Message.TimelineReceived()
@@ -352,23 +373,22 @@ const TimelineComponent = Html.component({
   },
 });
 
-const viewer = import.meta.env.VITE_READ_ONLY === "1";
-
 const inspectRecord = TimelineComponent.fragment((h, post: TimelinePost) =>
-  h.details
-    .class("record")
-    .children(
-      h.summary("Inspect record"),
-      h.dl(
-        h.dt("Record address (AT URI)"),
-        h.dd(h.code(post.uri)),
-        h.dt("Content identifier (CID)"),
-        h.dd(h.code(post.cid)),
-      ),
-      h.p(
-        "An edit keeps the same address. Changing the record’s contents gives it a new CID.",
-      ),
+  h.details.class("record").children(
+    h.summary
+      .on("focus", Message.RecordFocus({ uri: post.uri }))
+      .on("blur", Message.RecordFocus({ uri: null }))
+      .children("Inspect record"),
+    h.dl(
+      h.dt("Record address (AT URI)"),
+      h.dd(h.code(post.uri)),
+      h.dt("Content identifier (CID)"),
+      h.dd(h.code(post.cid)),
     ),
+    h.p(
+      "An edit keeps the same address. Changing the record’s contents gives it a new CID.",
+    ),
+  ),
 );
 
 const postList = TimelineComponent.fragment(
@@ -417,12 +437,11 @@ const postList = TimelineComponent.fragment(
           ),
 );
 
-const pagedPosts = TimelineComponent.fragment(
-  (h, { items, more }: Component.InfiniteData<typeof ReadTimeline>) => {
+const pagination = TimelineComponent.fragment(
+  (h, { more }: Component.InfiniteData<typeof ReadTimeline>) => {
     const loading = Predicate.isTagged(more, "Loading");
 
     return h.div.children(
-      postList(h, items),
       Predicate.isTagged(more, "Failed") &&
         h.p.class("error").attr("role", "status").children(more.error),
       !Predicate.isTagged(more, "End") &&
@@ -437,13 +456,36 @@ const pagedPosts = TimelineComponent.fragment(
 );
 
 export const Timeline = TimelineComponent.make({
-  init: () => null,
+  init: () => ({ snapshot: null, focused: null, removed: false }),
   update: {
     LoadOlder: ($) => $.set($.model).loadMore("posts"),
+    ToggleUpdates: ($) => {
+      if ($.model.snapshot !== null) return $.evolve({ snapshot: null });
+
+      const data = Option.getOrUndefined(AsyncResult.value($.queries.posts));
+
+      return data ? $.evolve({ snapshot: data.items }) : $.model;
+    },
+    RecordFocus: ($, { uri }) =>
+      $.evolve({ focused: uri, removed: uri === null && $.model.removed }),
     TimelineReceived: ($) => {
       const result = $.queries.posts;
 
       if (!AsyncResult.isSuccess(result)) return $.model;
+
+      if (viewer) {
+        const { focused } = $.model;
+
+        if (
+          focused === null ||
+          Arr.some(result.value.items, (item) => item.uri === focused)
+        )
+          return $.model;
+
+        return $.evolve({ focused: null, removed: true }).run(
+          FocusTimeline.make().pipe(Command.asNoop),
+        );
+      }
 
       const visible = new Set<string>();
 
@@ -462,36 +504,56 @@ export const Timeline = TimelineComponent.make({
           : Result.succeed({ read, posts: first });
       });
 
-      return $.set(null).run(
+      return $.set($.model).run(
         AdoptTimeline.make({ reads }).pipe(Command.asNoop),
       );
     },
   },
-  view: (h) => {
+  view: (h, { snapshot, removed }) => {
     const posts = h.queries.posts;
+    const data = Option.getOrUndefined(AsyncResult.value(posts));
+    const items = snapshot ?? data?.items;
+    const paused = snapshot !== null;
 
-    if (AsyncResult.isInitial(posts))
-      return h.p
-        .class("empty")
-        .attr("role", "status")
-        .children("Loading timeline…");
-
-    // Keep the list mounted while a retry shows the last successful page.
+    // Keep the same keyed rows mounted across pauses, retries and resumption.
     return h.div(
-      AsyncResult.isFailure(posts) &&
+      viewer &&
+        h.p.class("section-description timeline-updates").children(
+          "Read-only",
+          h.span.attr("aria-hidden", "true").children("·"),
+          h.button
+            .attr("type", "button")
+            .disabled(items === undefined)
+            .on("click", Message.ToggleUpdates())
+            .children(paused ? "Resume updates" : "Pause updates"),
+        ),
+      viewer &&
+        h.span
+          .class("sr-only")
+          .attr("role", "status")
+          .children(
+            removed ? "The focused post is no longer in the timeline." : "",
+          ),
+      !paused &&
+        AsyncResult.isInitial(posts) &&
+        h.p.class("empty").attr("role", "status").children("Loading timeline…"),
+      !paused &&
+        AsyncResult.isFailure(posts) &&
         h.p
           .class("error")
           .attr("role", "status")
           .children("Couldn’t load the AppView timeline. Retrying…"),
-      Option.match(AsyncResult.value(posts), {
-        onNone: () => null,
-        onSome: (value) => pagedPosts(h, value),
-      }),
+      items && postList(h, items),
+      !paused && data && pagination(h, data),
     );
   },
 }).pipe(
   Component.provide(
-    [ReadTimeline.layer.pipe(Layer.provide(BrowserXrpc)), AdoptTimeline.layer],
+    [
+      ReadTimeline.layer.pipe(Layer.provide(BrowserXrpc)),
+      AdoptTimeline.layer,
+      FocusTimeline.layer,
+    ],
     {
       server: false,
     },
