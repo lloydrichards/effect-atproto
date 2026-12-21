@@ -348,6 +348,7 @@ it("rejects unsupported native values at any depth", () => {
   for (const item of [
     Symbol("unsupported"),
     1n,
+    1n << 53n,
     1.5,
     Number.MAX_SAFE_INTEGER + 1,
     undefined,
