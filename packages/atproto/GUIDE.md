@@ -415,6 +415,8 @@ Build the package before importing it from another workspace. The root `bun run 
 
 Place future public APIs in `src/` and export them from `src/index.ts`. Keep implementation details in `src/internal/` when needed. Use `.js` extensions for relative imports in compiled library code.
 
+Libraries that export inferred queries or blob downloads can use the root types `Query`, `Json`, `Bytes` and `ByteBody` in their declarations. The package check emits a library's declarations from a clean install and compiles a second consumer against them.
+
 Place package tests in `test/`. For source-level tests, import the public entry through `../src/index.js`. Use the package name to check the compiled entry. See the [testing skill](https://github.com/lloydrichards/effect-atproto/blob/main/.agents/skills/atproto-testing/SKILL.md).
 
 See the [XRPC API design](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/xrpc-api-design.md) for the public contract and [AT Protocol for frontend engineers](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/getting-started.md) for the protocol background.

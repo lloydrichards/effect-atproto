@@ -24,7 +24,11 @@ export * as Tid from "./Tid.js";
 
 export * as Xrpc from "./Xrpc.js";
 
+export type { Query } from "./Xrpc.js";
+
 export * as XrpcBody from "./XrpcBody.js";
+
+export type { ByteBody, Bytes, Json } from "./XrpcBody.js";
 
 export * as XrpcGroup from "./XrpcGroup.js";
 
