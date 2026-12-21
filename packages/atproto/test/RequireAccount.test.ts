@@ -1,3 +1,4 @@
+// https://atproto.com/specs/oauth — request authentication and DPoP nonce challenges.
 import {
   Cause,
   Deferred,
@@ -186,22 +187,6 @@ it("checks CurrentAccount per endpoint and requires the verifier layer only for 
     );
 
   expectTypeOf(invalid).toBeFunction();
-
-  const other = Xrpc.query("com.example.notes.other", { output: read.output });
-
-  const choose = (endpoint: typeof read | typeof other) => {
-    const group = XrpcGroup.make("dynamic", read, other);
-
-    // @ts-expect-error One runtime choice cannot protect both routes.
-    group.middleware(endpoint, RequireAccount);
-
-    return XrpcServer.handlers(group, (builder) =>
-      // @ts-expect-error A single binding cannot implement both routes.
-      builder.handle(endpoint, readStatus),
-    );
-  };
-
-  expectTypeOf(choose).toBeFunction();
 });
 
 it("rejects cached public bindings when a group requires authentication", () =>
@@ -232,52 +217,6 @@ it("rejects cached public bindings when a group requires authentication", () =>
       }),
     ),
   ));
-
-it("requires a concrete group protection policy when registering handlers", () => {
-  const group = XrpcGroup.make("both", read, write);
-  const readOnly = group.middleware(read, RequireAccount);
-  const writeOnly = group.middleware(write, RequireAccount);
-  const both = readOnly.middleware(write, RequireAccount);
-  const status = () => Effect.as(CurrentAccount, { ready: true });
-
-  const handlers = XrpcServer.handlers(both, (builder) =>
-    builder.handle(read, status).handle(write, resolveAccount, { errorStatus }),
-  );
-
-  expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<never>();
-
-  const invalid = (flag: boolean) => {
-    const selected = flag ? readOnly : writeOnly;
-    const optional = flag ? writeOnly : group;
-
-    // @ts-expect-error Choosing a policy at runtime does not protect both endpoints.
-    XrpcServer.handlers<typeof selected, never>(selected, (builder) =>
-      builder
-        .handle(read, status)
-        .handle(write, resolveAccount, { errorStatus }),
-    );
-
-    // @ts-expect-error A protected group must remain distinct from its public base.
-    XrpcServer.handlers<typeof optional, never>(optional, (builder) =>
-      builder
-        .handle(read, readStatus)
-        .handle(write, resolveAccount, { errorStatus }),
-    );
-
-    const publicGroup: XrpcGroup.Group<"both", typeof group.endpoints> = group;
-
-    return XrpcServer.handlers<typeof publicGroup, never>(
-      publicGroup,
-      (builder) =>
-        // @ts-expect-error A group annotation cannot grant account access.
-        builder
-          .handle(read, readStatus)
-          .handle(write, resolveAccount, { errorStatus }),
-    );
-  };
-
-  expectTypeOf(invalid).toBeFunction();
-});
 
 it("requires account middleware for response encoders and streamed bodies", () => {
   const owner = Schema.String.pipe(

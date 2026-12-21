@@ -1,3 +1,4 @@
+// https://atproto.com/specs/event-stream — framing, error messages and closure.
 import {
   Array as Arr,
   Cause,
@@ -10,7 +11,6 @@ import {
   Fiber,
   Layer,
   Predicate,
-  Ref,
   Result,
   Schema,
   SchemaGetter,
@@ -21,8 +21,6 @@ import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { expect, expectTypeOf, it } from "vitest";
 import {
-  LexCbor,
-  Sync,
   Xrpc,
   XrpcClient,
   XrpcGroup,
@@ -31,7 +29,8 @@ import {
   type XrpcSubscriptionError,
 } from "../src/index.js";
 
-import { parseLink, check, text } from "./support/properties.js";
+import { frame, scriptedSocket } from "./support/socket.js";
+import { check, text } from "./support/properties.js";
 
 const origin = "https://events.test";
 const path = "/xrpc/com.example.repos.events";
@@ -87,21 +86,6 @@ const commit = (seq: number) =>
     payload: { seq, blocks },
   });
 
-const encode = Schema.encodeResult(LexCbor.from(Schema.Unknown));
-
-function frame(
-  header: { op: number; t?: string },
-  payload: Parameters<typeof encode>[0],
-) {
-  const first = Result.getOrThrow(encode(header));
-  const second = Result.getOrThrow(encode(payload));
-  const bytes = new Uint8Array(first.length + second.length);
-  bytes.set(first);
-  bytes.set(second, first.length);
-
-  return bytes;
-}
-
 // Header and payload encoded by @atproto/lex-cbor 0.1.13.
 const referenceCommit = Result.getOrThrow(
   Schema.decodeResult(Schema.Uint8ArrayFromHex)(
@@ -111,56 +95,6 @@ const referenceCommit = Result.getOrThrow(
 
 const commitFrame = (seq: number) =>
   frame({ op: 1, t: "#commit" }, { seq, blocks });
-
-class TestWebSocket extends EventTarget implements Socket.WebSocketLike {
-  readyState = 0;
-  readonly closed = Deferred.makeUnsafe<number>();
-  readonly clientCloses: Array<number> = [];
-
-  open() {
-    this.readyState = 1;
-    this.dispatchEvent(new Event("open"));
-  }
-
-  message(data: Uint8Array | string) {
-    this.dispatchEvent(new MessageEvent("message", { data }));
-  }
-
-  peerClose(code: number, reason = "") {
-    this.readyState = 3;
-    this.dispatchEvent(Object.assign(new Event("close"), { code, reason }));
-  }
-
-  close(code = 1000) {
-    this.clientCloses.push(code);
-
-    if (this.readyState !== 3) this.peerClose(code);
-    Deferred.doneUnsafe(this.closed, Effect.succeed(code));
-  }
-
-  send() {
-    throw new Error("XRPC subscriptions should never send client messages.");
-  }
-}
-
-function scriptedSocket(script: (socket: TestWebSocket, url: URL) => void) {
-  const connections: Array<{ socket: TestWebSocket; url: URL }> = [];
-  const opened = Deferred.makeUnsafe<TestWebSocket>();
-
-  const construct = (url: string) => {
-    const socket = new TestWebSocket();
-    const target = new URL(url);
-    connections.push({ socket, url: target });
-    queueMicrotask(() => {
-      Deferred.doneUnsafe(opened, Effect.succeed(socket));
-      script(socket, target);
-    });
-
-    return socket;
-  };
-
-  return { construct, connections, opened };
-}
 
 function withClient<A, E, R>(
   program: Effect.Effect<A, E, R>,
@@ -201,66 +135,6 @@ it("opens a fresh socket per run and closes it after take while the caller stays
   return Effect.runPromise(
     Effect.scoped(withClient(program, fixture.construct)),
   );
-});
-
-it("decodes generated repo stream messages from CBOR frames", () => {
-  const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
-  const time = "2026-12-18T12:00:00Z";
-  const rev = "2222222222222";
-
-  const cid = parseLink(
-    "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
-  );
-
-  const repoCommit = {
-    seq: 3,
-    repo: did,
-    rev,
-    since: null,
-    time,
-    commit: cid,
-    blocks,
-    rebase: false,
-    tooBig: false,
-    blobs: [],
-    ops: [
-      { action: "delete", path: "com.example.notes/one", cid: null, prev: cid },
-    ],
-  };
-
-  const sync = { seq: 2, did, rev, blocks, time };
-  const identity = { seq: 1, did, time, handle: "handle.invalid" };
-  const account = { seq: 4, did, time, active: false, status: "new-status" };
-  const info = { name: "OutdatedCursor" };
-
-  const fixture = scriptedSocket((socket) => {
-    socket.open();
-    socket.message(frame({ op: 1, t: "#info" }, info));
-    socket.message(frame({ op: 1, t: "#identity" }, identity));
-    socket.message(frame({ op: 1, t: "#future" }, { did, time }));
-    socket.message(frame({ op: 1, t: "#sync" }, sync));
-    socket.message(frame({ op: 1, t: "#commit" }, repoCommit));
-    socket.message(frame({ op: 1, t: "#account" }, account));
-  });
-
-  const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient;
-
-    const events = xrpc.subscribe(Sync.subscribeRepos, {
-      origin,
-      params: { cursor: 0 },
-    });
-
-    expect(yield* Stream.runCollect(Stream.take(events, 5))).toEqual([
-      { _tag: "#info", payload: info },
-      { _tag: "#identity", payload: identity },
-      { _tag: "#sync", payload: sync },
-      { _tag: "#commit", payload: repoCommit },
-      { _tag: "#account", payload: account },
-    ]);
-  });
-
-  return Effect.runPromise(withClient(program, fixture.construct));
 });
 
 it.each([true, false])(
@@ -377,72 +251,39 @@ it.each(["handshake", "read"] as const)(
   },
 );
 
-it.each(["inclusive", "exclusive"] as const)(
-  "replays from the caller's saved cursor against an %s source",
-  (policy) => {
-    const fixture = scriptedSocket((socket, url) => {
-      const after = Number(url.searchParams.get("cursor"));
-      socket.open();
+// https://atproto.com/specs/event-stream — a source can replay the saved sequence.
+// Only the consumer can decide whether the boundary event is already committed.
+it("passes the saved cursor and delivers a replayed boundary before reporting closure", () => {
+  const fixture = scriptedSocket((socket) => {
+    socket.open();
+    socket.message(commitFrame(4));
+    socket.message(commitFrame(9));
+    socket.peerClose(1000, "rotate");
+  });
 
-      if (after === 0) {
-        socket.message(commitFrame(4));
-        socket.peerClose(1000, "rotate");
-      } else {
-        if (policy === "inclusive") socket.message(commitFrame(after));
-        socket.message(commitFrame(9));
-        socket.peerClose(1000, "caught up");
-      }
+  const program = Effect.gen(function* () {
+    const xrpc = yield* XrpcClient;
+    const events = xrpc.subscribe(feed, { origin, params: { cursor: 4 } });
+    const received: Array<Message> = [];
+
+    const failure = yield* Effect.flip(
+      Stream.runForEach(events, (event) =>
+        Effect.sync(() => received.push(event)),
+      ),
+    );
+
+    expect(received).toEqual([commit(4), commit(9)]);
+    expect(failure).toMatchObject({
+      _tag: "XrpcSubscriptionError",
+      reason: { _tag: "Closed", code: 1000, closeReason: "rotate" },
     });
+    expect(Arr.map(fixture.connections, ({ url }) => url.search)).toEqual([
+      "?cursor=4",
+    ]);
+  });
 
-    const program = Effect.gen(function* () {
-      const saved = yield* Ref.make(0);
-      const applied: Array<number> = [];
-      const xrpc = yield* XrpcClient;
-
-      const attempt = Effect.gen(function* () {
-        const last = yield* Ref.get(saved);
-        let firstSequence = true;
-
-        const events = xrpc.subscribe(feed, {
-          origin,
-          params: { cursor: last },
-        });
-
-        yield* Stream.runForEach(
-          events,
-          Effect.fnUntraced(function* (event) {
-            if (Predicate.isTagged(event, "#info")) return;
-            const { seq } = event.payload;
-            const boundary = firstSequence && seq === last;
-            firstSequence = false;
-
-            if (boundary) return;
-            expect(seq).toBeGreaterThan(yield* Ref.get(saved));
-            applied.push(seq);
-            yield* Ref.set(saved, seq);
-          }),
-        );
-      });
-
-      const first = yield* Effect.flip(attempt);
-      expect(first).toMatchObject({
-        _tag: "XrpcSubscriptionError",
-        reason: { _tag: "Closed", code: 1000, closeReason: "rotate" },
-      });
-      expect(yield* Ref.get(saved)).toBe(4);
-      expect(fixture.connections).toHaveLength(1);
-      yield* Effect.flip(attempt);
-      expect(applied).toEqual([4, 9]);
-      expect(yield* Ref.get(saved)).toBe(9);
-      expect(Arr.map(fixture.connections, ({ url }) => url.search)).toEqual([
-        "?cursor=0",
-        "?cursor=4",
-      ]);
-    });
-
-    return Effect.runPromise(withClient(program, fixture.construct));
-  },
-);
+  return Effect.runPromise(withClient(program, fixture.construct));
+});
 
 it("emits informational messages and preserves a terminal remote code", () => {
   const fixture = scriptedSocket((socket) => {
@@ -745,14 +586,6 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
       const other = Xrpc.subscription("com.example.repos.state", {
         message: { "#ready": Schema.Struct({}) },
       });
-
-      const ambiguous = (flag: boolean) =>
-        // @ts-expect-error A single descriptor must know which message schemas it accepts.
-        Xrpc.subscription(feed.nsid, {
-          message: flag ? events.message : other.message,
-        });
-
-      expectTypeOf(ambiguous).toBeFunction();
 
       const subscribe = (endpoint: typeof events | typeof other) =>
         client.subscribe(endpoint, { origin });

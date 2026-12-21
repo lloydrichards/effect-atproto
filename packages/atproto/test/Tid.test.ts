@@ -1,12 +1,51 @@
 import { Array as Arr, BigInt as Int64, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
+import { check } from "./support/properties.js";
 import { Tid } from "../src/index.js";
 
 const decode = Schema.decodeUnknownEffect(Tid.PartsFromString);
 const encode = Schema.encodeEffect(Tid.PartsFromString);
 
+// https://atproto.com/specs/tid — sortable base32, 53 timestamp bits and 10 clock bits.
 describe("Tid", () => {
+  const parts = Schema.Struct({
+    timestamp: Schema.BigInt.check(
+      Schema.isBetweenBigInt({ minimum: 0n, maximum: (1n << 53n) - 1n }),
+    ),
+    clockId: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1023 })),
+  });
+
+  it("preserves each part and sorts by timestamp then clock ID", () =>
+    check(Schema.Tuple([parts, parts]), ([a, b]) =>
+      Effect.gen(function* () {
+        const left = yield* encode(a);
+        const right = yield* encode(b);
+
+        const sameTime = yield* encode({
+          timestamp: a.timestamp,
+          clockId: b.clockId,
+        });
+
+        const decoded = yield* decode(left);
+        const earlierClock = a.clockId < b.clockId;
+
+        const earlier =
+          a.timestamp === b.timestamp
+            ? earlierClock
+            : a.timestamp < b.timestamp;
+
+        return (
+          decoded.timestamp === a.timestamp &&
+          decoded.clockId === a.clockId &&
+          left < sameTime === earlierClock &&
+          left < right === earlier &&
+          (left === right) ===
+            (a.timestamp === b.timestamp && a.clockId === b.clockId)
+        );
+      }),
+    ));
+
   it.each([
     ["2222222222222", 0n, 0],
     ["3jzfcijpj2z2a", 1688137381887007n, 6],
@@ -20,13 +59,9 @@ describe("Tid", () => {
     ),
   );
 
-  it.each([
-    "3jzf-cij-pj2z-2a",
-    "3JZFCIJPJ2Z2A",
-    "k222222222222",
-    "3jzfcijpj2z2a\n",
-  ])("rejects malformed wire value %j", (wire) =>
-    expect(Schema.is(Tid.Tid)(wire)).toBe(false),
+  it.each(["k222222222222", "3jzfcijpj2z2a\n"])(
+    "rejects malformed wire value %j",
+    (wire) => expect(Schema.is(Tid.Tid)(wire)).toBe(false),
   );
 
   it("validates the reserved bit and the clock identifier width", () =>

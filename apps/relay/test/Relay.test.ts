@@ -535,7 +535,7 @@ it("resolves an unpinned signing key after transient DID lookup failures", () =>
     ),
   ));
 
-function startTransientUpstream(pdsOrigin: string) {
+function startTransientUpstream(pdsOrigin: string, replayBoundary: boolean) {
   const upstream = XrpcGroup.make("transient-upstream", subscribeRepos);
 
   const handlers = XrpcServer.handlers(upstream, (builder) =>
@@ -551,15 +551,19 @@ function startTransientUpstream(pdsOrigin: string) {
               Stream.mapError(() => XrpcServer.error("InternalServerError")),
             );
 
+          if (params.cursor === 0)
+            return Effect.succeed(
+              events.pipe(
+                Stream.take(1),
+                Stream.concat(
+                  Stream.fail(XrpcServer.error("InternalServerError")),
+                ),
+              ),
+            );
+
+          // The PDS replays the saved sequence. Also exercise sources that skip it.
           return Effect.succeed(
-            params.cursor === 0
-              ? events.pipe(
-                  Stream.take(1),
-                  Stream.concat(
-                    Stream.fail(XrpcServer.error("InternalServerError")),
-                  ),
-                )
-              : events,
+            replayBoundary ? events : Stream.drop(events, 1),
           );
         }),
       ),
@@ -574,35 +578,45 @@ function startTransientUpstream(pdsOrigin: string) {
   );
 }
 
-it("resumes from the committed cursor after a transient upstream error frame", () =>
-  run(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const directory = yield* fs.makeTempDirectoryScoped();
-        const a = yield* startPds(directory, "a");
-        const b = yield* startPds(directory, "b");
-        const origin = yield* startTransientUpstream(a.origin);
-        const sockets = new Connections();
+// https://atproto.com/specs/event-stream — the cursor is inclusive.
+// The Relay also accepts upstreams that resume at the next sequence.
+it.each(["inclusive", "exclusive"])(
+  "resumes once per commit after a transient error with an %s cursor",
+  (policy) =>
+    run(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const directory = yield* fs.makeTempDirectoryScoped();
+          const a = yield* startPds(directory, "a");
+          const b = yield* startPds(directory, "b");
 
-        const relay = yield* startRelay(
-          directory + "/relay.sqlite",
-          [{ ...a, origin }, b],
-          sockets,
-        );
+          const origin = yield* startTransientUpstream(
+            a.origin,
+            policy === "inclusive",
+          );
 
-        const first = yield* post(a, "Before the upstream error");
-        const second = yield* post(a, "After the upstream error");
-        const events = yield* replay(relay, 2);
+          const sockets = new Connections();
 
-        expect(Arr.map(events, (event) => String(event.commit))).toEqual([
-          first.commit.cid,
-          second.commit.cid,
-        ]);
-        expect(sockets.attempts(origin)).toEqual(["0", "1"]);
-      }),
+          const relay = yield* startRelay(
+            directory + "/relay.sqlite",
+            [{ ...a, origin }, b],
+            sockets,
+          );
+
+          const first = yield* post(a, "Before the upstream error");
+          const second = yield* post(a, "After the upstream error");
+          const events = yield* replay(relay, 2);
+
+          expect(Arr.map(events, (event) => String(event.commit))).toEqual([
+            first.commit.cid,
+            second.commit.cid,
+          ]);
+          expect(sockets.attempts(origin)).toEqual(["0", "1"]);
+        }),
+      ),
     ),
-  ));
+);
 
 it("rejects a wrong signing key and record operations that differ from the signed repo diff", () =>
   run(

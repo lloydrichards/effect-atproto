@@ -1,8 +1,22 @@
-import { Effect, Schema } from "effect";
+import { Effect, Equal, Schema } from "effect";
 import { expect, it } from "vitest";
 import { LexiconJson } from "../src/index.js";
-import valid from "./fixtures/data-model-valid.json" with { type: "json" };
-import invalid from "./fixtures/data-model-invalid.json" with { type: "json" };
+import { check, extension } from "./support/properties.js";
+
+// https://atproto.com/specs/data-model — wire values and Lexicon unknown roots.
+// experiments/interop/fixtures.mjs checks the official valid and invalid JSON cases.
+it("preserves nested JSON data through decoding and encoding", () =>
+  check(extension, (fields) =>
+    Effect.gen(function* () {
+      const wire = { fields };
+      const decoded = yield* Schema.decodeEffect(LexiconJson.JsonObject)(wire);
+
+      return Equal.equals(
+        yield* Schema.encodeEffect(LexiconJson.JsonObject)(decoded),
+        wire,
+      );
+    }),
+  ));
 
 const recordCid = "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4";
 const rawCid = "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe";
@@ -58,12 +72,4 @@ it.each([
   { nested: { ...blob, size: -1 } },
 ])("rejects an invalid nested AT Protocol value %j", (wire) => {
   expect(Schema.is(LexiconJson.JsonObject)(wire)).toBe(false);
-});
-
-it.each(valid)("accepts the official JSON case $note", ({ json }) => {
-  expect(Schema.is(LexiconJson.JsonObject)(json)).toBe(true);
-});
-
-it.each(invalid)("rejects the official JSON case $note", ({ json }) => {
-  expect(Schema.is(LexiconJson.JsonObject)(json)).toBe(false);
 });

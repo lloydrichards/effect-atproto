@@ -1,8 +1,19 @@
-import { Effect, Layer, Schema, SchemaGetter } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Equal, Layer, Schema, SchemaGetter } from "effect";
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, expectTypeOf, it, vi } from "vitest";
-import { Collection, Repo, Syntax, Tid, XrpcClient } from "../src/index.js";
+import {
+  Collection,
+  Repo,
+  Syntax,
+  Tid,
+  XrpcClient,
+  XrpcGroup,
+  XrpcServer,
+} from "../src/index.js";
 
+import { check, extension } from "./support/properties.js";
+
+// https://atproto.com/specs/lexicon — preserve extensions during record edits.
 const profile = Collection.make("com.example.profile", {
   key: Schema.Literal("self"),
   fields: { count: Schema.FiniteFromString },
@@ -16,56 +27,83 @@ const origin = "https://pds.example.com";
 const value = { $type: profile.nsid, count: "23", future: { color: "red" } };
 const cid = "bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu";
 
-it("round trips extensions and transformed fields through a collection read and edit", () => {
-  const client = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ uri, value }))
-    .mockResolvedValueOnce(Response.json({ uri, cid }));
+it("preserves extensions and transforms known fields across a collection read and edit", () => {
+  const { getRecord, putRecord } = endpoints;
+  const group = XrpcGroup.make("profiles", getRecord, putRecord);
+  const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
-  return Effect.runPromise(
-    Effect.gen(function* () {
+  const edit = Effect.fnUntraced(
+    function* (future: typeof extension.Type) {
+      const original = { $type: profile.nsid, count: 23, future } as const;
+
+      const handlers = XrpcServer.handlers(group, (builder) =>
+        builder
+          .handle(getRecord, () => Effect.succeed({ uri, value: original }), {
+            errorStatus: { RecordNotFound: 404 },
+          })
+          .handle(putRecord, () => Effect.succeed({ uri, cid }), {
+            errorStatus: { InvalidSwap: 409 },
+          }),
+      );
+
+      const routes = XrpcServer.layer(group).pipe(
+        Layer.provide([handlers, HttpServer.layerServices]),
+      );
+
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(routes)),
+        (handler) => Effect.promise(() => handler.dispose()),
+      );
+
       const xrpc = yield* XrpcClient;
+      const writes: Array<Request> = [];
 
-      const found = yield* xrpc.query(endpoints.getRecord, {
-        origin,
-        params: target,
-      });
+      const transport: typeof fetch = (url, init) => {
+        const request = new Request(url, init);
+
+        if (request.method === "POST") writes.push(request.clone());
+
+        return app.handler(request);
+      };
+
+      const found = yield* xrpc
+        .query(getRecord, { origin, params: target })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, transport));
 
       expectTypeOf(found.value.$type).toEqualTypeOf<"com.example.profile">();
       expectTypeOf(found.value.count).toEqualTypeOf<number>();
-      expect(found.value).toEqual({ ...value, count: 23 });
 
-      const result = yield* xrpc.procedure(endpoints.putRecord, {
-        origin,
-        input: {
+      const result = yield* xrpc
+        .procedure(putRecord, {
+          origin,
+          input: {
+            ...target,
+            record: { ...found.value, count: found.value.count + 1 },
+            swapRecord: cid,
+          },
+        })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, transport));
+
+      const [write] = writes;
+
+      if (!write) return false;
+      const sent = yield* Effect.promise(() => write.json());
+
+      return (
+        result.uri === uri &&
+        Equal.equals(found.value, original) &&
+        Equal.equals(sent, {
           ...target,
-          record: { ...found.value, count: 24 },
+          record: { ...original, count: "24" },
           swapRecord: cid,
-        },
-      });
-
-      expect(result.uri).toBe(uri);
-      const body = client.mock.calls[1]?.[1]?.body;
-
-      if (!(body instanceof Uint8Array))
-        return yield* Effect.die("Expected an encoded body.");
-
-      const sent = yield* Schema.decodeEffect(
-        Schema.fromJsonString(Schema.JsonObject),
-      )(new TextDecoder().decode(body));
-
-      expect(sent).toEqual({
-        ...target,
-        record: { ...value, count: "24" },
-        swapRecord: cid,
-      });
-    }).pipe(
-      Effect.provide(
-        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-      ),
-      Effect.provideService(FetchHttpClient.Fetch, client),
-    ),
+        })
+      );
+    },
+    Effect.scoped,
+    Effect.provide(client),
   );
+
+  return check(extension, edit, 30);
 });
 
 it("binds the collection, discriminator and key on reads and writes", () => {

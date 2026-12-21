@@ -25,6 +25,17 @@ export function check<S extends Schema.Constraint, E>(
 
 export const text = Schema.String.check(Schema.makeFilter(Text.isWellFormed));
 
+// Generate ordinary extension data independently of the codecs being checked.
+export const extension = Schema.Struct({
+  label: text,
+  values: Schema.Array(
+    Schema.Union([Schema.Null, Schema.Boolean, Schema.Int, text]),
+  ),
+  nested: Schema.Array(
+    Schema.Struct({ active: Schema.Boolean, notes: Schema.Array(text) }),
+  ),
+});
+
 export const block = Schema.Struct({
   codec: Schema.Literals([0x55, 0x71]),
   bytes: Schema.Uint8Array,

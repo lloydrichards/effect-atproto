@@ -1,3 +1,4 @@
+// https://atproto.com/specs/oauth — resource server nonce and authorization failures.
 import { Effect, Schema } from "effect";
 import { expect, expectTypeOf, it, vi } from "vitest";
 import {

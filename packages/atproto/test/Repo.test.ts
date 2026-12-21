@@ -1,4 +1,12 @@
-import { Array as Arr, Effect, Layer, Schema, Stream } from "effect";
+// https://atproto.com/specs/repository and the com.atproto.repo Lexicons in ../lexicons.
+import {
+  Array as Arr,
+  Effect,
+  Layer,
+  Record as Rec,
+  Schema,
+  Stream,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { expect, expectTypeOf, it, vi } from "vitest";
 import { Repo, XrpcClient } from "../src/index.js";
@@ -56,30 +64,61 @@ it("reads a record at a CID and decodes its value with the supplied schema", () 
 
       const [call] = request.mock.calls;
 
-      expect(call?.[0]).toHaveProperty(
-        "href",
-        `${origin}/xrpc/com.atproto.repo.getRecord?repo=${encodeURIComponent(repo)}&collection=${collection}&rkey=pre%3Afix&cid=${cid}`,
-      );
+      const url = call?.[0];
+
+      if (!(url instanceof URL))
+        return yield* Effect.die("Expected a request URL.");
+
+      expect(url.origin).toBe(origin);
+      expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
+      expect(Rec.fromEntries(url.searchParams)).toEqual({
+        repo,
+        collection,
+        rkey,
+        cid,
+      });
       expect(call?.[1]?.method).toBe("GET");
     }),
     request,
   );
 });
 
-it("passes an opaque pagination cursor through and rejects an out-of-range limit", () => {
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(
-      Response.json({ cursor: "next/+", records: [{ uri, cid, value }] }),
-    )
-    .mockResolvedValueOnce(Response.json({ records: [] }));
+// https://atproto.com/specs/xrpc#cursors-and-pagination
+it("passes an opaque cursor unchanged and applies the default page size", () => {
+  const request = vi.fn<typeof fetch>().mockImplementation((input) => {
+    const url = new URL(new Request(input).url);
+    expect(url.origin).toBe(origin);
+    expect(url.pathname).toBe("/xrpc/com.atproto.repo.listRecords");
+
+    const cursor = url.searchParams.get("cursor");
+
+    if (cursor === null) {
+      expect(Rec.fromEntries(url.searchParams)).toEqual({
+        repo,
+        collection,
+        limit: "50",
+      });
+
+      return Promise.resolve(
+        Response.json({ cursor: "next/+", records: [{ uri, cid, value }] }),
+      );
+    }
+
+    expect(Rec.fromEntries(url.searchParams)).toEqual({
+      repo,
+      collection,
+      limit: "5",
+      cursor: "next/+",
+    });
+
+    return Promise.resolve(Response.json({ records: [] }));
+  });
 
   const endpoint = Repo.listRecords(record);
 
   return run(
     Effect.gen(function* () {
       const xrpc = yield* XrpcClient;
-      const params = { repo, collection, limit: 5 } as const;
 
       const first = yield* xrpc.query(endpoint, {
         origin,
@@ -93,25 +132,35 @@ it("passes an opaque pagination cursor through and rejects an out-of-range limit
 
       if (first.cursor === undefined)
         return yield* Effect.die("Expected a cursor");
-      yield* xrpc.query(endpoint, {
+
+      const last = yield* xrpc.query(endpoint, {
         origin,
-        params: { ...params, cursor: first.cursor },
+        params: { repo, collection, limit: 5, cursor: first.cursor },
       });
 
+      expect(last.records).toEqual([]);
+      expect(request).toHaveBeenCalledTimes(2);
+    }),
+    request,
+  );
+});
+
+it("rejects out-of-range page sizes before dispatch", () => {
+  const request = vi.fn<typeof fetch>();
+
+  return run(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+
       const invalid = yield* Effect.flip(
-        xrpc.query(endpoint, { origin, params: { ...params, limit: 101 } }),
+        xrpc.query(Repo.listRecords(record), {
+          origin,
+          params: { repo, collection, limit: 101 },
+        }),
       );
 
       expect(invalid._tag).toBe("XrpcRequestError");
-      expect(request).toHaveBeenCalledTimes(2);
-      expect(request.mock.calls[0]?.[0]).toHaveProperty(
-        "href",
-        `${origin}/xrpc/com.atproto.repo.listRecords?repo=${encodeURIComponent(repo)}&collection=${collection}&limit=50`,
-      );
-      expect(request.mock.calls[1]?.[0]).toHaveProperty(
-        "href",
-        `${origin}/xrpc/com.atproto.repo.listRecords?repo=${encodeURIComponent(repo)}&collection=${collection}&limit=5&cursor=next%2F%2B`,
-      );
+      expect(request).not.toHaveBeenCalled();
     }),
     request,
   );
@@ -121,16 +170,19 @@ it("fetches collection pages on demand and continues through empty pages", () =>
   const first = { uri, cid, value };
   const second = { uri: `at://${repo}/${collection}/second`, cid, value };
 
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(
-      Response.json({ records: [first], cursor: "empty/+" }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({ records: [first], cursor: "empty/+" }),
-    )
-    .mockResolvedValueOnce(Response.json({ records: [], cursor: "next" }))
-    .mockResolvedValueOnce(Response.json({ records: [second] }));
+  const request = vi.fn<typeof fetch>().mockImplementation((input) => {
+    const cursor = new URL(new Request(input).url).searchParams.get("cursor");
+
+    if (cursor === null)
+      return Promise.resolve(
+        Response.json({ records: [first], cursor: "empty/+" }),
+      );
+
+    if (cursor === "empty/+")
+      return Promise.resolve(Response.json({ records: [], cursor: "next" }));
+
+    return Promise.resolve(Response.json({ records: [second] }));
+  });
 
   const records = Repo.streamRecords(record, {
     origin,
@@ -245,11 +297,10 @@ it("rejects a record whose encoded shape omits its type", () => {
   );
 });
 
-it("encodes a nullable record precondition for put and accepts an absent delete commit", () => {
+it("encodes a nullable record precondition for put", () => {
   const request = vi
     .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ uri, cid }))
-    .mockResolvedValueOnce(Response.json({}));
+    .mockResolvedValue(Response.json({ uri, cid }));
 
   return run(
     Effect.gen(function* () {
@@ -271,6 +322,18 @@ it("encodes a nullable record precondition for put and accepts an absent delete 
         record: value,
         swapRecord: null,
       });
+    }),
+    request,
+  );
+});
+
+it("accepts an absent commit in the delete response", () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));
+
+  return run(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+      const input = { repo, collection, rkey } as const;
 
       const deleted = yield* xrpc.procedure(Repo.deleteRecord, {
         origin,
@@ -278,7 +341,7 @@ it("encodes a nullable record precondition for put and accepts an absent delete 
       });
 
       expect(deleted).toEqual({});
-      expect(request.mock.calls[1]?.[0]).toHaveProperty(
+      expect(request.mock.calls[0]?.[0]).toHaveProperty(
         "pathname",
         "/xrpc/com.atproto.repo.deleteRecord",
       );
@@ -331,5 +394,47 @@ it("encodes the record on create and reports InvalidSwap as a declared error", (
       expect(error).toHaveProperty("reason.code", "InvalidSwap");
     }),
     request,
+  );
+});
+
+// Closed unions in lexicons/com.atproto.repo.applyWrites.json.
+it("enforces the generated closed unions in batch requests and responses", () => {
+  const request = Schema.decodeUnknownResult(Repo.applyWrites.input.schema);
+  const response = Schema.decodeUnknownResult(Repo.applyWrites.output.schema);
+  const repo = "user.example.com";
+  const collection = "com.example.entry";
+
+  const remove = {
+    $type: "com.atproto.repo.applyWrites#delete",
+    collection,
+    rkey: "item",
+  };
+
+  const create = {
+    $type: "com.atproto.repo.applyWrites#create",
+    collection,
+    value: { $type: collection },
+  };
+
+  expect(request({ repo, writes: [create, remove] })._tag).toBe("Success");
+  expect(
+    request({ repo, writes: [{ ...remove, $type: "com.example.future" }] })
+      ._tag,
+  ).toBe("Failure");
+  expect(request({ repo, writes: [{ ...remove, rkey: ".." }] })._tag).toBe(
+    "Failure",
+  );
+  expect(
+    response({
+      results: [{ $type: "com.atproto.repo.applyWrites#deleteResult" }],
+    })._tag,
+  ).toBe("Success");
+  expect(
+    response({
+      results: [{ $type: "com.atproto.repo.applyWrites#createResult" }],
+    })._tag,
+  ).toBe("Failure");
+  expect(response({ results: [{ $type: "com.example.future" }] })._tag).toBe(
+    "Failure",
   );
 });

@@ -1,3 +1,4 @@
+// https://atproto.com/specs/data-model#data-types and https://dasl.ing/drisl.html
 import {
   Array as Arr,
   Effect,

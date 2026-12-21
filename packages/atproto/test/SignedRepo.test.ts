@@ -1,3 +1,4 @@
+// https://atproto.com/specs/repository and https://atproto.com/specs/sync
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { Array as Arr, Effect, Equal, Schema } from "effect";
 import { expect, it } from "vitest";
@@ -184,21 +185,25 @@ it("stages and verifies successive snapshots without changing earlier views", ()
     }).pipe(Effect.provide(SignedRepo.Repository.layer)),
   ));
 
-it("rejects a duplicate key, wrong signing key, or inconsistent advertised write", () =>
+const stageFirst = Effect.gen(function* () {
+  const repositories = yield* SignedRepo.Repository;
+  const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+  const empty = yield* repositories.open(did, null);
+
+  const { snapshot, diff } = yield* empty.stageCreate(
+    key,
+    collection,
+    firstKey,
+    record,
+  );
+
+  return { repositories, key, snapshot, diff };
+});
+
+it("rejects a duplicate key in a reopened snapshot", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
-      const other = yield* Effect.promise(() => Secp256k1Keypair.create());
-      const empty = yield* repositories.open(did, null);
-
-      const { snapshot, diff } = yield* empty.stageCreate(
-        key,
-        collection,
-        firstKey,
-        record,
-      );
-
+      const { repositories, key, snapshot } = yield* stageFirst;
       const opened = yield* repositories.open(did, snapshot);
 
       const duplicate = yield* Effect.flip(
@@ -206,11 +211,30 @@ it("rejects a duplicate key, wrong signing key, or inconsistent advertised write
       );
 
       expect(duplicate).toBeInstanceOf(SignedRepo.RecordAlreadyExists);
+    }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+  ));
+
+it("rejects a diff signed by a different key", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { repositories, diff } = yield* stageFirst;
+      const other = yield* Effect.promise(() => Secp256k1Keypair.create());
 
       const signature = yield* Effect.flip(
         repositories.verify(did, other.did(), null, diff),
       );
 
+      expect(signature).toMatchObject({
+        operation: "verify",
+        message: "Could not verify the signed repo diff.",
+      });
+    }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+  ));
+
+it("rejects advertised writes that differ from the verified operations", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { repositories, key, diff } = yield* stageFirst;
       const [op] = diff.ops;
 
       if (!op) return yield* Effect.die("Missing advertised create.");
@@ -223,11 +247,6 @@ it("rejects a duplicate key, wrong signing key, or inconsistent advertised write
         equals: () => false,
         toString: () => op.cid.toString(),
       };
-
-      expect(signature).toMatchObject({
-        operation: "verify",
-        message: "Could not verify the signed repo diff.",
-      });
 
       for (const ops of [[], [{ ...op, cid: misleading }]]) {
         const advertised = yield* Effect.flip(
