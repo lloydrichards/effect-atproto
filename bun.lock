@@ -103,6 +103,7 @@
       "devDependencies": {
         "@atproto/crypto": "0.5.9",
         "@atproto/repo": "0.12.2",
+        "@effect/platform-bun": "4.2.0",
         "@repo/config-typescript": "workspace:*",
         "@types/node": "26.6.12",
         "effect": "4.2.0",

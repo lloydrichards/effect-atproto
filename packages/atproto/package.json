@@ -35,8 +35,9 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "type-check": "bun run lexicon:check && tsc --noEmit",
-    "test": "vitest run",
+    "type-check": "bun run lexicon:check && tsc --noEmit && tsc -p test/integration --noEmit",
+    "test": "vitest run --exclude 'test/integration/**'",
+    "test:integration": "bun --bun vitest run --pool=threads test/integration",
     "clean": "git clean -xdf .cache .turbo dist node_modules tsconfig.tsbuildinfo",
     "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
     "pack": "npm pack",
@@ -48,6 +49,7 @@
     "example": "npm run build && node scripts/example.mjs"
   },
   "devDependencies": {
+    "@effect/platform-bun": "4.2.0",
     "effect": "4.2.0",
     "@atproto/crypto": "0.5.9",
     "@atproto/repo": "0.12.2",

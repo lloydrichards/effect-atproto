@@ -1,0 +1,23 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "barrelImportPackages": ["effect"],
+        "effectFn": ["inferred-span", "untraced"],
+        "allowedUnstableApis": [
+          "@effect/platform-bun/BunHttpServer#layer",
+          "effect/http/HttpRouter#serve",
+          "effect/http/HttpServer#HttpServer",
+          "effect/http/HttpServer#formatAddress",
+          "effect/http/FetchHttpClient#layer"
+        ]
+      }
+    ]
+  },
+  "include": ["*.ts"],
+  "exclude": []
+}
