@@ -1,7 +1,11 @@
 {
-  "name": "proj-effect-atproto",
+  "name": "effect-atproto-workspace",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lloydrichards/effect-atproto.git"
+  },
   "overrides": {
     "@effect/platform-node-shared": "4.2.0"
   },

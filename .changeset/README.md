@@ -16,7 +16,7 @@ Review those files. If GitHub displays **Approve workflows to run**, approve the
 
 ## Publish from main
 
-Wait for the **CI** push run on the merged commit to pass. Check the version and run the [Release workflow](https://github.com/lloydrichards/proj_effect-atproto/actions/workflows/release.yml) with that exact version, without a leading `v`. From a checkout of the reviewed commit you can use the CLI.
+Wait for the **CI** push run on the merged commit to pass. Check the version and run the [Release workflow](https://github.com/lloydrichards/effect-atproto/actions/workflows/release.yml) with that exact version, without a leading `v`. From a checkout of the reviewed commit you can use the CLI.
 
 ```sh
 version=$(node -p 'require("./packages/atproto/package.json").version')
@@ -38,4 +38,4 @@ If a run fails after npm accepts the version, check the tag and GitHub Release a
 ## Maintainer settings
 
 - GitHub Actions needs **Allow GitHub Actions to create and approve pull requests**. Keep the default token read-only. The version job requests its own write permissions.
-- Run `npm trust list effect-atproto` with 2FA to check the [trusted publisher](https://docs.npmjs.com/trusted-publishers/). It must permit `npm publish` for `lloydrichards/proj_effect-atproto`, workflow `release.yml`, with no environment. Only the publish job requests `id-token: write`. No npm token is needed.
+- Run `npm trust list effect-atproto` with 2FA to check the [trusted publisher](https://docs.npmjs.com/trusted-publishers/). It must permit `npm publish` for `lloydrichards/effect-atproto`, workflow `release.yml`, with no environment. Only the publish job requests `id-token: write`. No npm token is needed.

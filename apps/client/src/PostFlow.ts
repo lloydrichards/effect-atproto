@@ -3,7 +3,7 @@ import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { aliceCreate, publishId, recordedJourney } from "./RecordedTrace";
 
-const repository = "https://github.com/lloydrichards/proj_effect-atproto";
+const repository = "https://github.com/lloydrichards/effect-atproto";
 const stage = Schema.Literals(["Alice", "Bob", "Relay", "AppView", "Browser"]);
 
 const stageByService = {

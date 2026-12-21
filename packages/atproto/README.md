@@ -55,13 +55,13 @@ Run `node profile.mts`. You’ll see `bsky.app` followed by the account’s dece
 
 ## Choose an API
 
-| Task                                                                                                                                                          | Start with            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| [Read or edit records](https://github.com/lloydrichards/proj_effect-atproto/blob/main/packages/atproto/GUIDE.md#define-a-collection)                          | `Repo.collection`     |
-| [Follow events](https://github.com/lloydrichards/proj_effect-atproto/blob/main/packages/atproto/GUIDE.md#subscribe-to-repository-events-and-fetch-a-snapshot) | `Sync.subscribeRepos` |
-| [Verify snapshots](https://github.com/lloydrichards/proj_effect-atproto/blob/main/packages/atproto/GUIDE.md#work-with-signed-repository-snapshots)            | `SignedRepo`          |
-| [Serve an endpoint](https://github.com/lloydrichards/proj_effect-atproto/blob/main/packages/atproto/GUIDE.md#serve-a-group)                                   | `XrpcServer.handlers` |
+| Task                                                                                                                                                     | Start with            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| [Read or edit records](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#define-a-collection)                          | `Repo.collection`     |
+| [Follow events](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#subscribe-to-repository-events-and-fetch-a-snapshot) | `Sync.subscribeRepos` |
+| [Verify snapshots](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#work-with-signed-repository-snapshots)            | `SignedRepo`          |
+| [Serve an endpoint](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#serve-a-group)                                   | `XrpcServer.handlers` |
 
 Install `@atproto/repo@0.12.2` only if you provide `SignedRepo.Repository.layer`. Browser clients can use XRPC and record APIs without it. Your application manages OAuth sessions, reconnections and durable checkpoints.
 
-[SDK guide](https://github.com/lloydrichards/proj_effect-atproto/blob/main/packages/atproto/GUIDE.md) · [Live demo](https://atproto.lloydrichards.dev/) · [MIT license](https://github.com/lloydrichards/proj_effect-atproto/blob/main/packages/atproto/LICENSE)
+[SDK guide](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md) · [Live demo](https://atproto.lloydrichards.dev/) · [MIT license](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/LICENSE)

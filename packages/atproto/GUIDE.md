@@ -114,7 +114,7 @@ npm install @atproto/repo@0.12.2
 
 Provide `SignedRepo.Repository.layer` to open a committed CAR by account DID. A PDS can call `snapshot.stageCreate`, `snapshot.stageUpdate`, or `snapshot.stageDelete` with its signing key and the repository path. Persist the resulting full CAR and public diff together. A Relay can call `repository.verify` with the trusted signing DID, its last committed snapshot, and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
 
-The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Both views use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository) · [Independent CAR verification probe](https://github.com/lloydrichards/proj_effect-atproto/blob/main/experiments/signed-repo/README.md)
+The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Both views use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository) · [Independent CAR verification probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/signed-repo/README.md)
 
 ## Subscribe to repository events and fetch a snapshot
 
@@ -122,7 +122,7 @@ Pass `Sync.subscribeRepos` to `XrpcClient.subscribe` with the PDS or Relay origi
 
 Query `Sync.getRepo` with the account DID and omit `since` to fetch a full repository CAR. To recover a missed range of commits, call `SignedRepo.Repository.recover` with the previous snapshot and the fetched snapshot. The resulting diff describes the net creates, updates, and deletes between those heads. Match the recovered commit CID and revision against the upstream stream before saving its cursor. Use `Identity.signingKeys` to find account-controlled signing key candidates in the DID document. [AT Protocol sync](https://atproto.com/specs/sync) · [AT Protocol DID documents](https://atproto.com/specs/did#did-documents)
 
-The [reference PDS experiment](https://github.com/lloydrichards/proj_effect-atproto/blob/main/experiments/oauth-reference/README.md) exercises both generated endpoints against the published Bluesky PDS.
+The [reference PDS experiment](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md) exercises both generated endpoints against the published Bluesky PDS.
 
 ## Stream an HTTP body
 
@@ -197,7 +197,7 @@ To serve a public subscription, register the shared descriptor with `.handle(end
 
 ## Send authenticated requests
 
-Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcSession.client`. Use the bound client for JSON or bodyless XRPC calls. The client requires a `DPoP-Nonce` response header. Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/proj_effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
+Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcSession.client`. Use the bound client for JSON or bodyless XRPC calls. The client requires a `DPoP-Nonce` response header. Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
 
 ## Protect a server endpoint
 
@@ -242,7 +242,7 @@ The verifier uses the deployment's public origin and audience to authenticate th
 
 Run the generator from a repository checkout. The npm package includes the generated descriptors.
 
-The [checked-in Lexicons](https://github.com/lloydrichards/proj_effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots of the upstream `applyWrites`, `createRecord`, `putRecord`, `deleteRecord`, `getRecord`, `listRecords`, shared `defs`, `getRepo`, and `subscribeRepos` documents. They omit descriptive prose. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Repo` adapts those descriptors to caller-supplied codecs. `Sync` exports the snapshot query and subscription. [Upstream repository Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo) · [Upstream sync Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/sync)
+The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots of the upstream `applyWrites`, `createRecord`, `putRecord`, `deleteRecord`, `getRecord`, `listRecords`, shared `defs`, `getRepo`, and `subscribeRepos` documents. They omit descriptive prose. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Repo` adapts those descriptors to caller-supplied codecs. `Sync` exports the snapshot query and subscription. [Upstream repository Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo) · [Upstream sync Lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/sync)
 
 After editing the local Lexicons, run these commands from the workspace root.
 
@@ -257,7 +257,7 @@ The generator emits `collections` for supported Lexicon v1 record definitions an
 
 ## Develop
 
-Install the workspace dependencies using the [repository setup instructions](https://github.com/lloydrichards/proj_effect-atproto/blob/main/README.md#run-locally). Run these commands from `packages/atproto`.
+Install the workspace dependencies using the [repository setup instructions](https://github.com/lloydrichards/effect-atproto/blob/main/README.md#run-locally). Run these commands from `packages/atproto`.
 
 ```sh
 bun run example       # build and exercise the compiled client and server
@@ -271,12 +271,12 @@ bun run pack:check        # compile and run generated Lexicons and check clean i
 
 Effect is the only required peer. The SDK handles AT Protocol CBOR and raw or DAG-CBOR CIDv1 links locally. Use `LexCbor.CidLinkFromString` to convert a lowercase base32 CID to a native link. CAR verification uses Web Crypto for SHA-256. Only the signed repository Layer loads the optional `@atproto/repo` peer.
 
-The Node suite checks canonical CBOR bytes and block CIDs against the [official data model fixtures](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). From the repository root, run `bun run test:fixtures` to check the syntax and JSON fixtures against the [documented differences](https://github.com/lloydrichards/proj_effect-atproto/blob/main/experiments/interop/README.md). For example, `Syntax.Cid` accepts the [AT Protocol CID profile](https://atproto.com/specs/data-model#link-and-cid-formats). The broader interoperability suite also lists generic CID strings outside this profile.
+The Node suite checks canonical CBOR bytes and block CIDs against the [official data model fixtures](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). From the repository root, run `bun run test:fixtures` to check the syntax and JSON fixtures against the [documented differences](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/interop/README.md). For example, `Syntax.Cid` accepts the [AT Protocol CID profile](https://atproto.com/specs/data-model#link-and-cid-formats). The broader interoperability suite also lists generic CID strings outside this profile.
 
 Build the package before importing it from another workspace. The root `bun run dev` rebuilds the package when its source changes.
 
 Place future public APIs in `src/` and export them from `src/index.ts`. Keep implementation details in `src/internal/` when needed. Use `.js` extensions for relative imports in compiled library code.
 
-Place package tests in `test/`. For source-level tests, import the public entry through `../src/index.js`. Use the package name to check the compiled entry. See the [testing skill](https://github.com/lloydrichards/proj_effect-atproto/blob/main/.agents/skills/atproto-testing/SKILL.md).
+Place package tests in `test/`. For source-level tests, import the public entry through `../src/index.js`. Use the package name to check the compiled entry. See the [testing skill](https://github.com/lloydrichards/effect-atproto/blob/main/.agents/skills/atproto-testing/SKILL.md).
 
-See the [XRPC API design](https://github.com/lloydrichards/proj_effect-atproto/blob/main/.docs/research/atproto/effect/xrpc-api-design.md) for the public contract and [AT Protocol for frontend engineers](https://github.com/lloydrichards/proj_effect-atproto/blob/main/.docs/research/atproto/getting-started.md) for the protocol background.
+See the [XRPC API design](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/xrpc-api-design.md) for the public contract and [AT Protocol for frontend engineers](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/getting-started.md) for the protocol background.

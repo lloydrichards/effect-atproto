@@ -1,6 +1,6 @@
 {
   "$schema": "https://stack-effect.lloydrichards.dev/schemas/v1/stack.effect.schema.json",
-  "name": "proj_effect-atproto",
+  "name": "effect-atproto",
   "runtime": {
     "_tag": "bun"
   },

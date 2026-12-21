@@ -19,13 +19,14 @@
   },
   "version": "0.1.1",
   "type": "module",
+  "homepage": "https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lloydrichards/proj_effect-atproto.git",
+    "url": "git+https://github.com/lloydrichards/effect-atproto.git",
     "directory": "packages/atproto"
   },
   "bugs": {
-    "url": "https://github.com/lloydrichards/proj_effect-atproto/issues"
+    "url": "https://github.com/lloydrichards/effect-atproto/issues"
   },
   "engines": {
     "node": ">=24"

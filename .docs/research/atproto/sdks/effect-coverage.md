@@ -134,7 +134,7 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 
 All four apps share one runtime. Effect is the only required peer. Only the signed repository Layer loads `@atproto/repo`. OAuth dependencies live in the apps.
 
-The [package comparison for #30](https://github.com/lloydrichards/proj_effect-atproto/issues/30) shows that removing the two Lex dependencies eliminated six packages from a clean client install. The minified browser example shrank by 12% while the SDK's declarations grew by 14%. Keep one runtime and measure the cost of generated modules separately before splitting the package.
+The [package comparison for #30](https://github.com/lloydrichards/effect-atproto/issues/30) shows that removing the two Lex dependencies eliminated six packages from a clean client install. The minified browser example shrank by 12% while the SDK's declarations grew by 14%. Keep one runtime and measure the cost of generated modules separately before splitting the package.
 
 | Clean client with Effect 4.2.0              | Published 0.1.0 | 0.1.1 candidate (`5af52e3`) |
 | ------------------------------------------- | --------------: | --------------------------: |
@@ -152,12 +152,12 @@ To reproduce, install each tarball in a separate empty project with npm 11.20.0 
 
 ## Release roadmap
 
-The [0.1.0 tracker](https://github.com/lloydrichards/proj_effect-atproto/issues/31) links the proposed APIs, research and acceptance tests. Keep the package and the hosted demo on separate tracks.
+The [0.1.0 tracker](https://github.com/lloydrichards/effect-atproto/issues/31) links the proposed APIs, research and acceptance tests. Keep the package and the hosted demo on separate tracks.
 
 The collection API, nested unions and rich post ingestion (#20–22) have landed. The [compatibility checks](#compatibility-findings) cover both directions (#23). The [read-only showcase](../two-pds-proof-of-concept.md#read-only-showcase) runs the two PDSes, Relay and AppView behind one viewer (#24).
 
-- **[Package release (#25)](https://github.com/lloydrichards/proj_effect-atproto/issues/25).** The published 0.1.0 tarball passed clean installs with and without repository support.
-- **[Community walkthrough (#26)](https://github.com/lloydrichards/proj_effect-atproto/issues/26).** The rehearsal covered stale writes and reconnects. A recorded trace is available for offline playback.
+- **[Package release (#25)](https://github.com/lloydrichards/effect-atproto/issues/25).** The published 0.1.0 tarball passed clean installs with and without repository support.
+- **[Community walkthrough (#26)](https://github.com/lloydrichards/effect-atproto/issues/26).** The rehearsal covered stale writes and reconnects. A recorded trace is available for offline playback.
 - **Follow-up.** Discovery reads (#32), lifecycle and external replay (#27), session adapters (#28), local batch writes and media (#29), reusable tooling (#30) and durable multi-account hosting (#33) remain separate work.
 
 ## Reproduce the assessment
