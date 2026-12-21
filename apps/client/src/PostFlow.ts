@@ -1,15 +1,7 @@
-import {
-  Array as Arr,
-  Effect,
-  Option,
-  Schema,
-  Stream,
-  String as Text,
-} from "effect";
+import { Array as Arr, Effect, Schema, Stream, String as Text } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { postTraceTiming } from "./PostCriticalPath";
-import { aliceCreate as trace, publishId } from "./RecordedTrace";
+import { aliceCreate, publishId, recordedJourney } from "./RecordedTrace";
 
 const repository = "https://github.com/lloydrichards/proj_effect-atproto";
 const stage = Schema.Literals(["Alice", "Bob", "Relay", "AppView", "Browser"]);
@@ -21,8 +13,6 @@ const stageByService = {
   appview: "AppView",
   browser: "Browser",
 } as const;
-
-const { path } = postTraceTiming(trace, publishId);
 
 const ms = (value: number) =>
   value.toFixed(value < 10 && value > 0 ? 1 : 0) + " ms";
@@ -121,24 +111,25 @@ class RevealRecording extends Command.Service<RevealRecording>()(
         const diagram = document.getElementById("post-flow");
 
         if (replay && diagram) {
-          // Keep Stop accessible even if enlarged text makes the diagram taller than the screen.
-          const top = diagram.getBoundingClientRect().top;
-          const control = diagram.querySelector(".recording-replay");
+          const current = chart.querySelector('[aria-current="step"]');
 
-          if (
-            control &&
-            control.getBoundingClientRect().bottom - top >
-              window.innerHeight - 32
-          )
-            control.scrollIntoView({ block: "end" });
-          else if (
-            top < 0 ||
-            (bottom > window.innerHeight &&
-              bottom - top > window.innerHeight - 32)
-          )
-            diagram.scrollIntoView({ block: "start" });
-          else if (bottom > window.innerHeight)
-            chart.scrollIntoView({ block: "nearest" });
+          if (!current) return;
+
+          // Frame the diagram once, then move only as far as the active row needs.
+          if (!current.previousElementSibling) {
+            const top = diagram.getBoundingClientRect().top;
+
+            if (
+              top < 0 ||
+              (bottom > window.innerHeight &&
+                bottom - top > window.innerHeight - 32)
+            )
+              diagram.scrollIntoView({ block: "start" });
+            else if (bottom > window.innerHeight)
+              chart.scrollIntoView({ block: "nearest" });
+          }
+
+          current.scrollIntoView({ block: "nearest" });
 
           return;
         }
@@ -172,65 +163,7 @@ const PostFlowComponent = Html.component({
   message: Message,
 });
 
-const recordedJourney = () => {
-  if (!path) return undefined;
-
-  const { publish, write, relay, appview, read } = path.spans;
-
-  const wait = Option.getOrUndefined(
-    Arr.findFirst(path.steps, (step) => step.kind === "wait"),
-  );
-
-  if (!wait) return undefined;
-
-  const waitShare = Math.round((100 * wait.durationMs) / path.durationMs) + "%";
-
-  const steps = [
-    {
-      ...publish,
-      action: "Publish post",
-      caption: "Alice publishes a post in her browser.",
-      edge: "publish",
-    },
-    {
-      ...write,
-      action: "Sign and save",
-      caption: "PDS A saves the post and signs the commit.",
-      edge: "commit",
-    },
-    {
-      ...relay,
-      action: "Verify and store",
-      caption: "The Relay verifies and stores the commit.",
-      edge: "index-post",
-    },
-    {
-      ...appview,
-      action: "Index post",
-      caption: "AppView indexes the post for the timeline.",
-      edge: "none",
-    },
-    {
-      name: null,
-      service: "browser",
-      action: "Wait for next poll",
-      caption: "Waiting for the next poll took " + waitShare + " of the time.",
-      edge: "none",
-      startMs: read.startMs - wait.durationMs,
-      durationMs: wait.durationMs,
-    },
-    {
-      ...read,
-      action: "Read timeline",
-      caption: "The browser reads the post from AppView.",
-      edge: "return",
-    },
-  ] as const;
-
-  return { steps, waitShare, durationMs: path.durationMs };
-};
-
-const journey = recordedJourney();
+const journey = recordedJourney(aliceCreate, publishId);
 
 const waterfall = PostFlowComponent.fragment(
   (
@@ -337,14 +270,15 @@ const waterfall = PostFlowComponent.fragment(
                 );
             }),
           ),
-        h.p
-          .class("recording-summary")
-          .children(
-            h.strong("Visible in ", ms(durationMs), ". "),
-            "The browser spent ",
-            waitShare,
-            " of that time waiting for the next timeline check.",
-          ),
+        waitShare &&
+          h.p
+            .class("recording-summary")
+            .children(
+              h.strong("Visible in ", ms(durationMs), ". "),
+              "The browser spent ",
+              waitShare,
+              " of that time waiting for the next timeline check.",
+            ),
       );
   },
 );
@@ -390,7 +324,7 @@ export const PostFlow = PostFlowComponent.make({
         : $.evolve({
             replay: index + 1,
             selected: stageByService[next.service],
-          });
+          }).run(RevealRecording.make({ replay: true }).pipe(Command.asNoop));
     },
   },
   // Give short spans a readable beat. The waterfall retains their measured durations.

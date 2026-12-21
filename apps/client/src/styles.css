@@ -1115,6 +1115,12 @@ html:has(.viewer) {
   border-top: var(--edge);
   padding: 0.875rem 1.5rem;
 }
+.diagram:has([aria-current="step"]) .recording-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-card);
+}
 .recording-label {
   display: flex;
   flex-wrap: wrap;
@@ -1210,6 +1216,9 @@ html:has(.viewer) {
 .recording-steps li + li {
   border-top: 1px solid var(--rule);
 }
+.recording-steps [aria-current="step"] {
+  scroll-margin-block: 0.5rem;
+}
 .recording-row {
   width: 100%;
   box-sizing: border-box;
@@ -1274,7 +1283,7 @@ button.recording-row:hover {
   .recording-row {
     grid-template-columns: 4.25rem minmax(0, 1fr) auto;
     gap: 0.375rem;
-    padding: 0.625rem 0.25rem;
+    padding: 0.3125rem 0.25rem;
     font-size: 0.8125rem;
   }
   .recording-track {
@@ -1357,6 +1366,11 @@ button.recording-row:hover {
   }
   .recording {
     padding-inline: 1rem;
+  }
+}
+@container viewer (17em < width <= 42em) {
+  .flow-info:has(> strong) p {
+    flex-basis: 0;
   }
 }
 @container viewer (max-width: 30em) {
