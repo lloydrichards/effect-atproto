@@ -263,14 +263,15 @@ Install the workspace dependencies using the [repository setup instructions](htt
 bun run example       # build and exercise the compiled client and server
 bun run dev           # watch and compile src/ into dist/
 bun run type-check
-bun run test
+bun run test              # public API tests on Node
+bun run test:integration  # streaming and cancellation over loopback HTTP on Bun
 bun run build
-bun run pack:check    # test clean installs with and without the repository backend
+bun run pack:check        # compile and run generated Lexicons and check clean installs
 ```
 
 Effect is the only required peer. The SDK handles AT Protocol CBOR and raw or DAG-CBOR CIDv1 links locally. Use `LexCbor.CidLinkFromString` to convert a lowercase base32 CID to a native link. CAR verification uses Web Crypto for SHA-256. Only the signed repository Layer loads the optional `@atproto/repo` peer.
 
-The offline tests include the [official data model fixtures](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). They check valid and invalid JSON objects, canonical CBOR bytes and block CIDs. `Syntax.Cid` accepts the [AT Protocol CID profile](https://atproto.com/specs/data-model#link-and-cid-formats). The broader interoperability suite also lists generic CID strings outside this profile.
+The Node suite checks canonical CBOR bytes and block CIDs against the [official data model fixtures](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). From the repository root, run `bun run test:fixtures` to check the syntax and JSON fixtures against the [documented differences](https://github.com/lloydrichards/proj_effect-atproto/blob/main/experiments/interop/README.md). For example, `Syntax.Cid` accepts the [AT Protocol CID profile](https://atproto.com/specs/data-model#link-and-cid-formats). The broader interoperability suite also lists generic CID strings outside this profile.
 
 Build the package before importing it from another workspace. The root `bun run dev` rebuilds the package when its source changes.
 
