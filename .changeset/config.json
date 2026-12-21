@@ -9,7 +9,7 @@
   "fixed": [],
   "linked": [],
   "privatePackages": {
-    "version": true,
+    "version": false,
     "tag": false
   },
   "updateInternalDependencies": "patch",
