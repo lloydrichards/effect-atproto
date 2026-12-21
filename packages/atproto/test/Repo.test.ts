@@ -71,6 +71,7 @@ it("reads a record at a CID and decodes its value with the supplied schema", () 
 
       expect(url.origin).toBe(origin);
       expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
+      expect(url.searchParams.size).toBe(4);
       expect(Rec.fromEntries(url.searchParams)).toEqual({
         repo,
         collection,
@@ -93,6 +94,7 @@ it("passes an opaque cursor unchanged and applies the default page size", () => 
     const cursor = url.searchParams.get("cursor");
 
     if (cursor === null) {
+      expect(url.searchParams.size).toBe(3);
       expect(Rec.fromEntries(url.searchParams)).toEqual({
         repo,
         collection,
@@ -104,6 +106,7 @@ it("passes an opaque cursor unchanged and applies the default page size", () => 
       );
     }
 
+    expect(url.searchParams.size).toBe(4);
     expect(Rec.fromEntries(url.searchParams)).toEqual({
       repo,
       collection,

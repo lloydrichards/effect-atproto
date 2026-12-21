@@ -9,11 +9,12 @@ it("preserves nested JSON data through decoding and encoding", () =>
   check(extension, (fields) =>
     Effect.gen(function* () {
       const wire = { fields };
+      const expected = structuredClone(wire);
       const decoded = yield* Schema.decodeEffect(LexiconJson.JsonObject)(wire);
 
       return Equal.equals(
         yield* Schema.encodeEffect(LexiconJson.JsonObject)(decoded),
-        wire,
+        expected,
       );
     }),
   ));

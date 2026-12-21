@@ -51,11 +51,13 @@ check(
   "Optional integer cursor",
 );
 
-check(
-  stream.errors[0] === "FutureCursor" &&
-    Schema.is(stream.message["#info"])({ name: "Other" }),
-  "Subscription error and open info name",
-);
+check(stream.errors[0] === "FutureCursor", "Declared subscription error");
+
+const info = Schema.is(stream.message["#info"]);
+
+check(info({ name: "Other" }), "Future info names are allowed");
+
+check(!info({}) && !info({ name: 42 }), "Info requires a string name");
 
 const cid = Result.getOrThrow(
   Schema.decodeResult(LexCbor.CidLinkFromString)(
@@ -92,9 +94,11 @@ check(
   "Optional nullable record items",
 );
 
+const link = { $type: "com.example.link", url: "https://example.com" };
+
 const items = [
   { $type: "com.example.entry#image", alt: "image" },
-  { $type: "com.example.link" },
+  link,
   { $type: "com.example.note", text: "post" },
   { $type: "com.example.future" },
 ];
@@ -108,7 +112,12 @@ check(
 );
 
 check(
-  !valid({ ...record, items: [{ $type: "com.example.link#main" }] }),
+  !valid({ ...record, items: [{ $type: link.$type }] }),
+  "The external main definition requires a URL",
+);
+
+check(
+  !valid({ ...record, items: [{ ...link, $type: "com.example.link#main" }] }),
   "Canonical external main tag",
 );
 

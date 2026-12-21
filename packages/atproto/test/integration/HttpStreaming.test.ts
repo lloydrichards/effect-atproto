@@ -98,6 +98,7 @@ it("uploads bytes over HTTP and releases the server stream when the reader stops
       expect(saved.size).toBe(5);
       const opened = yield* client.query(download, { origin });
       expect(opened.contentType).toBe(binary.mediaType);
+      expect(yield* Deferred.isDone(released)).toBe(false);
 
       const bytes = yield* opened.body.pipe(
         Stream.flatMap((chunk) => Stream.fromIterable(chunk)),

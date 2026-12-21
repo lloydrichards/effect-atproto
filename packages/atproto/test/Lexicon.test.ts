@@ -18,12 +18,13 @@ const post = Schema.Struct({
 it("preserves extensions on known and future union members when editing a known field", () =>
   check(extension, (extra) =>
     Effect.gen(function* () {
-      const image = { $type: known, alt: null, extra };
+      const image = { $type: known, alt: "original", extra };
+      const untouched = { $type: known, alt: null, extra: true };
       const link = { $type: "com.example.link", url: "https://example.com" };
       const future = { $type: "com.example.embed#future", data: extra };
 
       const decoded = yield* Schema.decodeEffect(post)({
-        embeds: [image, link, future],
+        embeds: [image, untouched, link, future],
       });
 
       const [first, ...rest] = decoded.embeds ?? [];
@@ -35,7 +36,7 @@ it("preserves extensions on known and future union members when editing a known 
       });
 
       return Equal.equals(edited, {
-        embeds: [{ ...image, alt: "edited" }, link, future],
+        embeds: [{ ...image, alt: "edited" }, untouched, link, future],
       });
     }),
   ));

@@ -127,6 +127,7 @@ it("reads a profile from an AppView and a record from a PDS through one service"
 
       expect(url.origin).toBe("https://pds.example.com");
       expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
+      expect(url.searchParams.size).toBe(3);
       expect(Rec.fromEntries(url.searchParams)).toEqual({
         repo: did,
         collection: "app.bsky.feed.post",
@@ -187,7 +188,7 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
         "at://first*",
         "at://last*",
       ]);
-      expect(url.searchParams.get("includeExpired")).toBe("false");
+      expect(url.searchParams.getAll("includeExpired")).toEqual(["false"]);
       expect(url.searchParams.has("cursor")).toBe(false);
     }),
   ));
