@@ -71,5 +71,11 @@
     "scripts/**/*.ts",
     "scripts/example.mjs"
   ],
-  "exclude": ["dist", "build", "node_modules"]
+  "exclude": [
+    "dist",
+    "build",
+    "node_modules",
+    "test/integration",
+    "test/fixtures/lexicons"
+  ]
 }
