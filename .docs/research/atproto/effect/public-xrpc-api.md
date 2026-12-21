@@ -31,9 +31,18 @@ sources:
   - id: streaming-tests
     resource: ../../../../packages/atproto/test/XrpcStreaming.test.ts
     title: In-process HTTP streaming and cancellation tests
+  - id: loopback
+    resource: ../../../../packages/atproto/test/integration/HttpStreaming.test.ts
+    title: HTTP upload and download cancellation over a loopback connection
+  - id: frames
+    resource: ../../../../packages/atproto/src/internal/eventStream.ts
+    title: Event stream framing with the SDK's CBOR codec
   - id: subscription-tests
     resource: ../../../../packages/atproto/test/XrpcSubscription.test.ts
     title: In-process WebSocket cancellation, framing, and cursor replay tests
+  - id: relay-tests
+    resource: ../../../../apps/relay/test/Relay.test.ts
+    title: Relay recovery from inclusive and exclusive upstream cursors
   - id: event-stream
     resource: https://atproto.com/specs/event-stream
     title: AT Protocol WebSocket framing and cursor rules
@@ -76,11 +85,15 @@ The in-process tests use a deterministic verifier. They check that an early chal
 
 The in-process Web handler serves streamed bodies from typed handlers. The tests verify that invalid uploads return 415 without reading the body, and that protected downloads can use `CurrentAccount` while sending chunks. Taking one chunk or leaving the owning scope with an unread download releases server request resources. A controlled Fetch transport checks that client opening validates headers before pulling, a failed open aborts immediately, and a pending reader or upload releases on interruption. An early HTTP 413 also releases an unfinished upload.[^streaming-tests]
 
+The loopback test uploads bytes to a local HTTP server and reads them back from an open response. It checks that the server stream is still active when the client opens the download and that the server releases it when the reader stops. Run it with `bun run --cwd packages/atproto test:integration`.[^loopback]
+
 ## WebSocket subscriptions
 
-`Xrpc.subscription` preserves one payload schema per wire tag. The client returns a typed `Stream` of `{ _tag, payload }` and opens one socket per run. It uses the official `@atproto/lex-cbor` codec for the two CBOR maps in each binary message. The SDK limits each message it encodes or decodes to 8 MiB and requests a 16 MiB byte high-water mark from Effect's reader. A runtime's transport limit controls allocation before the decoder sees the message.[^client][^descriptors][^event-stream]
+`Xrpc.subscription` preserves one payload schema per wire tag. The client returns a typed `Stream` of `{ _tag, payload }` and opens one socket per run. The SDK's local CBOR codec reads and writes the header and payload maps in each binary message. The SDK limits each message it encodes or decodes to 8 MiB and requests a 16 MiB byte high-water mark from Effect's reader. A runtime's transport limit controls allocation before the decoder sees the message.[^client][^descriptors][^frames][^event-stream]
 
-The test harness supplies a WebSocket constructor on the client and a socket at the server upgrade boundary. It checks cleanup after `take`, interruption during handshake or read, and release of a waiting server handler when its peer disconnects. The resume cases reopen with a saved sequence against both inclusive and exclusive sources. They apply the boundary event only once and confirm that the core stream never reconnects on its own.[^subscription-tests]
+The SDK tests supply a WebSocket constructor on the client and a socket at the server upgrade boundary. They check cleanup after `take`, interruption during handshake or read, and release of a waiting server handler when its peer disconnects. The client forwards the supplied cursor, delivers a replayed boundary event and reports closure without reconnecting.[^subscription-tests]
+
+The Relay owns reconnection and deduplication. Its integration tests resume from the saved sequence after a transient upstream error. They verify that the Relay publishes each commit once whether the source replays the boundary event or starts with the next event.[^relay-tests]
 
 The deployed app chooses its client WebSocket constructor and upgrade-capable server runtime. The server binding supports public subscriptions. [Authenticated upgrades](oauth-client-api-design.md#deferred-authenticated-subscriptions) are deferred. The [first two-PDS slice](../two-pds-proof-of-concept.md#first-implementation-slice) uses protected unary writes and public streams.[^server]
 
@@ -102,7 +115,13 @@ The deployed app chooses its client WebSocket constructor and upgrade-capable se
 
 [^streaming-tests]: Web handler integration and controlled Fetch lifecycle assertions.
 
+[^loopback]: Stream lifetime before and after the reader stops over HTTP.
+
+[^frames]: Local CBOR framing and the per-message size limit.
+
 [^subscription-tests]: In-process tests for WebSocket lifecycle, typed messages, terminal errors, and replay.
+
+[^relay-tests]: Relay reconnects and publishes each verified commit once under both cursor policies.
 
 [^event-stream]: Binary frame format and source-scoped sequence rules.
 
