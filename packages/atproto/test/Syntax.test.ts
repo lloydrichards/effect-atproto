@@ -5,6 +5,18 @@ import { expect, it } from "vitest";
 import { LexCbor, Syntax } from "../src/index.js";
 import { block, check, identify } from "./support/properties.js";
 
+// https://atproto.com/specs/did and https://atproto.com/specs/handle
+it("validates identifier syntax independently of resolution policy", () => {
+  const isHandle = Schema.is(Syntax.Handle);
+  const isDid = Schema.is(Syntax.Did);
+
+  expect(isHandle("Alice.test")).toBe(true);
+  expect(isHandle("bad-.example.com")).toBe(false);
+  expect(isDid("did:other:::identity")).toBe(true);
+  expect(isDid("did:other:identity:")).toBe(false);
+  expect(isDid("did:other:identity#key")).toBe(false);
+});
+
 it("preserves canonical raw and DAG-CBOR CID strings", () =>
   check(block, (input) =>
     Effect.gen(function* () {

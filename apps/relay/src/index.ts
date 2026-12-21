@@ -1,7 +1,7 @@
 import { parseDidKey } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Identity, XrpcClient } from "effect-atproto";
+import { Syntax, XrpcClient } from "effect-atproto";
 import {
   Array as Arr,
   Config,
@@ -29,7 +29,7 @@ const RelayConfig = Config.all({
 
 const Source = Schema.Struct({
   origin: Schema.String,
-  did: Identity.Did,
+  did: Syntax.Did,
   signingKey: Schema.optionalKey(Schema.String),
 });
 

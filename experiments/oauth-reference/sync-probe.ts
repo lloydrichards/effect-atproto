@@ -54,7 +54,7 @@ const seed = Effect.fn("ReferencePds.seed")(function* ({
   origin,
   password,
 }: Awaited<ReturnType<typeof startReferencePds>>) {
-  const did = yield* Schema.decodeUnknownEffect(Identity.Did)(account.did);
+  const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(account.did);
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
   const signIn = yield* HttpClientRequest.post(
     `${origin}/xrpc/com.atproto.server.createSession`,
@@ -94,7 +94,7 @@ const program = Effect.gen(function* () {
   const { origin } = fixture;
   const { did, created, record, accessJwt } = yield* seed(fixture);
   const xrpc = yield* XrpcClient;
-  const handle = yield* Schema.decodeUnknownEffect(Identity.Handle)(
+  const handle = yield* Schema.decodeUnknownEffect(Syntax.Handle)(
     fixture.account.handle,
   );
   const resolved = yield* xrpc.query(Identity.resolveHandle, {

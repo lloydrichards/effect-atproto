@@ -1,7 +1,7 @@
 /**
  * Download the configured PDS's current snapshot for verified Relay catch-up.
  */
-import { Identity, SignedRepo, XrpcClient } from "effect-atproto";
+import { SignedRepo, Syntax, XrpcClient } from "effect-atproto";
 import { getRepo } from "@repo/domain/RepoStream";
 import { Effect, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -18,9 +18,7 @@ const downloadSnapshot = Effect.fn("Relay.downloadSnapshot")(
   function* (source: RelaySource) {
     const client = yield* XrpcClient;
 
-    const did = yield* Schema.decodeUnknownEffect(Identity.Did)(
-      source.did,
-    ).pipe(
+    const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(source.did).pipe(
       Effect.mapError(
         (cause) =>
           new RejectedCommit({
