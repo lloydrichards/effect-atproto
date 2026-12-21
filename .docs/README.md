@@ -4,6 +4,8 @@ For installation and package locations, see the [project README](../README.md). 
 
 For version-matched Effect APIs and coding conventions, see [Effect guidance](agents/effect-guidance.md).
 
+See the [effect-atproto roadmap](roadmap.md) for the proposed issue order, PR dependencies and release checks after 0.1.1.
+
 ## Commands
 
 Run commands from the project root unless noted. For package-specific commands, see each workspace README.
