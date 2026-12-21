@@ -1,7 +1,7 @@
 /**
  * Derive the client and handler contracts from XRPC endpoint descriptors.
  */
-import type { Effect, Schema, Scope, Stream, Tracer } from "effect";
+import type { Effect, Schema, Scope, Stream, Tracer, Types } from "effect";
 import type { HttpServerRequest } from "effect/http";
 import type * as Xrpc from "./Xrpc.js";
 import type * as XrpcBody from "./XrpcBody.js";
@@ -20,7 +20,21 @@ export type Endpoint = Xrpc.Query | Xrpc.Procedure;
  */
 export type Operation = Endpoint | Xrpc.Subscription;
 
-type Field<D, K extends PropertyKey> = K extends keyof D ? D[K] : never;
+/**
+ * Registration binds one descriptor identity at a time.
+ */
+export type SingleOperation<D extends Operation> = D &
+  (string extends D["nsid"]
+    ? never
+    : true extends Types.IsUnion<D> | Types.IsUnion<D["nsid"]>
+      ? never
+      : D);
+
+type Field<D, K extends PropertyKey, Missing = never> = D extends unknown
+  ? K extends keyof D
+    ? D[K]
+    : Missing
+  : never;
 
 type JsonBody<D, K extends "input" | "output"> = Extract<
   Field<D, K>,
@@ -43,7 +57,11 @@ type WhenDefined<S, K extends string, A> = [S] extends [never]
   ? { readonly [P in K]?: never }
   : { readonly [P in K]: A };
 
-type OutgoingBytes<MediaType extends string, R> = {
+/**
+ * Supply a byte stream and its services. A wildcard descriptor requires
+ * a concrete content type, while a fixed descriptor supplies its own.
+ */
+export type OutgoingBytes<MediaType extends string, R> = {
   readonly body: Stream.Stream<Uint8Array, unknown, R>;
   readonly contentLength?: number;
 } & (string extends MediaType
@@ -58,16 +76,20 @@ type SendInput<D, R> = [ByteDescriptor<D, "input">] extends [never]
       readonly input: OutgoingBytes<ByteDescriptor<D, "input">["mediaType"], R>;
     };
 
+type ArgumentsFor<D, R> = WhenDefined<Params<D>, "params", ParamsInput<D>> &
+  SendInput<D, R>;
+
 /**
- * The query parameters and request body of a unary endpoint. A session-bound
+ * Call arguments must be valid for every possible endpoint. A session-bound
  * client takes these options and supplies the destination itself.
  */
-export type EndpointOptions<D, R> = WhenDefined<
-  Params<D>,
-  "params",
-  ParamsInput<D>
-> &
-  SendInput<D, R>;
+export type EndpointOptions<D, R> =
+  Types.IsUnion<D> extends true
+    ? Types.UnionToIntersection<
+        D extends unknown ? ArgumentsFor<D, R> : never
+      > &
+        object
+    : ArgumentsFor<D, R>;
 
 /**
  * The destination, query parameters, and request body for a unary call.
@@ -102,17 +124,20 @@ export type SubscriptionOptions<D extends Xrpc.Subscription> = {
   readonly origin: string;
   /** Correlate the decoding of each valid frame using its decoded message. */
   readonly traceFrame?: SubscriptionFrameTrace<D>;
-} & WhenDefined<Params<D>, "params", ParamsInput<D>>;
+} & NoInfer<EndpointOptions<D, never>>;
 
-type MessageSchema<D extends Xrpc.Subscription> =
-  D["message"][keyof D["message"] & `#${string}`];
+type MessageSchema<D extends Xrpc.Subscription> = D extends Xrpc.Subscription
+  ? D["message"][keyof D["message"] & `#${string}`]
+  : never;
 
 /**
  * Services needed to encode parameters and decode incoming messages.
+ * The subscription owns the scopes used by both codecs.
  */
-export type SubscriptionClientServices<D extends Xrpc.Subscription> =
-  | Params<D>["EncodingServices"]
-  | MessageSchema<D>["DecodingServices"];
+export type SubscriptionClientServices<D extends Xrpc.Subscription> = Exclude<
+  Params<D>["EncodingServices"] | MessageSchema<D>["DecodingServices"],
+  Scope.Scope
+>;
 
 /**
  * Services needed to encode outgoing subscription messages.
@@ -133,27 +158,28 @@ export type HandlerRequest<D> = WhenDefined<
     ? WhenDefined<JsonBody<D, "input">, "input", JsonBody<D, "input">["Type"]>
     : { readonly input: XrpcBody.ByteBody<RequestReadError> });
 
-type BufferedOutput<D> = [JsonBody<D, "output">] extends [never]
-  ? void
-  : JsonBody<D, "output">["Type"];
+type BodyValue<Body, Bytes> =
+  Body extends XrpcBody.Json<infer S>
+    ? S["Type"]
+    : Body extends XrpcBody.Bytes<string>
+      ? Bytes
+      : void;
 
 /**
  * The result a unary client call returns, including any streaming body.
  */
-export type ClientOutput<D, ReadError> = [ByteDescriptor<D, "output">] extends [
-  never,
-]
-  ? BufferedOutput<D>
-  : XrpcBody.ByteBody<ReadError>;
+export type ClientOutput<D, ReadError> = BodyValue<
+  Field<D, "output", undefined>,
+  XrpcBody.ByteBody<ReadError>
+>;
 
 /**
  * The value a unary handler returns for the declared response body.
  */
-export type HandlerOutput<D, BodyR> = [ByteDescriptor<D, "output">] extends [
-  never,
-]
-  ? BufferedOutput<D>
-  : OutgoingBytes<ByteDescriptor<D, "output">["mediaType"], BodyR>;
+export type HandlerOutput<D, BodyR> = BodyValue<
+  Field<D, "output", undefined>,
+  OutgoingBytes<ByteDescriptor<D, "output">["mediaType"], BodyR>
+>;
 
 /**
  * The endpoint error codes declared in the descriptor.
@@ -172,12 +198,15 @@ export type UploadReadError<D> = [ByteDescriptor<D, "input">] extends [never]
 
 /**
  * Services and scope needed to encode a unary request and consume its response.
+ * The transport scopes uploads. The caller scopes downloads and unary codecs.
  */
 export type ClientServices<D, R> =
   | Params<D>["EncodingServices"]
   | JsonBody<D, "input">["EncodingServices"]
   | JsonBody<D, "output">["DecodingServices"]
-  | ([ByteDescriptor<D, "input">] extends [never] ? never : R)
+  | ([ByteDescriptor<D, "input">] extends [never]
+      ? never
+      : Exclude<R, Scope.Scope>)
   | ([ByteDescriptor<D, "output">] extends [never] ? never : Scope.Scope);
 
 /**

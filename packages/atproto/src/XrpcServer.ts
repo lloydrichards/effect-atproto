@@ -2,7 +2,6 @@
  * Implements a shared XRPC group in two layers. Use {@link handlers} to
  * register typed implementations and {@link layer} to mount them on an Effect router.
  */
-/* oxlint-disable effecttsgo/any-unknown-in-error-context -- The router interprets erased schemas. The handler Layer tracks their concrete requirements. */
 import {
   Array as Arr,
   Context,
@@ -17,10 +16,12 @@ import {
   Scope,
   Stream,
   String as Text,
+  type Types,
 } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { CurrentAccount, RequireAccount } from "./RequireAccount.js";
 import type * as Xrpc from "./Xrpc.js";
+import type * as XrpcBody from "./XrpcBody.js";
 import type * as XrpcGroup from "./XrpcGroup.js";
 import type {
   Endpoint,
@@ -28,7 +29,9 @@ import type {
   HandlerOutput,
   HandlerRequest,
   Operation,
+  OutgoingBytes,
   ServerServices,
+  SingleOperation,
   SubscriptionFrameTrace,
   SubscriptionServerServices,
   UploadReadError,
@@ -41,6 +44,8 @@ import {
 import { writeError, writeMessage } from "./internal/eventStream.js";
 import { decodeParams } from "./internal/queryParams.js";
 import {
+  type UnaryEndpoint,
+  type SubscriptionEndpoint,
   isNsid,
   jsonMediaType,
   path,
@@ -122,16 +127,14 @@ type UnprotectedAccount<D extends Operation, Protected, R> = [D] extends [
     ? D["nsid"]
     : never;
 
-interface Route<R> {
-  readonly endpoint: Operation;
-  readonly serve: (
-    request: Request,
-  ) => Effect.Effect<
-    Response,
-    never,
-    R | SearchParams | CurrentAccount | Scope.Scope
-  >;
-}
+type Serve<R> = (
+  request: Request,
+) => Effect.Effect<Response, never, R | SearchParams | Scope.Scope>;
+
+type Route<R> = { readonly endpoint: Operation } & (
+  | { readonly authenticated: Serve<R | CurrentAccount> }
+  | { readonly serve: Serve<R> }
+);
 
 const remaining = Symbol("remaining");
 const routes = Symbol("routes");
@@ -147,18 +150,21 @@ class HandlerBuilder<
   declare readonly [missingAccountMiddleware]: MissingAccountMiddleware;
   readonly [routes]: ReadonlyArray<Route<R>>;
 
-  constructor(registered: ReadonlyArray<Route<R>>) {
+  constructor(
+    private readonly protectedEndpoints: ReadonlySet<Operation>,
+    registered: ReadonlyArray<Route<R>>,
+  ) {
     this[routes] = registered;
   }
 
   /**
-   * Implement an endpoint in the group. Unary handlers return an `Effect` and
+   * Implement one concrete endpoint in the group. Unary handlers return an `Effect` and
    * bind declared errors to HTTP statuses. Subscription handlers return a
    * `Stream` and send declared errors as terminal WebSocket messages.
    * A handler using `CurrentAccount` needs `RequireAccount` on this endpoint.
    */
   handle<D extends Remaining, HR, BodyR = never>(
-    endpoint: D,
+    endpoint: SingleOperation<D>,
     fn: Handler<NoInfer<D>, HR, BodyR>,
     ...options: Statuses<NoInfer<D>>
   ): HandlerBuilder<
@@ -166,47 +172,37 @@ class HandlerBuilder<
     Protected,
     R | Exclude<RouteServices<D, HR | BodyR>, Scope.Scope | CurrentAccount>,
     MissingAccountMiddleware | UnprotectedAccount<D, Protected, HR | BodyR>
-  > {
-    const configuration = options[0];
+  >;
+  // The overload tracks the remaining endpoints and services across the full chain.
+  handle<
+    P extends Schema.Top,
+    I extends Schema.Top,
+    O extends Schema.Top,
+    M extends Schema.Top,
+    HR,
+    Args extends Registration<P, I, O, M, HR>,
+  >(...registration: Args) {
+    const binding = isSubscription(registration)
+      ? bindSubscription(registration)
+      : bind(registration);
 
-    const mappings: Readonly<Record<string, number>> =
-      configuration && "errorStatus" in configuration
-        ? configuration.errorStatus
-        : {};
-
-    const status = new Map(Rec.toEntries(mappings));
-    const subscription = Predicate.isTagged(endpoint, "Subscription");
-
-    if (!subscription) validateStatuses(endpoint, status);
-
-    const route = subscription
-      ? // SAFETY: The descriptor selects the subscription signature at the public boundary.
-        bindSubscription(
-          endpoint,
-          fn as ErasedSubscriptionHandler,
-          configuration && "traceFrame" in configuration
-            ? configuration.traceFrame
-            : undefined,
-        )
-      : // SAFETY: The descriptor selects the unary signature at the public boundary.
-        bind(endpoint, fn as ErasedUnaryHandler, status);
+    const route = this.protectedEndpoints.has(binding.endpoint)
+      ? { endpoint: binding.endpoint, authenticated: binding.serve }
+      : binding;
 
     return new HandlerBuilder<
-      Exclude<Remaining, D>,
+      Remaining,
       Protected,
-      R | Exclude<RouteServices<D, HR | BodyR>, Scope.Scope | CurrentAccount>,
-      MissingAccountMiddleware | UnprotectedAccount<D, Protected, HR | BodyR>
-    >([
-      ...this[routes],
-      // SAFETY: The builder tracks the requirements of the selected binding separately from request-local services.
-      route as Route<
-        Exclude<RouteServices<D, HR | BodyR>, Scope.Scope | CurrentAccount>
-      >,
-    ]);
+      R | Effect.Services<ReturnType<typeof binding.serve>>,
+      string
+    >(this.protectedEndpoints, [...this[routes], route]);
   }
 }
 
-type Group = XrpcGroup.Group;
+type Group = Pick<
+  XrpcGroup.Group<string, ReadonlyArray<Operation>, Endpoint>,
+  "name" | "endpoints" | "protectedEndpoints"
+>;
 
 type Protected<G extends Group> = G["protectedEndpoints"][number];
 
@@ -230,8 +226,8 @@ const groupHandlers = <G extends Group>(group: G) =>
 
 function validateStatuses(
   endpoint: Endpoint,
-  statuses: ReadonlyMap<string, unknown>,
-): asserts statuses is ReadonlyMap<string, number> {
+  statuses: ReadonlyMap<string, number>,
+) {
   const codes = new Set(endpoint.errors);
 
   for (const code of codes) {
@@ -242,7 +238,6 @@ function validateStatuses(
   for (const [code, status] of statuses) {
     if (
       !codes.has(code) ||
-      typeof status !== "number" ||
       !Number.isInteger(status) ||
       status < 400 ||
       status > 599
@@ -257,11 +252,19 @@ function validateStatuses(
 function validateGroup(
   group: Group,
   registered: ReadonlyArray<Route<unknown>>,
+  protectedEndpoints: ReadonlySet<Operation>,
 ) {
   const names = new Set<string>();
   const descriptors = new Set(group.endpoints);
 
-  for (const { endpoint } of registered) {
+  for (const route of registered) {
+    const { endpoint } = route;
+    const authenticated = "authenticated" in route;
+
+    // A cached builder can share descriptors with a group that has a different policy.
+    if (authenticated !== protectedEndpoints.has(endpoint))
+      throw new TypeError(`Invalid account protection for ${endpoint.nsid}`);
+
     if (
       !descriptors.delete(endpoint) ||
       !isNsid(endpoint.nsid) ||
@@ -283,37 +286,52 @@ function validateGroup(
  * Provide a group's implementations. Chain `.handle` until every descriptor is
  * implemented, then provide the Layer to {@link layer}. Handler and schema
  * services are supplied to this Layer, while each request owns its own scope.
+ * Narrow the group before registration if its protection policy varies at runtime.
  */
 export const handlers = <G extends Group, R>(
-  group: G,
+  group: G & (Types.IsUnion<G> extends true ? never : G),
   build: (
     builder: HandlerBuilder<G["endpoints"][number], Protected<G>, never>,
-  ) => HandlerBuilder<never, Protected<G>, R>,
+  ) => HandlerBuilder<
+    never,
+    Protected<G>,
+    Exclude<R, Scope.Scope | CurrentAccount>
+  >,
 ) =>
   Layer.effect(
-    groupHandlers(group),
+    groupHandlers<G>(group),
     Effect.gen(function* () {
       const dependencies = yield* Effect.context<R>();
 
-      // SAFETY: The builder has already excluded the request-local account and scope from the Layer requirements.
-      const context = Context.omit(
-        CurrentAccount,
-        Scope.Scope,
-      )(dependencies) as Context.Context<R>;
+      // Keep the request scope and account local to each invocation.
+      const context = Context.omit(CurrentAccount, Scope.Scope)(dependencies);
+
+      const protectedEndpoints = new Set<Operation>(group.protectedEndpoints);
 
       const registered = build(
-        new HandlerBuilder<G["endpoints"][number], Protected<G>, never>([]),
+        new HandlerBuilder<G["endpoints"][number], Protected<G>, never>(
+          protectedEndpoints,
+          [],
+        ),
       )[routes];
 
-      validateGroup(group, registered);
+      validateGroup(group, registered, protectedEndpoints);
+
+      const provide =
+        <S>(serve: Serve<S>) =>
+        (request: Request) =>
+          Effect.provideContext(serve(request), context);
 
       return {
         group,
-        routes: Arr.map(registered, ({ endpoint, serve }) => ({
-          endpoint,
-          serve: (request: Request) =>
-            serve(request).pipe(Effect.provideContext(context)),
-        })),
+        routes: Arr.map(registered, (route): Route<never> =>
+          "authenticated" in route
+            ? {
+                endpoint: route.endpoint,
+                authenticated: provide(route.authenticated),
+              }
+            : { endpoint: route.endpoint, serve: provide(route.serve) },
+        ),
       };
     }),
   );
@@ -341,9 +359,7 @@ export const layer = <G extends Group>(
           `Provided handlers for a different XRPC group: ${group.name}`,
         );
 
-      const protectedEndpoints = new Set<Operation>(group.protectedEndpoints);
-
-      const requireAccount = yield* protectedEndpoints.size === 0
+      const requireAccount = yield* group.protectedEndpoints.length === 0
         ? Effect.undefined
         : Effect.serviceOption(RequireAccount).pipe(
             Effect.flatMap(
@@ -370,7 +386,9 @@ export const layer = <G extends Group>(
         mounted.set(router, names);
       });
       yield* router.addAll(
-        Arr.map(registered.routes, ({ endpoint, serve }) => {
+        Arr.map(registered.routes, (route) => {
+          const { endpoint } = route;
+
           const unaryMethod = Predicate.isTagged(endpoint, "Procedure")
             ? "POST"
             : "GET";
@@ -378,7 +396,7 @@ export const layer = <G extends Group>(
           return HttpRouter.route(
             Predicate.isTagged(endpoint, "Subscription") ? "*" : unaryMethod,
             path(endpoint.nsid),
-            mountRequest(endpoint, serve, protectedEndpoints, requireAccount),
+            mountRequest(route, requireAccount),
           );
         }),
       );
@@ -387,29 +405,23 @@ export const layer = <G extends Group>(
 };
 
 function mountRequest(
-  endpoint: Operation,
-  serve: Route<never>["serve"],
-  protectedEndpoints: ReadonlySet<Operation>,
+  route: Route<never>,
   requireAccount: typeof RequireAccount.Service | undefined,
-): (
-  request: Request,
-) => Effect.Effect<Response, never, SearchParams | Scope.Scope> {
-  if (requireAccount && protectedEndpoints.has(endpoint)) {
-    return (request) =>
-      requireAccount.protect(
-        {
-          method: request.method,
-          target: request.url,
-          headers: request.headers,
-        },
-        Effect.suspend(() => serve(request)),
-      );
-  }
+): Serve<never> {
+  if ("serve" in route) return route.serve;
 
-  // SAFETY: The handler builder rejects CurrentAccount requirements on public endpoints.
-  return serve as (
-    request: Request,
-  ) => Effect.Effect<Response, never, SearchParams | Scope.Scope>;
+  if (!requireAccount)
+    throw new TypeError(`Missing RequireAccount for ${route.endpoint.nsid}`);
+
+  return (request) =>
+    requireAccount.protect(
+      {
+        method: request.method,
+        target: request.url,
+        headers: request.headers,
+      },
+      Effect.suspend(() => route.authenticated(request)),
+    );
 }
 
 class InvalidRequest extends Data.TaggedError("InvalidXrpcRequest")<{
@@ -427,19 +439,96 @@ interface DecodedRequest {
   input?: unknown;
 }
 
-type ErasedUnaryHandler = (
+type UnaryBinding<A, R> = (
   request: DecodedRequest,
 ) => Effect.Effect<
-  unknown,
+  A,
   DeclaredError<string> | Stream.Error<Request["stream"]>,
-  unknown
+  R
 >;
 
-function bind(
-  endpoint: Endpoint,
-  fn: ErasedUnaryHandler,
-  statuses: ReadonlyMap<string, number>,
-): Route<unknown> {
+type ErrorStatuses = { readonly errorStatus: Readonly<Record<string, number>> };
+
+// Each tuple keeps the descriptor, handler and options together when narrowing.
+type Download<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  R,
+> = [
+  endpoint: UnaryEndpoint<P, I, O> & {
+    readonly output: XrpcBody.Bytes<string>;
+  },
+  fn: UnaryBinding<OutgoingBytes<string, R>, R>,
+  options?: ErrorStatuses | undefined,
+];
+
+type UnaryRegistration<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  R,
+> =
+  | Download<P, I, O, R>
+  | [
+      endpoint: UnaryEndpoint<P, I, O> & { readonly output?: XrpcBody.Json<O> },
+      fn: UnaryBinding<O["Type"] | void, R>,
+      options?: ErrorStatuses | undefined,
+    ];
+
+type SubscriptionRegistration<P extends Schema.Top, M extends Schema.Top, R> = [
+  endpoint: SubscriptionEndpoint<P, M>,
+  fn: SubscriptionBinding<R>,
+  options?:
+    | { readonly traceFrame?: SubscriptionFrameTrace<Xrpc.Subscription> }
+    | undefined,
+];
+
+type Registration<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  M extends Schema.Top,
+  R,
+> = UnaryRegistration<P, I, O, R> | SubscriptionRegistration<P, M, R>;
+
+function isSubscription<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  M extends Schema.Top,
+  R,
+>(
+  registration: Registration<P, I, O, M, R>,
+): registration is SubscriptionRegistration<P, M, R> {
+  return Predicate.isTagged(registration[0], "Subscription");
+}
+
+function isDownload<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  R,
+>(
+  registration: UnaryRegistration<P, I, O, R>,
+): registration is Download<P, I, O, R> {
+  return Predicate.isTagged(registration[0].output, "Bytes");
+}
+
+function bind<
+  P extends Schema.Top,
+  I extends Schema.Top,
+  O extends Schema.Top,
+  R,
+>(registration: UnaryRegistration<P, I, O, R>) {
+  const [endpoint, , options] = registration;
+
+  const statuses = new Map<string, number>(
+    options ? Rec.toEntries(options.errorStatus) : [],
+  );
+
+  validateStatuses(endpoint, statuses);
+
   const { params, output } = endpoint;
 
   const input = Predicate.isTagged(endpoint, "Procedure")
@@ -490,27 +579,31 @@ function bind(
         }
       }
 
-      const result = yield* fn(fields);
+      if (isDownload(registration)) {
+        const [download, run] = registration;
+        const result = yield* run(fields);
+        const context = yield* Effect.context<R>();
 
-      if (!output) return HttpServerResponse.empty({ status: 200 });
+        const decoded = yield* Effect.result(
+          outgoingBytes(download.output.mediaType, result),
+        );
 
-      if (Predicate.isTagged(output, "Bytes")) {
-        const bytes = outgoingBytes(output.mediaType, result);
-
-        if (!bytes) return internalError();
-        const context = yield* Effect.context<unknown>();
+        if (Result.isFailure(decoded)) return internalError();
+        const { body, ...metadata } = decoded.success;
 
         return HttpServerResponse.stream(
-          Stream.provideContext(bytes.body, context),
-          {
-            contentType: bytes.contentType,
-            contentLength: bytes.contentLength,
-          },
+          Stream.provideContext(body, context),
+          metadata,
         );
       }
 
+      const [buffered, run] = registration;
+      const result = yield* run(fields);
+
+      if (!buffered.output) return HttpServerResponse.empty({ status: 200 });
+
       return yield* Schema.encodeUnknownEffect(
-        Schema.toCodecJson(output.schema),
+        Schema.toCodecJson(buffered.output.schema),
       )(result).pipe(
         Effect.flatMap((body) => HttpServerResponse.json(body)),
         Effect.orDie,
@@ -554,19 +647,21 @@ function bind(
   };
 }
 
-type ErasedSubscriptionHandler = (request: {
+type SubscriptionBinding<R> = (request: {
   readonly params?: unknown;
 }) => Stream.Stream<
   Xrpc.SubscriptionMessage<Xrpc.Subscription>,
   DeclaredError<string>,
-  unknown
+  R
 >;
 
-function bindSubscription(
-  endpoint: Xrpc.Subscription,
-  fn: ErasedSubscriptionHandler,
-  traceFrame: SubscriptionFrameTrace<Xrpc.Subscription> | undefined,
-): Route<unknown> {
+function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
+  endpoint,
+  fn,
+  options,
+]: SubscriptionRegistration<P, M, R>) {
+  const traceFrame = options?.traceFrame;
+
   const serve = Effect.fnUntraced(function* (request: Request) {
     if (request.method !== "GET") {
       return HttpServerResponse.jsonUnsafe(
@@ -608,7 +703,7 @@ function bindSubscription(
 
       const send = Stream.suspend(() => fn(fields)).pipe(
         Stream.runForEach((message) => {
-          const write = writeMessage(endpoint, message).pipe(
+          const write = writeMessage(endpoint.message, message).pipe(
             Effect.flatMap(writer.write),
           );
 
