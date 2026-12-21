@@ -55,13 +55,14 @@ Run `node profile.mts`. You’ll see `bsky.app` followed by the account’s dece
 
 ## Choose an API
 
-| Task                                                                                                                                                                       | Start with                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| [Look up a handle and inspect collections](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository) | `Identity.resolveHandle`, `Repo.describeRepo` |
-| [Read or edit records](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#define-a-collection)                                            | `Repo.collection`                             |
-| [Follow events](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#subscribe-to-repository-events-and-fetch-a-snapshot)                   | `Sync.subscribeRepos`                         |
-| [Verify snapshots](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#work-with-signed-repository-snapshots)                              | `SignedRepo`                                  |
-| [Serve an endpoint](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#serve-a-group)                                                     | `XrpcServer.handlers`                         |
+| Task                                                                                                                                                                           | Start with                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| [Look up a handle and inspect collections](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)     | `Identity.resolveHandle`, `Repo.describeRepo`                  |
+| [Read or edit records](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#define-a-collection)                                                | `Repo.collection`                                              |
+| [Inspect repository heads and hosting status](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status) | `Sync.getLatestCommit`, `Sync.getRepoStatus`, `Sync.listRepos` |
+| [Follow events](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#subscribe-to-repository-events-and-fetch-a-snapshot)                       | `Sync.subscribeRepos`                                          |
+| [Verify snapshots](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#work-with-signed-repository-snapshots)                                  | `SignedRepo`                                                   |
+| [Serve an endpoint](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#serve-a-group)                                                         | `XrpcServer.handlers`                                          |
 
 Install `@atproto/repo@0.12.2` only if you provide `SignedRepo.Repository.layer`. Browser clients can use XRPC and record APIs without it. Your application manages OAuth sessions, reconnections and durable checkpoints.
 
