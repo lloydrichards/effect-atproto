@@ -24,7 +24,7 @@ bun run changeset publish-plan
 gh workflow run release.yml --ref main -f version="$version"
 ```
 
-The workflow stops if there are pending changesets or if the publish plan differs from the one approved public SDK version. A read-only job builds the tarball. A separate job publishes that artifact to npm with provenance and creates the `effect-atproto@<version>` tag and GitHub Release.
+The workflow stops if a version bump is pending, the Git tag already exists, or the publish plan differs from the one approved public SDK version. Empty changesets do not block publishing. A read-only job builds the tarball. A separate job publishes that artifact to npm with provenance and creates the `effect-atproto@<version>` tag and GitHub Release.
 
 After the run succeeds, verify both destinations.
 
