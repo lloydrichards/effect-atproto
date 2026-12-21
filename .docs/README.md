@@ -17,28 +17,10 @@ Run commands from the project root unless noted. For package-specific commands, 
 | `bun run format`     | Format files                                          |
 | `bun run test`       | Run tests from a package that defines a `test` script |
 
-## Checks
-
-After [installing the workspace](../README.md#run-locally), install the reference dependencies for linting and Chromium for the [browser suite](../apps/client/README.md#build-and-test).
-
-```sh
-npm ci --prefix experiments/oauth-reference --ignore-scripts
-bun run --cwd apps/client playwright install chromium
-bun run check
-bun run format:check
-bun run test
-bun run build
-```
-
-For the [two-way SDK interoperability check](../experiments/oauth-reference/README.md#verify-both-directions-for-01), run `npm ci --prefix experiments/oauth-reference` with install scripts enabled to build native SQLite bindings. Then run `bun run test:interop`.
-
-See the [SDK guide](../packages/atproto/GUIDE.md#develop) for package checks and the [release checklist](../.changeset/README.md) for publishing. The app templates come from [Stack Effect](https://stack-effect.lloydrichards.dev/).
-
 ## Research
 
 Start with the [interactive AT Protocol lessons](research/atproto/stack-walkthrough.md).
 [AT Protocol for frontend engineers](research/atproto/getting-started.md) explains the roles in the Effect stack.
-The [SDK coverage report](research/atproto/sdks/effect-coverage.md) maps supported operations and limitations. The [0.1.0 roadmap](https://github.com/lloydrichards/proj_effect-atproto/issues/31) tracks the [package release](https://github.com/lloydrichards/proj_effect-atproto/issues/25) and [community walkthrough](https://github.com/lloydrichards/proj_effect-atproto/issues/26).
 
 [Effect AT Protocol stack research](research/atproto/index.md) is an Open
 Knowledge Format bundle. The [two-PDS proof of concept](research/atproto/two-pds-proof-of-concept.md)

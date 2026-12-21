@@ -2,6 +2,8 @@
 
 Run `bun run changeset` from the workspace root to record a user-visible change to `effect-atproto`. Changesets version the library and write its changelog. The private demo apps and shared configuration are excluded from the release plan.
 
+The [SDK coverage report](../.docs/research/atproto/sdks/effect-coverage.md) maps supported operations and limitations. The [0.1.0 roadmap](https://github.com/lloydrichards/proj_effect-atproto/issues/31) tracks the [package release](https://github.com/lloydrichards/proj_effect-atproto/issues/25) and [community walkthrough](https://github.com/lloydrichards/proj_effect-atproto/issues/26).
+
 ## Prepare the first npm release
 
 The [0.1.0 changelog](../packages/atproto/CHANGELOG.md) covers the first release of the [MIT-licensed SDK](../packages/atproto/LICENSE). Publishing requires separate maintainer approval after the release PR merges.
