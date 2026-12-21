@@ -46,7 +46,7 @@ export const describe = Effect.fnUntraced(function* (
 });
 ```
 
-The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim. The local demo PDS supports handle lookup and does not implement `describeRepo`. The [stock PDS probe](https://github.com/lloydrichards/proj_effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) exercises both.
+The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim. The local demo PDS supports handle lookup and does not implement `describeRepo`. The [stock PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) exercises both.
 
 ## Read a repository record
 
