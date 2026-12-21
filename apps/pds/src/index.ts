@@ -1,7 +1,7 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Identity, Syntax } from "effect-atproto";
+import { Syntax } from "effect-atproto";
 import {
   Array as Arr,
   Config,
@@ -45,8 +45,8 @@ class PdsConfigError extends Data.TaggedError("PdsConfigError")<{
   readonly message: string;
 }> {}
 
-const isHandle = Schema.is(Identity.Handle);
-const isDid = Schema.is(Identity.Did);
+const isHandle = Schema.is(Syntax.Handle);
+const isDid = Schema.is(Syntax.Did);
 const isAtUri = Schema.is(Syntax.AtUri);
 
 const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (

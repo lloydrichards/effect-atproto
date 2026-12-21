@@ -20,17 +20,19 @@ Use `satisfies Xrpc.QueryOptions` or `satisfies Xrpc.ProcedureOptions` to keep t
 
 ## Look up a handle and describe a repository
 
+The SDK is in beta and minor releases can break compatibility. In 0.2, use `Syntax.Did` and `Syntax.Handle` for schemas and types. Use `Identity` for lookup and verification.
+
 Ask a provider for the DID behind a handle with `Identity.resolveHandle`. On a PDS that serves `Repo.describeRepo`, pass a handle or DID to list the collections with stored records. This example assumes the caller already knows the PDS origin.
 
 `Repo.describeRepo` declares no errors in its Lexicon. The stock PDS returns HTTP 400 with `RepoNotFound` for a missing repository or `RepoDeactivated` for a deactivated account. In both cases, the client preserves the code in `XrpcRemoteError.reason.code` with `reason._tag === "Undeclared"`.
 
 ```ts
-import { Identity, Repo, XrpcClient } from "effect-atproto";
+import { Identity, Repo, type Syntax, XrpcClient } from "effect-atproto";
 import { Effect } from "effect";
 
 export const describe = Effect.fnUntraced(function* (
   origin: string,
-  handle: Identity.Handle,
+  handle: Syntax.Handle,
 ) {
   const client = yield* XrpcClient;
   const { did } = yield* client.query(Identity.resolveHandle, {
@@ -159,12 +161,12 @@ Use `XrpcBody.bytes("application/vnd.ipld.car")` for a fixed type or `XrpcBody.b
 Open a download inside `Effect.scoped` to inspect its `contentType` and optional `contentLength` before reading. Consume the body once within that scope. The HTTP attempt closes when reading stops or the owning scope closes.
 
 ```ts
-import { Sync, XrpcClient, type Identity } from "effect-atproto";
+import { Sync, XrpcClient, type Syntax } from "effect-atproto";
 import { Effect, Stream } from "effect";
 
 const downloadRepo = (
   origin: string,
-  did: Identity.Did,
+  did: Syntax.Did,
   writeChunk: (chunk: Uint8Array) => Effect.Effect<void>,
 ) =>
   Effect.scoped(

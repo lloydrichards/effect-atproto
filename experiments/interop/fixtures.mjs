@@ -8,12 +8,7 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import {
-  Identity,
-  LexiconJson,
-  Syntax,
-  Tid,
-} from "../../packages/atproto/src/index.js";
+import { LexiconJson, Syntax, Tid } from "../../packages/atproto/src/index.js";
 import baseline from "./baseline.json" with { type: "json" };
 
 const referenceRoot = ".references/atproto-interop-tests";
@@ -22,8 +17,8 @@ const formats = {
   aturi: Syntax.AtUri,
   cid: Syntax.Cid,
   datetime: Syntax.Datetime,
-  did: Identity.Did,
-  handle: Identity.Handle,
+  did: Syntax.Did,
+  handle: Syntax.Handle,
   nsid: Syntax.Nsid,
   recordkey: Syntax.RecordKey,
   tid: Tid.Tid,

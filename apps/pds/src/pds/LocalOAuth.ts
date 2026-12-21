@@ -11,6 +11,7 @@ import {
   AccountVerifier,
   AccountVerifierUnavailable,
   Identity,
+  type Syntax,
   XrpcGroup,
   XrpcServer,
   type AccountRequest,
@@ -36,7 +37,7 @@ interface OAuthConfig {
   readonly resourcePort: number;
   readonly issuerPort: number;
   readonly clientOrigin: string;
-  readonly handle: Identity.Handle;
+  readonly handle: Syntax.Handle;
   readonly password: Redacted.Redacted;
   readonly signingKey: string;
 }

@@ -1,6 +1,7 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
   Identity,
+  Syntax,
   XrpcClient,
   XrpcSession,
   type XrpcError,
@@ -138,7 +139,7 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
 
     if (
       Predicate.isTagged(account, "None") ||
-      !Schema.is(Identity.Handle)(handle)
+      !Schema.is(Syntax.Handle)(handle)
     )
       return null;
 

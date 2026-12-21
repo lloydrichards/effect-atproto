@@ -2,7 +2,7 @@
  * Run inside a demo PDS with Compose exec. Keep credentials in this process.
  */
 import { FeedPost } from "@repo/domain/Post";
-import { Identity, Repo, XrpcClient } from "effect-atproto";
+import { Repo, Syntax, XrpcClient } from "effect-atproto";
 import {
   Config,
   Console,
@@ -23,7 +23,7 @@ const present = Effect.gen(function* () {
   const [action, first, text] = process.argv.slice(2);
   const client = yield* XrpcClient;
 
-  const repo = yield* Schema.decodeUnknownEffect(Identity.Did)(
+  const repo = yield* Schema.decodeUnknownEffect(Syntax.Did)(
     yield* Config.NonEmptyString("PDS_DID"),
   );
 

@@ -10,6 +10,7 @@ import {
 import { FetchHttpClient } from "effect/http";
 import { expect, expectTypeOf, it, vi } from "vitest";
 import { Repo, XrpcClient } from "../src/index.js";
+import { scriptedHttp } from "./support/http.js";
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 const origin = "https://pds.example.com";
@@ -62,15 +63,13 @@ it("describes a repository by DID or handle and preserves the provider's handle 
     handleIsCorrect: false,
   };
 
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json(description))
-    .mockResolvedValueOnce(Response.json(description))
-    .mockResolvedValueOnce(
-      Response.json({ ...description, collections: ["bad nsid"] }),
-    );
+  const http = scriptedHttp(
+    Response.json(description),
+    Response.json(description),
+    Response.json({ ...description, collections: ["bad nsid"] }),
+  );
 
-  return run(
+  return Effect.runPromise(
     Effect.gen(function* () {
       const xrpc = yield* XrpcClient;
 
@@ -80,18 +79,15 @@ it("describes a repository by DID or handle and preserves the provider's handle 
       for (const identifier of [repo, handle] as const) {
         const result = yield* describe(identifier);
         expect(result).toEqual(description);
-        expect(request).toHaveBeenLastCalledWith(
-          new URL(
-            `${origin}/xrpc/com.atproto.repo.describeRepo?repo=${encodeURIComponent(identifier)}`,
-          ),
-          expect.objectContaining({ method: "GET" }),
-        );
+        expect(http.requests.at(-1)).toMatchObject({
+          url: `${origin}/xrpc/com.atproto.repo.describeRepo?repo=${encodeURIComponent(identifier)}`,
+          method: "GET",
+        });
       }
 
       const malformed = yield* Effect.flip(describe(repo));
       expect(malformed._tag).toBe("XrpcResponseError");
-    }),
-    request,
+    }).pipe(Effect.provide(http.client)),
   );
 });
 

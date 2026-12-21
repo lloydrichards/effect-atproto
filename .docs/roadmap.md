@@ -28,7 +28,7 @@ Open **A1 against main**, then stack A2 on A1, A3 on A2 and A4 on A3. The first 
 | A4  | Verify discovery against the reference PDS     | Extend the [two-way matrix](../experiments/oauth-reference/README.md#verify-both-directions-for-01) and run it in a separate CI job with native SQLite enabled. Record which calls work on each host and how unsupported calls fail. Close [#32] here. |
 | A5  | Review the Changesets release                  | Review the generated version, changelog and lockfile after A4. Follow the [release checklist](../.changeset/README.md) and smoke-test a clean install of the published version.                                                                        |
 
-**A1 avoids an import cycle.** Generated descriptors read `Syntax.Did` and `Syntax.Handle` during module initialization. [Identity.ts](../packages/atproto/src/Identity.ts) re-exports the same schemas alongside the lookup descriptor.
+**Identifier syntax belongs to [Syntax](../packages/atproto/src/Syntax.ts).** Generated descriptors and the identity resolver both use `Syntax.Did` and `Syntax.Handle`. During beta, move callers to the owning module when a public API changes.
 
 **Release criterion.** A clean consumer using only Effect and the SDK can run the discovery example against the reference server. All six methods have wire tests. The demo only needs to serve the routes it advertises. The [current CI workflow](../.github/workflows/ci.yml) runs fixtures but omits `bun run test:interop`. Until A4 lands, attach that result to each wire change.
 

@@ -1,5 +1,5 @@
 /**
- * Validate AT Protocol identifiers and resolve account handles and DID documents.
+ * Resolve AT Protocol account handles and DID documents.
  * Use {@link Resolver} to verify the link between a handle and its DID.
  */
 import {
@@ -20,8 +20,6 @@ import {
 } from "effect/http";
 import { endpoints } from "./RepoLexicons.js";
 import { Did, Handle } from "./Syntax.js";
-
-export { Did, Handle };
 
 /**
  * Ask an XRPC provider for the DID associated with a handle. The provider

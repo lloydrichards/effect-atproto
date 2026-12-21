@@ -1,8 +1,8 @@
 // https://atproto.com/specs/did#did-documents and https://atproto.com/specs/handle
-import { Effect, Layer, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { expect, it, vi } from "vitest";
-import { Identity, XrpcClient } from "../src/index.js";
+import { Effect, Layer } from "effect";
+import { expect, it } from "vitest";
+import { Identity, type Syntax, XrpcClient } from "../src/index.js";
+import { scriptedHttp } from "./support/http.js";
 
 const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const otherDid = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
@@ -10,16 +10,13 @@ const localDid = "did:web:localhost%3A9001";
 
 const provideResolver = <A, E>(
   program: Effect.Effect<A, E, Identity.Resolver>,
-  fetch: typeof globalThis.fetch,
+  http: ReturnType<typeof scriptedHttp>,
   options?: Identity.ResolverOptions,
 ) =>
   program.pipe(
     Effect.provide(
-      Identity.Resolver.layer(options).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      ),
+      Identity.Resolver.layer(options).pipe(Layer.provideMerge(http.layer)),
     ),
-    Effect.provideService(FetchHttpClient.Fetch, fetch),
   );
 
 // ../lexicons/com.atproto.identity.resolveHandle.json
@@ -27,9 +24,7 @@ it("looks up a handle in one XRPC request and leaves reverse verification to the
   const origin = "https://lookup.example.com";
   const handle = "alice.example.com";
 
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ did }));
+  const http = scriptedHttp(Response.json({ did }));
 
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -41,34 +36,27 @@ it("looks up a handle in one XRPC request and leaves reverse verification to the
       });
 
       expect(result).toEqual({ did });
-      expect(request).toHaveBeenCalledExactlyOnceWith(
-        new URL(
-          `${origin}/xrpc/com.atproto.identity.resolveHandle?handle=${handle}`,
-        ),
-        expect.objectContaining({ method: "GET" }),
-      );
-    }).pipe(
-      Effect.provide(
-        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-      ),
-      Effect.provideService(FetchHttpClient.Fetch, request),
-    ),
+      expect(http.requests).toMatchObject([
+        {
+          url: `${origin}/xrpc/com.atproto.identity.resolveHandle?handle=${handle}`,
+          method: "GET",
+        },
+      ]);
+    }).pipe(Effect.provide(http.client)),
   );
 });
 
 it("distinguishes a missing handle from malformed lookup data", () => {
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(
-      Response.json({ error: "HandleNotFound" }, { status: 400 }),
-    )
-    .mockResolvedValueOnce(Response.json({ did: "invalid" }));
+  const http = scriptedHttp(
+    Response.json({ error: "HandleNotFound" }, { status: 400 }),
+    Response.json({ did: "invalid" }),
+  );
 
   return Effect.runPromise(
     Effect.gen(function* () {
       const xrpc = yield* XrpcClient;
 
-      const lookup = (handle: Identity.Handle) =>
+      const lookup = (handle: Syntax.Handle) =>
         xrpc.query(Identity.resolveHandle, {
           origin: "https://lookup.example.com",
           params: { handle },
@@ -76,7 +64,7 @@ it("distinguishes a missing handle from malformed lookup data", () => {
 
       const invalid = yield* Effect.flip(lookup("bad-.example.com"));
       expect(invalid._tag).toBe("XrpcRequestError");
-      expect(request).not.toHaveBeenCalled();
+      expect(http.requests).toHaveLength(0);
       const missing = yield* Effect.flip(lookup("missing.example.com"));
       expect(missing).toMatchObject({
         _tag: "XrpcRemoteError",
@@ -84,24 +72,8 @@ it("distinguishes a missing handle from malformed lookup data", () => {
       });
       const malformed = yield* Effect.flip(lookup("alice.example.com"));
       expect(malformed._tag).toBe("XrpcResponseError");
-    }).pipe(
-      Effect.provide(
-        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-      ),
-      Effect.provideService(FetchHttpClient.Fetch, request),
-    ),
+    }).pipe(Effect.provide(http.client)),
   );
-});
-
-it("validates identifier syntax independently of resolution policy", () => {
-  const isHandle = Schema.is(Identity.Handle);
-  const isDid = Schema.is(Identity.Did);
-
-  expect(isHandle("Alice.test")).toBe(true);
-  expect(isHandle("bad-.example.com")).toBe(false);
-  expect(isDid("did:other:::identity")).toBe(true);
-  expect(isDid("did:other:identity:")).toBe(false);
-  expect(isDid("did:other:identity#key")).toBe(false);
 });
 
 it("selects only account-controlled signing keys in document order", () => {
@@ -146,28 +118,26 @@ it("derives a DID document URL only for a supported Web DID hostname", () => {
 it("resolves an HTTPS handle against the PLC document and reads its PDS origin", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const request = vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(new Response(` ${did}\n`))
-        .mockResolvedValueOnce(
-          Response.json({
-            id: did,
-            alsoKnownAs: ["at://example.com/path", "at://alice.example.com"],
-            service: [
-              {
-                id: `${did}#atproto_pds`,
-                type: "AtprotoPersonalDataServer",
-                serviceEndpoint: "https://pds.example.com:8443",
-              },
-            ],
-          }),
-        );
+      const http = scriptedHttp(
+        new Response(` ${did}\n`),
+        Response.json({
+          id: did,
+          alsoKnownAs: ["at://example.com/path", "at://alice.example.com"],
+          service: [
+            {
+              id: `${did}#atproto_pds`,
+              type: "AtprotoPersonalDataServer",
+              serviceEndpoint: "https://pds.example.com:8443",
+            },
+          ],
+        }),
+      );
 
       const identity = yield* provideResolver(
         Identity.Resolver.use((resolver) =>
           resolver.resolveHandle("Alice.Example.com"),
         ),
-        request,
+        http,
       );
 
       expect(identity.did).toBe(did);
@@ -175,25 +145,21 @@ it("resolves an HTTPS handle against the PLC document and reads its PDS origin",
       expect(Identity.pdsOrigin(identity.document)).toBe(
         "https://pds.example.com:8443",
       );
-      expect(request.mock.calls[0]?.[0]).toHaveProperty(
-        "href",
-        "https://alice.example.com/.well-known/atproto-did",
-      );
-      expect(request.mock.calls[1]?.[0]).toHaveProperty(
-        "href",
-        `https://plc.directory/${encodeURIComponent(did)}`,
-      );
-      expect(request.mock.calls[1]?.[1]).toMatchObject({
-        redirect: "error",
-        credentials: "omit",
-      });
+      expect(http.requests).toMatchObject([
+        { url: "https://alice.example.com/.well-known/atproto-did" },
+        {
+          url: `https://plc.directory/${encodeURIComponent(did)}`,
+          redirect: "error",
+          credentials: "omit",
+        },
+      ]);
     }),
   ));
 
 it("checks a local DID against an injected handle lookup", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      const http = scriptedHttp(
         Response.json({
           id: localDid,
           alsoKnownAs: ["at://ALICE.test"],
@@ -207,15 +173,23 @@ it("checks a local DID against an injected handle lookup", () =>
         }),
       );
 
-      const lookup = vi.fn(() => Effect.succeed(localDid));
+      const lookups: Array<string> = [];
 
       const identity = yield* provideResolver(
         Identity.Resolver.use((resolver) => resolver.resolveDid(localDid)),
-        request,
-        { allowDevelopment: true, lookupHandle: lookup },
+        http,
+        {
+          allowDevelopment: true,
+          lookupHandle: (handle) =>
+            Effect.sync(() => {
+              lookups.push(handle);
+
+              return localDid;
+            }),
+        },
       );
 
-      expect(lookup).toHaveBeenCalledExactlyOnceWith("alice.test");
+      expect(lookups).toEqual(["alice.test"]);
       expect(identity.handle).toBe("alice.test");
       expect(Identity.pdsOrigin(identity.document)).toBeUndefined();
       expect(
@@ -227,15 +201,13 @@ it("checks a local DID against an injected handle lookup", () =>
 it("fails when the DID document returns a different identity or a different claimed handle", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const request = vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(Response.json({ id: otherDid }))
-        .mockResolvedValueOnce(
-          Response.json({
-            id: did,
-            alsoKnownAs: ["at://bob.example.com", "at://alice.example.com"],
-          }),
-        );
+      const http = scriptedHttp(
+        Response.json({ id: otherDid }),
+        Response.json({
+          id: did,
+          alsoKnownAs: ["at://bob.example.com", "at://alice.example.com"],
+        }),
+      );
 
       const errors = yield* provideResolver(
         Identity.Resolver.use((resolver) =>
@@ -251,7 +223,7 @@ it("fails when the DID document returns a different identity or a different clai
             return { wrongDid, wrongHandle };
           }),
         ),
-        request,
+        http,
         { lookupHandle: () => Effect.succeed(did) },
       );
 
@@ -263,9 +235,7 @@ it("fails when the DID document returns a different identity or a different clai
 it("rejects a reserved handle before I/O and distinguishes a missing document", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const request = vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(new Response(null, { status: 404 }));
+      const http = scriptedHttp(new Response(null, { status: 404 }));
 
       const errors = yield* provideResolver(
         Identity.Resolver.use((resolver) =>
@@ -281,12 +251,12 @@ it("rejects a reserved handle before I/O and distinguishes a missing document", 
             return { reserved, missing };
           }),
         ),
-        request,
+        http,
       );
 
       expect(errors.reserved.reason).toBe("invalid-handle");
       expect(errors.missing.reason).toBe("document-not-found");
       expect(errors.missing.status).toBe(404);
-      expect(request).toHaveBeenCalledTimes(1);
+      expect(http.requests).toHaveLength(1);
     }),
   ));
