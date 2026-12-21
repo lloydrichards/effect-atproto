@@ -119,6 +119,14 @@ EOF
 "$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable consumer.mts example-*.mts
 node consumer.mts
 
+# Generated imports resolve beside the published modules, as they do in the SDK.
+fixtures="$package_dir/test/fixtures/lexicons"
+cp -R node_modules/effect-atproto/dist generated
+bun "$fixtures/generate.mjs"
+cp "$fixtures/check.mts" generated/
+"$tsc" --strict --noUnusedLocals --module NodeNext --target es2022 --lib esnext,dom,dom.iterable generated/*.ts generated/check.mts
+node generated/check.mjs
+
 cat > browser.mjs <<'EOF'
 import { Collection, Lexicon, Repo, SignedRepo, XrpcClient } from "effect-atproto";
 
