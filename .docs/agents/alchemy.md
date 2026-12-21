@@ -4,6 +4,31 @@ From the workspace root, run `bun run dev`. The [Alchemy stack](../../alchemy.ru
 
 The four Bun servers each own a SQLite file under `.alchemy/`. Keep those files and `.alchemy/local.env` to reopen the demo after a restart. The OAuth issuers hold sessions in memory, so sign in again after a PDS restarts.
 
-The frontend uses port 13000. The PDSes, Relay, and AppView use 13001 through 13004, and the OAuth issuers use 13005 and 13006. If these ports are busy, set `STACK_PORT` to another base. SQLite filenames include the base port because repository identities and replay checkpoints are tied to their origins.
+## Local composer data flow
+
+The browser publishes to the signed-in account's personal data server (PDS). The Relay subscribes to both PDSes and verifies their commits. The AppView subscribes to the Relay and indexes posts for the timeline.
+
+```mermaid
+flowchart LR
+    UI[Frontend] -->|Write| A[PDS A]
+    UI -->|Write| B[PDS B]
+    A -->|Events| Relay
+    B -->|Events| Relay
+    Relay -->|Verified stream| AppView
+    AppView -->|Timeline| UI
+```
+
+In the [read-only showcase](compose.md), only the private presenter sends writes. See the [two-PDS design](../research/atproto/two-pds-proof-of-concept.md) for recovery after disconnects.
+
+## Local endpoints
+
+| App                                     | Local endpoint                                                                 | Role in the stack                                        |
+| --------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| [Frontend](../../apps/client/README.md) | [http://127.0.0.1:13000](http://127.0.0.1:13000)                               | Publish through the account’s PDS and read the timeline. |
+| [PDS](../../apps/pds/README.md)         | [PDS A](http://127.0.0.1:13001/health), [PDS B](http://127.0.0.1:13002/health) | Own account repositories and emit updates.               |
+| [Relay](../../apps/relay/README.md)     | [http://127.0.0.1:13003/health](http://127.0.0.1:13003/health)                 | Follow both PDS streams and publish one combined stream. |
+| [AppView](../../apps/appview/README.md) | [http://127.0.0.1:13004/health](http://127.0.0.1:13004/health)                 | Index repository updates and serve a timeline.           |
+
+The OAuth issuers use ports 13005 and 13006. If any port is busy, set `STACK_PORT` to another base. SQLite filenames include the base port because repository identities and replay checkpoints are tied to their origins.
 
 See the [frontend test instructions](../../apps/client/README.md#build-and-test) for the browser suite.

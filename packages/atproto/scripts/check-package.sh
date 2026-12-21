@@ -19,7 +19,7 @@ install_consumer() {
 }
 
 install_consumer client
-for file in LICENSE README.md CHANGELOG.md dist/index.js dist/index.d.ts; do
+for file in LICENSE README.md GUIDE.md CHANGELOG.md dist/index.js dist/index.d.ts; do
   test -s "node_modules/effect-atproto/$file"
 done
 test ! -e node_modules/@atproto/repo
@@ -28,9 +28,13 @@ test ! -e node_modules/@atproto/repo
 node --input-type=module <<'EOF'
 import { readFileSync, writeFileSync } from "node:fs";
 
-const readme = readFileSync("node_modules/effect-atproto/README.md", "utf8");
-for (const [index, match] of [...readme.matchAll(/^```ts\n([\s\S]*?)^```$/gm)].entries()) {
-  writeFileSync(`example-${index + 1}.mts`, match[1]);
+for (const doc of ["README", "GUIDE"]) {
+  const markdown = readFileSync(`node_modules/effect-atproto/${doc}.md`, "utf8");
+  let count = 0;
+  for (const [, code] of markdown.matchAll(/^```ts\r?\n([\s\S]*?)^```\r?$/gm)) {
+    writeFileSync(`example-${doc}-${++count}.mts`, code);
+  }
+  if (!count) throw new Error(`No TypeScript examples in ${doc}.md`);
 }
 EOF
 
