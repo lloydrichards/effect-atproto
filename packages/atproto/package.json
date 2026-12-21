@@ -4,6 +4,7 @@
   "license": "MIT",
   "files": [
     "CHANGELOG.md",
+    "GUIDE.md",
     "dist/**/*.js",
     "dist/**/*.d.ts"
   ],
