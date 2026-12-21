@@ -23,7 +23,7 @@ const steps = [
     name: "Find the PDS",
     explanation:
       "Resolve a did:plc through the PLC directory, or a did:web through that hostname’s well-known URL. Check that the document has the DID you asked for and claims the same handle. The HTTPS address in #atproto_pds is the current host. The next two requests go there.",
-    fetch: "const document = readDocument",
+    fetch: "const document = await",
     effect: "const documentUrl = yield*",
   },
   {

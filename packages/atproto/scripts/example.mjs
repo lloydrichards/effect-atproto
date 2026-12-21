@@ -1,4 +1,3 @@
-/* oxlint-disable effecttsgo/unstable-api-usage -- This compiled package example uses the pinned Effect HTTP Web handler and Fetch services. */
 import { Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 
@@ -36,8 +35,6 @@ await Effect.runPromise(
 
         return yield* xrpc.query(status, { origin: "https://status.test" });
       }).pipe(
-        // oxlint-disable-next-line effecttsgo/strict-effect-provide -- The example is an entry point and selects its HTTP transport here.
-        Effect.provide(client),
         Effect.provideService(FetchHttpClient.Fetch, (input, init) =>
           app.handler(new Request(input, init)),
         ),
@@ -45,5 +42,5 @@ await Effect.runPromise(
 
       yield* Console.log(ready);
     }),
-  ),
+  ).pipe(Effect.provide(client)),
 );

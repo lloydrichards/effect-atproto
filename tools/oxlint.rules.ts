@@ -138,32 +138,8 @@ export default defineConfig({
       }
     },
     {
-      // Identity resolution and authenticated XRPC use the version-pinned HTTP client and response scope.
-      "files": ["packages/atproto/src/Identity.ts", "packages/atproto/src/XrpcSession.ts"],
-      "rules": {
-        "effecttsgo/unstable-api-usage": "off"
-      }
-    },
-    {
-      // These transport boundaries inspect erased caller and handler values before encoding.
-      "files": [
-        "packages/atproto/src/XrpcClient.ts",
-        "packages/atproto/src/internal/bytes.ts"
-      ],
-      "rules": {
-        "anti-slop/no-unknown-parameters": "off"
-      }
-    },
-    {
       // The optional peer is resolved at runtime so browser bundles can omit it.
       "files": ["packages/atproto/src/internal/signedRepo.ts"],
-      "rules": {
-        "typescript/no-unsafe-type-assertion": "off"
-      }
-    },
-    {
-      // The router binds checked descriptors to erased handlers and preserves request-local services.
-      "files": ["packages/atproto/src/XrpcServer.ts"],
       "rules": {
         "typescript/no-unsafe-type-assertion": "off"
       }
@@ -176,18 +152,6 @@ export default defineConfig({
       }
     },
     {
-      // Expected values assert the tags independently of the constructors under test.
-      "files": [
-        "packages/atproto/test/XrpcClient.test.ts",
-        "packages/atproto/test/XrpcServer.test.ts",
-        "packages/atproto/test/XrpcStreaming.test.ts",
-        "packages/atproto/test/XrpcSubscription.test.ts"
-      ],
-      "rules": {
-        "anti-slop-effect/no-manual-tagged-construction": "off"
-      }
-    },
-    {
       // Walkthroughs and reference probes exercise existing wire and Effect APIs directly.
       "files": ["experiments/**"],
       "rules": {
@@ -195,7 +159,6 @@ export default defineConfig({
         "anti-slop/no-known-value-widening": "off",
         "anti-slop/no-runtime-typeof": "off",
         "anti-slop/no-shape-in-symbol-names": "off",
-        "anti-slop/no-unknown-parameters": "off",
         "anti-slop/no-unknown-returns": "off",
         "anti-slop/no-unsafe-dictionary-type": "off",
         "anti-slop/require-readable-spacing": "off",

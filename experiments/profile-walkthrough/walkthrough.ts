@@ -256,7 +256,12 @@ function localResponse(kind: string) {
   return Response.json(savedProfile);
 }
 
-function errorOutcome(error: unknown): Outcome {
+const requestFailure: Outcome = {
+  message: "The request failed. Try again or choose Saved public profile.",
+  error: true,
+};
+
+function errorOutcome(error: Error): Outcome {
   if (error instanceof ProfileStatusError)
     return { message: error.message, error: true };
   if (
@@ -289,10 +294,7 @@ function errorOutcome(error: unknown): Outcome {
       error: true,
     };
   }
-  return {
-    message: "The request failed. Try again or choose Saved public profile.",
-    error: true,
-  };
+  return requestFailure;
 }
 
 // oxlint-disable-next-line effecttsgo/async-function -- Browser event handler runs either teaching example.
@@ -345,7 +347,8 @@ async function run() {
       details: await Effect.runPromise(formatJson(profile)),
     });
   } catch (error) {
-    const outcome = errorOutcome(error);
+    const outcome =
+      error instanceof Error ? errorOutcome(error) : requestFailure;
     const message =
       responseStatus === 200
         ? `HTTP 200 · ${outcome.message}`

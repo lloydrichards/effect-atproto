@@ -13,3 +13,5 @@ The local [`throw-in-effect-gen` rule](effect/rules/throw-in-effect-gen.ts) draw
 The local [`require-named-effect-fn` rule](effect/rules/require-named-effect-fn.ts) uses the same import resolution. It reports inline bodies, locally declared functions, inline `{ self }` options, and blank names supplied to `Effect.fn`.
 
 The local [`no-inline-schema-type-in-exports` rule](effect/rules/no-inline-schema-type-in-exports.ts) checks `typeof X.Type` in directly exported signatures when the local value comes directly from the Effect Schema module. Same-name type aliases are the intended declaration form.
+
+The local [tagged construction rule](effect/rules/no-manual-tagged-construction.ts) accepts literal expected values in `expect(...).toEqual`, `toStrictEqual` and `toMatchObject` in test and spec files. The rule still checks the actual value, fixtures and calls nested inside a matcher.

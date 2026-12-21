@@ -8,7 +8,7 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 - Extend the `recommended`, `effectNative`, and `strict` presets; retain correctness, suspicious, and performance categories.
 - Warnings fail lint, and unused disable directives are errors. Keep the existing bans on explicit `any`, non-null assertions, deep nesting, and unassigned non-CSS imports.
 - The compiler plugin has `diagnostics: false`, as in the workshop. Oxlint is the single Effect diagnostic authority; `bun run type-check` alone is not the complete safety gate.
-- Unstable and experimental APIs remain checked. The [shared TypeScript config](../../packages/config-typescript/base.json) lists the pinned unstable APIs the workspace uses, including exact exports for SQLite, WebSockets, and Effect UI.
+- Unstable and experimental APIs remain checked. The [shared TypeScript config](../../packages/config-typescript/base.json) lists the workspace defaults. The [AT Protocol package](../../packages/atproto/tsconfig.json) lists individual Effect exports used by its source, tests and compiled example.
 - Tests may own their Layers (`strict-effect-provide` is disabled for `*.test.ts` and `*.test.tsx`). The library's build cleanup entry point may import `node:fs`; no broad tooling or test exemption is applied.
 - Built output, coverage, and reference checkouts are excluded. Application source is not excluded.
 
