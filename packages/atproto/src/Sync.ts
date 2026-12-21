@@ -26,7 +26,8 @@ export const getRepoStatus = endpoints["com.atproto.sync.getRepoStatus"];
 /**
  * Read one page of repository heads from a PDS or Relay. The default limit
  * is 500 and the allowed range is 1 to 1000. Pass the returned `cursor`
- * unchanged to request another page from the same host.
+ * unchanged to request another page from the same host. Use a limit of at
+ * least 2 on Bluesky's Relay, which omits the cursor on single-item pages.
  */
 export const listRepos = endpoints["com.atproto.sync.listRepos"];
 

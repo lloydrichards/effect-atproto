@@ -115,6 +115,14 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
     fixture.pds.ctx.accountManager.deactivateAccount(inactiveDid),
   );
   const inactive = { origin, params: { did: inactiveDid } };
+  const description = yield* Effect.flip(
+    xrpc.query(Repo.describeRepo, { origin, params: { repo: inactiveDid } }),
+  );
+  assert.ok(description._tag === "XrpcRemoteError");
+  assert.equal(description.status, 400);
+  assert.equal(description.reason._tag, "Undeclared");
+  assert.equal(description.reason.code, "RepoDeactivated");
+
   const hosting = yield* xrpc.query(Sync.getRepoStatus, inactive);
   assert.deepEqual(hosting, {
     did: inactiveDid,
@@ -125,6 +133,7 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
     xrpc.query(Sync.getLatestCommit, inactive),
   );
   assert.ok(unavailable._tag === "XrpcRemoteError");
+  assert.equal(unavailable.status, 400);
   assert.equal(unavailable.reason._tag, "Declared");
   assert.equal(unavailable.reason.code, "RepoDeactivated");
 
