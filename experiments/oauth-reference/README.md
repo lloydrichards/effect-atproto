@@ -57,6 +57,6 @@ The probe uses a changed body for stale writes. The stock PDS accepts a byte-ide
 
 ### Event coverage
 
-The stock probe decodes `#identity`, `#account`, `#sync` and `#commit`. Only the demo commit path is verified, persisted, replayed and indexed across services. The Relay handles an `OutdatedCursor` informational message by recovering a snapshot. The AppView stops at its saved checkpoint if the Relay loses that history. Neither service applies identity rotations, deactivations or upstream sync resets. Those remain [external federation work](https://github.com/lloydrichards/proj_effect-atproto/issues/27).
+The stock probe decodes `#identity`, `#account`, `#sync` and `#commit`. Only the demo commit path is verified, persisted, replayed and indexed across services. The Relay handles an `OutdatedCursor` informational message by recovering a snapshot. The AppView stops at its saved checkpoint if the Relay loses that history. Neither service applies identity rotations, deactivations or upstream sync resets. Those remain [external federation work](https://github.com/lloydrichards/effect-atproto/issues/27).
 
 The AppView test separately exercises a signed fixture with rich fields, hidden edits and restart recovery. It makes no public firehose connection. Browser OAuth refresh and revocation use the separate `npm run probe` described above.

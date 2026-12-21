@@ -48,7 +48,7 @@ The existing max-depth and callback-depth checks cover nesting, and TypeScript c
 
 Compared:
 
-- This project's initial scaffold at [`e2d1ba5`](https://github.com/lloydrichards/proj_effect-atproto/commit/e2d1ba528cf869c70f3255f1348616a483d4a1af).
+- This project's initial scaffold at [`e2d1ba5`](https://github.com/lloydrichards/effect-atproto/commit/e2d1ba528cf869c70f3255f1348616a483d4a1af).
 - Workshop at [`cb92574`](https://github.com/Effect-TS/effect-days-2026-workshop/tree/cb92574cd03a7605c05388e777ee29f29ee77714): `.oxlintrc.json`, `package.json`, `tsconfig.base.json`, and `pnpm-workspace.yaml`.
 - A fresh Stack Effect v0.30.0 scaffold with the same client/server/library targets and `--typescript 7`.
 
