@@ -53,7 +53,9 @@ npm ci --prefix experiments/oauth-reference
 bun run test:interop
 ```
 
-The job checks the [offline fixtures](../interop/README.md), type-checks the sync probe and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/atproto/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, DID and blob CID. All six reads are anonymous.
+The job checks the [offline fixtures](../interop/README.md), type-checks the sync probe and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/atproto/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, both account DIDs and blob CID. All six reads are anonymous.
+
+The packed client requests one repository per page and checks that the active account precedes the deactivated account. It also rejects the blob headers before writing any bytes, then downloads the same blob with a matching type and size.
 
 | Guide example                                                                               | Query                    | Stock PDS 0.7.2                                        | Demo PDS with OAuth            |
 | ------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ | ------------------------------ |
