@@ -203,6 +203,51 @@ EOF
 "$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable consumer.mts example-*.mts
 node consumer.mts
 
+# A library must be able to publish inferred SDK types without private imports.
+cat > library.mts <<'EOF'
+import { type Car, Identity, Repo, Sync, type Syntax, XrpcClient } from "effect-atproto";
+
+export const blockCid = (block: Car.Block) => block.cid;
+export const lookup = Identity.resolveHandle;
+export const describe = Repo.describeRepo;
+export const status = Sync.getRepoStatus;
+export const head = Sync.getLatestCommit;
+export const list = Sync.listRepos;
+export const download = Sync.getBlob;
+export const readBlob = (origin: string, did: Syntax.Did, cid: string) =>
+  XrpcClient.use((client) => client.query(Sync.getBlob, { origin, params: { did, cid } }));
+EOF
+"$tsc" --strict --module NodeNext --lib esnext,dom,dom.iterable \
+  --declaration --emitDeclarationOnly --outDir published library.mts
+
+cat > downstream.mts <<'EOF'
+import type { Effect, Scope } from "effect";
+import type { Car, Identity, LexCbor, Repo, Sync, XrpcBody, XrpcClient, XrpcError, XrpcResponseError } from "effect-atproto";
+import { blockCid, lookup, describe, status, head, list, download, readBlob } from "./published/library.mjs";
+import { downloadBlob } from "./example-GUIDE-downloadBlob.mts";
+
+blockCid satisfies (block: Car.Block) => LexCbor.CidLink;
+lookup satisfies typeof Identity.resolveHandle;
+describe satisfies typeof Repo.describeRepo;
+status satisfies typeof Sync.getRepoStatus;
+head satisfies typeof Sync.getLatestCommit;
+list satisfies typeof Sync.listRepos;
+download satisfies typeof Sync.getBlob;
+const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const origin = "https://example.test";
+const cid = "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe";
+readBlob(origin, did, cid) satisfies Effect.Effect<
+  XrpcBody.ByteBody<XrpcResponseError>, XrpcError, XrpcClient | Scope.Scope
+>;
+
+interface Disk { readonly _tag: "Disk" }
+declare const write: (chunk: Uint8Array) => Effect.Effect<void, "DiskFull", Disk>;
+const saved = downloadBlob(origin, did, cid, () => true, write);
+"DiskFull" satisfies Effect.Error<typeof saved>;
+({ _tag: "Disk" } as const) satisfies Effect.Services<typeof saved>;
+EOF
+"$tsc" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
+
 # Generated imports resolve beside the published modules, as they do in the SDK.
 fixtures="$package_dir/test/fixtures/lexicons"
 cp -R node_modules/effect-atproto/dist generated
