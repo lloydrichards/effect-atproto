@@ -18,45 +18,17 @@ import {
   type HttpClientError,
   type HttpClientResponse,
 } from "effect/http";
+import { endpoints } from "./RepoLexicons.js";
+import { Did, Handle } from "./Syntax.js";
+
+export { Did, Handle };
 
 /**
- * AT Protocol handle syntax. Accepts ASCII case variants and retains the input
- * spelling. Reserved domains are checked during resolution.
+ * Ask an XRPC provider for the DID associated with a handle. The provider
+ * can report `HandleNotFound`. Use {@link Resolver} to verify that the DID
+ * document also claims the handle before relying on the binding.
  */
-export const Handle = Schema.TemplateLiteral([
-  Schema.String,
-  ".",
-  Schema.String,
-]).check(
-  Schema.isMaxLength(253),
-  Schema.isPattern(
-    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i,
-  ),
-);
-
-/**
- * A syntactically valid {@link Handle}.
- */
-export type Handle = typeof Handle.Type;
-
-/**
- * Case-sensitive DID syntax for AT Protocol. Use {@link Resolver} to check
- * method support and resolve an identifier to a document.
- */
-export const Did = Schema.TemplateLiteral([
-  "did:",
-  Schema.String,
-  ":",
-  Schema.String,
-]).check(
-  Schema.isMaxLength(2048),
-  Schema.isPattern(/^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/),
-);
-
-/**
- * A syntactically valid {@link Did}.
- */
-export type Did = typeof Did.Type;
+export const resolveHandle = endpoints["com.atproto.identity.resolveHandle"];
 
 /**
  * Decode the DID document fields used for AT Protocol account discovery.

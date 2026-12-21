@@ -94,6 +94,24 @@ const program = Effect.gen(function* () {
   const { origin } = fixture;
   const { did, created, record, accessJwt } = yield* seed(fixture);
   const xrpc = yield* XrpcClient;
+  const handle = yield* Schema.decodeUnknownEffect(Identity.Handle)(
+    fixture.account.handle,
+  );
+  const resolved = yield* xrpc.query(Identity.resolveHandle, {
+    origin,
+    params: { handle },
+  });
+  assert.equal(resolved.did, did);
+  const description = yield* xrpc.query(Repo.describeRepo, {
+    origin,
+    params: { repo: resolved.did },
+  });
+  assert.equal(description.did, did);
+  assert.equal(description.handle, handle);
+  assert.equal(description.handleIsCorrect, true);
+  assert.equal(description.didDoc["id"], did);
+  assert.ok(description.collections.includes(collection));
+
   const events = yield* xrpc
     .subscribe(Sync.subscribeRepos, { origin, params: { cursor: 0 } })
     .pipe(
@@ -274,7 +292,7 @@ const program = Effect.gen(function* () {
   assert.equal(missing.reason.code, "RecordNotFound");
 
   yield* Effect.log(
-    "Effect client → reference PDS passed CRUD, pagination, stale write, extension, stream, snapshot and batch checks",
+    "Effect client → reference PDS passed discovery, CRUD, pagination, stale write, extension, stream, snapshot and batch checks",
     {
       events: Arr.map(events, (message) => message._tag),
       sequence: commit.seq,

@@ -14,7 +14,7 @@ For Bun or Node projects, select **Publishable Library** to add a build that emi
 
 `@repo/domain/Api` defines the base HTTP API. Update its server handlers and clients together when contracts change.
 
-`@repo/domain/Identity` defines the handle lookup descriptor shared by the PDS and browser client.
+The PDS and browser client share `Identity.resolveHandle` from `effect-atproto`. The browser uses `Identity.Resolver` to verify the handle against the DID document.
 
 `@repo/domain/RepoStream` adapts the generated `Sync.getRepo` and `Sync.subscribeRepos` descriptors for the demo's full CAR export, repository commits, and informational messages.
 

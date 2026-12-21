@@ -109,7 +109,8 @@ export async function startReferencePds() {
   try {
     const plcPort = await listen(plc);
     const port = await listen(socket);
-    const plcUrl = `http://127.0.0.1:${plcPort}`;
+    // The PDS DID resolver requires a hostname even in loopback development mode.
+    const plcUrl = `http://localhost:${plcPort}`;
     const origin = `http://localhost:${port}` as const;
     pds = await PDS.fromEnv({
       port,

@@ -5,7 +5,6 @@ import {
   XrpcSession,
   type XrpcError,
 } from "effect-atproto";
-import { resolveHandle } from "@repo/domain/Identity";
 import {
   createRecord,
   deleteRecord,
@@ -137,13 +136,17 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
   function* (handle: string) {
     const account = findAccount(handle);
 
-    if (Predicate.isTagged(account, "None")) return null;
+    if (
+      Predicate.isTagged(account, "None") ||
+      !Schema.is(Identity.Handle)(handle)
+    )
+      return null;
 
     const xrpc = yield* XrpcClient;
     const { origin } = account.value;
 
     const response = yield* xrpc
-      .query(resolveHandle, {
+      .query(Identity.resolveHandle, {
         origin,
         params: { handle },
       })

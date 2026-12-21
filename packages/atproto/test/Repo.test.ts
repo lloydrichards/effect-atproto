@@ -46,6 +46,55 @@ const run = <A, E>(
     ),
   );
 
+// ../lexicons/com.atproto.repo.describeRepo.json
+it("describes a repository by DID or handle and preserves the provider's handle status", () => {
+  const handle = "alice.example.com";
+
+  const description = {
+    did: repo,
+    handle,
+    didDoc: {
+      id: repo,
+      alsoKnownAs: ["at://bob.example.com"],
+      extension: { version: 1 },
+    },
+    collections: [collection],
+    handleIsCorrect: false,
+  };
+
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(description))
+    .mockResolvedValueOnce(Response.json(description))
+    .mockResolvedValueOnce(
+      Response.json({ ...description, collections: ["bad nsid"] }),
+    );
+
+  return run(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+
+      const describe = (identifier: typeof repo | typeof handle) =>
+        xrpc.query(Repo.describeRepo, { origin, params: { repo: identifier } });
+
+      for (const identifier of [repo, handle] as const) {
+        const result = yield* describe(identifier);
+        expect(result).toEqual(description);
+        expect(request).toHaveBeenLastCalledWith(
+          new URL(
+            `${origin}/xrpc/com.atproto.repo.describeRepo?repo=${encodeURIComponent(identifier)}`,
+          ),
+          expect.objectContaining({ method: "GET" }),
+        );
+      }
+
+      const malformed = yield* Effect.flip(describe(repo));
+      expect(malformed._tag).toBe("XrpcResponseError");
+    }),
+    request,
+  );
+});
+
 it("reads a record at a CID and decodes its value with the supplied schema", () => {
   const request = vi
     .fn<typeof fetch>()

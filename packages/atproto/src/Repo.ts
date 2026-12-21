@@ -17,6 +17,13 @@ import { endpoints } from "./RepoLexicons.js";
 import { AtUri, Nsid } from "./Syntax.js";
 import * as XrpcBody from "./XrpcBody.js";
 
+/**
+ * Query a PDS by handle or DID for the account's DID document and collection
+ * NSIDs. The PDS reports its own handle check in `handleIsCorrect`. Use
+ * `Identity.Resolver` for independent verification.
+ */
+export const describeRepo = endpoints["com.atproto.repo.describeRepo"];
+
 const get = endpoints["com.atproto.repo.getRecord"];
 const list = endpoints["com.atproto.repo.listRecords"];
 const create = endpoints["com.atproto.repo.createRecord"];
