@@ -264,6 +264,10 @@ bun run build
 bun run pack:check    # test clean installs with and without the repository backend
 ```
 
+Effect is the only required peer. The SDK handles AT Protocol CBOR and raw or DAG-CBOR CIDv1 links locally. Use `LexCbor.CidLinkFromString` to convert a lowercase base32 CID to a native link. CAR verification uses Web Crypto for SHA-256. Only the signed repository Layer loads the optional `@atproto/repo` peer.
+
+The offline tests include the [official data model fixtures](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). They check valid and invalid JSON objects, canonical CBOR bytes and block CIDs. `Syntax.Cid` accepts the [AT Protocol CID profile](https://atproto.com/specs/data-model#link-and-cid-formats). The broader interoperability suite also lists generic CID strings outside this profile.
+
 Build the package before importing it from another workspace. The root `bun run dev` rebuilds the package when its source changes.
 
 Place future public APIs in `src/` and export them from `src/index.ts`. Keep implementation details in `src/internal/` when needed. Use `.js` extensions for relative imports in compiled library code.

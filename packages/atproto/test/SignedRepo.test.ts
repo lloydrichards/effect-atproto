@@ -1,7 +1,8 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Array as Arr, Effect, Schema } from "effect";
+import { Array as Arr, Effect, Equal, Schema } from "effect";
 import { expect, it } from "vitest";
 import { Car, LexCbor, SignedRepo } from "../src/index.js";
+import { block, check, identify } from "./support/properties.js";
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const collection = "app.bsky.feed.post";
@@ -23,6 +24,101 @@ const decodeRecord = Schema.decodeEffect(
     }),
   ),
 );
+
+it("preserves CID equivalence across signing, reopening and CBOR", () =>
+  check(
+    block,
+    (input) =>
+      Effect.gen(function* () {
+        const repositories = yield* SignedRepo.Repository;
+        const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+        const empty = yield* repositories.open(did, null);
+        const ref = yield* identify(input);
+
+        const staged = yield* empty.stageCreate(key, collection, firstKey, {
+          ...record,
+          embed: { ref, optional: undefined },
+          data: { "/": input.bytes, bytes: input.bytes },
+        });
+
+        const reopened = yield* repositories.open(did, staged.snapshot);
+        const stored = yield* reopened.getRecord(collection, firstKey);
+
+        if (!reopened.head || !stored) return false;
+        const link = LexCbor.from(LexCbor.CidLink);
+        const commit = staged.diff.commit;
+
+        const decoded = yield* Schema.decodeEffect(link)(
+          yield* Schema.encodeEffect(link)(commit),
+        );
+
+        const post = LexCbor.from(
+          Schema.Struct({
+            embed: Schema.Struct({ ref: LexCbor.CidLink }),
+            data: Schema.Struct({
+              "/": Schema.Uint8Array,
+              bytes: Schema.Uint8Array,
+            }),
+          }),
+        );
+
+        const { embed, data } = yield* Schema.decodeEffect(post)(stored.bytes);
+        const same = Schema.toEquivalence(LexCbor.CidLink);
+
+        return (
+          same(commit, reopened.head.cid) &&
+          same(commit, decoded) &&
+          same(staged.recordCid, stored.cid) &&
+          same(ref, embed.ref) &&
+          Equal.equals(data.bytes, input.bytes) &&
+          Equal.equals(data["/"], input.bytes) &&
+          !same(commit, staged.recordCid)
+        );
+      }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+    20,
+  ));
+
+it("rejects unsupported nested links before signing creates and updates", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const repositories = yield* SignedRepo.Repository;
+      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const empty = yield* repositories.open(did, null);
+      const first = yield* empty.stageCreate(key, collection, firstKey, record);
+      const opened = yield* repositories.open(did, first.snapshot);
+
+      // The first generic DAG-PB CID in the interop baseline.
+      const bytes = yield* Schema.decodeEffect(Schema.Uint8ArrayFromHex)(
+        "01701220c3c4733ec8affd06cf9e9ff50ffc6bcd2ec85a6170004bb709669c31de94391a",
+      );
+
+      const ref = {
+        version: 1 as const,
+        code: 0x70,
+        bytes,
+        "/": bytes,
+        multihash: { code: 0x12, digest: bytes.subarray(4) },
+        equals: (other: LexCbor.CidLink) => other.bytes === bytes,
+        toString: () =>
+          "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
+      };
+
+      const invalid = { ...record, embeds: [{ ref }] };
+
+      const create = yield* Effect.flip(
+        empty.stageCreate(key, collection, firstKey, invalid),
+      );
+
+      const update = yield* Effect.flip(
+        opened.stageUpdate(key, collection, firstKey, invalid),
+      );
+
+      for (const error of [create, update]) {
+        expect(error).toBeInstanceOf(SignedRepo.RepositoryError);
+        expect(error).toMatchObject({ operation: "stage" });
+      }
+    }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+  ));
 
 it("stages and verifies successive snapshots without changing earlier views", () =>
   Effect.runPromise(
@@ -115,18 +211,34 @@ it("rejects a duplicate key, wrong signing key, or inconsistent advertised write
         repositories.verify(did, other.did(), null, diff),
       );
 
-      const advertised = yield* Effect.flip(
-        repositories.verify(did, key.did(), null, { ...diff, ops: [] }),
-      );
+      const [op] = diff.ops;
+
+      if (!op) return yield* Effect.die("Missing advertised create.");
+
+      const misleading = {
+        version: diff.commit.version,
+        code: diff.commit.code,
+        bytes: diff.commit.bytes,
+        multihash: diff.commit.multihash,
+        equals: () => false,
+        toString: () => op.cid.toString(),
+      };
 
       expect(signature).toMatchObject({
         operation: "verify",
         message: "Could not verify the signed repo diff.",
       });
-      expect(advertised).toMatchObject({
-        operation: "verify",
-        message: "The event operations do not match the verified repo diff.",
-      });
+
+      for (const ops of [[], [{ ...op, cid: misleading }]]) {
+        const advertised = yield* Effect.flip(
+          repositories.verify(did, key.did(), null, { ...diff, ops }),
+        );
+
+        expect(advertised).toMatchObject({
+          operation: "verify",
+          message: "The event operations do not match the verified repo diff.",
+        });
+      }
     }).pipe(Effect.provide(SignedRepo.Repository.layer)),
   ));
 
@@ -328,7 +440,7 @@ it("verifies edits and deletes, preserves shared blocks, and recovers their net 
         did,
         key.did(),
         second.snapshot,
-        edited.diff,
+        structuredClone(edited.diff),
       );
 
       const current = yield* repositories.open(did, verified);

@@ -6,6 +6,8 @@ export * as Identity from "./Identity.js";
 
 export * as LexCbor from "./LexCbor.js";
 
+export type { CidLink } from "./LexCbor.js";
+
 export * as Lexicon from "./Lexicon.js";
 
 export * as LexiconJson from "./LexiconJson.js";

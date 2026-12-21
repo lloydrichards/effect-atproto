@@ -2,7 +2,6 @@
  * Open account repository snapshots, stage signed writes, and verify
  * incremental updates using {@link Repository}.
  */
-import type { LexMap } from "@atproto/lex-data";
 import { Context, Effect, Layer } from "effect";
 import type * as Car from "./Car.js";
 import type * as LexCbor from "./LexCbor.js";
@@ -11,6 +10,18 @@ import {
   type RecordNotFound,
   RepositoryError,
 } from "./SignedRepoErrors.js";
+
+type LexValue =
+  | null
+  | boolean
+  | number
+  | string
+  | Uint8Array
+  | LexCbor.CidLink
+  | Array<LexValue>
+  | LexMap;
+
+type LexMap = { [key: string]: LexValue | undefined };
 
 export {
   RecordAlreadyExists,

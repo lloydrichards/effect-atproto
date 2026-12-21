@@ -1,0 +1,60 @@
+import { Arbitrary, Effect, Result, Schema, String as Text } from "effect";
+import { LexCbor } from "../../src/index.js";
+import { expect } from "vitest";
+
+export function check<S extends Schema.Constraint, E>(
+  schema: S,
+  property: (input: S["Type"]) => Effect.Effect<boolean, E>,
+  runs = 100,
+) {
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const result = yield* Arbitrary.checkEffect(
+        Arbitrary.schema(schema),
+        property,
+        {
+          runs,
+          size: 8,
+        },
+      );
+
+      expect(result._tag, Arbitrary.formatCheckFailure(result)).toBe("Passed");
+    }),
+  );
+}
+
+export const text = Schema.String.check(Schema.makeFilter(Text.isWellFormed));
+
+export const block = Schema.Struct({
+  codec: Schema.Literals([0x55, 0x71]),
+  bytes: Schema.Uint8Array,
+});
+
+export const parseLink = (value: string) =>
+  Result.getOrThrow(Schema.decodeResult(LexCbor.CidLinkFromString)(value));
+
+const decodeLink = Schema.decodeEffect(LexCbor.from(LexCbor.CidLink));
+
+type Block = typeof block.Type;
+
+export const identify = Effect.fnUntraced(function* ({ codec, bytes }: Block) {
+  const digest = yield* Effect.promise(() =>
+    crypto.subtle.digest("SHA-256", new Uint8Array(bytes)),
+  );
+
+  // Independent tag 42 wire input with a single-byte codec and SHA-256 multihash.
+  return yield* decodeLink(
+    Uint8Array.of(
+      0xd8,
+      42,
+      0x58,
+      37,
+      0,
+      1,
+      codec,
+      0x12,
+      32,
+      ...new Uint8Array(digest),
+    ),
+  );
+});

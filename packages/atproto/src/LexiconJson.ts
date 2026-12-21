@@ -2,7 +2,7 @@
  * Validate the JSON wire representation of AT Protocol data. Use
  * {@link JsonObject} for Lexicon `unknown` and {@link JsonValue} for open fields.
  */
-import { parseCidSafe } from "@atproto/lex-data";
+import { isRawCidString } from "./internal/cid.js";
 import {
   Array as Arr,
   Predicate,
@@ -61,7 +61,7 @@ const isBlob = (value: Schema.JsonObject) => {
     ref !== undefined &&
     isMap(ref) &&
     isLink(ref) &&
-    parseCidSafe(ref.$link, { flavor: "raw" }) !== null
+    isRawCidString(ref.$link)
   );
 };
 

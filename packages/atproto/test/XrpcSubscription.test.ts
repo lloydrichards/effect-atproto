@@ -1,23 +1,25 @@
-import { decodeAll, encode } from "@atproto/lex-cbor";
-import { parseCid } from "@atproto/lex-data";
 import {
   Array as Arr,
+  Cause,
   Data,
   Deferred,
   Effect,
+  Equal,
+  Exit,
   Fiber,
   Layer,
   Predicate,
   Ref,
+  Result,
   Schema,
   Stream,
   Tracer,
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
-/* oxlint-disable effecttsgo/unstable-api-usage -- These in-process adapters implement the pinned Effect socket and HTTP request interfaces. */
 import { Socket } from "effect/socket";
 import { expect, expectTypeOf, it } from "vitest";
 import {
+  LexCbor,
   Sync,
   Xrpc,
   XrpcClient,
@@ -27,6 +29,8 @@ import {
   type XrpcSubscriptionError,
 } from "../src/index.js";
 
+import { parseLink, check, text } from "./support/properties.js";
+
 const origin = "https://events.test";
 const path = "/xrpc/com.example.repos.events";
 const cursor = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -35,7 +39,10 @@ const feed = Xrpc.subscription("com.example.repos.events", {
   params: Schema.Struct({ cursor: Schema.optionalKey(cursor) }),
   message: {
     "#commit": Schema.Struct({ seq: Schema.Int, blocks: Schema.Uint8Array }),
-    "#info": Schema.Struct({ name: Schema.String }),
+    "#info": Schema.Struct({
+      name: Schema.String,
+      note: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
   },
   errors: ["FutureCursor"],
 });
@@ -46,7 +53,12 @@ type ExpectedMessage = Data.TaggedEnum<{
   "#commit": {
     readonly payload: { readonly seq: number; readonly blocks: Uint8Array };
   };
-  "#info": { readonly payload: { readonly name: string } };
+  "#info": {
+    readonly payload: {
+      readonly name: string;
+      readonly note?: string | null | undefined;
+    };
+  };
 }>;
 
 const messages = Data.taggedEnum<ExpectedMessage>();
@@ -73,17 +85,27 @@ const commit = (seq: number) =>
     payload: { seq, blocks },
   });
 
-type CborValue = Parameters<typeof encode>[0];
+const encode = Schema.encodeResult(LexCbor.from(Schema.Unknown));
 
-function frame(header: CborValue, payload: CborValue) {
-  const first = encode(header);
-  const second = encode(payload);
+function frame(
+  header: { op: number; t?: string },
+  payload: Parameters<typeof encode>[0],
+) {
+  const first = Result.getOrThrow(encode(header));
+  const second = Result.getOrThrow(encode(payload));
   const bytes = new Uint8Array(first.length + second.length);
   bytes.set(first);
   bytes.set(second, first.length);
 
   return bytes;
 }
+
+// Header and payload encoded by @atproto/lex-cbor 0.1.13.
+const referenceCommit = Result.getOrThrow(
+  Schema.decodeResult(Schema.Uint8ArrayFromHex)(
+    "a261746723636f6d6d6974626f7001a2637365710866626c6f636b73420102",
+  ),
+);
 
 const commitFrame = (seq: number) =>
   frame({ op: 1, t: "#commit" }, { seq, blocks });
@@ -153,7 +175,7 @@ it("opens a fresh socket per run and closes it after take while the caller stays
     socket.open();
     socket.message(frame({ op: 99 }, {}));
     socket.message(frame({ op: 1, t: "#future" }, { seq: 5 }));
-    socket.message(commitFrame(7));
+    socket.message(referenceCommit);
     socket.message(frame({ op: -1 }, { error: "FutureCursor" }));
   });
 
@@ -164,9 +186,9 @@ it("opens a fresh socket per run and closes it after take while the caller stays
     expectTypeOf<Message>().toEqualTypeOf<ExpectedMessage>();
     expect(fixture.connections).toHaveLength(0);
     const first = Stream.runCollect(Stream.take(stream, 1));
-    expect(yield* first).toEqual([commit(7)]);
+    expect(yield* first).toEqual([commit(8)]);
     expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
-    expect(yield* first).toEqual([commit(7)]);
+    expect(yield* first).toEqual([commit(8)]);
     expect(fixture.connections[1]?.socket.clientCloses).toEqual([1000]);
     expect(Arr.map(fixture.connections, ({ url }) => url.href)).toEqual([
       "wss://events.test/xrpc/com.example.repos.events?cursor=0",
@@ -184,7 +206,7 @@ it("decodes generated repo stream messages from CBOR frames", () => {
   const time = "2026-12-18T12:00:00Z";
   const rev = "2222222222222";
 
-  const cid = parseCid(
+  const cid = parseLink(
     "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
   );
 
@@ -340,6 +362,10 @@ it.each(["handshake", "read"] as const)(
       if (phase === "read") yield* wait(readStarted);
       expect(socket.readyState).toBe(phase === "read" ? 1 : 0);
       yield* Fiber.interrupt(fiber);
+      const exit = yield* Fiber.await(fiber);
+      expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(
+        true,
+      );
       expect(yield* wait(socket.closed)).toBe(1000);
       expect(fixture.connections).toHaveLength(1);
       expect(fixture.connections[0]?.url.search).toBe("");
@@ -550,7 +576,7 @@ function withRouter(handler: FeedHandler) {
 }
 
 function serverSocket() {
-  const messages: Array<ReadonlyArray<unknown>> = [];
+  const messages: Array<Uint8Array> = [];
   const peerClosed = Deferred.makeUnsafe<never, Socket.SocketError>();
   const released = Deferred.makeUnsafe<void>();
   const sent = Deferred.makeUnsafe<void>();
@@ -559,7 +585,7 @@ function serverSocket() {
     Effect.sync(() => {
       if (!(message instanceof Uint8Array))
         throw new Error("Expected binary output.");
-      messages.push(Array.from(decodeAll(message)));
+      messages.push(message);
       Deferred.doneUnsafe(sent, Effect.void);
     });
 
@@ -595,6 +621,40 @@ function request(query: string, upgrade?: Socket.Socket) {
   return incoming;
 }
 
+it("omits undefined optional fields and preserves explicit null across a subscription", () =>
+  check(
+    text,
+    (name) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = serverSocket();
+
+          const app = yield* withRouter(() =>
+            Stream.make(
+              messages["#info"]({ payload: { name } }),
+              messages["#info"]({ payload: { name, note: undefined } }),
+              messages["#info"]({ payload: { name, note: null } }),
+            ),
+          );
+
+          yield* Effect.provideService(
+            app,
+            HttpServerRequest.HttpServerRequest,
+            request("", fixture.socket),
+          );
+
+          const header = { op: 1, t: "#info" };
+
+          return Equal.equals(fixture.messages, [
+            frame(header, { name }),
+            frame(header, { name }),
+            frame(header, { name, note: null }),
+          ]);
+        }),
+      ),
+    30,
+  ));
+
 it("mounts typed subscription handlers and frames their declared failures after upgrade", () =>
   Effect.runPromise(
     Effect.scoped(
@@ -621,12 +681,13 @@ it("mounts typed subscription handlers and frames their declared failures after 
             request("?cursor=7", fixture.socket),
           ),
         );
+        // Concatenated header and payload maps from @atproto/lex-cbor 0.1.13.
+        const fromHex = Schema.decodeEffect(Schema.Uint8ArrayFromHex);
         expect(fixture.messages).toEqual([
-          [
-            { op: 1, t: "#commit" },
-            { seq: 8, blocks },
-          ],
-          [{ op: -1 }, { error: "FutureCursor", message: "test" }],
+          referenceCommit,
+          yield* fromHex(
+            "a1626f7020a2656572726f726c467574757265437572736f72676d6573736167656474657374",
+          ),
         ]);
         yield* wait(fixture.released);
       }),
