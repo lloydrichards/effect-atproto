@@ -133,8 +133,8 @@ export const writeMessage = Effect.fnUntraced(function* <S extends Schema.Top>(
   );
 
   return yield* Effect.try({
-    // Schema.optional permits an explicit undefined. The wire omits that key.
-    try: () => writePair({ op: 1, t: message._tag }, encode(payload, true)),
+    // Event payloads support signed 64-bit integers and omit undefined fields.
+    try: () => writePair({ op: 1, t: message._tag }, encode(payload, "event")),
     catch: (cause) => new FrameEncodingError({ cause }),
   });
 });

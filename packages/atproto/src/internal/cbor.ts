@@ -164,30 +164,42 @@ function compareKeys(left: Uint8Array, right: Uint8Array) {
 }
 
 /** @internal */
-export function encode(value: Value, omitUndefined = false): Uint8Array {
+export function encode(
+  value: Value,
+  mode: "value" | "event" = "value",
+): Uint8Array {
   const chunks: Array<Uint8Array> = [];
 
-  function head(major: number, n: number) {
+  function head(major: number, argument: number | bigint) {
     const prefix = major << 5;
+
+    if (argument > 0xffffffff) {
+      const bytes = new Uint8Array(9);
+      bytes[0] = prefix | 27;
+      new DataView(bytes.buffer).setBigUint64(1, BigInt(argument));
+      chunks.push(bytes);
+
+      return;
+    }
+
+    const n = Number(argument);
 
     if (n < 24) chunks.push(Uint8Array.of(prefix | n));
     else if (n < 256) chunks.push(Uint8Array.of(prefix | 24, n));
     else if (n < 65536) chunks.push(Uint8Array.of(prefix | 25, n >>> 8, n));
-    else if (n <= 0xffffffff)
+    else
       chunks.push(Uint8Array.of(prefix | 26, n >>> 24, n >>> 16, n >>> 8, n));
-    else {
-      const bytes = new Uint8Array(9);
-      bytes[0] = prefix | 27;
-      new DataView(bytes.buffer).setBigUint64(1, BigInt(n));
-      chunks.push(bytes);
-    }
   }
 
   function write(node: Value): void {
     if (node === null) chunks.push(Uint8Array.of(0xf6));
-    else if (Predicate.isBigInt(node))
-      throw new TypeError("CBOR encoding requires safe integer numbers.");
-    else if (Predicate.isBoolean(node)) {
+    else if (Predicate.isBigInt(node)) {
+      if (mode !== "event")
+        throw new TypeError("CBOR encoding requires safe integer numbers.");
+
+      if (node < 0n) head(1, -1n - node);
+      else head(0, node);
+    } else if (Predicate.isBoolean(node)) {
       chunks.push(Uint8Array.of(node ? 0xf5 : 0xf4));
     } else if (Predicate.isNumber(node)) {
       if (node < 0) head(1, -1 - node);
@@ -211,7 +223,7 @@ export function encode(value: Value, omitUndefined = false): Uint8Array {
       const entries: Array<{ key: Uint8Array; item: Value }> = [];
 
       for (const [key, item] of Rec.toEntries(node)) {
-        if (item === undefined && omitUndefined) continue;
+        if (item === undefined && mode === "event") continue;
 
         if (item === undefined)
           throw new TypeError("Undefined CBOR map value.");

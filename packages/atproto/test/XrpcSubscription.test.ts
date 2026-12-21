@@ -623,6 +623,72 @@ function request(query: string, upgrade?: Socket.Socket) {
   return incoming;
 }
 
+function replay(frames: ReadonlyArray<Uint8Array>) {
+  return scriptedSocket((peer) => {
+    peer.open();
+
+    for (const bytes of frames) peer.message(bytes);
+
+    peer.peerClose(1000);
+  }).construct;
+}
+
+it("round-trips signed 64-bit subscription integers beyond the safe number range", () => {
+  const limit = 1n << 63n;
+
+  const magnitude = Schema.BigInt.check(
+    Schema.isBetweenBigInt({ minimum: 1n << 53n, maximum: limit - 1n }),
+  );
+
+  const events = Xrpc.subscription(feed.nsid, {
+    message: {
+      "#counts": Schema.Struct({ values: Schema.Array(Schema.BigInt) }),
+    },
+  });
+
+  const group = XrpcGroup.make("counts", events);
+  const counts = Data.taggedEnum<Xrpc.SubscriptionMessage<typeof events>>();
+
+  const roundTrip = Effect.fnUntraced(
+    function* (n: bigint) {
+      const event = counts["#counts"]({
+        payload: { values: [-limit, -n, n, limit - 1n] },
+      });
+
+      const handlers = XrpcServer.handlers(group, (builder) =>
+        builder.handle(events, () => Stream.make(event)),
+      );
+
+      const app = yield* HttpRouter.toHttpEffect(
+        XrpcServer.layer(group).pipe(Layer.provide(handlers)),
+      );
+
+      const socket = serverSocket();
+      yield* Effect.provideService(
+        app,
+        HttpServerRequest.HttpServerRequest,
+        request("", socket.socket),
+      );
+
+      const client = yield* XrpcClient;
+      const incoming = client.subscribe(events, { origin });
+
+      const received = yield* Stream.runCollect(Stream.take(incoming, 1)).pipe(
+        Effect.provideService(
+          Socket.WebSocketConstructor,
+          replay(socket.messages),
+        ),
+      );
+
+      return Equal.equals(received, [event]);
+    },
+    Effect.scoped,
+    Effect.provide(layer),
+  );
+
+  return check(magnitude, roundTrip, 30);
+});
+
 class Sender extends Context.Service<Sender, string>()("test/Sender") {}
 
 class Receiver extends Context.Service<Receiver, string>()("test/Receiver") {}
@@ -674,14 +740,6 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
         request("", socket.socket),
       );
 
-      const fixture = scriptedSocket((peer) => {
-        peer.open();
-
-        for (const bytes of socket.messages) peer.message(bytes);
-
-        peer.peerClose(1000);
-      });
-
       const client = yield* XrpcClient;
 
       const other = Xrpc.subscription("com.example.repos.state", {
@@ -709,7 +767,10 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
       >();
 
       const received = yield* Stream.runCollect(Stream.take(incoming, 1)).pipe(
-        Effect.provideService(Socket.WebSocketConstructor, fixture.construct),
+        Effect.provideService(
+          Socket.WebSocketConstructor,
+          replay(socket.messages),
+        ),
         Effect.provideService(Receiver, "received:"),
       );
 
