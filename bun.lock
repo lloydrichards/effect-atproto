@@ -99,7 +99,7 @@
     },
     "packages/atproto": {
       "name": "effect-atproto",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "devDependencies": {
         "@atproto/crypto": "0.5.9",
         "@atproto/repo": "0.12.2",
