@@ -112,6 +112,25 @@ const program = Effect.gen(function* () {
   assert.equal(description.didDoc["id"], did);
   assert.ok(description.collections.includes(collection));
 
+  const missingHandle = yield* Effect.flip(
+    xrpc.query(Identity.resolveHandle, {
+      origin,
+      params: { handle: "missing.test" },
+    }),
+  );
+  assert.ok(missingHandle._tag === "XrpcRemoteError");
+  assert.equal(missingHandle.status, 400);
+  assert.equal(missingHandle.reason._tag, "Declared");
+  assert.equal(missingHandle.reason.code, "HandleNotFound");
+
+  const missingRepo = yield* Effect.flip(
+    xrpc.query(Repo.describeRepo, { origin, params: { repo: "missing.test" } }),
+  );
+  assert.ok(missingRepo._tag === "XrpcRemoteError");
+  assert.equal(missingRepo.status, 400);
+  assert.equal(missingRepo.reason._tag, "Undeclared");
+  assert.equal(missingRepo.reason.code, "RepoNotFound");
+
   const events = yield* xrpc
     .subscribe(Sync.subscribeRepos, { origin, params: { cursor: 0 } })
     .pipe(

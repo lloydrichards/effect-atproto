@@ -22,22 +22,26 @@ Use `satisfies Xrpc.QueryOptions` or `satisfies Xrpc.ProcedureOptions` to keep t
 
 Ask a provider for the DID behind a handle with `Identity.resolveHandle`. On a PDS that serves `Repo.describeRepo`, pass a handle or DID to list the collections with stored records. This example assumes the caller already knows the PDS origin.
 
+`Repo.describeRepo` declares no errors in its Lexicon. The stock PDS returns HTTP 400 with `RepoNotFound` for a missing repository or `RepoDeactivated` for a deactivated account. In both cases, the client preserves the code in `XrpcRemoteError.reason.code` with `reason._tag === "Undeclared"`.
+
 ```ts
 import { Identity, Repo, XrpcClient } from "effect-atproto";
 import { Effect } from "effect";
 
-export const describe = (origin: string, handle: Identity.Handle) =>
-  Effect.gen(function* () {
-    const client = yield* XrpcClient;
-    const { did } = yield* client.query(Identity.resolveHandle, {
-      origin,
-      params: { handle },
-    });
-    return yield* client.query(Repo.describeRepo, {
-      origin,
-      params: { repo: did },
-    });
+export const describe = Effect.fnUntraced(function* (
+  origin: string,
+  handle: Identity.Handle,
+) {
+  const client = yield* XrpcClient;
+  const { did } = yield* client.query(Identity.resolveHandle, {
+    origin,
+    params: { handle },
   });
+  return yield* client.query(Repo.describeRepo, {
+    origin,
+    params: { repo: did },
+  });
+});
 ```
 
 The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim. The local demo PDS supports handle lookup and does not implement `describeRepo`. The [stock PDS probe](https://github.com/lloydrichards/proj_effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) exercises both.
