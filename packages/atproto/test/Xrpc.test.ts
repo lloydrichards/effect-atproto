@@ -1,0 +1,134 @@
+// https://atproto.com/specs/xrpc and https://atproto.com/specs/event-stream
+import { Effect, Equal, Layer, Schema } from "effect";
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import { expect, expectTypeOf, it } from "vitest";
+import {
+  Xrpc,
+  XrpcBody,
+  XrpcClient,
+  XrpcGroup,
+  XrpcServer,
+} from "../src/index.js";
+import { check, text } from "./support/properties.js";
+
+const nsid = "com.example.profile.read";
+const actor = Schema.Struct({ actor: Schema.String });
+
+it("rejects malformed subscription fragments at definition time", () => {
+  for (const tag of ["#", "#two words", "#two#tags"]) {
+    expect(() =>
+      Xrpc.subscription(nsid, { message: { [tag]: Schema.Struct({}) } }),
+    ).toThrow(TypeError);
+  }
+});
+
+it("requires one message map per subscription", () => {
+  const info = { "#info": Schema.Struct({ name: Schema.String }) };
+  const ready = { "#ready": Schema.Struct({}) };
+
+  const ambiguous = (flag: boolean) =>
+    // @ts-expect-error The message map must be known when declaring the subscription.
+    Xrpc.subscription(nsid, { message: flag ? info : ready });
+
+  expectTypeOf(ambiguous).toBeFunction();
+});
+
+it("requires concrete body descriptors when reusing endpoint options", () => {
+  const params = Schema.Struct({ name: Schema.String });
+
+  const shared = {
+    params,
+    output: XrpcBody.json(Schema.String),
+  } satisfies Xrpc.QueryOptions;
+
+  const query = Xrpc.query("com.example.profile.name", shared);
+
+  expectTypeOf(query.output).toEqualTypeOf<
+    XrpcBody.Json<typeof Schema.String>
+  >();
+
+  const ambiguous = (
+    input: Pick<Xrpc.ProcedureOptions, "input">,
+    output: Pick<Xrpc.ProcedureOptions, "output">,
+  ) => {
+    // @ts-expect-error An optional JSON or byte output cannot determine the result.
+    Xrpc.query(query.nsid, output);
+    // @ts-expect-error A POST must identify its input body kind.
+    Xrpc.procedure("com.example.profile.save", input);
+    // @ts-expect-error A POST must identify its output body kind.
+    Xrpc.procedure("com.example.profile.save", output);
+  };
+
+  expectTypeOf(ambiguous).toBeFunction();
+});
+
+it("requires a concrete parameter schema for each kind of endpoint", () => {
+  const optional = (options: { readonly params?: typeof actor }) => {
+    // @ts-expect-error An optional schema could leave the handler without params.
+    Xrpc.query(nsid, options);
+    // @ts-expect-error Procedures have the same parameter contract.
+    Xrpc.procedure("com.example.profile.save", options);
+    // @ts-expect-error A subscription must also know whether it takes params.
+    Xrpc.subscription("com.example.profile.events", {
+      ...options,
+      message: {},
+    });
+  };
+
+  const conditional = (flag: boolean) =>
+    // @ts-expect-error Choose between whole endpoints so arguments must fit both schemas.
+    Xrpc.query(nsid, {
+      params: flag ? actor : Schema.Struct({ repo: Schema.String }),
+    });
+
+  expectTypeOf(optional).toBeFunction();
+  expectTypeOf(conditional).toBeFunction();
+});
+
+it("round-trips repeated query keys, booleans and escaped strings through the router", () => {
+  const params = Schema.Struct({
+    tags: Schema.NonEmptyArray(text),
+    enabled: Schema.Boolean,
+    limit: Schema.Int,
+    cursor: text,
+  });
+
+  const query = Xrpc.query(nsid, { params, output: XrpcBody.json(params) });
+  const group = XrpcGroup.make("search", query);
+
+  const handlers = XrpcServer.handlers(group, (builder) =>
+    builder.handle(query, (request) => Effect.succeed(request.params)),
+  );
+
+  const routes = XrpcServer.layer(group).pipe(
+    Layer.provide([handlers, HttpServer.layerServices]),
+  );
+
+  const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+  const roundTrip = Effect.fnUntraced(
+    function* (input: typeof params.Type) {
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(routes)),
+        (handler) => Effect.promise(() => handler.dispose()),
+      );
+
+      const xrpc = yield* XrpcClient;
+      const values = { ...input, tags: ["a+b &/=%", ...input.tags] as const };
+
+      const result = yield* xrpc
+        .query(query, { origin: "https://search.test", params: values })
+        .pipe(
+          Effect.provideService(FetchHttpClient.Fetch, (url, init) =>
+            app.handler(new Request(url, init)),
+          ),
+        );
+
+      return Equal.equals(values, result);
+    },
+    Effect.scoped,
+    Effect.provide(client),
+  );
+
+  return check(params, roundTrip, 30);
+});

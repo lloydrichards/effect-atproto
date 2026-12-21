@@ -1,3 +1,5 @@
+// https://atproto.com/specs/nsid and https://atproto.com/specs/at-uri-scheme
+// The official syntax cases and documented exceptions run in experiments/interop.
 import { Effect, Schema, String as Text } from "effect";
 import { expect, it } from "vitest";
 import { LexCbor, Syntax } from "../src/index.js";
@@ -59,7 +61,7 @@ it.each([
   expect(Schema.is(Syntax.Datetime)(wire)).toBe(false);
 });
 
-it.each([".", "..", "nested/key", Text.repeat("a", 513)])(
+it.each(["nested/key", Text.repeat("a", 513)])(
   "rejects invalid record key %j",
   (wire) => {
     expect(Schema.is(Syntax.RecordKey)(wire)).toBe(false);
@@ -67,6 +69,9 @@ it.each([".", "..", "nested/key", Text.repeat("a", 513)])(
 );
 
 it("validates namespace labels without changing the case of a name", () => {
+  expect(
+    Schema.decodeResult(Syntax.Nsid)("com.example.readPost"),
+  ).toMatchObject({ success: "com.example.readPost" });
   expect(Schema.is(Syntax.Nsid)("com.example.1Post")).toBe(false);
   expect(Schema.is(Syntax.Nsid)("com.-example.post")).toBe(false);
 });

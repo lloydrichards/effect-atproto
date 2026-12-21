@@ -1,3 +1,4 @@
+// https://atproto.com/specs/xrpc — byte bodies. Resource lifetime follows the SDK scope contract.
 import {
   Array as Arr,
   Cause,

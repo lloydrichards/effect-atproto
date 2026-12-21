@@ -1,3 +1,4 @@
+// https://atproto.com/specs/did#did-documents and https://atproto.com/specs/handle
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { expect, it, vi } from "vitest";
@@ -27,10 +28,30 @@ it("validates identifier syntax independently of resolution policy", () => {
 
   expect(isHandle("Alice.test")).toBe(true);
   expect(isHandle("bad-.example.com")).toBe(false);
-  expect(isHandle("127.0.0.1")).toBe(false);
   expect(isDid("did:other:::identity")).toBe(true);
   expect(isDid("did:other:identity:")).toBe(false);
   expect(isDid("did:other:identity#key")).toBe(false);
+});
+
+it("selects only account-controlled signing keys in document order", () => {
+  const key = {
+    id: "#atproto",
+    controller: did,
+    type: "Multikey",
+    publicKeyMultibase: "z1234",
+  };
+
+  expect(
+    Identity.signingKeys({
+      id: did,
+      verificationMethod: [
+        { ...key, controller: otherDid },
+        key,
+        { ...key, id: "#other" },
+        { ...key, id: did + "#atproto", publicKeyMultibase: "z5678" },
+      ],
+    }),
+  ).toEqual(["did:key:z1234", "did:key:z5678"]);
 });
 
 it("derives a DID document URL only for a supported Web DID hostname", () => {

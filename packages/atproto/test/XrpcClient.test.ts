@@ -1,4 +1,13 @@
-import { Context, Effect, Layer, Result, Schema, SchemaGetter } from "effect";
+// https://atproto.com/specs/xrpc
+import {
+  Context,
+  Effect,
+  Layer,
+  Record as Rec,
+  Result,
+  Schema,
+  SchemaGetter,
+} from "effect";
 import type { Scope } from "effect/Scope";
 import { FetchHttpClient } from "effect/http";
 import { assert, expect, expectTypeOf, it, vi } from "vitest";
@@ -111,10 +120,18 @@ it("reads a profile from an AppView and a record from a PDS through one service"
         method: "GET",
         headers: { accept: "application/json" },
       });
-      expect(pdsCall?.[0]).toHaveProperty(
-        "href",
-        "https://pds.example.com/xrpc/com.atproto.repo.getRecord?repo=did%3Aplc%3Az72i7hdynmk6r22z27h6tvur&collection=app.bsky.feed.post&rkey=3jui7kd2z2y2e",
-      );
+      const url = pdsCall?.[0];
+
+      if (!(url instanceof URL))
+        return yield* Effect.die("Expected a request URL.");
+
+      expect(url.origin).toBe("https://pds.example.com");
+      expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
+      expect(Rec.fromEntries(url.searchParams)).toEqual({
+        repo: did,
+        collection: "app.bsky.feed.post",
+        rkey: "3jui7kd2z2y2e",
+      });
       expect(pdsCall?.[1]?.method).toBe("GET");
     }),
   ));
@@ -159,10 +176,19 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
 
       expect(result).toEqual({ labels: [] });
       const call = request.mock.calls[0];
-      expect(call?.[0]).toHaveProperty(
-        "href",
-        "https://public.api.bsky.app/xrpc/com.example.labels.query?uriPatterns=at%3A%2F%2Ffirst*&uriPatterns=at%3A%2F%2Flast*&includeExpired=false",
-      );
+      const url = call?.[0];
+
+      if (!(url instanceof URL))
+        return yield* Effect.die("Expected a request URL.");
+
+      expect(url.origin).toBe(options.origin);
+      expect(url.pathname).toBe("/xrpc/com.example.labels.query");
+      expect(url.searchParams.getAll("uriPatterns")).toEqual([
+        "at://first*",
+        "at://last*",
+      ]);
+      expect(url.searchParams.get("includeExpired")).toBe("false");
+      expect(url.searchParams.has("cursor")).toBe(false);
     }),
   ));
 
@@ -435,33 +461,16 @@ it("retains results and services when choosing a query at runtime", () =>
     ),
   ));
 
-it("requires concrete body descriptors when reusing endpoint options", () => {
-  const params = Schema.Struct({ name: Schema.String });
-
-  const shared = {
-    params,
+it("requires arguments accepted by every possible query", () => {
+  const named = Xrpc.query(profile.nsid, {
+    params: Schema.Struct({ name: Schema.String }),
     output: XrpcBody.json(Schema.String),
-  } satisfies Xrpc.QueryOptions;
+  });
 
-  const query = Xrpc.query("com.example.profile.name", shared);
-
-  expectTypeOf(query.output).toEqualTypeOf<
-    XrpcBody.Json<typeof Schema.String>
-  >();
-
-  const ambiguous = (
-    input: Pick<Xrpc.ProcedureOptions, "input">,
-    output: Pick<Xrpc.ProcedureOptions, "output">,
+  const choose = (
     client: typeof XrpcClient.Service,
-    endpoint: typeof query | typeof profile,
+    endpoint: typeof named | typeof profile,
   ) => {
-    // @ts-expect-error An optional JSON or byte output cannot determine the result.
-    Xrpc.query(query.nsid, output);
-    // @ts-expect-error A POST must identify its input body kind.
-    Xrpc.procedure("com.example.profile.save", input);
-    // @ts-expect-error A POST must identify its output body kind.
-    Xrpc.procedure("com.example.profile.save", output);
-
     return client.query(endpoint, {
       origin: "https://example.test",
       // @ts-expect-error A runtime choice must accept these parameters on both branches.
@@ -469,26 +478,5 @@ it("requires concrete body descriptors when reusing endpoint options", () => {
     });
   };
 
-  expectTypeOf(ambiguous).toBeFunction();
-});
-
-it("requires a concrete parameter schema for each kind of endpoint", () => {
-  const optional = (options: { readonly params?: typeof profile.params }) => {
-    // @ts-expect-error An optional schema could leave the handler without params.
-    Xrpc.query(profile.nsid, options);
-    // @ts-expect-error Procedures have the same parameter contract.
-    Xrpc.procedure("com.example.profile.save", options);
-    // @ts-expect-error A subscription must also know whether it takes params.
-    Xrpc.subscription("com.example.profile.events", {
-      ...options,
-      message: {},
-    });
-  };
-
-  const conditional = (flag: boolean) =>
-    // @ts-expect-error Choose between whole endpoints so arguments must fit both schemas.
-    Xrpc.query(profile.nsid, { params: flag ? profile.params : record.params });
-
-  expectTypeOf(optional).toBeFunction();
-  expectTypeOf(conditional).toBeFunction();
+  expectTypeOf(choose).toBeFunction();
 });
