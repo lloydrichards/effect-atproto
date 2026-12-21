@@ -222,17 +222,18 @@ The [reference PDS experiment](https://github.com/lloydrichards/effect-atproto/b
 
 ## Stream a public blob
 
-Pass the account DID and the raw CID from a record's blob reference to `Sync.getBlob`. Use the account's PDS origin. Inspect the response's `contentType` and optional `contentLength` before reading. Consume the body once inside `Effect.scoped`.
+Pass the account DID and the raw CID from a record's blob reference to `Sync.getBlob`. Use the account's PDS origin. The `accept` callback checks the response's `contentType` and optional `contentLength` before the first write. For example, pass `(type, size) => type === "image/png" && size !== undefined && size <= 1_000_000` to require a PNG with a reported size of at most one megabyte.
 
 ```ts
 import { Sync, XrpcClient, type Syntax } from "effect-atproto";
 import { Effect, Stream } from "effect";
 
-export const downloadBlob = (
+export const downloadBlob = <E, R>(
   origin: string,
   did: Syntax.Did,
   cid: string,
-  writeChunk: (bytes: Uint8Array) => Effect.Effect<void>,
+  accept: (contentType: string, contentLength: number | undefined) => boolean,
+  writeChunk: (bytes: Uint8Array) => Effect.Effect<void, E, R>,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -241,6 +242,9 @@ export const downloadBlob = (
         origin,
         params: { did, cid },
       });
+      if (!accept(blob.contentType, blob.contentLength))
+        return yield* Effect.fail("Unexpected blob type or length" as const);
+
       yield* Stream.runForEach(blob.body, writeChunk);
       return {
         contentType: blob.contentType,
@@ -250,7 +254,9 @@ export const downloadBlob = (
   );
 ```
 
-Interrupting the reader closes the download. The SDK checks the CID syntax and leaves verification of the downloaded bytes to the caller.
+The writer can fail or require services. Its error and service types appear in the returned Effect. Consume the body once inside `Effect.scoped`. Rejecting the headers or interrupting the reader closes the download.
+
+The server reports the headers. If you need a hard size limit, count bytes in the writer too. The SDK checks the CID syntax and leaves verification of the downloaded bytes to the caller.
 
 The [stock PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) receives `BlobNotFound` for an upload until a record references it. The demo PDS does not serve blobs.
 
