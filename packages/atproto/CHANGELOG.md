@@ -1,5 +1,16 @@
 # effect-atproto
 
+## 0.1.1
+
+### Patch Changes
+
+- 35d336c: `LexCbor.CidLink` restores `equals()` and `toString()` after `structuredClone`. Use `LexCbor.CidLinkFromString` to convert between lowercase base32 CIDs and native links.
+- 1ec4a50: The SDK now handles CBOR and CID links locally, so the default install requires only `effect`. Install `@atproto/repo` separately for `SignedRepo.Repository.layer`.
+- 35d336c: XRPC subscriptions encode and decode signed 64-bit integers outside JavaScript’s safe integer range as `bigint` without losing precision.
+- 35d336c: `XrpcServer` rejects cached handlers when their `RequireAccount` policy differs from the target group’s policy. Narrow the group before registering handlers and bind one endpoint at a time.
+- 35d336c: `XrpcClient` preserves result types and required services when you choose an endpoint at runtime. If parameters, body types or message schemas vary, choose between complete descriptors.
+- 35d336c: XRPC uploads and subscriptions now release resources when their streams stop. Byte downloads still require a caller-provided `Scope`.
+
 ## 0.1.0
 
 ### Minor Changes
