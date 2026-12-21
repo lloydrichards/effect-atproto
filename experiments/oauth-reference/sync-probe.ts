@@ -88,7 +88,7 @@ const seed = Effect.fn("ReferencePds.seed")(function* ({
 
 const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
   fixture: Awaited<ReturnType<typeof startReferencePds>>,
-  did: Atproto.Identity.Did,
+  did: Atproto.Syntax.Did,
   head: Atproto.SignedRepo.Head,
 ) {
   const { origin } = fixture;
@@ -108,7 +108,7 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
   assert.deepEqual(status, { did, active: true, rev: latest.rev });
 
   const bob = yield* Effect.promise(() => fixture.createAccount("bob"));
-  const inactiveDid = yield* Schema.decodeUnknownEffect(Identity.Did)(
+  const inactiveDid = yield* Schema.decodeUnknownEffect(Syntax.Did)(
     bob.account.did,
   );
   yield* Effect.promise(() =>
