@@ -167,6 +167,7 @@ const postCriticalPath = ({
   );
 
   return {
+    spans: { publish, write, relay, appview, read },
     steps,
     largest,
     durationMs: visible - start,

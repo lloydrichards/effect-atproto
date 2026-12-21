@@ -110,14 +110,15 @@ export const App = Html.component({
               .class("surface")
               .attr("aria-labelledby", "timeline-title")
               .children(
-                h.h2.attr("id", "timeline-title").children("AppView timeline"),
-                h.p
-                  .class("section-description")
-                  .children(
-                    viewer
-                      ? "This read-only Effect UI viewer checks for new posts automatically."
-                      : "Posts from both PDSes appear here as the AppView indexes them.",
-                  ),
+                h.h2
+                  .attrs({ id: "timeline-title", tabindex: "-1" })
+                  .children("AppView timeline"),
+                !viewer &&
+                  h.p
+                    .class("section-description")
+                    .children(
+                      "Posts from both PDSes appear here as the AppView indexes them.",
+                    ),
                 Timeline(h, {
                   props: { accountDid: model.accountDid },
                 }),

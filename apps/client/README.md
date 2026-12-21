@@ -59,6 +59,20 @@ Run `bun run telemetry:down` to stop the telemetry stack. The Compose volume ret
 
 The [Compose showcase](../../.docs/agents/compose.md) builds with `VITE_READ_ONLY=1`. The viewer omits the composer, skips browser OAuth initialization and queries the same-origin timeline. The public gateway only forwards timeline reads. Use the guide's HTTPS test against the running Compose stack after changes to routing or session initialization.
 
+Use **Pause updates** to keep the visible posts and open records in place while you compare them. **Resume updates** fetches the latest timeline. If a post disappears while its record control has keyboard focus, focus returns to the timeline heading.
+
+### Explore a recorded trace
+
+Select **Replay** to follow Alice’s post through the diagram and waterfall. Each step highlights one service and one row. Playback slows the sequence down for readability and keeps the original OpenTelemetry timings on screen. Select **Stop**, a service or a span to take over. The diagram also animates its connectors briefly on hover or keyboard focus. With reduced motion enabled, captions and highlights still advance while the connectors stay still.
+
+Select **Inspect spans** to explore the five recorded spans at your own pace. The browser publishes to PDS A, the Relay verifies and stores the commit, AppView indexes the post and the browser reads the updated timeline. The dashed bar shows the time between indexing and the next poll. It is calculated from the recording and represents waiting time.
+
+Select a service in the diagram and follow **Go to spans** to highlight its work in the waterfall. Bob’s PDS was independent of this write. Select a span to see its operation name and start and end times, then **Show in diagram** to find its service. The [local composer](#follow-a-create-post-trace) has the full span inspector, search and filters.
+
+The [recording](src/RecordedTrace.ts) comes from a successful local two-PDS browser test run with a synthetic Alice account. It includes the publish trace and the first matching timeline poll. The trace uses relative timings and an estimated clock offset. The live timeline below it reads the deployed AppView independently.
+
+To refresh the recording, capture the completed `/__telemetry/post/<traceId>` response from the [local composer](#follow-a-create-post-trace). Check that the critical path is complete and review the span attributes before committing. Keep the relative observation time, omit the absolute `app.timeline.observed_at` attribute, and exclude post text, credentials and raw telemetry exports. The viewer bundles this data and makes no telemetry requests.
+
 ### Present a live edit
 
 Use the [Compose presenter](../../.docs/agents/compose.md) from a private terminal. Share only the viewer window. The two accounts are synthetic, and the diagram shows how the services connect. The posts and record identifiers come from the running AppView.

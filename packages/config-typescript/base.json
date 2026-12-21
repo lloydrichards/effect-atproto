@@ -80,6 +80,7 @@
           "effect/ui/Query#Service",
           "effect/ui/Route",
           "effect/ui/Router",
+          "effect/ui/Subscription#make",
           "effect/ui/UiSchema#TaggedEnum",
           "effect/ui/html/BrowserRouter",
           "effect/ui/html/Html",

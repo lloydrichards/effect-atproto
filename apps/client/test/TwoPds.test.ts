@@ -182,11 +182,17 @@ describe("read-only viewer", () => {
             return box.left >= panel.left && box.right <= panel.right;
           });
         }),
-      ).toEqual([true, true, true, true]);
+      ).toEqual([true, true, true, true, true]);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(width);
     }
+
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.getByRole("button", { name: "Inspect spans" }).press("Enter");
+    await page.locator("#recorded-trace:focus").waitFor();
+    await page.keyboard.press("Tab");
+    await page.locator("button:focus").getByText("Publish post").waitFor();
   });
 
   it("distinguishes the selected service in forced colors", async () => {
@@ -208,7 +214,218 @@ describe("read-only viewer", () => {
     expect(await border("AppView", true)).not.toBe(
       await border("Relay", false),
     );
+
+    const arrowheads = await page
+      .locator(".flow-arrow, .flow-return")
+      .evaluateAll((arrows) =>
+        Array.from(arrows, (arrow) => {
+          const tip = getComputedStyle(arrow, "::after");
+
+          return (
+            tip.clipPath !== "none" &&
+            tip.backgroundColor !==
+              getComputedStyle(arrow.parentElement ?? arrow).backgroundColor
+          );
+        }),
+      );
+
+    expect(arrowheads).toEqual([true, true, true, true]);
   });
+
+  it("explores a bundled publish trace through the diagram without sending telemetry", async () => {
+    const requests: Array<string> = [];
+
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+
+      if (
+        request.method() !== "GET" ||
+        url.origin !== origin ||
+        !(
+          url.pathname === "/" ||
+          Text.startsWith(url.pathname, "/assets/") ||
+          url.pathname === "/xrpc/com.example.appview.getTimeline"
+        )
+      )
+        requests.push(request.url());
+    });
+
+    await page.route(timeline, (route) =>
+      route.fulfill({ json: { posts: [post] } }),
+    );
+    await page.goto(origin);
+    await page.getByText(post.text).waitFor();
+
+    const diagram = page.getByRole("group", { name: "Explore the post flow" });
+    const trace = page.getByRole("region", { name: "Recorded trace" });
+    const steps = trace.getByRole("list", { name: "Post journey" });
+    const verify = trace.getByRole("button", { name: /Verify and store/u });
+    const read = trace.getByRole("button", { name: /Read timeline/u });
+
+    await diagram
+      .getByRole("button", { name: "Browser", pressed: true })
+      .waitFor();
+    await page.getByRole("button", { name: "Inspect spans" }).press("Enter");
+    await steps.waitFor();
+    expect(await steps.getByRole("listitem").count()).toBe(6);
+    expect(await steps.getByRole("button").count()).toBe(5);
+    expect(await trace.locator("input, select").count()).toBe(0);
+    await steps.getByText("739 ms", { exact: true }).waitFor();
+    await trace.getByText(/Visible in 913 ms/u).waitFor();
+    await diagram.getByRole("button", { name: "Relay" }).press("Enter");
+    await page.getByRole("link", { name: "Go to spans" }).press("Enter");
+    await page.keyboard.press("Tab");
+    await trace.locator("button:focus").getByText("Publish post").waitFor();
+    expect(await verify.getAttribute("data-highlight")).toBe("true");
+    expect(await read.getAttribute("data-highlight")).toBe("false");
+    await verify.press("Enter");
+    await trace.getByText(PostTraceSpan.relay, { exact: true }).waitFor();
+    await trace.getByText("67 ms – 100 ms").waitFor();
+    await trace.getByRole("link", { name: "Show in diagram" }).press("Enter");
+    await page.keyboard.press("Tab");
+    await diagram.locator("button:focus").getByText("Browser").waitFor();
+    await read.click();
+    await trace.getByText(PostTraceSpan.timeline, { exact: true }).waitFor();
+    expect(await verify.getAttribute("aria-expanded")).toBe("false");
+    await diagram
+      .getByRole("button", { name: "Browser", pressed: true })
+      .waitFor();
+    await diagram.getByRole("button", { name: /Bob/u }).click();
+    await page.getByText(/Bob publishes independently/u).waitFor();
+    expect(await steps.getByRole("listitem").count()).toBe(6);
+    expect(await read.getAttribute("aria-expanded")).toBe("false");
+    await page.getByRole("button", { name: "Hide trace" }).click();
+    expect(await trace.count()).toBe(0);
+    expect(await page.getByText(post.text).isVisible()).toBe(true);
+    expect(requests).toEqual([]);
+  }, 15000);
+
+  it("replays the six steps in the diagram and waterfall with reduced motion", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route(timeline, (route) =>
+      route.fulfill({ json: { posts: [post] } }),
+    );
+    await page.goto(origin);
+    await page.getByText(post.text).waitFor();
+
+    const replay = page.getByRole("button", { name: "Replay" });
+    const diagram = page.getByRole("group", { name: "Explore the post flow" });
+    const current = page.locator('[aria-current="step"]');
+
+    await replay.press("Enter");
+
+    for (const [service, action] of [
+      ["Browser", "Publish post"],
+      ["Alice", "Sign and save"],
+      ["Relay", "Verify and store"],
+      ["AppView", "Index post"],
+      ["Browser", "Wait for next poll"],
+      ["Browser", "Read timeline"],
+    ] as const) {
+      await current.getByText(action, { exact: true }).waitFor();
+
+      if (action === "Wait for next poll")
+        await page.getByText(/Waiting for the next poll took 81%/u).waitFor();
+
+      await diagram
+        .getByRole("button", { name: service, pressed: true })
+        .waitFor();
+      expect(
+        await page.locator('.recording-row[data-highlight="true"]').count(),
+      ).toBe(1);
+      expect(
+        await diagram.evaluate(
+          (group) => group.getAnimations({ subtree: true }).length,
+        ),
+      ).toBe(0);
+    }
+
+    await replay.waitFor();
+    expect(await current.count()).toBe(0);
+    expect(
+      await replay.evaluate((button) => button === document.activeElement),
+    ).toBe(true);
+  }, 20000);
+
+  it("stops replay on demand or when exploring a service or span", async () => {
+    await page.route(timeline, (route) =>
+      route.fulfill({ json: { posts: [post] } }),
+    );
+    await page.goto(origin);
+    await page.getByText(post.text).waitFor();
+
+    const replay = page.getByRole("button", { name: "Replay" });
+    const current = page.locator('[aria-current="step"]');
+
+    await replay.click();
+    await current.getByText("Sign and save").waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    expect(await current.count()).toBe(0);
+    await replay.click();
+    await current.getByText("Publish post").waitFor();
+    await page.getByRole("button", { name: "Relay", exact: true }).click();
+    await replay.waitFor();
+    await replay.click();
+    await page.getByRole("button", { name: /Index post/u }).click();
+    await replay.waitFor();
+    await page.getByText(PostTraceSpan.appview, { exact: true }).waitFor();
+    await page
+      .getByRole("button", { name: "AppView", pressed: true })
+      .waitFor();
+    await replay.click();
+    await page.getByRole("button", { name: "Hide trace" }).click();
+    await replay.waitFor();
+    expect(await page.getByRole("list", { name: "Post journey" }).count()).toBe(
+      0,
+    );
+  }, 15000);
+
+  it("holds the open record without polling until the viewer resumes", async () => {
+    let current = post;
+    let reads = 0;
+    await page.clock.install();
+    await page.route(timeline, (route) => {
+      reads++;
+
+      return route.fulfill({ json: { posts: [current] } });
+    });
+    await page.goto(origin);
+    await page.getByText("Inspect record").press("Enter");
+    await page.getByText(post.cid).waitFor();
+    await page.getByRole("button", { name: "Pause updates" }).click();
+    const resume = page.getByRole("button", { name: "Resume updates" });
+    await resume.waitFor();
+    const before = reads;
+    current = { ...post, text: "Edited while paused", cid: "new-cid" };
+    await page.clock.fastForward(3000);
+    expect(reads).toBe(before);
+    expect(await page.getByText(post.cid).isVisible()).toBe(true);
+    await resume.press("Enter");
+    await page.getByText(current.text).waitFor();
+    await page.getByText(current.cid).waitFor();
+    expect(await page.getByText(post.cid).count()).toBe(0);
+  }, 15000);
+
+  it("announces removal of the focused post and returns focus to the timeline", async () => {
+    let removed = false;
+    await page.route(timeline, (route) =>
+      route.fulfill({ json: { posts: removed ? [] : [post] } }),
+    );
+    await page.goto(origin);
+    await page.getByText("Inspect record").press("Enter");
+    await page.getByText(post.cid).waitFor();
+    removed = true;
+    await page.getByText("No indexed posts yet.").waitFor();
+    await page
+      .getByRole("status")
+      .filter({ hasText: /no longer in the timeline/u })
+      .waitFor();
+    expect(
+      await page
+        .getByRole("heading", { name: "AppView timeline" })
+        .evaluate((element) => element === document.activeElement),
+    ).toBe(true);
+  }, 15000);
 
   it("keeps the record open and focused across failed polls, recovery and edits", async () => {
     let failed = false;
@@ -309,6 +526,9 @@ it.skipIf(viewerTest !== "1")(
             () => document.documentElement.scrollWidth <= window.innerWidth,
           ),
         ).toBe(true);
+        await page.getByRole("button", { name: "Inspect spans" }).click();
+        await page.getByRole("button", { name: /Verify and store/u }).click();
+        await page.getByText(PostTraceSpan.relay, { exact: true }).waitFor();
         expect(origins).toEqual(new Set([origin]));
         expect(errors).toEqual([]);
       } finally {
