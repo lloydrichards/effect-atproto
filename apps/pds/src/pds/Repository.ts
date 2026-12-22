@@ -256,7 +256,8 @@ export class PdsRepository extends Context.Service<
               return yield* new WriteRejected({ code: "RepoBusy" });
 
             yield* sql`INSERT INTO pds_repo_event (body) VALUES (${event})`;
-            yield* rememberCommitSpan(commit, "pds", writeSpan);
+
+            return yield* rememberCommitSpan(commit, "pds", writeSpan);
           }),
         );
 

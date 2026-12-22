@@ -1,7 +1,7 @@
 // https://atproto.com/specs/repository and https://atproto.com/specs/sync
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { Array as Arr, Data, Effect, Equal, Option, Schema } from "effect";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { Car, LexCbor, SignedRepo } from "../src/index.js";
 import { block, check, identify } from "./support/properties.js";
 
@@ -91,9 +91,9 @@ it("preserves CID equivalence across signing, reopening and CBOR", () =>
           Equal.equals(data["/"], input.bytes) &&
           !same(commit, staged.recordCid)
         );
-      }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+      }),
     20,
-  ));
+  ).pipe(Effect.provide(SignedRepo.Repository.layer), Effect.runPromise));
 
 it("rejects unsupported nested links before signing creates and updates", () =>
   Effect.runPromise(
@@ -198,9 +198,7 @@ it("stages and verifies successive snapshots without changing earlier views", ()
       );
 
       if (Option.isNone(found))
-        return yield* Effect.die(
-          "The verified snapshot is missing the staged record.",
-        );
+        assert.fail("The verified snapshot is missing the staged record.");
 
       expect(found.value.cid.equals(second.recordCid)).toBe(true);
       expect(yield* decodeRecord(found.value.bytes)).toEqual(record);
@@ -291,7 +289,7 @@ it("rejects advertised writes that differ from the verified operations", () =>
       const { repositories, key, diff } = yield* stageFirst;
       const [op] = diff.ops;
 
-      if (!op) return yield* Effect.die("Missing advertised create.");
+      if (!op) assert.fail("Missing advertised create.");
 
       const misleading = {
         version: diff.commit.version,
@@ -410,9 +408,7 @@ it("verifies create operations by path and CID regardless of event order", () =>
       const [firstOp, secondOp] = diff.ops;
 
       if (firstOp === undefined || secondOp === undefined)
-        return yield* Effect.die(
-          "Expected both creates in the recovered diff.",
-        );
+        assert.fail("Expected both creates in the recovered diff.");
 
       const verified = yield* repositories.verify(
         did,
@@ -554,8 +550,7 @@ it("verifies edits and deletes, preserves shared blocks, and recovers their net 
 
       const removed = yield* current.stageDelete(key, collection, secondKey);
 
-      if (Option.isNone(removed))
-        return yield* Effect.die("Expected a signed delete.");
+      if (Option.isNone(removed)) assert.fail("Expected a signed delete.");
 
       expect(removed.value.diff.ops).toEqual([
         {
@@ -596,7 +591,7 @@ it("verifies edits and deletes, preserves shared blocks, and recovers their net 
       const found = yield* head.getRecord(collection, firstKey);
 
       if (Option.isNone(found))
-        return yield* Effect.die("Expected the edited record after replay.");
+        assert.fail("Expected the edited record after replay.");
 
       expect(yield* decodeRecord(found.value.bytes)).toEqual(replacement);
       expect(yield* head.getRecord(collection, secondKey)).toEqual(

@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Array as Arr, Effect, Option, Schema, String as Text } from "effect";
 
 const fixtures = "tools/oxlint/fixtures";
 
@@ -40,7 +40,7 @@ const report = Schema.fromJsonString(
   }),
 );
 
-const decoded = Schema.decodeUnknownOption(report)(result.stdout.toString());
+const decoded = Schema.decodeOption(report)(result.stdout.toString());
 
 if (Option.isNone(decoded)) {
   // Oxlint can report configuration and plugin failures as plain text.
@@ -87,16 +87,19 @@ await Effect.runPromise(
           catch: (cause) => ({ path, cause }),
         });
 
-        const expected = Arr.flatMap(source.split("\n"), (line, index) => {
-          const rules = line.split("// expect ")[1];
+        const expected = Arr.flatMap(
+          Text.split(source, "\n"),
+          (line, index) => {
+            const rules = Text.split(line, "// expect ")[1];
 
-          return rules
-            ? Arr.map(
-                rules.split(" "),
-                (rule) => `${String(rule)} ${index + 1}`,
-              )
-            : [];
-        });
+            return rules
+              ? Arr.map(
+                  Text.split(rules, " "),
+                  (rule) => `${rule} ${index + 1}`,
+                )
+              : [];
+          },
+        );
 
         remaining.set(path, expected);
       }),

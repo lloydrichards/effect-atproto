@@ -5,6 +5,7 @@ import { PostCollection } from "@repo/domain/Post";
 import {
   Array as Arr,
   Deferred,
+  Latch,
   flow,
   Effect,
   Logger,
@@ -115,7 +116,7 @@ it("publishes the net transition only when a write during the download reaches t
       const { first, create, signingKey } = yield* writer();
       const next = yield* create("next", first);
       const sync = yield* reset(next, 2);
-      const started = yield* Deferred.make<void>();
+      const started = yield* Latch.make();
       const later = yield* Deferred.make<ReturnType<typeof commit>>();
       const pending = yield* Deferred.make<Response>();
 
@@ -135,12 +136,10 @@ it("publishes the net transition only when a write during the download reaches t
         yield* follow(source, () => {
           downloads++;
 
-          return Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Deferred.await(pending)),
-          );
+          return started.open.pipe(Effect.andThen(Deferred.await(pending)));
         });
 
-        yield* Deferred.await(started);
+        yield* started.await;
 
         const tip = yield* create("tip", next);
         yield* Deferred.succeed(pending, snapshot(tip));
@@ -178,8 +177,8 @@ it.each(["#sync", "OutdatedCursor"] as const)(
         const event =
           scenario === "#sync" ? yield* reset(next, 2) : commit(next, 2);
 
-        const started = yield* Deferred.make<void>();
-        const aborted = yield* Deferred.make<void>();
+        const started = yield* Latch.make();
+        const aborted = yield* Latch.make();
 
         const host = yield* provider((cursor) =>
           cursor === 0 && scenario === "OutdatedCursor"
@@ -196,18 +195,18 @@ it.each(["#sync", "OutdatedCursor"] as const)(
             if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
               return Effect.succeed(Response.json({ did, active: true }));
 
-            return Deferred.succeed(started, undefined).pipe(
+            return started.open.pipe(
               Effect.andThen(Effect.never),
-              Effect.onInterrupt(() => Deferred.succeed(aborted, undefined)),
+              Effect.onInterrupt(() => aborted.open),
             );
           };
 
           yield* follow(source, blockDownload).pipe(
-            Effect.andThen(Deferred.await(started)),
+            Effect.andThen(started.await),
             Effect.scoped,
           );
 
-          yield* Deferred.await(aborted);
+          yield* aborted.await;
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(1);
           expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
 
@@ -257,11 +256,11 @@ it.each(["reset signature", "snapshot signature", "revision"] as const)(
               })
             : sync;
 
-        const stopped = yield* Deferred.make<void>();
+        const stopped = yield* Latch.make();
         const host = yield* provider(() => live(commit(first, 1), event));
 
         const healthy = yield* provider(() =>
-          Stream.fromEffect(Deferred.await(stopped)).pipe(
+          Stream.fromEffect(stopped.await).pipe(
             Stream.flatMap(() => live(commit(other.first, 1))),
           ),
         );
@@ -282,7 +281,7 @@ it.each(["reset signature", "snapshot signature", "revision"] as const)(
               "Relay upstream stopped at its last verified cursor",
             )
           )
-            Deferred.doneUnsafe(stopped, Effect.void);
+            stopped.openUnsafe();
         });
 
         yield* Effect.gen(function* () {
@@ -608,13 +607,13 @@ it("discards an inactive reply superseded by another expiry while a peer advance
         payload: { did, seq: 2, time, active: false },
       });
 
-      const started = yield* Deferred.make<void>();
+      const started = yield* Latch.make();
       const held = yield* Deferred.make<Response>();
 
       const host = yield* provider((cursor) =>
         cursor === 0
           ? live(commit(first, 1), inactive, expired, commit(other.first, 3))
-          : Stream.fromEffect(Deferred.await(started)).pipe(
+          : Stream.fromEffect(started.await).pipe(
               Stream.flatMap(() => live(expired, commit(next, 5))),
             ),
       );
@@ -634,9 +633,7 @@ it("discards an inactive reply superseded by another expiry while a peer advance
 
         if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus") {
           if (account === did && ++checks === 1) {
-            return Deferred.succeed(started, undefined).pipe(
-              Effect.andThen(Deferred.await(held)),
-            );
+            return started.open.pipe(Effect.andThen(Deferred.await(held)));
           }
 
           return Effect.succeed(Response.json({ did: account, active: true }));
@@ -681,14 +678,14 @@ it("discards a late snapshot after a retained write and a second expiry", () =>
       const { first, create, signingKey } = yield* writer();
       const stale = yield* create("stale", first);
       const tip = yield* create("tip", stale);
-      const started = yield* Deferred.make<void>();
+      const started = yield* Latch.make();
       const held = yield* Deferred.make<Response>();
-      const retry = yield* Deferred.make<void>();
+      const retry = yield* Latch.make();
 
       const host = yield* provider(() =>
         Stream.make(commit(first, 1), expired).pipe(
           Stream.concat(
-            Stream.fromEffect(Deferred.await(started)).pipe(
+            Stream.fromEffect(started.await).pipe(
               Stream.flatMap(() => live(commit(tip, 2), expired)),
             ),
           ),
@@ -705,15 +702,11 @@ it("discards a late snapshot after a retained write and a second expiry", () =>
         requests++;
 
         if (requests === 1)
-          return Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Deferred.await(held)),
-          );
+          return started.open.pipe(Effect.andThen(Deferred.await(held)));
 
         if (requests === 2) return Effect.succeed(snapshot(tip));
 
-        return Deferred.succeed(retry, undefined).pipe(
-          Effect.andThen(Effect.never),
-        );
+        return retry.open.pipe(Effect.andThen(Effect.never));
       };
 
       yield* Effect.gen(function* () {
@@ -724,7 +717,7 @@ it("discards a late snapshot after a retained write and a second expiry", () =>
         while (!(yield* store.head(did)).needsSnapshot) yield* Effect.yieldNow;
 
         yield* Deferred.succeed(held, snapshot(stale));
-        yield* Deferred.await(retry);
+        yield* retry.await;
         const saved = yield* store.head(did);
         expect(saved.snapshot).toEqual(tip.snapshot);
         expect(saved.needsSnapshot).toBe(1);

@@ -261,7 +261,7 @@ it("preserves nested values regardless of map insertion order", () =>
         );
       }),
     500,
-  ));
+  ).pipe(Effect.runPromise));
 
 it("rejects unsupported CID versions, codecs, hashes and digest sizes", () =>
   check(block, (input) =>
@@ -287,7 +287,7 @@ it("rejects unsupported CID versions, codecs, hashes and digest sizes", () =>
       // DAG-PB shares the digest suffix with the two supported codecs.
       return !Schema.is(Syntax.Cid)("bafybei" + Text.slice(cid.toString(), 7));
     }),
-  ));
+  ).pipe(Effect.runPromise));
 
 it("encodes the same values it validates in open maps and arrays", () =>
   Effect.runPromise(
@@ -352,7 +352,7 @@ it("encodes cloned links as native links in open and typed records", () =>
         decoded.ref.equals(ref)
       );
     }),
-  ));
+  ).pipe(Effect.runPromise));
 
 it("rejects unsupported native values at any depth", () => {
   const cyclic: Array<Native> = [];

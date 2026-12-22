@@ -167,7 +167,7 @@ function listenForOAuth(
       },
     ),
     (listener) =>
-      Effect.callback<void>((resume) => {
+      Effect.callback((resume) => {
         listener.close(() => resume(Effect.void));
         listener.closeAllConnections();
       }),

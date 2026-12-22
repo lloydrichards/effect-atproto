@@ -122,7 +122,7 @@ it("reads a profile from an AppView and a record from a PDS through one service"
       });
       const url = pdsCall?.[0];
 
-      if (!isUrl(url)) return yield* Effect.die("Expected a request URL.");
+      if (!isUrl(url)) assert.fail("Expected a request URL.");
 
       expect(url.origin).toBe("https://pds.example.com");
       expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
@@ -178,7 +178,7 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
       const call = request.mock.calls[0];
       const url = call?.[0];
 
-      if (!isUrl(url)) return yield* Effect.die("Expected a request URL.");
+      if (!isUrl(url)) assert.fail("Expected a request URL.");
 
       expect(url.origin).toBe(options.origin);
       expect(url.pathname).toBe("/xrpc/com.example.labels.query");

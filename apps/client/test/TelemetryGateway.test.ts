@@ -1,3 +1,4 @@
+import { serveLoopback } from "./support/stack";
 import { expectSpan, fixture, release } from "./support/fixture";
 import {
   PostTrace,
@@ -71,154 +72,140 @@ const batch = (
 type Scenario = number | "linked" | "inconsistent" | "missing";
 
 const serveTempo = (scenario: Scenario) =>
-  Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch(incoming) {
-      const url = new URL(incoming.url);
-      const linked = scenario === "linked" || scenario === "inconsistent";
+  serveLoopback((incoming) => {
+    const url = new URL(incoming.url);
+    const linked = scenario === "linked" || scenario === "inconsistent";
 
-      switch (url.pathname) {
-        case "/api/traces/" + action:
-          if (linked)
-            return Response.json({
-              batches: [
-                batch("browser", PostTraceSpan.browser, "1", 0, 205),
-                batch("browser", "POST", "2", 0, 200, "1"),
-                batch("pds-a", "PDS createRecord", "3", -100, 20, "2"),
-                batch("pds-a", PostTraceSpan.pds, "4", -99, 18, "3"),
-                batch("relay", PostTraceSpan.relay, "5", -20, 20, "4"),
-                batch("appview", PostTraceSpan.appview, "6", 33, 15, "5"),
-                batch("appview", "AppViewStore.apply", "7", 40, 4, "6"),
-                batch("browser", PostTraceSpan.observed, "8", 210, 1, "1", {
-                  attributes: [
-                    {
-                      key: PostTraceObservedAt,
-                      value: { doubleValue: Number(epoch) / 1_000_000 + 160.5 },
-                    },
-                  ],
-                  links: [
-                    {
-                      traceId: read,
-                      spanId: "9",
-                      attributes: [
-                        {
-                          key: "app.timeline.trigger",
-                          value: { stringValue: "poll" },
-                        },
-                        {
-                          key: "app.timeline.outcome",
-                          value: { stringValue: "match" },
-                        },
-                      ],
-                    },
-                    {
-                      traceId: miss,
-                      spanId: "a",
-                      attributes: [
-                        {
-                          key: "app.timeline.trigger",
-                          value: { stringValue: "poll" },
-                        },
-                        {
-                          key: "app.timeline.outcome",
-                          value: { stringValue: "miss" },
-                        },
-                      ],
-                    },
-                  ],
-                }),
-              ],
-            });
-
-          if (scenario !== "missing")
-            return Response.json({
-              batches: [
-                batch("pds-a", "PDS createRecord", "3", 80 + scenario, 20, "2"),
-                batch("pds-a", PostTraceSpan.pds, "4", 82 + scenario, 16, "3"),
-                batch(
-                  "relay",
-                  PostTraceSpan.relay,
-                  "5",
-                  115 + scenario,
-                  10,
-                  "4",
-                ),
-                batch(
-                  "appview",
-                  PostTraceSpan.appview,
-                  "6",
-                  210 + scenario,
-                  4,
-                  "5",
-                ),
-                batch("browser", PostTraceSpan.browser, "1", 0, 180),
-                batch("browser", "POST", "2", 10, 160, "1"),
-                batch("browser", PostTraceSpan.observed, "7", 1096, 1, "1"),
-              ],
-            });
-
+    switch (url.pathname) {
+      case "/api/traces/" + action:
+        if (linked)
           return Response.json({
             batches: [
-              batch("browser", PostTraceSpan.browser, "0000000000000001"),
-              batch("pds-a", PostTraceSpan.pds, "0000000000000002"),
+              batch("browser", PostTraceSpan.browser, "1", 0, 205),
+              batch("browser", "POST", "2", 0, 200, "1"),
+              batch("pds-a", "PDS createRecord", "3", -100, 20, "2"),
+              batch("pds-a", PostTraceSpan.pds, "4", -99, 18, "3"),
+              batch("relay", PostTraceSpan.relay, "5", -20, 20, "4"),
+              batch("appview", PostTraceSpan.appview, "6", 33, 15, "5"),
+              batch("appview", "AppViewStore.apply", "7", 40, 4, "6"),
+              batch("browser", PostTraceSpan.observed, "8", 210, 1, "1", {
+                attributes: [
+                  {
+                    key: PostTraceObservedAt,
+                    value: { doubleValue: Number(epoch) / 1_000_000 + 160.5 },
+                  },
+                ],
+                links: [
+                  {
+                    traceId: read,
+                    spanId: "9",
+                    attributes: [
+                      {
+                        key: "app.timeline.trigger",
+                        value: { stringValue: "poll" },
+                      },
+                      {
+                        key: "app.timeline.outcome",
+                        value: { stringValue: "match" },
+                      },
+                    ],
+                  },
+                  {
+                    traceId: miss,
+                    spanId: "a",
+                    attributes: [
+                      {
+                        key: "app.timeline.trigger",
+                        value: { stringValue: "poll" },
+                      },
+                      {
+                        key: "app.timeline.outcome",
+                        value: { stringValue: "miss" },
+                      },
+                    ],
+                  },
+                ],
+              }),
             ],
           });
-        case "/api/search":
-          expect(url.searchParams.get("q")).toContain(commit);
 
-          return Response.json({
-            traces: [{ traceID: "ed" }, { traceID: "abc" }],
-          });
-        case "/api/traces/" + relay:
+        if (scenario !== "missing")
           return Response.json({
             batches: [
-              batch("relay", PostTraceSpan.relay, "0000000000000003"),
-              batch(
-                "relay",
-                "Relay.verifyCommit",
-                "0000000000000005",
-                1,
-                1,
-                "0000000000000003",
-              ),
-              batch("relay", "Unrelated", "0000000000000006", 2, 1),
-            ],
-          });
-        case "/api/traces/" + appview:
-          return Response.json({
-            batches: [
-              batch("appview", PostTraceSpan.appview, "0000000000000004"),
-            ],
-          });
-        case "/api/traces/" + read:
-          return Response.json({
-            batches: [
-              batch("browser", PostTraceSpan.timeline, "9", 141, 16),
-              batch("browser", "GET", "10", 142, 13, "9"),
+              batch("pds-a", "PDS createRecord", "3", 80 + scenario, 20, "2"),
+              batch("pds-a", PostTraceSpan.pds, "4", 82 + scenario, 16, "3"),
+              batch("relay", PostTraceSpan.relay, "5", 115 + scenario, 10, "4"),
               batch(
                 "appview",
-                "GET",
-                "11",
-                scenario === "inconsistent" ? 300 : 45,
-                6,
-                "10",
+                PostTraceSpan.appview,
+                "6",
+                210 + scenario,
+                4,
+                "5",
               ),
-              batch("appview", "AppViewStore.timeline", "12", 45, 4, "11"),
+              batch("browser", PostTraceSpan.browser, "1", 0, 180),
+              batch("browser", "POST", "2", 10, 160, "1"),
+              batch("browser", PostTraceSpan.observed, "7", 1096, 1, "1"),
             ],
           });
-        default:
-          return new Response(null, { status: 404 });
-      }
-    },
+
+        return Response.json({
+          batches: [
+            batch("browser", PostTraceSpan.browser, "0000000000000001"),
+            batch("pds-a", PostTraceSpan.pds, "0000000000000002"),
+          ],
+        });
+      case "/api/search":
+        expect(url.searchParams.get("q")).toContain(commit);
+
+        return Response.json({
+          traces: [{ traceID: "ed" }, { traceID: "abc" }],
+        });
+      case "/api/traces/" + relay:
+        return Response.json({
+          batches: [
+            batch("relay", PostTraceSpan.relay, "0000000000000003"),
+            batch(
+              "relay",
+              "Relay.verifyCommit",
+              "0000000000000005",
+              1,
+              1,
+              "0000000000000003",
+            ),
+            batch("relay", "Unrelated", "0000000000000006", 2, 1),
+          ],
+        });
+      case "/api/traces/" + appview:
+        return Response.json({
+          batches: [
+            batch("appview", PostTraceSpan.appview, "0000000000000004"),
+          ],
+        });
+      case "/api/traces/" + read:
+        return Response.json({
+          batches: [
+            batch("browser", PostTraceSpan.timeline, "9", 141, 16),
+            batch("browser", "GET", "10", 142, 13, "9"),
+            batch(
+              "appview",
+              "GET",
+              "11",
+              scenario === "inconsistent" ? 300 : 45,
+              6,
+              "10",
+            ),
+            batch("appview", "AppViewStore.timeline", "12", 45, 4, "11"),
+          ],
+        });
+      default:
+        return new Response(null, { status: 404 });
+    }
   });
 
 const readActivity = Effect.fnUntraced(
   function* (scenario: Scenario) {
-    const tempo = yield* Effect.acquireRelease(
-      Effect.sync(() => serveTempo(scenario)),
-      (server) => release(() => server.stop(true)),
-    );
+    const tempo = yield* serveTempo(scenario);
 
     const gateway = yield* telemetryGateway({
       POST_TRACE_TEMPO_ORIGIN: tempo.url.origin,

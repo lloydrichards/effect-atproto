@@ -427,7 +427,7 @@ export const layer = <G extends Group>(
 
       mounted.set(router, new Set([...names, ...mountedNames]));
 
-      yield* router.addAll(
+      return yield* router.addAll(
         Arr.map(registered.routes, (route) => {
           const { endpoint } = route;
 

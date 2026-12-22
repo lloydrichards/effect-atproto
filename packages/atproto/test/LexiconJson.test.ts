@@ -17,7 +17,7 @@ it("preserves nested JSON data through decoding and encoding", () =>
         expected,
       );
     }),
-  ));
+  ).pipe(Effect.runPromise));
 
 const recordCid = "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4";
 const rawCid = "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe";

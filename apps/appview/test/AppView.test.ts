@@ -11,7 +11,7 @@ import {
 import { Commit, subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
-  Deferred,
+  Latch,
   Effect,
   FileSystem,
   Layer,
@@ -25,7 +25,7 @@ import {
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import {
   authorized,
   launch,
@@ -72,7 +72,7 @@ const waitForDisconnect = Effect.fnUntraced(function* (
   const connection = socket.value;
 
   if (connection.readyState !== 3)
-    yield* Effect.callback<void>((resume) => {
+    yield* Effect.callback((resume) => {
       connection.addEventListener("close", () => resume(Effect.void), {
         once: true,
       });
@@ -84,7 +84,7 @@ const resumeReplacedLog = Effect.fnUntraced(function* (
   relay: string,
   cursors: Array<string>,
 ) {
-  const stopped = yield* Deferred.make<void>();
+  const stopped = yield* Latch.make();
 
   const sockets: Array<ReturnType<typeof Socket.WebSocketConstructor.Service>> =
     [];
@@ -95,7 +95,7 @@ const resumeReplacedLog = Effect.fnUntraced(function* (
         Predicate.isTagged(part, "AppViewInvalidCommit"),
       )
     )
-      Deferred.doneUnsafe(stopped, Effect.void);
+      stopped.openUnsafe();
   });
 
   const view = yield* startAppView(database, relay, cursors, sockets).pipe(
@@ -103,7 +103,7 @@ const resumeReplacedLog = Effect.fnUntraced(function* (
   );
 
   yield* waitForDisconnect(sockets);
-  yield* Deferred.await(stopped).pipe(Effect.timeout("2 seconds"));
+  yield* stopped.await.pipe(Effect.timeout("2 seconds"));
   expect(sockets).toHaveLength(1);
 
   return view;
@@ -330,8 +330,7 @@ it("paginates by exact creation time and URI across concurrent inserts", () =>
 
       expect(page.posts).toEqual([first]);
 
-      if (page.cursor === undefined)
-        return yield* Effect.die("Expected a cursor");
+      if (page.cursor === undefined) assert.fail("Expected a cursor");
 
       const newer = entry("new", "2026-12-17T12:00:01Z");
 
@@ -348,8 +347,7 @@ it("paginates by exact creation time and URI across concurrent inserts", () =>
 
       expect(next.posts).toEqual([second]);
 
-      if (next.cursor === undefined)
-        return yield* Effect.die("Expected a cursor");
+      if (next.cursor === undefined) assert.fail("Expected a cursor");
 
       expect(
         yield* readTimeline(origin, { limit: 1, cursor: next.cursor }),
@@ -431,7 +429,7 @@ it("indexes posts that the Relay recovered from a pruned upstream stream", () =>
       const [recovered] = events;
 
       if (!Predicate.isTagged(recovered, "#commit"))
-        return yield* Effect.die("Expected a recovered commit.");
+        assert.fail("Expected a recovered commit.");
 
       expect(recovered.payload.since).toBeNull();
       expect(recovered.payload).not.toHaveProperty("prevData");
@@ -871,7 +869,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
         const tip = scenario === "changed" ? updated : first;
         const sync = yield* reset(tip, 5);
         const suspended = account(2, false, "deactivated");
-        const confirm = yield* Deferred.make<void>();
+        const confirm = yield* Latch.make();
 
         const host = yield* provider((cursor) => {
           if (cursor === 0) return live(commit(first, 1), suspended);
@@ -882,9 +880,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
             account(4, true),
           ).pipe(
             Stream.concat(
-              Stream.fromEffect(Deferred.await(confirm)).pipe(
-                Stream.map(() => sync),
-              ),
+              Stream.fromEffect(confirm.await).pipe(Stream.map(() => sync)),
             ),
             Stream.concat(Stream.never),
           );
@@ -937,7 +933,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
           );
           expect(yield* readTimeline(view)).toEqual({ posts: [] });
 
-          if (scenario !== "quiet") yield* Deferred.succeed(confirm, undefined);
+          if (scenario !== "quiet") yield* confirm.open;
           yield* waitForIndex(database, relay, 4);
 
           const timeline = yield* readTimeline(view);

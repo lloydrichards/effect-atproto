@@ -98,8 +98,9 @@ const saveNote = Effect.fnUntraced(function* (input: Note) {
       : [true, [...notes, input]],
   );
 
-  if (!created)
-    return yield* Effect.fail(XrpcServer.error("NoteAlreadyExists"));
+  return yield* created
+    ? Effect.void
+    : Effect.fail(XrpcServer.error("NoteAlreadyExists"));
 });
 
 const notesHandlers = (queries: Array<typeof ListParams.Type>) =>

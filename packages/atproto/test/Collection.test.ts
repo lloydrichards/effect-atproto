@@ -33,78 +33,77 @@ it("preserves extensions and transforms known fields across a collection read an
   const group = XrpcGroup.make("profiles", getRecord, putRecord);
   const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
-  const edit = Effect.fnUntraced(
-    function* (future: typeof extension.Type) {
-      const original = { $type: profile.nsid, count: 23, future } as const;
+  const edit = Effect.fnUntraced(function* (future: typeof extension.Type) {
+    const original = { $type: profile.nsid, count: 23, future } as const;
 
-      const handlers = XrpcServer.handlers(group, (builder) =>
-        builder
-          .handle(getRecord, () => Effect.succeed({ uri, value: original }), {
-            errorStatus: { RecordNotFound: 404 },
-          })
-          .handle(putRecord, () => Effect.succeed({ uri, cid }), {
-            errorStatus: { InvalidSwap: 409 },
-          }),
-      );
-
-      const routes = XrpcServer.layer(group).pipe(
-        Layer.provide([handlers, HttpServer.layerServices]),
-      );
-
-      const app = yield* Effect.acquireRelease(
-        Effect.sync(() => HttpRouter.toWebHandler(routes)),
-        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
-      );
-
-      const xrpc = yield* XrpcClient;
-      const writes: Array<Request> = [];
-
-      const transport: Fetch = (url, init) => {
-        const request = new Request(url, init);
-
-        if (request.method === "POST") writes.push(request.clone());
-
-        return app.handler(request);
-      };
-
-      const found = yield* xrpc
-        .query(getRecord, { origin, params: target })
-        .pipe(Effect.provideService(FetchHttpClient.Fetch, transport));
-
-      expectTypeOf(found.value.$type).toEqualTypeOf<"com.example.profile">();
-      expectTypeOf(found.value.count).toEqualTypeOf<number>();
-
-      const result = yield* xrpc
-        .procedure(putRecord, {
-          origin,
-          input: {
-            ...target,
-            record: { ...found.value, count: found.value.count + 1 },
-            swapRecord: cid,
-          },
+    const handlers = XrpcServer.handlers(group, (builder) =>
+      builder
+        .handle(getRecord, () => Effect.succeed({ uri, value: original }), {
+          errorStatus: { RecordNotFound: 404 },
         })
-        .pipe(Effect.provideService(FetchHttpClient.Fetch, transport));
+        .handle(putRecord, () => Effect.succeed({ uri, cid }), {
+          errorStatus: { InvalidSwap: 409 },
+        }),
+    );
 
-      const [write] = writes;
+    const routes = XrpcServer.layer(group).pipe(
+      Layer.provide([handlers, HttpServer.layerServices]),
+    );
 
-      if (!write) return false;
-      const sent: unknown = yield* web(() => write.json());
+    const app = yield* Effect.acquireRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(routes)),
+      (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
+    );
 
-      return (
-        result.uri === uri &&
-        Equal.equals(found.value, original) &&
-        Equal.equals(sent, {
+    const xrpc = yield* XrpcClient;
+    const writes: Array<Request> = [];
+
+    const transport: Fetch = (url, init) => {
+      const request = new Request(url, init);
+
+      if (request.method === "POST") writes.push(request.clone());
+
+      return app.handler(request);
+    };
+
+    const found = yield* xrpc
+      .query(getRecord, { origin, params: target })
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, transport));
+
+    expectTypeOf(found.value.$type).toEqualTypeOf<"com.example.profile">();
+    expectTypeOf(found.value.count).toEqualTypeOf<number>();
+
+    const result = yield* xrpc
+      .procedure(putRecord, {
+        origin,
+        input: {
           ...target,
-          record: { ...original, count: "24" },
+          record: { ...found.value, count: found.value.count + 1 },
           swapRecord: cid,
-        })
-      );
-    },
-    Effect.scoped,
-    Effect.provide(client),
-  );
+        },
+      })
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, transport));
 
-  return check(extension, edit, 30);
+    const [write] = writes;
+
+    if (!write) return false;
+    const sent: unknown = yield* web(() => write.json());
+
+    return (
+      result.uri === uri &&
+      Equal.equals(found.value, original) &&
+      Equal.equals(sent, {
+        ...target,
+        record: { ...original, count: "24" },
+        swapRecord: cid,
+      })
+    );
+  }, Effect.scoped);
+
+  return check(extension, edit, 30).pipe(
+    Effect.provide(client),
+    Effect.runPromise,
+  );
 });
 
 it("binds the collection, discriminator and key on reads and writes", () => {
@@ -218,10 +217,10 @@ it("rejects a bad TID before dispatching an authenticated create", () => {
       expect(failure._tag).toBe("XrpcRequestError");
       expect(request).not.toHaveBeenCalled();
     }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, request),
       Effect.provide(
         XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
       ),
-      Effect.provideService(FetchHttpClient.Fetch, request),
     ),
   );
 });
@@ -272,10 +271,10 @@ it("requires explicit singleton and NSID keys before dispatch but allows generat
 
       expect(request).toHaveBeenCalledTimes(2);
     }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, request),
       Effect.provide(
         XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
       ),
-      Effect.provideService(FetchHttpClient.Fetch, request),
     ),
   );
 });
@@ -306,10 +305,10 @@ it("awaits asynchronous key validation on repository response URIs", () => {
       expect((yield* query).uri).toBe(uri);
       expect((yield* Effect.flip(query))._tag).toBe("XrpcResponseError");
     }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, request),
       Effect.provide(
         XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
       ),
-      Effect.provideService(FetchHttpClient.Fetch, request),
     ),
   );
 });

@@ -23,27 +23,37 @@ export const exceptions = [
   }),
   {
     reason:
-      "These standalone CLI commands start their own runtime to perform file, fixture or server work.",
+      "Each Bun lint command waits for its own file scan or fixture I/O before checking diagnostics and setting the process exit status.",
     files: [
       "tools/oxlint/audit.mjs",
       "tools/oxlint/check-directives.mjs",
       "tools/oxlint/check-policy.mjs",
       "tools/oxlint/check-ratchet.mjs",
-      "tools/oxlint/enforcement.mjs",
-      "tools/demo/setup.mjs",
-      "infra/Presenter.ts",
-      "test/interop/fixtures.mjs",
     ],
     rules: { "enfect/effect-run-in-body": "off" },
   },
   {
     reason:
-      "The isolated Node probes start an Effect from the official SDK and Node HTTP adapter entry points.",
-    files: [
-      "test/reference-pds/reference-pds.ts",
-      "test/reference-pds/lex-probe.mjs",
-      "test/reference-pds/sync-probe.ts",
-    ],
+      "The container entry point awaits schema encoding of the two Relay sources and generation of credentials before publishing any files.",
+    files: ["tools/demo/setup.mjs"],
+    rules: { "enfect/effect-run-in-body": "off" },
+  },
+  {
+    reason:
+      "Only the command branch starts the fixture suite. Imports expose effects so tests can run the same checks.",
+    files: ["test/interop/fixtures.mjs"],
+    rules: { "enfect/effect-run-in-body": "off" },
+  },
+  {
+    reason:
+      "The official Node client owns the test loop. Its launcher reads PATH for the child and obtains a timestamp from the Effect clock.",
+    files: ["test/reference-pds/lex-probe.mjs"],
+    rules: { "enfect/effect-run-in-body": "off" },
+  },
+  {
+    reason:
+      "The standalone Node probe awaits its scoped SDK program so the reference server shuts down before the process exits.",
+    files: ["test/reference-pds/sync-probe.ts"],
     rules: { "enfect/effect-run-in-body": "off" },
   },
   {
@@ -60,58 +70,54 @@ export const exceptions = [
   },
   {
     reason:
-      "Oxlint flags Deferred.make<void>(), Effect.callback<void>() and XRPC's no-content handlers even with allowInGenericTypeArguments enabled.",
+      "The public XRPC contract permits void for a procedure with no output, including a union with a decoded body. The client type tests lock that distinction.",
     files: [
-      "apps/appview/test/AppView.test.ts",
-      "apps/client/test/TimelineObservation.test.ts",
-      "apps/pds/src/pds/LocalOAuth.ts",
-      "apps/relay/test/Identity.test.ts",
-      "apps/relay/test/Recovery.test.ts",
-      "apps/relay/test/Relay.test.ts",
       "packages/atproto/src/XrpcServer.ts",
       "packages/atproto/src/XrpcTypes.ts",
-      "packages/atproto/test/RequireAccount.test.ts",
       "packages/atproto/test/XrpcClient.test.ts",
-      "packages/atproto/test/XrpcStreaming.test.ts",
-      "packages/atproto/test/XrpcSubscription.test.ts",
-      "packages/atproto/test/integration/HttpStreaming.test.ts",
     ],
     rules: { "typescript/no-invalid-void-type": "off" },
   },
   {
     reason:
-      "Each switch returns for every variant. TypeScript checks exhaustiveness and noImplicitReturns, while Oxlint assumes a path past the switch.",
-    files: [
-      "packages/atproto/scripts/lexicon/Generate.ts",
-      "packages/atproto/src/internal/queryParams.ts",
-      "packages/atproto/src/internal/signedRepo.ts",
-    ],
+      "The generator skips absent HTTP bodies and stores validated documents without a result. Invalid shapes and duplicate IDs must exit with return yield*.",
+    files: ["packages/atproto/scripts/lexicon/Generate.ts"],
     rules: { "typescript/consistent-return": "off" },
   },
   {
     reason:
-      "These Effect generators return yield* for failures and may complete successfully without a value. TypeScript checks noImplicitReturns.",
-    files: [
-      "apps/appview/src/AppView.ts",
-      "apps/appview/src/Store.ts",
-      "apps/appview/test/AppView.test.ts",
-      "apps/client/src/Timeline.ts",
-      "apps/client/test/support/stack.ts",
-      "apps/pds/src/pds/Repository.ts",
-      "apps/pds/test/Pds.test.ts",
-      "apps/relay/src/Relay.ts",
-      "apps/relay/src/Store.ts",
-      "apps/relay/src/Verify.ts",
-      "apps/relay/test/Relay.test.ts",
-      "packages/atproto/scripts/lexicon.mjs",
-      "packages/atproto/src/XrpcServer.ts",
-      "packages/atproto/test/Repo.test.ts",
-      "packages/atproto/test/SignedRepo.test.ts",
-      "packages/atproto/test/Sync.test.ts",
-      "packages/atproto/test/XrpcClient.test.ts",
-      "packages/atproto/test/XrpcServer.test.ts",
-      "test/reference-pds/sync-probe.ts",
-    ],
+      "The scalar decoder covers every kind. The field loop skips absent keys but must return yield* for malformed values.",
+    files: ["packages/atproto/src/internal/queryParams.ts"],
+    rules: { "typescript/consistent-return": "off" },
+  },
+  {
+    reason:
+      "The write switch covers every peer action. Recovery skips deletes with no CID but must return yield* on a missing record block.",
+    files: ["packages/atproto/src/internal/signedRepo.ts"],
+    rules: { "typescript/consistent-return": "off" },
+  },
+  {
+    reason:
+      "The follower skips replayed boundaries and info frames, but must return yield* when the stream diverges from the saved checkpoint.",
+    files: ["apps/appview/src/AppView.ts"],
+    rules: { "typescript/consistent-return": "off" },
+  },
+  {
+    reason:
+      "Account status updates finish without projecting records. A stale checkpoint must return yield* to roll back the transaction.",
+    files: ["apps/appview/src/Store.ts"],
+    rules: { "typescript/consistent-return": "off" },
+  },
+  {
+    reason:
+      "The worker ignores duplicate and former-host events. Rejected events and suspension for a restart require return yield* to terminate the generator path.",
+    files: ["apps/relay/src/Relay.ts"],
+    rules: { "typescript/consistent-return": "off" },
+  },
+  {
+    reason:
+      "No-op refreshes and superseded updates return without a value. Failed checkpoint and ownership checks must return yield* to abort the transaction.",
+    files: ["apps/relay/src/Store.ts"],
     rules: { "typescript/consistent-return": "off" },
   },
   {
@@ -124,7 +130,7 @@ export const exceptions = [
   },
   {
     reason:
-      "The stock PDS starts on Node HTTP sockets and owns native callbacks.",
+      "The reference PDS requires a Node listener, temporary storage and random credentials. Its async callbacks publish PLC operations and use native fetch to create the fixture accounts.",
     files: ["test/reference-pds/reference-pds.ts"],
     rules: {
       "effecttsgo/node-builtin-import": "off",
@@ -169,19 +175,10 @@ export const exceptions = [
   },
   {
     reason:
-      "The official issuer consumes a Node HTTP listener and a native Fetch adapter.",
+      "The issuer middleware requires a Node HTTP listener and a Fetch implementation including preconnect. Both paths enforce the same origin allowlist.",
     files: ["apps/pds/src/pds/LocalOAuth.ts"],
     rules: {
       "effecttsgo/global-fetch": "off",
-      "effecttsgo/node-builtin-import": "off",
-    },
-  },
-  {
-    reason:
-      "The local launcher creates its secret file exclusively and relays CLI process signals.",
-    files: ["infra/Dev.ts"],
-    rules: {
-      "effecttsgo/async-function": "off",
       "effecttsgo/node-builtin-import": "off",
     },
   },
@@ -202,42 +199,71 @@ export const exceptions = [
   },
   {
     reason:
-      "The browser test fixture starts subprocesses and probes their real HTTP endpoints.",
+      "The HTTPS proxy forwards a native request body with manual redirects. Readiness checks use the same Fetch API with abort signals.",
     files: ["apps/client/test/support/stack.ts"],
     rules: {
       "effecttsgo/global-fetch": "off",
-      "effecttsgo/node-builtin-import": "off",
     },
   },
   {
     reason:
-      "These tests install scoped HTTP, storage, logging or socket layers at the test boundary.",
+      "Replay tests reopen stores against the same files, capture one failure with a scoped logger and substitute sockets for each connection.",
+    files: ["apps/appview/test/AppView.test.ts"],
+    rules: { "effecttsgo/strict-effect-provide": "off" },
+  },
+  {
+    reason:
+      "The exporter must close and flush its batch before the collector is inspected and shut down.",
+    files: ["apps/client/test/TimelineObservation.test.ts"],
+    rules: { "effecttsgo/strict-effect-provide": "off" },
+  },
+  {
+    reason:
+      "Each corruption test must open a private database or reopen the same on-disk database after tampering.",
+    files: ["apps/pds/test/Pds.test.ts"],
+    rules: { "effecttsgo/strict-effect-provide": "off" },
+  },
+  {
+    reason:
+      "The Relay tests bind databases to the providers created inside each scenario and capture rejection logs only for the affected subscription.",
     files: [
-      "apps/appview/test/AppView.test.ts",
-      "apps/client/test/TimelineObservation.test.ts",
-      "apps/pds/test/Pds.test.ts",
       "apps/relay/test/Identity.test.ts",
       "apps/relay/test/Recovery.test.ts",
       "apps/relay/test/Relay.test.ts",
-      "apps/relay/test/Store.test.ts",
-      "packages/atproto/test/Collection.test.ts",
-      "packages/atproto/test/Identity.test.ts",
-      "packages/atproto/test/Repo.test.ts",
-      "packages/atproto/test/SignedRepo.test.ts",
-      "packages/atproto/test/Sync.test.ts",
-      "packages/atproto/test/Xrpc.test.ts",
-      "packages/atproto/test/XrpcClient.test.ts",
-      "packages/atproto/test/XrpcServer.test.ts",
-      "packages/atproto/test/XrpcStreaming.test.ts",
-      "packages/atproto/test/XrpcSubscription.test.ts",
     ],
-    rules: {
-      "effecttsgo/strict-effect-provide": "off",
-    },
+    rules: { "effecttsgo/strict-effect-provide": "off" },
   },
   {
     reason:
-      "This build entry point runs before the library exists and only removes dist/.",
+      "The timeout must cover both acquisition and use of the test database, including reopening the store.",
+    files: ["apps/relay/test/Store.test.ts"],
+    rules: { "effecttsgo/strict-effect-provide": "off" },
+  },
+  {
+    reason:
+      "Each resolution scenario builds its own resolver with the scripted HTTP responses and DNS settings for that case.",
+    files: ["packages/atproto/test/Identity.test.ts"],
+    rules: { "effecttsgo/strict-effect-provide": "off" },
+  },
+  {
+    reason:
+      "The harness binds the real XRPC client to the Fetch implementation created for each exchange. The Web handler and response streams must stay within that scope.",
+    files: [
+      "packages/atproto/test/XrpcClient.test.ts",
+      "packages/atproto/test/XrpcServer.test.ts",
+      "packages/atproto/test/XrpcStreaming.test.ts",
+    ],
+    rules: { "effecttsgo/strict-effect-provide": "off" },
+  },
+  {
+    reason:
+      "Each subscription installs the client with a dedicated WebSocket constructor to observe cancellation and close codes.",
+    files: ["packages/atproto/test/XrpcSubscription.test.ts"],
+    rules: { "effecttsgo/strict-effect-provide": "off" },
+  },
+  {
+    reason:
+      "npm prepack runs on Node without Bun. rmSync removes only the package-relative dist directory before TypeScript emits the package.",
     files: ["packages/atproto/scripts/clean.mjs"],
     rules: {
       "effecttsgo/node-builtin-import": "off",

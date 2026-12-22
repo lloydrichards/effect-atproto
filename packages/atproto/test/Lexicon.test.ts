@@ -39,7 +39,7 @@ it("preserves extensions on known and future union members when editing a known 
         embeds: [{ ...image, alt: "edited" }, untouched, link, future],
       });
     }),
-  ));
+  ).pipe(Effect.runPromise));
 
 it("allows the optional list to be absent or explicitly null", () => {
   expect(Schema.is(post)({})).toBe(true);

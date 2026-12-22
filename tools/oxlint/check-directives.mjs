@@ -40,10 +40,9 @@ const listed = Bun.spawnSync(
 if (listed.exitCode !== 0) process.exit(1);
 
 const paths = new Set(
-  listed.stdout
-    .toString()
-    .split("\0")
-    .filter((path) => sourceExtension.test(path)),
+  Arr.filter(Text.split(listed.stdout.toString(), "\0"), (path) =>
+    sourceExtension.test(path),
+  ),
 );
 
 const allowedByPath = new Map(Rec.toEntries(baseline));

@@ -1,9 +1,6 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Effect, Schedule, Schema, type Scope } from "effect";
+import { Effect, FileSystem, Schedule, Schema, type Scope } from "effect";
 import { fixture, FixtureFailure, release } from "./fixture";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 const appDirectory = new URL("../../", import.meta.url).pathname;
 
@@ -14,18 +11,19 @@ const hostname = "127.0.0.1";
 const origin = (port: number) => "http://" + hostname + ":" + port;
 
 const temporaryDirectory = (prefix: string) =>
+  FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix }));
+
+export const serveLoopback = (
+  handle: (request: Request) => Bun.MaybePromise<Response>,
+) =>
   Effect.acquireRelease(
-    fixture(() => mkdtemp(join(tmpdir(), prefix))),
-    (directory) =>
-      release(() => rm(directory, { recursive: true, force: true })),
+    Effect.sync(() => Bun.serve({ hostname, port: 0, fetch: handle })),
+    (server) => release(() => server.stop(true)),
   );
 
-const port = Effect.acquireRelease(
-  Effect.sync(() =>
-    Bun.serve({ hostname, port: 0, fetch: () => new Response() }),
-  ),
-  (server) => release(() => server.stop(true)),
-).pipe(Effect.flatMap((server) => Effect.fromNullishOr(server.port)));
+const port = serveLoopback(() => new Response()).pipe(
+  Effect.flatMap((server) => Effect.fromNullishOr(server.port)),
+);
 
 // Reserve all eight ports together so the OS cannot return a duplicate.
 const allocatePorts = Effect.scoped(
@@ -72,7 +70,7 @@ const startPds = Effect.fnUntraced(function* (
     {
       PORT: String(listenPort),
       CLIENT_ORIGIN: clientOrigin,
-      PDS_DB: join(directory, "pds-" + label + ".sqlite"),
+      PDS_DB: `${directory}/pds-${label}.sqlite`,
       PDS_INSTANCE: label,
       PDS_HANDLE: handle,
       PDS_OAUTH_PORT: String(issuerPort),
@@ -105,8 +103,8 @@ export const startHttpsPreview = Effect.fnUntraced(function* (
   const upstream = origin(listenPort);
   const directory = yield* temporaryDirectory("effect-atproto-tls-");
 
-  const key = join(directory, "preview-key.pem");
-  const cert = join(directory, "preview-cert.pem");
+  const key = `${directory}/preview-key.pem`;
+  const cert = `${directory}/preview-cert.pem`;
 
   const openssl = yield* spawn(() =>
     Bun.spawn(
@@ -199,7 +197,7 @@ export const startStack = Effect.fnUntraced(function* (
           OTEL_EXPORTER_OTLP_ENDPOINT: telemetry?.otlp,
           OTEL_BSP_SCHEDULE_DELAY: telemetry ? "300" : undefined,
           POST_TRACE_CONTEXT_DB: telemetry
-            ? join(directory, "trace-context.sqlite")
+            ? `${directory}/trace-context.sqlite`
             : undefined,
           ...vars,
         },
@@ -231,11 +229,9 @@ export const startStack = Effect.fnUntraced(function* (
       }),
     );
 
-    if (ready) return;
-
-    return yield* new FixtureFailure({
-      message: "App did not start at " + url,
-    });
+    return yield* ready
+      ? Effect.void
+      : new FixtureFailure({ message: "App did not start at " + url });
   });
 
   const ports = yield* allocatePorts;
@@ -265,7 +261,7 @@ export const startStack = Effect.fnUntraced(function* (
     ["bun", "run", "../relay/src/index.ts"],
     {
       PORT: String(ports.relay),
-      RELAY_DB: join(directory, "relay.sqlite"),
+      RELAY_DB: `${directory}/relay.sqlite`,
       RELAY_SOURCES: yield* Schema.encodeEffect(
         Schema.fromJsonString(Schema.Json),
       )([a.source, b.source]),
@@ -279,7 +275,7 @@ export const startStack = Effect.fnUntraced(function* (
       PORT: String(ports.appview),
       CLIENT_ORIGIN: client,
       RELAY_ORIGIN: relay,
-      APPVIEW_DB: join(directory, "appview.sqlite"),
+      APPVIEW_DB: `${directory}/appview.sqlite`,
     },
     appview + "/health",
   );

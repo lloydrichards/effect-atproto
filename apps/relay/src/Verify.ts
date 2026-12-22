@@ -185,7 +185,7 @@ export const checkDestination = Effect.fn("Relay.checkDestination")(
         message: "The destination returned a different DID.",
       });
 
-    if (!status.active) return yield* new PendingActivation();
+    return yield* status.active ? Effect.void : new PendingActivation();
   },
   Effect.provideService(FetchHttpClient.RequestInit, {
     redirect: "error",

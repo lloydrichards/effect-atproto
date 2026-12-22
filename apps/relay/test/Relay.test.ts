@@ -15,7 +15,7 @@ import {
   Array as Arr,
   Context,
   Data,
-  Deferred,
+  Latch,
   Effect,
   Fiber,
   FileSystem,
@@ -30,7 +30,7 @@ import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
 import { httpLayer, Offline } from "./support/http.js";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { TestClock } from "effect/testing";
 import { followSubscription } from "../../../infra/Subscription.js";
 import {
@@ -86,15 +86,13 @@ class Connections {
       return socket;
     };
 
-  pause(origin: string) {
-    return Effect.callback<void>((resume) => {
+  pause(origin: string): Effect.Effect<void> {
+    return Effect.callback((resume) => {
       this.blocked.add(origin);
       const socket = this.sockets.get(origin);
 
       if (!socket || socket.readyState === 3) {
-        resume(Effect.void);
-
-        return;
+        return resume(Effect.void);
       }
 
       const closed = () => resume(Effect.void);
@@ -300,7 +298,7 @@ it("resumes one shared subscription and verifies each DID against its own previo
         const [firstB, nextB] = yield* replay(b.origin, 2);
 
         if (!firstA || !nextA || !firstB || !nextB)
-          return yield* Effect.die("Missing signed commits");
+          assert.fail("Missing signed commits");
 
         const messages =
           Data.taggedEnum<Xrpc.SubscriptionMessage<typeof subscribeRepos>>();
@@ -387,7 +385,7 @@ it("migrates a demo database without renumbering events or losing the saved repl
         const first = yield* post(source, "Before migration");
         const [event] = yield* replay(source.origin, 1);
 
-        if (!event) return yield* Effect.die("Missing signed commit");
+        if (!event) assert.fail("Missing signed commit");
 
         const snapshot = yield* verifyCommit(source, null, event);
         const encode = Schema.encodeEffect(LexCbor.from(Commit));
@@ -530,7 +528,7 @@ it("backfills edits and deletes across a pruned gap and resumes from the matched
             const [, , recovered] = yield* replay(relay, 3);
 
             if (recovered === undefined)
-              return yield* Effect.die("Expected a recovered update.");
+              assert.fail("Expected a recovered update.");
 
             expect(sockets.attempts(source.origin)).toEqual(["2"]);
             expect(recovered.commit.toString()).toBe(tip.commit.cid);
@@ -708,14 +706,13 @@ const startReplay = Effect.fnUntraced(function* (policy: Replay) {
   const third = yield* post(source, "Snapshot head");
   const [boundary, next, tip] = yield* replay(source.origin, 3);
 
-  if (!boundary || !next || !tip)
-    return yield* Effect.die("Missing PDS commits");
+  if (!boundary || !next || !tip) assert.fail("Missing PDS commits");
 
   const messages =
     Data.taggedEnum<Xrpc.SubscriptionMessage<typeof subscribeRepos>>();
 
   const commit = (payload: Commit) => messages["#commit"]({ payload });
-  const released = yield* Deferred.make<void>();
+  const released = yield* Latch.make();
   const upstream = XrpcGroup.make("transient-upstream", subscribeRepos);
 
   const saved = commit(boundary);
@@ -742,10 +739,7 @@ const startReplay = Effect.fnUntraced(function* (policy: Replay) {
           ...prefix[policy],
           commit(next),
           commit(tip),
-        ]).pipe(
-          Stream.concat(Stream.never),
-          Stream.ensuring(Deferred.succeed(released, undefined)),
-        );
+        ]).pipe(Stream.concat(Stream.never), Stream.ensuring(released.open));
       }),
   );
 
@@ -788,7 +782,7 @@ it.each(["changed", "repeated"] as const)(
     run(
       Effect.scoped(
         Effect.gen(function* () {
-          const stopped = yield* Deferred.make<void>();
+          const stopped = yield* Latch.make();
 
           // Socket closure alone can also mean the worker is waiting to retry.
           const logger = Logger.make(({ message }) => {
@@ -797,7 +791,7 @@ it.each(["changed", "repeated"] as const)(
                 Predicate.isTagged(part, "RelayRejectedCommit"),
               )
             )
-              Deferred.doneUnsafe(stopped, Effect.void);
+              stopped.openUnsafe();
           });
 
           const { relay, source, sockets, database, released, first } =
@@ -805,8 +799,8 @@ it.each(["changed", "repeated"] as const)(
               Effect.provide(Logger.layer([logger])),
             );
 
-          yield* Deferred.await(released);
-          yield* Deferred.await(stopped).pipe(Effect.timeout("2 seconds"));
+          yield* released.await;
+          yield* stopped.await.pipe(Effect.timeout("2 seconds"));
           expect(sockets.attempts(source.origin)).toEqual(["0", "1"]);
 
           const checkpoint = yield* RelayStore.use((store) =>
@@ -875,8 +869,7 @@ it("rejects a wrong signing key and record operations that differ from the signe
         const events = yield* replay(source.origin, 1);
         const [event] = events;
 
-        if (event === undefined)
-          return yield* Effect.die("Expected a signed event");
+        if (event === undefined) assert.fail("Expected a signed event");
 
         const wrongKey = yield* signingKeypair;
 

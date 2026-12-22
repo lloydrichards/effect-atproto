@@ -37,7 +37,7 @@ it("preserves canonical raw and DAG-CBOR CID strings", () =>
         !Schema.is(Syntax.Cid)(Text.slice(value, 0, -1) + "b")
       );
     }),
-  ));
+  ).pipe(Effect.runPromise));
 
 it("limits the NSID authority independently of its final name", () =>
   check(
@@ -51,7 +51,7 @@ it("limits the NSID authority independently of its final name", () =>
         accepts(`${authority}.${label}`) && !accepts(`${authority}x.a`),
       );
     },
-  ));
+  ).pipe(Effect.runPromise));
 
 it("preserves timezone offsets and submillisecond precision on the wire", () =>
   Effect.runPromise(

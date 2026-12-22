@@ -2,7 +2,7 @@
 import { Effect, Layer, Schema, type Scope, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { expect, expectTypeOf, it } from "vitest";
+import { assert, expect, expectTypeOf, it } from "vitest";
 import { Sync, XrpcClient } from "../src/index.js";
 import { scriptedHttp } from "./support/http.js";
 import { parseLink } from "./support/properties.js";
@@ -37,7 +37,7 @@ it("requests a public blob by DID and raw CID and streams the reported media typ
       const download = yield* call;
       const [request] = http.requests;
 
-      if (!request) return yield* Effect.die("Expected a blob request");
+      if (!request) assert.fail("Expected a blob request");
 
       const url = new URL(request.url);
       expect(url.pathname).toBe("/xrpc/com.atproto.sync.getBlob");
@@ -169,8 +169,7 @@ it("keeps the page cursor intact and defaults to 500 repositories", () => {
         },
       ]);
 
-      if (first.cursor === undefined)
-        return yield* Effect.die("Expected a cursor");
+      if (first.cursor === undefined) assert.fail("Expected a cursor");
 
       const last = yield* client.query(Sync.listRepos, {
         origin,
@@ -179,7 +178,7 @@ it("keeps the page cursor intact and defaults to 500 repositories", () => {
 
       const second = http.requests[1];
 
-      if (!second) return yield* Effect.die("Expected a second page request");
+      if (!second) assert.fail("Expected a second page request");
 
       const url = new URL(second.url);
       expect(url.searchParams.get("cursor")).toBe(cursor);
@@ -282,10 +281,10 @@ it("decodes generated repo stream messages from CBOR frames", () => {
 
   return Effect.runPromise(
     program.pipe(
+      Effect.provideService(Socket.WebSocketConstructor, fixture.construct),
       Effect.provide(
         XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
       ),
-      Effect.provideService(Socket.WebSocketConstructor, fixture.construct),
     ),
   );
 });

@@ -6,6 +6,7 @@ import { PostCollection } from "@repo/domain/Post";
 import {
   Array as Arr,
   Deferred,
+  Latch,
   flow,
   Effect,
   Layer,
@@ -195,7 +196,7 @@ it.each(["missing DID", "old key", "wrong destination DID"] as const)(
           migrationOrigins: [destination],
         };
 
-        const stopped = yield* Deferred.make<void>();
+        const stopped = yield* Latch.make();
         let lookups = 0;
 
         const logger = Logger.make(({ message }) => {
@@ -204,7 +205,7 @@ it.each(["missing DID", "old key", "wrong destination DID"] as const)(
               "Relay upstream stopped at its last verified cursor",
             )
           )
-            Deferred.doneUnsafe(stopped, Effect.void);
+            stopped.openUnsafe();
         });
 
         yield* Effect.gen(function* () {
@@ -229,7 +230,7 @@ it.each(["missing DID", "old key", "wrong destination DID"] as const)(
             );
           }).pipe(Effect.provide(Logger.layer([logger])));
 
-          yield* Deferred.await(stopped);
+          yield* stopped.await;
           expect(lookups).toBe(fault === "old key" ? 3 : 2);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(
             fault === "old key" ? 2 : 1,
@@ -269,10 +270,10 @@ it.each([
           live(commit(first, 1), signal, commit(stale, 3)),
         );
 
-        const resumed = yield* Deferred.make<void>();
+        const resumed = yield* Latch.make();
 
         const target = yield* provider((cursor) => {
-          if (cursor === 8) Deferred.doneUnsafe(resumed, Effect.void);
+          if (cursor === 8) resumed.openUnsafe();
 
           return live(commit(next, 8));
         });
@@ -345,7 +346,7 @@ it.each([
         // Reopen the store with the original configuration and the same database.
         yield* Effect.gen(function* () {
           yield* follow(source, transport);
-          yield* Deferred.await(resumed);
+          yield* resumed.await;
           expect(old.cursors).toEqual([0]);
           expect(target.cursors).toEqual([0, 8]);
         }).pipe(
@@ -413,7 +414,7 @@ it("discovers a move from a quiet host and waits for activation", () =>
         migrationOrigins: [target.origin],
       };
 
-      const pending = yield* Deferred.make<void>();
+      const pending = yield* Latch.make();
       let active = false;
 
       yield* Effect.gen(function* () {
@@ -424,12 +425,12 @@ it("discovers a move from a quiet host and waits for activation", () =>
             return Effect.succeed(document(target.origin, oldKey));
 
           if (!active && Text.endsWith(url.pathname, "getRepoStatus"))
-            Deferred.doneUnsafe(pending, Effect.void);
+            pending.openUnsafe();
 
           return Effect.succeed(discovery(url, active));
         });
 
-        yield* Deferred.await(pending);
+        yield* pending.await;
         expect(yield* store.activeOrigin(did)).toBe(old.origin);
         expect((yield* store.checkpoint(old.origin)).cursor).toBe(0);
         active = true;
@@ -572,7 +573,7 @@ it("indexes a destination peer past an identity hint while the incoming DID awai
       const { signer, resident, other } = yield* peerWrite;
 
       const former = yield* provider(() => live());
-      const activate = yield* Deferred.make<void>();
+      const activate = yield* Latch.make();
 
       const target = yield* provider((cursor) => {
         const frame = commit(other, 3);
@@ -581,7 +582,7 @@ it("indexes a destination peer past an identity hint while the incoming DID awai
 
         return Stream.make(identity, frame).pipe(
           Stream.concat(
-            Stream.fromEffect(Deferred.await(activate)).pipe(
+            Stream.fromEffect(activate.await).pipe(
               Stream.map(() => commit(first, 4)),
             ),
           ),
@@ -612,7 +613,7 @@ it("indexes a destination peer past an identity hint while the incoming DID awai
             if (url.origin !== target.origin)
               return Effect.succeed(document(target.origin, oldKey));
 
-            if (!Deferred.isDoneUnsafe(activate)) {
+            if (!activate.isOpen()) {
               pending++;
 
               return Effect.succeed(
@@ -630,7 +631,7 @@ it("indexes a destination peer past an identity hint while the incoming DID awai
         expect((yield* store.checkpoint(target.origin)).cursor).toBe(3);
         expect(yield* store.activeOrigin(did)).toBe(former.origin);
         expect((yield* store.head(resident)).snapshot).toEqual(other.snapshot);
-        yield* Deferred.succeed(activate, undefined);
+        yield* activate.open;
         yield* store.events(0).pipe(Stream.take(2), Stream.runDrain);
         expect(target.cursors).toEqual([0, 3]);
         expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
@@ -740,13 +741,13 @@ it("discards a destination check superseded by a second expiry", () =>
     Effect.gen(function* () {
       const { first, oldKey } = yield* writes;
       const { signer, resident, other } = yield* peerWrite;
-      const checking = yield* Deferred.make<void>();
+      const checking = yield* Latch.make();
       const held = yield* Deferred.make<Response>();
 
       const host = yield* provider(() =>
         Stream.make(commit(first, 1), expired).pipe(
           Stream.concat(
-            Stream.fromEffect(Deferred.await(checking)).pipe(
+            Stream.fromEffect(checking.await).pipe(
               Stream.flatMap(() => live(expired, commit(other, 3))),
             ),
           ),
@@ -774,9 +775,7 @@ it("discards a destination check superseded by a second expiry", () =>
           if (Text.endsWith(url.pathname, "describeRepo"))
             return Effect.succeed(discovery(url, true));
 
-          return Deferred.succeed(checking, undefined).pipe(
-            Effect.andThen(Deferred.await(held)),
-          );
+          return checking.open.pipe(Effect.andThen(Deferred.await(held)));
         }
 
         if (url.origin !== host.origin)
@@ -833,8 +832,8 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
         const inheritedReset = scenario === "reset" || reactivating;
         const head = scenario === "inherited" ? first : next;
         const event = inheritedReset ? yield* reset(first, 8) : commit(head, 8);
-        const release = yield* Deferred.make<void>();
-        const move = yield* Deferred.make<void>();
+        const release = yield* Latch.make();
+        const move = yield* Latch.make();
 
         const inactive = messages["#account"]({
           payload: { did, time, seq: 2, active: false },
@@ -847,7 +846,7 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
         const former = yield* provider(() =>
           Stream.make(commit(first, 1), ...beforeMove).pipe(
             Stream.concat(
-              Stream.fromEffect(Deferred.await(move)).pipe(
+              Stream.fromEffect(move.await).pipe(
                 Stream.flatMap(() =>
                   scenario === "reset" ? live(expired, hint) : live(hint),
                 ),
@@ -857,7 +856,7 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
         );
 
         const target = yield* provider((cursor) =>
-          Stream.fromEffect(Deferred.await(release)).pipe(
+          Stream.fromEffect(release.await).pipe(
             Stream.flatMap(() =>
               cursor === 9
                 ? live(commit(other, 9))
@@ -896,7 +895,7 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
               }
 
               return Effect.succeed(
-                Deferred.isDoneUnsafe(move)
+                move.isOpen()
                   ? document(target.origin, head === first ? oldKey : key)
                   : document(former.origin, oldKey),
               );
@@ -909,19 +908,19 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
             .pipe(Stream.take(reactivating ? 2 : 1), Stream.runDrain);
 
           if (skipped) {
-            yield* Deferred.succeed(release, undefined);
+            yield* release.open;
             yield* store.events(0).pipe(Stream.take(2), Stream.runDrain);
           }
 
           expect((yield* store.checkpoint(target.origin)).cursor).toBe(
             skipped ? 9 : 0,
           );
-          yield* Deferred.succeed(move, undefined);
+          yield* move.open;
 
           while ((yield* store.activeOrigin(did)) !== target.origin)
             yield* Effect.sleep("5 millis");
 
-          if (!skipped) yield* Deferred.succeed(release, undefined);
+          if (!skipped) yield* release.open;
 
           const count = head === first ? 2 : 3;
 
@@ -991,11 +990,11 @@ it("replays the incoming account's only write before a destination peer can pass
       const { first, oldKey, next, key } = yield* writes;
       const { signer, resident, other } = yield* peerWrite;
 
-      const ready = yield* Deferred.make<void>();
+      const ready = yield* Latch.make();
       const former = yield* provider(() => live(commit(first, 1)));
 
       const target = yield* provider(() =>
-        Stream.fromEffect(Deferred.await(ready)).pipe(
+        Stream.fromEffect(ready.await).pipe(
           Stream.flatMap(() => live(commit(next, 8), commit(other, 9))),
         ),
       );
@@ -1022,7 +1021,7 @@ it("replays the incoming account's only write before a destination peer can pass
               return Effect.succeed(discovery(url, true));
 
             return Effect.succeed(
-              Deferred.isDoneUnsafe(ready)
+              ready.isOpen()
                 ? document(target.origin, key)
                 : document(former.origin, oldKey),
             );
@@ -1031,7 +1030,7 @@ it("replays the incoming account's only write before a destination peer can pass
         );
 
         yield* commits(store).pipe(Stream.take(1), Stream.runDrain);
-        yield* Deferred.succeed(ready, undefined);
+        yield* ready.open;
 
         const saved = yield* commits(store).pipe(
           Stream.take(3),
@@ -1296,8 +1295,8 @@ it("replays a verified reset after an interrupted download and key rotation", ()
 
       const tip = yield* rotateAfterQueuedWrite;
       const sync = yield* reset(stale, 2);
-      const started = yield* Deferred.make<void>();
-      const aborted = yield* Deferred.make<void>();
+      const started = yield* Latch.make();
+      const aborted = yield* Latch.make();
 
       const host = yield* provider(() =>
         live(commit(first, 1), sync, commit(tip, 3)),
@@ -1305,9 +1304,9 @@ it("replays a verified reset after an interrupted download and key rotation", ()
 
       const source = { did, origin: host.origin };
 
-      const block = Deferred.succeed(started, undefined).pipe(
+      const block = started.open.pipe(
         Effect.andThen(Effect.never),
-        Effect.onInterrupt(() => Deferred.succeed(aborted, undefined)),
+        Effect.onInterrupt(() => aborted.open),
       );
 
       yield* Effect.gen(function* () {
@@ -1317,9 +1316,9 @@ it("replays a verified reset after an interrupted download and key rotation", ()
           url.origin === host.origin
             ? block
             : Effect.succeed(document(host.origin, oldKey)),
-        ).pipe(Effect.andThen(Deferred.await(started)), Effect.scoped);
+        ).pipe(Effect.andThen(started.await), Effect.scoped);
 
-        yield* Deferred.await(aborted);
+        yield* aborted.await;
         expect(Option.isSome(yield* store.pendingReset(host.origin, 2))).toBe(
           true,
         );
@@ -1369,7 +1368,7 @@ it("rejects a signed block for a different DID without fetching a rotation snaps
 
       const host = yield* provider(() => live(event));
       const source = { did, origin: host.origin };
-      const stopped = yield* Deferred.make<void>();
+      const stopped = yield* Latch.make();
 
       const logger = Logger.make(({ message }) => {
         if (
@@ -1377,7 +1376,7 @@ it("rejects a signed block for a different DID without fetching a rotation snaps
             "Relay upstream stopped at its last verified cursor",
           )
         )
-          Deferred.doneUnsafe(stopped, Effect.void);
+          stopped.openUnsafe();
       });
 
       let downloads = 0;
@@ -1395,7 +1394,7 @@ it("rejects a signed block for a different DID without fetching a rotation snaps
           return Effect.succeed(document(host.origin, signer.did()));
         }).pipe(Effect.provide(Logger.layer([logger])));
 
-        yield* Deferred.await(stopped);
+        yield* stopped.await;
         expect(downloads).toBe(0);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(0);
         expect((yield* store.head(did)).snapshot).toBeNull();

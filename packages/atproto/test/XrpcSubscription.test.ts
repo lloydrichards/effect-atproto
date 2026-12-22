@@ -5,6 +5,7 @@ import {
   Context,
   Data,
   Deferred,
+  Latch,
   Effect,
   Option,
   Equal,
@@ -225,12 +226,12 @@ it.each(["handshake", "read", "paused processing"] as const)(
 
     const program = Effect.gen(function* () {
       const xrpc = yield* XrpcClient;
-      const readStarted = yield* Deferred.make<void>();
+      const readStarted = yield* Latch.make();
       const stream = xrpc.subscribe(feed, { origin, params: {} });
 
       const fiber = yield* Effect.forkChild(
         Stream.runForEach(stream, () =>
-          Deferred.succeed(readStarted, undefined).pipe(
+          readStarted.open.pipe(
             Effect.andThen(
               phase === "paused processing" ? Effect.never : Effect.void,
             ),
@@ -240,7 +241,8 @@ it.each(["handshake", "read", "paused processing"] as const)(
 
       const socket = yield* wait(fixture.opened);
 
-      if (phase !== "handshake") yield* wait(readStarted);
+      if (phase !== "handshake")
+        yield* readStarted.await.pipe(Effect.timeout("2 seconds"));
 
       if (phase === "paused processing") socket.message(commitFrame(8));
       expect(socket.readyState).toBe(phase === "handshake" ? 0 : 1);
@@ -280,8 +282,8 @@ it.each(["drain", "interrupt"] as const)(
 
     const program = Effect.gen(function* () {
       const client = yield* XrpcClient;
-      const started = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
+      const started = yield* Latch.make();
+      const release = yield* Latch.make();
       const received: Array<number> = [];
       const deliveryCalls: Array<Array<string>> = [];
 
@@ -296,8 +298,8 @@ it.each(["drain", "interrupt"] as const)(
               received.push(message.payload.seq);
 
               if (message.payload.seq === 1) {
-                yield* Deferred.succeed(started, undefined);
-                yield* Deferred.await(release);
+                yield* started.open;
+                yield* release.await;
               } else deliveryCalls.push([...calls]);
             }),
           ),
@@ -305,7 +307,7 @@ it.each(["drain", "interrupt"] as const)(
         );
 
       const socket = yield* wait(fixture.opened);
-      yield* wait(started);
+      yield* started.await.pipe(Effect.timeout("2 seconds"));
       // The watermark counts encoded bytes, including the CBOR framing.
       const size = 4 * 1024 * 1024;
       const payload = new Uint8Array(size);
@@ -329,7 +331,7 @@ it.each(["drain", "interrupt"] as const)(
       expect(socket.readyState).toBe(1);
 
       if (end === "drain") {
-        yield* Deferred.succeed(release, undefined);
+        yield* release.open;
         yield* Fiber.join(consumer).pipe(Effect.timeout("2 seconds"));
       } else {
         yield* Fiber.interrupt(consumer);
@@ -360,8 +362,8 @@ it("bounds unread bytes while a consumer is paused and reports overflow after dr
 
   const program = Effect.gen(function* () {
     const client = yield* XrpcClient;
-    const paused = yield* Deferred.make<void>();
-    const resume = yield* Deferred.make<void>();
+    const paused = yield* Latch.make();
+    const resume = yield* Latch.make();
     const received: Array<number> = [];
 
     const consumer = yield* client.subscribe(feed, { origin, params: {} }).pipe(
@@ -372,8 +374,8 @@ it("bounds unread bytes while a consumer is paused and reports overflow after dr
           received.push(message.payload.seq);
 
           if (message.payload.seq === 1) {
-            yield* Deferred.succeed(paused, undefined);
-            yield* Deferred.await(resume);
+            yield* paused.open;
+            yield* resume.await;
           }
         }),
       ),
@@ -382,7 +384,7 @@ it("bounds unread bytes while a consumer is paused and reports overflow after dr
     );
 
     const socket = yield* wait(fixture.opened);
-    yield* wait(paused);
+    yield* paused.await.pipe(Effect.timeout("2 seconds"));
 
     // Four 4 MiB payloads plus CBOR framing cross the 16 MiB socket limit.
     const payload = new Uint8Array(4 * 1024 * 1024);
@@ -399,7 +401,7 @@ it("bounds unread bytes while a consumer is paused and reports overflow after dr
     socket.message(commitFrame(6));
     expect(received).toEqual([1]);
 
-    yield* Deferred.succeed(resume, undefined);
+    yield* resume.open;
     const error = yield* Fiber.join(consumer).pipe(Effect.timeout("2 seconds"));
     expect(error).toMatchObject({
       _tag: "XrpcSubscriptionError",
@@ -591,14 +593,14 @@ function withRouter(handler: FeedHandler) {
 function serverSocket() {
   const frames: Array<Uint8Array> = [];
   const peerClosed = Deferred.makeUnsafe<never, Socket.SocketError>();
-  const released = Deferred.makeUnsafe<void>();
-  const sent = Deferred.makeUnsafe<void>();
+  const released = Latch.makeUnsafe();
+  const sent = Latch.makeUnsafe();
 
   const write = (message: Uint8Array | string | Socket.CloseEvent) =>
     Effect.sync(() => {
       assert.instanceOf(message, Uint8Array);
       frames.push(message);
-      Deferred.doneUnsafe(sent, Effect.void);
+      sent.openUnsafe();
     });
 
   const socket = Socket.make({
@@ -607,7 +609,7 @@ function serverSocket() {
         pull: Deferred.await(peerClosed),
         upgrade: Socket.SocketUpgradeError.unsupported,
       })),
-      () => Deferred.succeed(released, undefined),
+      () => released.open,
     ),
     writer: Effect.succeed({
       write,
@@ -659,44 +661,43 @@ it("round-trips signed 64-bit subscription integers beyond the safe number range
   const group = XrpcGroup.make("counts", events);
   const counts = Data.taggedEnum<Xrpc.SubscriptionMessage<typeof events>>();
 
-  const roundTrip = Effect.fnUntraced(
-    function* (n: bigint) {
-      const event = counts["#counts"]({
-        payload: { values: [-limit, -n, n, limit - 1n] },
-      });
+  const roundTrip = Effect.fnUntraced(function* (n: bigint) {
+    const event = counts["#counts"]({
+      payload: { values: [-limit, -n, n, limit - 1n] },
+    });
 
-      const handlers = XrpcServer.handlers(group, (builder) =>
-        builder.handle(events, () => Stream.make(event)),
-      );
+    const handlers = XrpcServer.handlers(group, (builder) =>
+      builder.handle(events, () => Stream.make(event)),
+    );
 
-      const app = yield* HttpRouter.toHttpEffect(
-        XrpcServer.layer(group).pipe(Layer.provide(handlers)),
-      );
+    const app = yield* HttpRouter.toHttpEffect(
+      XrpcServer.layer(group).pipe(Layer.provide(handlers)),
+    );
 
-      const socket = serverSocket();
-      yield* Effect.provideService(
-        app,
-        HttpServerRequest.HttpServerRequest,
-        request("", socket.socket),
-      );
+    const socket = serverSocket();
+    yield* Effect.provideService(
+      app,
+      HttpServerRequest.HttpServerRequest,
+      request("", socket.socket),
+    );
 
-      const client = yield* XrpcClient;
-      const incoming = client.subscribe(events, { origin });
+    const client = yield* XrpcClient;
+    const incoming = client.subscribe(events, { origin });
 
-      const received = yield* Stream.runCollect(Stream.take(incoming, 1)).pipe(
-        Effect.provideService(
-          Socket.WebSocketConstructor,
-          replay(socket.messages),
-        ),
-      );
+    const received = yield* Stream.runCollect(Stream.take(incoming, 1)).pipe(
+      Effect.provideService(
+        Socket.WebSocketConstructor,
+        replay(socket.messages),
+      ),
+    );
 
-      return Equal.equals(received, [event]);
-    },
-    Effect.scoped,
+    return Equal.equals(received, [event]);
+  }, Effect.scoped);
+
+  return check(magnitude, roundTrip, 30).pipe(
     Effect.provide(layer),
+    Effect.runPromise,
   );
-
-  return check(magnitude, roundTrip, 30);
 });
 
 class Sender extends Context.Service<Sender, string>()("test/Sender") {}
@@ -706,7 +707,7 @@ class Receiver extends Context.Service<Receiver, string>()("test/Receiver") {}
 it("uses the handler's encoder and the subscriber's decoder for the same message", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const released = yield* Deferred.make<void>();
+      const released = yield* Latch.make();
 
       const name = Schema.String.pipe(
         Schema.decode({
@@ -716,7 +717,7 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
           decode: SchemaGetter.transformEffect((value) =>
             Effect.acquireRelease(
               Effect.map(Receiver, (prefix) => prefix + value),
-              () => Deferred.succeed(released, undefined),
+              () => released.open,
             ),
           ),
         }),
@@ -776,7 +777,7 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
         Effect.provideService(Receiver, "received:"),
       );
 
-      expect(yield* Deferred.isDone(released)).toBe(true);
+      expect(released.isOpen()).toBe(true);
       expect(received).toEqual([
         { _tag: "#info", payload: { name: "received:sent:hello" } },
       ]);
@@ -815,7 +816,7 @@ it("omits undefined optional fields and preserves explicit null across a subscri
         }),
       ),
     30,
-  ));
+  ).pipe(Effect.runPromise));
 
 it("mounts typed subscription handlers and frames their declared failures after upgrade", () =>
   Effect.runPromise(
@@ -851,7 +852,7 @@ it("mounts typed subscription handlers and frames their declared failures after 
             "a1626f7020a2656572726f726c467574757265437572736f72676d6573736167656474657374",
           ),
         ]);
-        yield* wait(fixture.released);
+        yield* fixture.released.await.pipe(Effect.timeout("2 seconds"));
       }),
     ),
   ));
@@ -880,7 +881,7 @@ it("sends InternalServerError when a declared error message cannot be encoded", 
             "a1626f7020a1656572726f7273496e7465726e616c5365727665724572726f72",
           ),
         ]);
-        yield* wait(fixture.released);
+        yield* fixture.released.await.pipe(Effect.timeout("2 seconds"));
       }),
     ),
   ));
@@ -934,12 +935,12 @@ it("interrupts a server stream when the peer disconnects while the handler await
     Effect.scoped(
       Effect.gen(function* () {
         const fixture = serverSocket();
-        const handlerReleased = yield* Deferred.make<void>();
+        const handlerReleased = yield* Latch.make();
 
         const app = yield* withRouter(() =>
           Stream.make(commit(7)).pipe(
             Stream.concat(Stream.never),
-            Stream.ensuring(Deferred.succeed(handlerReleased, undefined)),
+            Stream.ensuring(handlerReleased.open),
           ),
         );
 
@@ -951,7 +952,7 @@ it("interrupts a server stream when the peer disconnects while the handler await
           ),
         );
 
-        yield* wait(fixture.sent);
+        yield* fixture.sent.await.pipe(Effect.timeout("2 seconds"));
         yield* Deferred.fail(
           fixture.peerClosed,
           new Socket.SocketError({
@@ -959,8 +960,8 @@ it("interrupts a server stream when the peer disconnects while the handler await
           }),
         );
         yield* Fiber.join(running);
-        yield* wait(handlerReleased);
-        yield* wait(fixture.released);
+        yield* handlerReleased.await.pipe(Effect.timeout("2 seconds"));
+        yield* fixture.released.await.pipe(Effect.timeout("2 seconds"));
       }),
     ),
   ));

@@ -2,7 +2,7 @@
 import { web, type WebFixtureError } from "./support/http.js";
 import {
   Cause,
-  Deferred,
+  Latch,
   Effect,
   Exit,
   Fiber,
@@ -343,15 +343,15 @@ it.each([
 it("keeps overlapping requests' accounts and response nonces independent", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const aliceEntered = yield* Deferred.make<void>();
-      const releaseAlice = yield* Deferred.make<void>();
+      const aliceEntered = yield* Latch.make();
+      const releaseAlice = yield* Latch.make();
 
       const run = Effect.fnUntraced(function* () {
         const before = yield* CurrentAccount;
 
         if (before.did === "did:plc:alice") {
-          yield* Deferred.succeed(aliceEntered, undefined);
-          yield* Deferred.await(releaseAlice);
+          yield* aliceEntered.open;
+          yield* releaseAlice.await;
         }
 
         const after = yield* CurrentAccount;
@@ -366,11 +366,9 @@ it("keeps overlapping requests' accounts and response nonces independent", () =>
               send(post("DPoP alice", '{"text":"hello"}')),
             );
 
-            yield* Deferred.await(aliceEntered).pipe(
-              Effect.timeout("2 seconds"),
-            );
+            yield* aliceEntered.await.pipe(Effect.timeout("2 seconds"));
             const bob = yield* send(post("DPoP bob", '{"text":"hello"}'));
-            yield* Deferred.succeed(releaseAlice, undefined);
+            yield* releaseAlice.open;
             const a = yield* Fiber.join(alice);
 
             expect(a.status).toBe(200);
