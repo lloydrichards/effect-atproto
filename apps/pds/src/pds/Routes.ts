@@ -57,7 +57,7 @@ const readableRepository = Effect.fnUntraced(function* (repo: string) {
 
 const writableRepository = Effect.fnUntraced(function* (
   input: { readonly repo: string; readonly collection: string },
-  createOnly = false,
+  operation: "create" | "put" | "delete",
 ) {
   const account = yield* CurrentAccount;
   const repository = yield* PdsRepository;
@@ -68,7 +68,7 @@ const writableRepository = Effect.fnUntraced(function* (
     account.did !== repository.did ||
     !(
       account.scopes.includes(PostWriteScope) ||
-      (createOnly && account.scopes.includes(CreatePostScope))
+      (operation === "create" && account.scopes.includes(CreatePostScope))
     )
   )
     return yield* Effect.fail(XrpcServer.error("Forbidden"));
@@ -135,7 +135,7 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
       createRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input, true);
+          const repository = yield* writableRepository(input, "create");
           const post = yield* validatedPost(input);
 
           return yield* repository
@@ -154,7 +154,7 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
       putRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input);
+          const repository = yield* writableRepository(input, "put");
           const post = yield* validatedPost(input);
 
           return yield* repository
@@ -167,7 +167,7 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
       deleteRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input);
+          const repository = yield* writableRepository(input, "delete");
 
           return yield* repository
             .remove(input)
