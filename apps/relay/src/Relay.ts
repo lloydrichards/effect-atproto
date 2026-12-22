@@ -140,6 +140,16 @@ const missingDocument = (error: Identity.ResolutionError) =>
     error.status === 410 &&
     Text.startsWith(error.identifier, "did:plc:"));
 
+const warnMigration = (
+  did: string,
+  origin: string,
+  failure: RejectedCommit | Identity.ResolutionError,
+) =>
+  Effect.logWarning("Relay migration lookup failed", failure).pipe(
+    Effect.annotateLogs({ did, origin }),
+    Effect.as(undefined),
+  );
+
 const saveMove = Effect.fn("Relay.saveMove")(function* (
   routes: Routes,
   origin: string,
@@ -172,13 +182,21 @@ const move = (
   );
 
 // A deleted account can lose its DID document before its final status.
-// Only a missing document permits falling back to the saved route.
+// A confirmed host can report account status without a repository key.
+// Moving hosts and accepting writes still require a usable signing key.
 const statusSource = (binding: RelaySource) =>
   (binding.migrationOrigins?.length ?? 0) > 1
     ? resolveSource(binding).pipe(
-        Effect.catchTag("IdentityResolutionError", (error) =>
-          missingDocument(error) ? Effect.succeed(binding) : Effect.fail(error),
-        ),
+        Effect.catchTags({
+          IdentityResolutionError: (error) =>
+            missingDocument(error)
+              ? Effect.succeed(binding)
+              : Effect.fail(error),
+          RelayRejectedCommit: (error) =>
+            error.missingKeyAt === binding.origin
+              ? Effect.succeed(binding)
+              : Effect.fail(error),
+        }),
       )
     : Effect.succeed(binding);
 
@@ -456,7 +474,7 @@ const follow = Effect.fn("Relay.follow")(function* (
       return Option.some(announced.commit);
     });
 
-    const prepareWrite = Effect.fnUntraced(function* (
+    const verifyOrRecoverWrite = Effect.fnUntraced(function* (
       message: WriteFrame,
       { binding, source, cached, head }: WriteContext,
       boundary: UpstreamBoundary,
@@ -540,7 +558,7 @@ const follow = Effect.fn("Relay.follow")(function* (
 
       if (Option.isNone(announcement)) return;
 
-      const write = yield* prepareWrite(
+      const write = yield* verifyOrRecoverWrite(
         message,
         context,
         boundary,
@@ -667,12 +685,22 @@ const follow = Effect.fn("Relay.follow")(function* (
         const inactive =
           Predicate.isTagged(message, "#account") && !message.payload.active;
 
-        const resolved = yield* resolveSource(entry).pipe(
-          Effect.catchIf(
-            () => hint || inactive,
-            () => Effect.undefined,
-          ),
-        );
+        const lookup = resolveSource(entry);
+
+        const resolved = yield* hint || inactive
+          ? lookup.pipe(
+              Effect.catchTags({
+                RelayRejectedCommit: (failure) =>
+                  failure.missingKeyAt !== undefined
+                    ? warnMigration(did, origin, failure)
+                    : Effect.undefined,
+                IdentityResolutionError: (failure) =>
+                  missingDocument(failure)
+                    ? Effect.undefined
+                    : warnMigration(did, origin, failure),
+              }),
+            )
+          : lookup;
 
         if (resolved?.origin !== origin) return undefined;
 
@@ -760,6 +788,22 @@ const follow = Effect.fn("Relay.follow")(function* (
 
               return yield* applyFrame(message, binding, boundary).pipe(
                 Effect.catchTags({
+                  RelayRejectedCommit: (error) => {
+                    const control =
+                      Predicate.isTagged(message, "#identity") ||
+                      (Predicate.isTagged(message, "#account") &&
+                        !message.payload.active);
+
+                    if (!control || error.missingKeyAt === undefined)
+                      return Effect.fail(error);
+
+                    // Never reuse a cached key after a failed refresh. A write
+                    // must resolve the account again before verification.
+                    accounts.delete(did);
+                    recoveries.delete(did);
+
+                    return warnMigration(did, origin, error);
+                  },
                   IdentityResolutionError: (error) =>
                     missingDocument(error)
                       ? confirmInactive(binding, boundary, error)
