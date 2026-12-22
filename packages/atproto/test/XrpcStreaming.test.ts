@@ -4,6 +4,7 @@ import {
   type WebFixtureError,
   web,
   respond,
+  withXrpcClient,
 } from "./support/http.js";
 import {
   Array as Arr,
@@ -74,8 +75,6 @@ class DownloadLabel extends Context.Service<DownloadLabel, string>()(
   "test/DownloadLabel",
 ) {}
 
-const clientLayer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
-
 const wait = (signal: Latch.Latch) =>
   signal.await.pipe(Effect.timeout("2 seconds"));
 
@@ -83,7 +82,7 @@ const encodeText = (value: string) => new TextEncoder().encode(value);
 
 function withFetch<A, E, R>(test: Effect.Effect<A, E, R>, transport: Fetch) {
   return test.pipe(
-    Effect.provide(clientLayer),
+    withXrpcClient,
     Effect.provideService(FetchHttpClient.Fetch, transport),
   );
 }

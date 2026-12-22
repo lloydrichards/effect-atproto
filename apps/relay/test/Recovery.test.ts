@@ -1,4 +1,5 @@
 // https://atproto.com/specs/sync — resets and recovery at the provider cursor.
+import { withTestLog } from "./support/server.js";
 import { signingKeypair } from "./support/signing.js";
 import { SignedRepo, XrpcServer } from "effect-atproto";
 import { PostCollection } from "@repo/domain/Post";
@@ -23,7 +24,7 @@ import {
   provider,
   reset,
   follow,
-  database,
+  withRelayDatabase,
   live,
 } from "./support/provider.js";
 
@@ -105,7 +106,7 @@ it.each(["new", "unchanged"] as const)(
           expect(downloads).toBe(scenario === "new" ? 1 : 0);
           expect(host.cursors).toEqual([0, 2]);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
-        }).pipe(Effect.scoped, Effect.provide(database(source)));
+        }).pipe(Effect.scoped, withRelayDatabase(source));
       }),
     ),
 );
@@ -162,7 +163,7 @@ it("publishes the net transition only when a write during the download reaches t
         expect(downloads).toBe(1);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
         expect((yield* store.head(did)).snapshot).toEqual(tip.snapshot);
-      }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(Effect.scoped, withRelayDatabase(source));
     }),
   ));
 
@@ -228,7 +229,7 @@ it.each(["#sync", "OutdatedCursor"] as const)(
           expect(host.cursors).toEqual([0, 1]);
           expect((yield* store.head(did)).needsSnapshot).toBe(0);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(2);
-        }).pipe(Effect.scoped, Effect.provide(database(source)));
+        }).pipe(Effect.scoped, withRelayDatabase(source));
       }),
     ),
 );
@@ -297,7 +298,7 @@ it.each(["reset signature", "snapshot signature", "revision"] as const)(
               );
             },
             active,
-          ).pipe(Effect.provide(Logger.layer([logger])));
+          ).pipe(withTestLog(logger));
 
           const saved = yield* commits(store).pipe(
             Stream.take(2),
@@ -309,7 +310,7 @@ it.each(["reset signature", "snapshot signature", "revision"] as const)(
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(1);
           expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
           expect((yield* store.checkpoint(healthy.origin)).cursor).toBe(1);
-        }).pipe(Effect.scoped, Effect.provide(database(source, active)));
+        }).pipe(Effect.scoped, withRelayDatabase(source, active));
       }),
     ),
 );
@@ -368,7 +369,7 @@ it("remembers a pending reset when another DID advances the shared cursor before
         expect(host.cursors).toEqual([0, 3]);
         expect((yield* store.head(did)).needsSnapshot).toBe(0);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(4);
-      }).pipe(Effect.scoped, Effect.provide(database(source, active)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, active));
     }),
   ));
 
@@ -462,7 +463,7 @@ it("keeps a recovered head through repeated expiry, a superseded reset and a rep
         );
         expect(host.cursors).toEqual([0, 3]);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(6);
-      }).pipe(Effect.scoped, Effect.provide(database(source, active)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, active));
     }),
   ));
 
@@ -535,7 +536,7 @@ it.each(["reactivation", "deactivation", "deletion"] as const)(
             active ? 5 : 1,
           );
           expect((yield* store.head(did)).inactive).toBe(active ? 0 : 1);
-        }).pipe(Effect.scoped, Effect.provide(database(source)));
+        }).pipe(Effect.scoped, withRelayDatabase(source));
       }),
     ),
 );
@@ -592,7 +593,7 @@ it("hides a missing repo before advancing past its retained write to a peer's co
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(5);
         expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
         expect((yield* store.head(did)).inactive).toBe(1);
-      }).pipe(Effect.scoped, Effect.provide(database(source, active)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, active));
     }),
   ));
 
@@ -668,7 +669,7 @@ it("discards an inactive reply superseded by another expiry while a peer advance
         expect(checks).toBe(2);
         expect((yield* store.head(did)).inactive).toBe(0);
         expect((yield* store.head(peer)).snapshot).toEqual(next.snapshot);
-      }).pipe(Effect.scoped, Effect.provide(database(source, active)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, active));
     }),
   ));
 
@@ -727,6 +728,6 @@ it("discards a late snapshot after a retained write and a second expiry", () =>
         ).toMatchObject({
           _tag: "RelayFutureCursor",
         });
-      }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(Effect.scoped, withRelayDatabase(source));
     }),
   ));

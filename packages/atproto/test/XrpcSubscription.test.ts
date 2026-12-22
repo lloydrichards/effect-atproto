@@ -18,7 +18,8 @@ import {
   Stream,
   Tracer,
 } from "effect";
-import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
+import { withXrpcClient } from "./support/http.js";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { assert, expect, expectTypeOf, it } from "vitest";
 import {
@@ -77,8 +78,6 @@ type FeedHandler = (request: {
   readonly params: { readonly cursor?: number };
 }) => Stream.Stream<Message, XrpcServer.DeclaredError<"FutureCursor">>;
 
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
-
 const wait = <A>(deferred: Deferred.Deferred<A>) =>
   Deferred.await(deferred).pipe(Effect.timeout("2 seconds"));
 
@@ -104,7 +103,7 @@ function withClient<A, E, R>(
   construct: Socket.WebSocketConstructor["Service"],
 ) {
   return program.pipe(
-    Effect.provide(layer),
+    withXrpcClient,
     Effect.provideService(Socket.WebSocketConstructor, construct),
   );
 }
@@ -695,7 +694,7 @@ it("round-trips signed 64-bit subscription integers beyond the safe number range
   }, Effect.scoped);
 
   return check(magnitude, roundTrip, 30).pipe(
-    Effect.provide(layer),
+    withXrpcClient,
     Effect.runPromise,
   );
 });
@@ -781,7 +780,7 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
       expect(received).toEqual([
         { _tag: "#info", payload: { name: "received:sent:hello" } },
       ]);
-    }).pipe(Effect.scoped, Effect.provide(layer)),
+    }).pipe(Effect.scoped, withXrpcClient),
   ));
 
 it("omits undefined optional fields and preserves explicit null across a subscription", () =>

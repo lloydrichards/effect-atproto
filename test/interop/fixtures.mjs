@@ -122,20 +122,20 @@ function* reportDifferences({ unexpected, disappeared }) {
 }
 
 if (import.meta.main) {
-  await Effect.runPromise(
-    Effect.gen(function* () {
-      if (Bun.argv.includes("--export-syntax")) {
-        yield* Console.log(yield* formatJson(yield* referenceSyntax));
+  const fixtureCommand = Effect.gen(function* () {
+    if (Bun.argv.includes("--export-syntax")) {
+      yield* Console.log(yield* formatJson(yield* referenceSyntax));
 
-        return;
-      }
+      return;
+    }
 
-      const report = yield* checkFixtures;
+    const report = yield* checkFixtures;
 
-      yield* Console.log(
-        `Checked ${report.syntax} syntax cases and ${report.objects} JSON objects. ${report.mismatches.length} differences, ${report.unexpected.length} new, ${report.disappeared.length} disappeared.`,
-      );
-      yield* reportDifferences(report);
-    }),
-  );
+    yield* Console.log(
+      `Checked ${report.syntax} syntax cases and ${report.objects} JSON objects. ${report.mismatches.length} differences, ${report.unexpected.length} new, ${report.disappeared.length} disappeared.`,
+    );
+    yield* reportDifferences(report);
+  });
+
+  await Effect.runPromise(fixtureCommand);
 }

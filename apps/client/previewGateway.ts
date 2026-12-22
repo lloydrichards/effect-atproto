@@ -467,7 +467,7 @@ function plugin(
           return;
         }
 
-        forward(req, res, route.value, callback).pipe(
+        const forwardRequest = forward(req, res, route.value, callback).pipe(
           Effect.timeout("10 seconds"),
           Effect.catchCause((cause) =>
             Effect.sync(() => {
@@ -493,8 +493,9 @@ function plugin(
                 .end("The demo service could not complete the request.");
             }),
           ),
-          Effect.runFork,
         );
+
+        Effect.runFork(forwardRequest);
       });
     },
   };

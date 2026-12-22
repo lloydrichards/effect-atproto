@@ -104,10 +104,14 @@ export const followWithInterval =
 
 export const follow = followWithInterval();
 
-export const database = (...sources: ReadonlyArray<RelaySource>) =>
+// Allocate a separate store for each run, after the provider ports are known.
+const database = (sources: ReadonlyArray<RelaySource>) =>
   RelayStore.layer(sources).pipe(
     Layer.provide(SqliteClient.layer({ filename: ":memory:" })),
   );
+
+export const withRelayDatabase = (...sources: ReadonlyArray<RelaySource>) =>
+  Effect.provide(database(sources));
 
 export const live = (...events: ReadonlyArray<Message>) =>
   Stream.fromArray(events).pipe(Stream.concat(Stream.never));

@@ -9,7 +9,7 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 - Warnings fail lint, and unused disable directives are errors. Keep the existing bans on explicit `any`, non-null assertions, deep nesting, and unassigned non-CSS imports.
 - The compiler plugin has `diagnostics: false`, as in the workshop. Oxlint is the single Effect diagnostic authority; `bun run type-check` alone is not the complete safety gate.
 - Unstable and experimental APIs remain checked. The [shared TypeScript config](../../packages/config-typescript/base.json) lists the workspace defaults. The [AT Protocol package](../../packages/atproto/tsconfig.json) lists individual Effect exports used by its source, tests and compiled example.
-- Install test layers at the runner. The remaining `strict-effect-provide` entries cover scoped test resources such as a database reopened during replay or an exporter closed before asserting spans. Each file has a reason in the workspace policy.
+- Install test layers at the runner. Keep `strict-effect-provide` enabled throughout the workspace. When a test needs to reopen a database or flush an exporter before an assertion, bind the specific layer to a named fixture. The [operation list](../../tools/oxlint/runtime.ts) records its name, input and reason. Avoid generic helpers that accept arbitrary layers.
 - Built output, coverage, and reference checkouts are excluded. Application source is not excluded.
 
 `bun install` patches the native TypeScript and Oxlint integrations for editors and tools that launch stock commands. The explicit Effect wrapper also protects the lint command from relying solely on an earlier patch. VS Code settings select the native TypeScript SDK; use Effect TS-Go as the sole TypeScript language server, not alongside another TS server.
@@ -24,6 +24,8 @@ Run `bun run lint:enforcement` from the root after installing the [reference PDS
 | `main.configured`, `main.options`                             | Local rule options, type-aware checking, unused directives and warning policy.                                       |
 | `main.plugins`, `main.coverage`, `main.areas`                 | JavaScript rules omitted by `--print-config`, including the scope of every ratcheted rule.                           |
 | `main.checks`                                                 | Additional internal-export and unsafe-type rules by path.                                                            |
+| `main.operations`, `boundary.operations`                      | Individual runtime calls. The boundary pass checks the app and package subset again.                                 |
+| `boundary.providers`                                          | Named test providers and their exact layer expressions.                                                              |
 | `main.exemptions`, `main.inline`                              | Each file and rule exception with its reason and matching lines, plus the two exact line directives.                 |
 | `boundary.rules`, `boundary.adapters`, `boundary.permissions` | Default restrictions, adapter declarations and evidence for each allowed method, global or failure contract.         |
 | `main.ignores`, `boundary.ignores`, `boundary.targets`        | Files outside each pass. Plugin sources and deliberately invalid fixtures have separate checks.                      |
@@ -32,7 +34,7 @@ Run `bun run lint:enforcement` from the root after installing the [reference PDS
 
 1. Run the ordinary checks first. Inspect the reported lines and try a typed API, a narrower rule option or a discoverable TypeScript project. For example, the [client tests](../../apps/client/test/tsconfig.json) need Bun types, and the [sync probe](../../test/reference-pds/tsconfig.json) names the unstable exports it consumes.
 2. For a genuine conflict, give the exact file, rule and contract in [the workspace policy](../../tools/oxlint.rules.ts) or [the adapter policy](../../oxlint.policy.ts). Explain what would break, including any independent check. Prefer an option such as permitting the Effect discriminator `_tag` over disabling a rule.
-3. Rerun `bun run lint:enforcement`. It removes the file exceptions while preserving positive checks, then measures the adapter pass with every permission withdrawn. A missing reason or an exception with no matching diagnostic fails. Deliberate policy fixtures have their own expected diagnostics in `lint:policy`.
+3. Rerun `bun run lint:enforcement`. It withdraws file exceptions and operation permissions while preserving positive checks, then measures the adapter pass with every permission withdrawn. Missing reasons, unused permissions and repeated uses of a single operation fail the audit. Deliberate policy fixtures have their own expected diagnostics in `lint:policy`.
 4. Inspect **all** matching lines. An exception applies to a rule throughout the named file. A new use in that file can still pass if the original use remains. The report is evidence for review and is regenerated locally. It is never an accepted count of outstanding violations.
 
 ### When an exception is still needed
@@ -91,7 +93,9 @@ The plugins run from TypeScript in `tools/oxlint/anti-slop/vendor`. The [source 
 | [AI Guard](../../tools/oxlint/anti-slop/vendor/ai-guard/index.ts)           |     6 | Placeholders, test shortcuts, assertion quality, undeclared imports and silent fallbacks                                          |
 | [Landmines](../../tools/oxlint/anti-slop/vendor/landmines/index.ts)         |     4 | MSW, fixed sleeps, polling recorder state, retries and timeouts                                                                   |
 
-Enfect's runner check applies to library and service code. Test files still pass through `boundary/interop` in apps and packages. The [exception list](../../tools/oxlint.rules.ts) reuses the adapter permissions for starting a runtime, and names the standalone command hosts separately. Check new uses in exempt files in the enforcement report.
+Enfect and `boundary/interop` share a [runner check](../../tools/oxlint/anti-slop/effect/shared/interop.ts). Outside test harnesses, each [approved operation](../../tools/oxlint/runtime.ts) matches one direct call by file, runner method and argument expressions. Name longer programs before running them. A second call, a different argument or passing the runner to `pipe` needs a separate review. Test harnesses can run effects at their outer boundary. App and package tests reject nested runners.
+
+Effect TS-Go checks inline layer provision. It cannot see where a partially applied `Effect.provide(layer)` will run. The additional `boundary/fixture-provider` check restricts those bindings to one use of the named fixture definition in its file. A fixture may be applied to multiple tests. Inspect the lifetime and contents of the named layer or program during review because the check does not trace its implementation.
 
 ### Subscription lifetime
 

@@ -123,6 +123,7 @@ const examples = {
   "enfect/effect-run-in-body": [
     "export function load(){return Effect.runPromise(value)}",
     "export function load(){return value}",
+    "export function load(Effect){return Effect.runPromise(value)}",
   ],
   "enfect/no-cause-in-http-response": [
     "Effect.catch(error => new Response(error.message))",
@@ -401,33 +402,40 @@ files.push(
     source: "export const run = Effect.runPromiseWith(context)",
     filename: `.cache/ratchet-${process.pid}/src/runner.ts`,
   },
+  {
+    rule: "enfect/effect-run-in-body",
+    bad: true,
+    source:
+      'import { Effect as E } from "effect"; export const run = value.pipe(E["runFork"])',
+    filename: `.cache/ratchet-${process.pid}/src/runner-alias.ts`,
+  },
 );
 
-await Effect.runPromise(
-  Effect.forEach(
-    files,
-    (file) =>
-      Effect.tryPromise({
-        try: () => Bun.write(file.filename, file.source),
-        catch: (cause) => ({ file: file.filename, cause }),
-      }),
-    { discard: true },
-  ),
+const writeFixtures = Effect.forEach(
+  files,
+  (file) =>
+    Effect.tryPromise({
+      try: () => Bun.write(file.filename, file.source),
+      catch: (cause) => ({ file: file.filename, cause }),
+    }),
+  { discard: true },
 );
+
+await Effect.runPromise(writeFixtures);
 
 const findings = scan(Arr.map(files, (file) => file.filename));
 
-await Effect.runPromise(
-  Effect.forEach(
-    files,
-    (file) =>
-      Effect.tryPromise({
-        try: () => Bun.file(file.filename).delete(),
-        catch: (cause) => ({ file: file.filename, cause }),
-      }),
-    { discard: true },
-  ),
+const removeFixtures = Effect.forEach(
+  files,
+  (file) =>
+    Effect.tryPromise({
+      try: () => Bun.file(file.filename).delete(),
+      catch: (cause) => ({ file: file.filename, cause }),
+    }),
+  { discard: true },
 );
+
+await Effect.runPromise(removeFixtures);
 
 for (const file of files) {
   const matches = Arr.filter(

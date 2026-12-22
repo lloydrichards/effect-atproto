@@ -1,3 +1,4 @@
+import { providers, runtimeAdapters } from "./tools/oxlint/runtime.ts";
 import { Array as Arr } from "effect";
 import { defineConfig, type OxlintOverride } from "oxlint";
 
@@ -43,6 +44,32 @@ const restricted = (...allowed: Array<string>) => ({
 });
 
 export const adapters = [
+  ...Arr.map(
+    runtimeAdapters,
+    ({ file, reason, bridges, operations }) =>
+      ({
+        files: [file],
+        reason,
+        rules: { "boundary/interop": ["error", bridges, { operations }] },
+      }) satisfies OxlintOverride & { reason: string },
+  ),
+  {
+    reason: "Exercise single-use runner permissions in the adapter fixtures.",
+    files: ["tools/oxlint/fixtures/entry.ts"],
+    rules: {
+      "boundary/interop": [
+        "error",
+        [],
+        {
+          operations: ["runFork(program)", "runPromiseWith(context)(program)"],
+        },
+      ],
+      "boundary/fixture-provider": [
+        "error",
+        { operations: ["withStore = provide(store)"] },
+      ],
+    },
+  },
   {
     reason:
       "Bun owns loopback test servers, TLS files and child processes. Native fetch forwards the incoming body and probes each child before tests run.",
@@ -64,54 +91,12 @@ export const adapters = [
   },
   {
     reason:
-      "Vitest owns cancellation and teardown. The adapter starts and joins a fiber, closes its scope, and translates rejected Playwright, Vite and Bun operations.",
-    files: ["apps/client/test/support/fixture.ts"],
-    rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
-  },
-  {
-    reason:
-      "Vite resolves plugin promises before starting the server. Both optional gateways validate configuration in Effect.",
-    files: ["apps/client/vite.config.ts"],
-    rules: { "boundary/interop": ["error", ["run"]] },
-  },
-  {
-    reason:
-      "Vite middleware starts one fiber per request. Buffering the upstream Node response can reject and interruption must destroy the response.",
-    files: ["apps/client/previewGateway.ts"],
-    rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
-  },
-  {
-    reason:
-      "OAuth invokes handle resolution and tracing outside Effect. Client construction and callback parsing can throw, while loading, session operations and disposal return promises.",
-    files: ["apps/client/src/BrowserLogin.ts"],
-    rules: { "boundary/interop": ["error", ["run", "try", "tryPromise"]] },
-  },
-  {
-    reason:
-      "The Fetch callback must reject blocked destinations. Browser storage access and location assignment can throw synchronously.",
-    files: ["apps/client/src/PreviewTransport.ts"],
-    rules: { "boundary/interop": ["error", ["run", "try"]] },
-  },
-  {
-    reason:
-      "Node starts the example without a platform package and must await Web handler disposal before exiting.",
-    files: ["packages/atproto/scripts/example.mjs"],
-    rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
-  },
-  {
-    reason:
       "The test oracle uses Web Crypto directly to check CIDs independently of the SDK digest implementation. The native digest can reject.",
     files: ["packages/atproto/test/support/properties.ts"],
     rules: {
       "boundary/interop": ["error", ["tryPromise"]],
       "eslint/no-restricted-globals": ["error", restricted("crypto")],
     },
-  },
-  {
-    reason:
-      "The fake Fetch must return a native promise and reject unscripted requests. Web handler disposal and body reads can reject.",
-    files: ["packages/atproto/test/support/http.ts"],
-    rules: { "boundary/interop": ["error", ["tryPromise", "run"]] },
   },
   {
     reason:
@@ -221,11 +206,6 @@ export const adapters = [
     rules: { "boundary/interop": ["error", ["tryPromise"]] },
   },
   {
-    reason: "Browser hydration starts the root fiber.",
-    files: ["apps/client/src/client.ts", "tools/oxlint/fixtures/entry.ts"],
-    rules: { "boundary/interop": ["error", ["run"]] },
-  },
-  {
     reason:
       "The peer fixture tests the permitted bridge alongside prohibited calls.",
     files: ["tools/oxlint/fixtures/peer.ts"],
@@ -264,9 +244,16 @@ export default defineConfig({
   plugins: ["eslint", "typescript"],
   jsPlugins: [{ name: "boundary", specifier: "./tools/oxlint/boundaries.ts" }],
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
-  overrides: Arr.map(adapters, ({ files, rules }) => ({ files, rules })),
+  overrides: [
+    ...Arr.map(adapters, ({ files, rules }) => ({ files, rules })),
+    ...Arr.map(providers, ({ file, operations }): OxlintOverride => ({
+      files: [file],
+      rules: { "boundary/fixture-provider": ["error", { operations }] },
+    })),
+  ],
   rules: {
     "boundary/interop": "error",
+    "boundary/fixture-provider": "error",
     "boundary/typed-failure": "error",
     "eslint/no-restricted-globals": ["error", restricted()],
     "typescript/no-restricted-types": [

@@ -8,15 +8,12 @@ const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const otherDid = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
 const localDid = "did:web:localhost%3A9001";
 
-const provideResolver = <A, E>(
-  program: Effect.Effect<A, E, Identity.Resolver>,
+const withResolver = (
   http: ReturnType<typeof scriptedHttp>,
   options?: Identity.ResolverOptions,
 ) =>
-  program.pipe(
-    Effect.provide(
-      Identity.Resolver.layer(options).pipe(Layer.provideMerge(http.layer)),
-    ),
+  Effect.provide(
+    Identity.Resolver.layer(options).pipe(Layer.provideMerge(http.layer)),
   );
 
 // ../lexicons/com.atproto.identity.resolveHandle.json
@@ -137,12 +134,9 @@ it("resolves an HTTPS handle against the PLC document and reads its PDS origin",
         }),
       );
 
-      const identity = yield* provideResolver(
-        Identity.Resolver.use((resolver) =>
-          resolver.resolveHandle("Alice.Example.com"),
-        ),
-        http,
-      );
+      const identity = yield* Identity.Resolver.use((resolver) =>
+        resolver.resolveHandle("Alice.Example.com"),
+      ).pipe(withResolver(http));
 
       expect(identity.did).toBe(did);
       expect(identity.handle).toBe("alice.example.com");
@@ -179,10 +173,10 @@ it("checks a local DID against an injected handle lookup", () =>
 
       const lookups: Array<string> = [];
 
-      const identity = yield* provideResolver(
-        Identity.Resolver.use((resolver) => resolver.resolveDid(localDid)),
-        http,
-        {
+      const identity = yield* Identity.Resolver.use((resolver) =>
+        resolver.resolveDid(localDid),
+      ).pipe(
+        withResolver(http, {
           allowDevelopment: true,
           lookupHandle: (handle) =>
             Effect.sync(() => {
@@ -190,7 +184,7 @@ it("checks a local DID against an injected handle lookup", () =>
 
               return Option.some(localDid);
             }),
-        },
+        }),
       );
 
       expect(lookups).toEqual(["alice.test"]);
@@ -213,22 +207,18 @@ it("fails when the DID document returns a different identity or a different clai
         }),
       );
 
-      const errors = yield* provideResolver(
-        Identity.Resolver.use((resolver) =>
-          Effect.gen(function* () {
-            const wrongDid = yield* Effect.flip(
-              resolver.resolveDidDocument(did),
-            );
+      const errors = yield* Identity.Resolver.use((resolver) =>
+        Effect.gen(function* () {
+          const wrongDid = yield* Effect.flip(resolver.resolveDidDocument(did));
 
-            const wrongHandle = yield* Effect.flip(
-              resolver.resolveHandle("alice.example.com"),
-            );
+          const wrongHandle = yield* Effect.flip(
+            resolver.resolveHandle("alice.example.com"),
+          );
 
-            return { wrongDid, wrongHandle };
-          }),
-        ),
-        http,
-        { lookupHandle: () => Effect.succeedSome(did) },
+          return { wrongDid, wrongHandle };
+        }),
+      ).pipe(
+        withResolver(http, { lookupHandle: () => Effect.succeedSome(did) }),
       );
 
       expect(errors.wrongDid.reason).toBe("document-mismatch");
@@ -241,13 +231,9 @@ it("reports a missing handle without fetching a document when the lookup returns
     Effect.gen(function* () {
       const http = scriptedHttp();
 
-      const failure = yield* provideResolver(
-        Identity.Resolver.use((resolver) =>
-          Effect.flip(resolver.resolveHandle("alice.example.com")),
-        ),
-        http,
-        { lookupHandle: () => Effect.succeedNone },
-      );
+      const failure = yield* Identity.Resolver.use((resolver) =>
+        Effect.flip(resolver.resolveHandle("alice.example.com")),
+      ).pipe(withResolver(http, { lookupHandle: () => Effect.succeedNone }));
 
       expect(failure.reason).toBe("handle-not-found");
       expect(http.requests).toEqual([]);
@@ -259,22 +245,17 @@ it("rejects a reserved handle before I/O and distinguishes a missing document", 
     Effect.gen(function* () {
       const http = scriptedHttp(new Response(null, { status: 404 }));
 
-      const errors = yield* provideResolver(
-        Identity.Resolver.use((resolver) =>
-          Effect.gen(function* () {
-            const reserved = yield* Effect.flip(
-              resolver.resolveHandle("alice.local"),
-            );
+      const errors = yield* Identity.Resolver.use((resolver) =>
+        Effect.gen(function* () {
+          const reserved = yield* Effect.flip(
+            resolver.resolveHandle("alice.local"),
+          );
 
-            const missing = yield* Effect.flip(
-              resolver.resolveDidDocument(did),
-            );
+          const missing = yield* Effect.flip(resolver.resolveDidDocument(did));
 
-            return { reserved, missing };
-          }),
-        ),
-        http,
-      );
+          return { reserved, missing };
+        }),
+      ).pipe(withResolver(http));
 
       expect(errors.reserved.reason).toBe("invalid-handle");
       expect(errors.missing.reason).toBe("document-not-found");

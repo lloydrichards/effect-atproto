@@ -1,7 +1,15 @@
 import { signingKeypair } from "./signing.js";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { BunHttpServer } from "@effect/platform-bun";
-import { Context, Effect, flow, Layer, Redacted, String as Text } from "effect";
+import {
+  Context,
+  Effect,
+  flow,
+  Layer,
+  Logger,
+  Redacted,
+  String as Text,
+} from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { localSession } from "../../../pds/src/pds/LocalSession.js";
 import { PdsRepository } from "../../../pds/src/pds/Repository.js";
@@ -21,6 +29,12 @@ export const launch = flow(
   Effect.map(Context.get(HttpServer.HttpServer)),
   Effect.map((server) => HttpServer.formatAddress(server.address)),
 );
+
+export const withTestLog = (logger: Logger.Logger<unknown, void>) =>
+  Effect.provide(Logger.layer([logger]));
+
+export const withSqlite = (filename: string) =>
+  Effect.provide(SqliteClient.layer({ filename }));
 
 const token = Text.repeat("c", 64);
 

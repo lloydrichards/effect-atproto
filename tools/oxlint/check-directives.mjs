@@ -47,44 +47,44 @@ const paths = new Set(
 
 const allowedByPath = new Map(Rec.toEntries(baseline));
 
-await Effect.runPromise(
-  Effect.forEach(
-    paths,
-    (path) =>
-      Effect.gen(function* () {
-        const file = Bun.file(path);
+const checkDirectives = Effect.forEach(
+  paths,
+  (path) =>
+    Effect.gen(function* () {
+      const file = Bun.file(path);
 
-        const exists = yield* Effect.tryPromise({
-          try: () => file.exists(),
-          catch: (cause) => ({ path, cause }),
-        });
+      const exists = yield* Effect.tryPromise({
+        try: () => file.exists(),
+        catch: (cause) => ({ path, cause }),
+      });
 
-        if (!exists) return;
+      if (!exists) return;
 
-        const allowed = allowedByPath.get(path) ?? [];
+      const allowed = allowedByPath.get(path) ?? [];
 
-        const source = yield* Effect.tryPromise({
-          try: () => file.text(),
-          catch: (cause) => ({ path, cause }),
-        });
+      const source = yield* Effect.tryPromise({
+        try: () => file.text(),
+        catch: (cause) => ({ path, cause }),
+      });
 
-        for (const { line, key } of getSuppressions(path, source)) {
-          const match = allowed.indexOf(key);
+      for (const { line, key } of getSuppressions(path, source)) {
+        const match = allowed.indexOf(key);
 
-          if (match !== -1) {
-            allowed.splice(match, 1);
-            continue;
-          }
-
-          process.stderr.write(
-            `${path}:${line}: New inline lint suppression. Fix the finding or propose a scoped override in tools/oxlint.rules.ts.\n`,
-          );
-          process.exitCode = 1;
+        if (match !== -1) {
+          allowed.splice(match, 1);
+          continue;
         }
-      }),
-    { discard: true },
-  ),
+
+        process.stderr.write(
+          `${path}:${line}: New inline lint suppression. Fix the finding or propose a scoped override in tools/oxlint.rules.ts.\n`,
+        );
+        process.exitCode = 1;
+      }
+    }),
+  { discard: true },
 );
+
+await Effect.runPromise(checkDirectives);
 
 for (const [path, remaining] of allowedByPath) {
   for (const key of remaining) {

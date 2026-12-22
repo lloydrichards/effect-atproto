@@ -1,4 +1,5 @@
 // https://atproto.com/specs/sync — #identity signals a fresh DID lookup.
+import { withTestLog } from "./support/server.js";
 import { signingKeypair } from "./support/signing.js";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { SignedRepo, XrpcServer } from "effect-atproto";
@@ -27,9 +28,11 @@ import {
   provider,
   followWithInterval,
   follow,
-  database,
+  withRelayDatabase,
   live,
 } from "./support/provider.js";
+
+const withSignedRepo = Effect.provide(SignedRepo.Repository.layer);
 
 const runWithRepository = flow(withRepository, Effect.runPromise);
 
@@ -172,7 +175,7 @@ it.each(["live", "reconnect", "transient failure", "missed hint"] as const)(
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(
             scenario === "missed hint" ? 4 : 3,
           );
-        }).pipe(Effect.scoped, Effect.provide(database(source)));
+        }).pipe(Effect.scoped, withRelayDatabase(source));
       }),
     ),
 );
@@ -228,7 +231,7 @@ it.each(["missing DID", "old key", "wrong destination DID"] as const)(
             return Effect.succeed(
               document(fault === "old key" ? host.origin : destination, key),
             );
-          }).pipe(Effect.provide(Logger.layer([logger])));
+          }).pipe(withTestLog(logger));
 
           yield* stopped.await;
           expect(lookups).toBe(fault === "old key" ? 3 : 2);
@@ -237,7 +240,7 @@ it.each(["missing DID", "old key", "wrong destination DID"] as const)(
           );
           expect(yield* store.activeOrigin(did)).toBe(host.origin);
           expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
-        }).pipe(Effect.scoped, Effect.provide(database(source)));
+        }).pipe(Effect.scoped, withRelayDatabase(source));
       }),
     ),
 );
@@ -303,6 +306,7 @@ it.each([
 
         const sqlite = SqliteClient.layer({ filename: ":memory:" });
         const state = yield* Layer.build(sqlite);
+        const withStore = Effect.provide(RelayStore.layer([source]));
 
         yield* Effect.gen(function* () {
           const store = yield* RelayStore;
@@ -337,11 +341,7 @@ it.each([
           expect((yield* store.checkpoint(old.origin)).cursor).toBe(2);
           expect((yield* store.checkpoint(target.origin)).cursor).toBe(8);
           expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(RelayStore.layer([source])),
-          Effect.provide(state),
-        );
+        }).pipe(Effect.scoped, withStore, Effect.provide(state));
 
         // Reopen the store with the original configuration and the same database.
         yield* Effect.gen(function* () {
@@ -349,11 +349,7 @@ it.each([
           yield* resumed.await;
           expect(old.cursors).toEqual([0]);
           expect(target.cursors).toEqual([0, 8]);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(RelayStore.layer([source])),
-          Effect.provide(state),
-        );
+        }).pipe(Effect.scoped, withStore, Effect.provide(state));
       }),
     ),
 );
@@ -393,12 +389,8 @@ it("keeps a pinned account moving when an idle DID on the same host cannot resol
         expect(String(saved?.commit)).toBe(String(first.diff.commit));
         expect(lookups).toBe(0);
         expect(host.cursors).toEqual([0]);
-      }).pipe(Effect.scoped, Effect.provide(database(active, idle)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("4 seconds"),
-    ),
+      }).pipe(Effect.scoped, withRelayDatabase(active, idle));
+    }).pipe(Effect.scoped, withSignedRepo, Effect.timeout("4 seconds")),
   ));
 
 it("discovers a move from a quiet host and waits for activation", () =>
@@ -443,7 +435,7 @@ it("discovers a move from a quiet host and waits for activation", () =>
         expect(String(saved?.commit)).toBe(String(first.diff.commit));
         expect(yield* store.activeOrigin(did)).toBe(target.origin);
         expect((yield* store.checkpoint(target.origin)).cursor).toBe(8);
-      }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(Effect.scoped, withRelayDatabase(source));
     }),
   ));
 
@@ -561,7 +553,7 @@ it.each([
           expect((yield* store.head(resident)).snapshot).toEqual(
             other.snapshot,
           );
-        }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+        }).pipe(Effect.scoped, withRelayDatabase(source, peer));
       }),
     ),
 );
@@ -635,7 +627,7 @@ it("indexes a destination peer past an identity hint while the incoming DID awai
         yield* store.events(0).pipe(Stream.take(2), Stream.runDrain);
         expect(target.cursors).toEqual([0, 3]);
         expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
-      }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, peer));
     }),
   ));
 
@@ -683,7 +675,7 @@ it.each(["tombstone", "deactivated export"] as const)(
           expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
           expect((yield* store.head(did)).inactive).toBe(1);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(1);
-        }).pipe(Effect.scoped, Effect.provide(database(source)));
+        }).pipe(Effect.scoped, withRelayDatabase(source));
       }),
     ),
 );
@@ -732,7 +724,7 @@ it("keeps a peer advancing while the new host awaits activation after a former-h
         expect((yield* store.head(did)).inactive).toBe(0);
         expect((yield* store.head(resident)).snapshot).toEqual(other.snapshot);
         expect((yield* store.checkpoint(former.origin)).cursor).toBe(3);
-      }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, peer));
     }),
   ));
 
@@ -815,7 +807,7 @@ it("discards a destination check superseded by a second expiry", () =>
 
         expect(yield* store.activeOrigin(did)).toBe(host.origin);
         expect(target.cursors).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, peer));
     }),
   ));
 
@@ -943,7 +935,7 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
           );
           expect((yield* store.checkpoint(target.origin)).cursor).toBe(9);
           expect(target.cursors).toEqual([0, skipped ? 9 : 0]);
-        }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+        }).pipe(Effect.scoped, withRelayDatabase(source, peer));
       }),
     ),
 );
@@ -979,7 +971,7 @@ it.each([1, 2])("recovers an old-key first write at %i", (seq) =>
         yield* store.events(0).pipe(Stream.take(1), Stream.runDrain);
         expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
-      }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(Effect.scoped, withRelayDatabase(source));
     }),
   ),
 );
@@ -1046,7 +1038,7 @@ it("replays the incoming account's only write before a destination peer can pass
         expect((yield* store.checkpoint(target.origin)).cursor).toBe(9);
         expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
         expect(yield* store.activeOrigin(did)).toBe(target.origin);
-      }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, peer));
     }),
   ));
 
@@ -1121,7 +1113,7 @@ it("retries an inactive migration and skips former-host events before a remainin
         expect(old.cursors).toEqual([0, 1, 2]);
         expect((yield* store.checkpoint(old.origin)).cursor).toBe(4);
         expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
-      }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+      }).pipe(Effect.scoped, withRelayDatabase(source, peer));
     }),
   ));
 
@@ -1193,7 +1185,7 @@ it.each([
           expect(saved[1]?.ops).toHaveLength(2);
           expect(host.cursors).toEqual(scenario === "reconnect" ? [0, 1] : [0]);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(4);
-        }).pipe(Effect.scoped, Effect.provide(database(source)));
+        }).pipe(Effect.scoped, withRelayDatabase(source));
       }),
     ),
 );
@@ -1250,7 +1242,7 @@ it.each(["missing document", "untrusted destination"] as const)(
           expect(yield* store.activeOrigin(did)).toBe(target.origin);
           expect((yield* store.head(did)).inactive).toBe(0);
           expect((yield* store.checkpoint(former.origin)).cursor).toBe(4);
-        }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+        }).pipe(Effect.scoped, withRelayDatabase(source, peer));
       }),
     ),
 );
@@ -1283,7 +1275,7 @@ it("keeps a current host's deletion when the DID document is gone", () =>
 
         expect(saved).toEqual([deletion]);
         expect((yield* store.head(did)).inactive).toBe(1);
-      }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(Effect.scoped, withRelayDatabase(source));
     }).pipe(Effect.scoped, Effect.timeout("5 seconds")),
   ));
 
@@ -1341,7 +1333,7 @@ it("replays a verified reset after an interrupted download and key rotation", ()
         );
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
         expect((yield* store.head(did)).snapshot).toEqual(tip.snapshot);
-      }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(Effect.scoped, withRelayDatabase(source));
     }),
   ));
 
@@ -1392,12 +1384,12 @@ it("rejects a signed block for a different DID without fetching a rotation snaps
           }
 
           return Effect.succeed(document(host.origin, signer.did()));
-        }).pipe(Effect.provide(Logger.layer([logger])));
+        }).pipe(withTestLog(logger));
 
         yield* stopped.await;
         expect(downloads).toBe(0);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(0);
         expect((yield* store.head(did)).snapshot).toBeNull();
-      }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(Effect.scoped, withRelayDatabase(source));
     }),
   ));

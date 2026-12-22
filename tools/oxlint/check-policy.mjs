@@ -64,48 +64,42 @@ const required = [
   "transport.ts",
 ];
 
-await Effect.runPromise(
-  Effect.forEach(
-    required,
-    (file) =>
-      Effect.gen(function* () {
-        const path = `${fixtures}/${file}`;
-        const fixture = Bun.file(path);
+const readExpectations = Effect.forEach(
+  required,
+  (file) =>
+    Effect.gen(function* () {
+      const path = `${fixtures}/${file}`;
+      const fixture = Bun.file(path);
 
-        if (
-          !(yield* Effect.tryPromise({
-            try: () => fixture.exists(),
-            catch: (cause) => ({ path, cause }),
-          }))
-        ) {
-          process.stderr.write(`Missing required policy fixture: ${path}\n`);
-          process.exit(1);
-        }
-
-        const source = yield* Effect.tryPromise({
-          try: () => fixture.text(),
+      if (
+        !(yield* Effect.tryPromise({
+          try: () => fixture.exists(),
           catch: (cause) => ({ path, cause }),
-        });
+        }))
+      ) {
+        process.stderr.write(`Missing required policy fixture: ${path}\n`);
+        process.exit(1);
+      }
 
-        const expected = Arr.flatMap(
-          Text.split(source, "\n"),
-          (line, index) => {
-            const rules = Text.split(line, "// expect ")[1];
+      const source = yield* Effect.tryPromise({
+        try: () => fixture.text(),
+        catch: (cause) => ({ path, cause }),
+      });
 
-            return rules
-              ? Arr.map(
-                  Text.split(rules, " "),
-                  (rule) => `${rule} ${index + 1}`,
-                )
-              : [];
-          },
-        );
+      const expected = Arr.flatMap(Text.split(source, "\n"), (line, index) => {
+        const rules = Text.split(line, "// expect ")[1];
 
-        remaining.set(path, expected);
-      }),
-    { discard: true },
-  ),
+        return rules
+          ? Arr.map(Text.split(rules, " "), (rule) => `${rule} ${index + 1}`)
+          : [];
+      });
+
+      remaining.set(path, expected);
+    }),
+  { discard: true },
 );
+
+await Effect.runPromise(readExpectations);
 
 for (const { filename, code, labels, message } of decoded.value.diagnostics) {
   const { line, column } = labels[0].span;
