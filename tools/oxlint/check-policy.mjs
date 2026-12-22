@@ -56,6 +56,9 @@ const required = [
   "boundaries.test.ts",
   "browser.ts",
   "cli.ts",
+  "entry.ts",
+  "oauth.ts",
+  "peer.ts",
   "support.ts",
   "transport.ts",
 ];

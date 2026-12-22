@@ -22,6 +22,10 @@ Both lint commands run `bun run lint:policy` before the type-aware pass. It appl
 
 [The policy fixtures](../../tools/oxlint/fixtures) run in the same Oxlint invocation. Register each fixture in [the check script](../../tools/oxlint/check-policy.mjs). Put the expected diagnostic codes on the offending line after `// expect `. Passing lines need no marker. An unexpected diagnostic or missing expected code fails the check.
 
+The [boundary plugin](../../tools/oxlint/boundaries.ts) resolves Effect imports, including aliases. Use `Effect.try` or `Effect.tryPromise` only in a named adapter for a throwing or rejecting peer. An override lists the exact allowed methods for that file. It leaves runner checks and typed failures active. A rejected `Effect.promise` defects, so reserve it for infallible integrations.
+
+Ordinary test files and declared entry points such as the browser bootstrap and lexicon CLI may run the outer Effect. Only the OAuth store may throw the three configured provider exceptions from its foreign callbacks. Inside a workflow use fibers and Deferred. Keep throws and literal string failures out of callbacks too. These checks inspect syntax and imports. Review inferred return types, indirect aliases and error semantics separately.
+
 ## Lint suppressions
 
 New inline lint suppressions are forbidden in JavaScript and TypeScript. Both lint commands run `bun run lint:directives` before Oxlint. The check covers block and line comments, including the ESLint spellings that Oxlint accepts.

@@ -44,8 +44,29 @@ const restricted = (...allowed: Array<string>) => ({
 export default defineConfig({
   categories: { correctness: "off" },
   plugins: ["eslint", "typescript"],
+  jsPlugins: [{ name: "boundary", specifier: "./tools/oxlint/boundaries.ts" }],
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
   overrides: [
+    {
+      files: [
+        "apps/client/src/client.ts",
+        "packages/atproto/scripts/lexicon.mjs",
+        "tools/oxlint/fixtures/entry.ts",
+      ],
+      rules: { "boundary/interop": ["error", ["run"]] },
+    },
+    {
+      files: ["tools/oxlint/fixtures/peer.ts"],
+      rules: { "boundary/interop": ["error", ["tryPromise"]] },
+    },
+    {
+      // The OAuth store must throw the peer's own failures from its callbacks.
+      files: [
+        "apps/pds/src/pds/OAuthStore.ts",
+        "tools/oxlint/fixtures/oauth.ts",
+      ],
+      rules: { "boundary/typed-failure": ["error", "oauth-store"] },
+    },
     {
       // Browser bootstrap owns hydration and reads the initial location.
       files: ["apps/client/src/client.ts", "tools/oxlint/fixtures/browser.ts"],
@@ -81,6 +102,8 @@ export default defineConfig({
     },
   ],
   rules: {
+    "boundary/interop": "error",
+    "boundary/typed-failure": "error",
     "eslint/no-restricted-globals": ["error", restricted()],
     "typescript/no-restricted-types": [
       "error",

@@ -4,11 +4,23 @@
     "eslint(no-restricted-globals) cause: new Error(",
     "eslint(no-restricted-globals) cause: new Error(\"The Relay checkpoint is missing.\"),"
   ],
+  "apps/appview/src/index.ts": [
+    "boundary(interop) const url = yield* Effect.try({"
+  ],
   "apps/appview/test/AppView.test.ts": [
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
     "eslint(no-restricted-globals) const socket = new WebSocket(url);",
     "eslint(no-restricted-globals) if (connection.readyState !== WebSocket.CLOSED)"
   ],
   "apps/client/previewGateway.ts": [
+    "boundary(interop) const encoded = await Effect.runPromise(",
+    "boundary(interop) const result = await Effect.runPromise(",
+    "boundary(typed-failure) if (!value) throw new Error(\"Expected a loopback origin in \" + name);",
+    "boundary(typed-failure) if (size > maxBodyBytes) throw new RequestBodyTooLarge();",
+    "boundary(typed-failure) throw new Error(\"Expected a raw request body.\");",
+    "boundary(typed-failure) throw new Error(\"The issuer returned a redirect outside the preview.\");",
     "eslint(no-restricted-globals) const response = await new Promise<IncomingMessage>((resolve, reject) => {",
     "eslint(no-restricted-globals) if (!Buffer.isBuffer(chunk))",
     "eslint(no-restricted-globals) if (!value) throw new Error(\"Expected a loopback origin in \" + name);",
@@ -23,6 +35,31 @@
     "eslint(no-restricted-globals) window.location.origin + \"/__telemetry/post/\" + traceId,"
   ],
   "apps/client/src/BrowserLogin.ts": [
+    "boundary(interop) (oauth) => Effect.promise(() => oauth.dispose()),",
+    "boundary(interop) Effect.promise(() => import(\"@atproto/oauth-client-browser\")).pipe(",
+    "boundary(interop) Effect.tryPromise({",
+    "boundary(interop) Effect.tryPromise({",
+    "boundary(interop) Effect.tryPromise({",
+    "boundary(interop) const result = yield* Effect.tryPromise({",
+    "boundary(interop) const run = Effect.runPromiseWith(yield* Effect.context());",
+    "boundary(interop) const run = Effect.runPromiseWith(yield* Effect.context<XrpcClient>());",
+    "boundary(interop) const url = yield* Effect.tryPromise({",
+    "boundary(interop) const { aud } = yield* Effect.tryPromise({",
+    "boundary(typed-failure) \"Couldn’t finish sign-in. Choose an account to try again.\",",
+    "boundary(typed-failure) \"Couldn’t start sign-in. Check that the selected PDS and its issuer are running.\",",
+    "boundary(typed-failure) \"Post text must fit within 300 graphemes and 3000 UTF-8 bytes.\",",
+    "boundary(typed-failure) \"Sign in as the author to change this post.\",",
+    "boundary(typed-failure) \"Sign in to this account before publishing.\",",
+    "boundary(typed-failure) \"The signed-in account is outside this demo.\",",
+    "boundary(typed-failure) Effect.fail(\"This viewer is read-only.\"),",
+    "boundary(typed-failure) Effect.mapError(() => \"Couldn’t verify the signed-in account.\"),",
+    "boundary(typed-failure) Effect.mapError(() => \"Couldn’t verify the signed-in account.\"),",
+    "boundary(typed-failure) catch: () => \"No saved session for this account.\",",
+    "boundary(typed-failure) catch: () => \"Your session has expired. Sign in again.\",",
+    "boundary(typed-failure) return \"Sign in again to grant this account permission to write posts.\";",
+    "boundary(typed-failure) return \"The write could not be confirmed. Check the timeline before trying again.\";",
+    "boundary(typed-failure) return \"This post has changed. Cancel and reopen it to use the latest version.\";",
+    "boundary(typed-failure) return yield* Effect.fail(\"This post has an invalid repository URI.\");",
     "eslint(no-restricted-globals) : Promise.resolve(undefined);",
     "eslint(no-restricted-globals) const did = localStorage.getItem(previewAccountKey);",
     "eslint(no-restricted-globals) const send: typeof fetch = (input, init) => {",
@@ -45,12 +82,14 @@
     "eslint(no-restricted-globals) window.requestAnimationFrame(() => {"
   ],
   "apps/client/src/PreviewTransport.ts": [
+    "boundary(typed-failure) throw new Error(\"This authorization page is outside the demo.\");",
     "eslint(no-restricted-globals) request.body === null ? Promise.resolve(null) : request.arrayBuffer();",
     "eslint(no-restricted-globals) return Promise.reject(new Error(\"This destination is outside the demo.\"));",
     "eslint(no-restricted-globals) return Promise.reject(new Error(\"This destination is outside the demo.\"));",
     "eslint(no-restricted-globals) throw new Error(\"This authorization page is outside the demo.\");"
   ],
   "apps/client/src/Timeline.ts": [
+    "boundary(typed-failure) Effect.mapError(() => \"Couldn’t load the AppView timeline.\"),",
     "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(\"timeline-title\")?.focus()),"
   ],
   "apps/client/src/app.ts": [
@@ -62,13 +101,65 @@
     "eslint(no-restricted-globals) import.meta.env.VITE_READ_ONLY === \"1\" && typeof window !== \"undefined\""
   ],
   "apps/client/telemetryGateway.ts": [
+    "boundary(typed-failure) throw new Error(setting + \" must be a loopback HTTP origin.\");",
     "eslint(no-restricted-globals) const decoded = Buffer.from(id, \"base64\");",
     "eslint(no-restricted-globals) throw new Error(setting + \" must be a loopback HTTP origin.\");"
   ],
   "apps/client/test/TelemetryGateway.test.ts": [
+    "boundary(interop) (context) => Effect.promise(() => context.dispose()),",
+    "boundary(interop) (server) => Effect.promise(() => server.close()),",
+    "boundary(interop) (server) => Effect.promise(() => server.stop(true)),",
+    "boundary(interop) Effect.promise(() =>",
+    "boundary(interop) Effect.promise(() => request.newContext()),",
+    "boundary(interop) const body = yield* Effect.promise(() => response.text());",
+    "boundary(interop) const response = yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() => vite.listen());",
     "eslint(no-restricted-globals) Bun.serve({"
   ],
   "apps/client/test/TimelineObservation.test.ts": [
+    "boundary(interop) (chromium) => Effect.promise(() => chromium.close()),",
+    "boundary(interop) (running) => Effect.promise(() => running.stop()),",
+    "boundary(interop) (server) => Effect.promise(() => server.stop(true)),",
+    "boundary(interop) Effect.promise(() =>",
+    "boundary(interop) Effect.promise(() => chromium.launch()),",
+    "boundary(interop) const page = yield* Effect.promise(() => browser.newPage());",
+    "boundary(interop) const payload: unknown = yield* Effect.promise(() => request.json());",
+    "boundary(interop) const receiptReleasedAt = yield* Effect.promise(() =>",
+    "boundary(interop) const response = yield* Effect.promise(() =>",
+    "boundary(interop) const response = yield* Effect.promise(() => route.fetch());",
+    "boundary(interop) const traceId = yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() =>",
+    "boundary(interop) yield* Effect.promise(() => page.getByLabel(\"Post text\").fill(text));",
+    "boundary(interop) yield* Effect.promise(() => page.getByRole(\"alert\").waitFor());",
+    "boundary(interop) yield* Effect.promise(() => page.goto(stack.client));",
+    "boundary(interop) yield* Effect.promise(() => page.route(createRecord, fetchWrite));",
+    "boundary(interop) yield* Effect.promise(() => page.unroute(createRecord));",
+    "boundary(interop) yield* Effect.promise(() => receipt);",
+    "boundary(interop) yield* Effect.promise(() => route.fulfill({ response }));",
+    "boundary(interop) yield* Effect.promise(() => route.fulfill({ response }));",
     "eslint(no-restricted-globals) Bun.serve({",
     "eslint(no-restricted-globals) const receipt = Promise.withResolvers<void>();",
     "eslint(no-restricted-globals) page.evaluate(() => performance.timeOrigin + performance.now()),",
@@ -95,6 +186,13 @@
     "eslint(no-restricted-globals) window.scrollBy(0, element.getBoundingClientRect().top + 160),"
   ],
   "apps/client/test/support/stack.ts": [
+    "boundary(typed-failure) if ((await build.exited) !== 0) throw new Error(\"Viewer build failed.\");",
+    "boundary(typed-failure) throw error;",
+    "boundary(typed-failure) throw error;",
+    "boundary(typed-failure) throw new Error(\"App did not start at \" + url);",
+    "boundary(typed-failure) throw new Error(\"App exited before serving \" + url);",
+    "boundary(typed-failure) throw new Error(\"Could not create the HTTPS preview fixture.\");",
+    "boundary(typed-failure) throw new Error(\"Couldn’t allocate a test port.\");",
     "eslint(no-restricted-globals) ...process.env,",
     "eslint(no-restricted-globals) Bun.serve({ hostname, port: 0, fetch: () => new Response() });",
     "eslint(no-restricted-globals) PDS_SIGNING_KEY: Buffer.from(await key.export()).toString(\"hex\"),",
@@ -121,7 +219,16 @@
   "apps/client/vite.config.ts": [
     "eslint(no-restricted-globals) const env = loadEnv(mode, process.cwd(), [\"VITE_\", \"POST_TRACE_\"]);"
   ],
+  "apps/pds/src/index.ts": [
+    "boundary(interop) ? yield* Effect.promise(() => import(\"./pds/LocalOAuth.js\"))",
+    "boundary(interop) const key = yield* Effect.tryPromise({"
+  ],
   "apps/pds/src/pds/LocalOAuth.ts": [
+    "boundary(interop) const initialize = Effect.tryPromise({",
+    "boundary(interop) const token = yield* Effect.tryPromise({",
+    "boundary(typed-failure) throw new Error(\"Request target differs from the configured PDS.\");",
+    "boundary(typed-failure) throw new Error(\"The local issuer can fetch only its own endpoints.\");",
+    "boundary(typed-failure) throw new OAuthError(",
     "eslint(no-restricted-globals) Bun.password.hash(Redacted.value(config.password)),",
     "eslint(no-restricted-globals) Promise.all([",
     "eslint(no-restricted-globals) const safeFetch: typeof fetch = Object.assign(",
@@ -139,6 +246,14 @@
     "eslint(no-restricted-globals) cause: new Error(\"Repository head is missing.\"),"
   ],
   "apps/pds/test/Pds.test.ts": [
+    "boundary(interop) const diff = yield* Effect.promise(() =>",
+    "boundary(interop) const repo = yield* Effect.promise(() =>",
+    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
+    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
+    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
+    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
+    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
+    "boundary(interop) yield* Effect.promise(() => repo.getRecord(PostCollection, rkey)),",
     "eslint(no-restricted-globals) new Error(\"Alice's stream did not tail the second commit.\"),",
     "eslint(no-restricted-globals) new Error(\"Bob's stream produced no commit.\"),"
   ],
@@ -151,7 +266,15 @@
     "eslint(no-restricted-globals) cause: new Error(",
     "eslint(no-restricted-globals) cause: new Error(\"The upstream is not configured.\"),"
   ],
+  "apps/relay/src/index.ts": [
+    "boundary(interop) const url = yield* Effect.try({",
+    "boundary(interop) yield* Effect.try({"
+  ],
   "apps/relay/test/Relay.test.ts": [
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const wrongKey = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(typed-failure) if (this.blocked.has(origin)) throw new Error(\"Simulated upstream outage\");",
     "eslint(no-restricted-globals) .fn<typeof globalThis.fetch>()",
     "eslint(no-restricted-globals) .mockRejectedValueOnce(new TypeError(\"Temporary network outage\"))",
     "eslint(no-restricted-globals) Promise.resolve(",
@@ -162,26 +285,66 @@
     "eslint(no-restricted-globals) if (this.blocked.has(origin)) throw new Error(\"Simulated upstream outage\");",
     "eslint(no-restricted-globals) return yield* Effect.die(new Error(\"Expected a signed event\"));"
   ],
+  "packages/atproto/scripts/example.mjs": [
+    "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",
+    "boundary(interop) await Effect.runPromise("
+  ],
+  "packages/atproto/scripts/lexicon.mjs": [
+    "boundary(interop) Effect.tryPromise({",
+    "boundary(interop) const current = yield* Effect.tryPromise({",
+    "boundary(interop) yield* Effect.tryPromise({",
+    "boundary(typed-failure) \"Generated module is stale. Run bun run lexicon:generate.\",",
+    "boundary(typed-failure) `Could not format generated code. ${formatted.stderr.toString()}`,",
+    "boundary(typed-failure) catch: () => \"Generated module is missing. Run bun run lexicon:generate.\",",
+    "boundary(typed-failure) return yield* Effect.fail(\"Usage: bun run lexicon:generate [--check]\");"
+  ],
+  "packages/atproto/src/Car.ts": [
+    "boundary(interop) const cid = yield* Effect.try({",
+    "boundary(interop) const valid = yield* Effect.tryPromise({",
+    "boundary(interop) const valid = yield* Effect.tryPromise({",
+    "boundary(interop) return yield* Effect.try({"
+  ],
   "packages/atproto/src/Collection.ts": [
+    "boundary(typed-failure) if (!Schema.is(Nsid)(nsid)) throw new TypeError(\"Invalid collection NSID.\");",
     "eslint(no-restricted-globals) if (!Schema.is(Nsid)(nsid)) throw new TypeError(\"Invalid collection NSID.\");"
   ],
+  "packages/atproto/src/LexCbor.ts": [
+    "boundary(interop) Effect.try({",
+    "boundary(interop) Effect.try({ try: () => encode(prepared), catch: invalidValue }),"
+  ],
   "packages/atproto/src/Lexicon.ts": [
+    "boundary(typed-failure) throw new TypeError(\"Duplicate Lexicon union tag.\");",
+    "boundary(typed-failure) throw new TypeError(\"Expected one canonical Lexicon $type.\");",
     "eslint(no-restricted-globals) throw new TypeError(\"Duplicate Lexicon union tag.\");",
     "eslint(no-restricted-globals) throw new TypeError(\"Expected one canonical Lexicon $type.\");"
   ],
   "packages/atproto/src/SignedRepo.ts": [
+    "boundary(interop) Effect.tryPromise({",
     "typescript(no-restricted-types) readonly sign: (bytes: Uint8Array) => Promise<Uint8Array>;"
   ],
   "packages/atproto/src/Xrpc.ts": [
+    "boundary(typed-failure) throw new TypeError(\"Expected an XRPC message type such as #commit.\");",
     "eslint(no-restricted-globals) throw new TypeError(\"Expected an XRPC message type such as #commit.\");"
   ],
   "packages/atproto/src/XrpcBody.ts": [
+    "boundary(typed-failure) throw new TypeError(\"Invalid XRPC byte body media type.\");",
     "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC byte body media type.\");"
   ],
+  "packages/atproto/src/XrpcClient.ts": [
+    "boundary(interop) return Effect.try({"
+  ],
   "packages/atproto/src/XrpcGroup.ts": [
+    "boundary(typed-failure) throw new TypeError(",
     "eslint(no-restricted-globals) throw new TypeError("
   ],
   "packages/atproto/src/XrpcServer.ts": [
+    "boundary(typed-failure) throw new TypeError(",
+    "boundary(typed-failure) throw new TypeError(",
+    "boundary(typed-failure) throw new TypeError(`Duplicate XRPC route: ${endpoint.nsid}`);",
+    "boundary(typed-failure) throw new TypeError(`Invalid account protection for ${endpoint.nsid}`);",
+    "boundary(typed-failure) throw new TypeError(`Missing HTTP status for ${endpoint.nsid}: ${code}`);",
+    "boundary(typed-failure) throw new TypeError(`Missing RequireAccount for ${route.endpoint.nsid}`);",
+    "boundary(typed-failure) throw new TypeError(`Missing XRPC handlers for ${group.name}`);",
     "eslint(no-restricted-globals) throw new TypeError(",
     "eslint(no-restricted-globals) throw new TypeError(",
     "eslint(no-restricted-globals) throw new TypeError(`Duplicate XRPC route: ${endpoint.nsid}`);",
@@ -190,7 +353,29 @@
     "eslint(no-restricted-globals) throw new TypeError(`Missing RequireAccount for ${route.endpoint.nsid}`);",
     "eslint(no-restricted-globals) throw new TypeError(`Missing XRPC handlers for ${group.name}`);"
   ],
+  "packages/atproto/src/XrpcSession.ts": [
+    "boundary(interop) yield* Effect.tryPromise({"
+  ],
   "packages/atproto/src/internal/cbor.ts": [
+    "boundary(interop) Effect.try({",
+    "boundary(interop) Effect.try({",
+    "boundary(typed-failure) if (!isInput(item)) throw new TypeError(\"Invalid CBOR array item.\");",
+    "boundary(typed-failure) if (!isMap(node)) throw new TypeError(\"Expected an AT Protocol data map.\");",
+    "boundary(typed-failure) if (!isText(key)) throw new TypeError(\"Invalid CBOR map key.\");",
+    "boundary(typed-failure) if (ancestors.has(node)) throw new TypeError(\"Cyclic CBOR value.\");",
+    "boundary(typed-failure) if (info > 27) throw new TypeError(\"Invalid or indefinite CBOR item.\");",
+    "boundary(typed-failure) if (n !== linkTag) throw new TypeError(\"Unknown CBOR tag.\");",
+    "boundary(typed-failure) if (rest.length) throw new TypeError(\"Unexpected trailing CBOR data.\");",
+    "boundary(typed-failure) throw new RangeError(\"Expected a signed 64-bit integer.\");",
+    "boundary(typed-failure) throw new RangeError(\"Truncated CBOR item.\");",
+    "boundary(typed-failure) throw new TypeError(\"CBOR encoding requires safe integer numbers.\");",
+    "boundary(typed-failure) throw new TypeError(\"Expected a zero-prefixed binary CID.\");",
+    "boundary(typed-failure) throw new TypeError(\"Expected unique string CBOR map keys.\");",
+    "boundary(typed-failure) throw new TypeError(\"Invalid CBOR map value.\");",
+    "boundary(typed-failure) throw new TypeError(\"Nonminimal CBOR argument.\");",
+    "boundary(typed-failure) throw new TypeError(\"Undefined CBOR map value.\");",
+    "boundary(typed-failure) throw new TypeError(\"Unknown CBOR major type.\");",
+    "boundary(typed-failure) throw new TypeError(\"Unsupported CBOR simple value or float.\");",
     "eslint(no-restricted-globals) if (!isInput(item)) throw new TypeError(\"Invalid CBOR array item.\");",
     "eslint(no-restricted-globals) if (!isMap(node)) throw new TypeError(\"Expected an AT Protocol data map.\");",
     "eslint(no-restricted-globals) if (!isText(key)) throw new TypeError(\"Invalid CBOR map key.\");",
@@ -210,11 +395,21 @@
     "eslint(no-restricted-globals) throw new TypeError(\"Unsupported CBOR simple value or float.\");"
   ],
   "packages/atproto/src/internal/cid.ts": [
+    "boundary(typed-failure) if (bytes === undefined) throw new TypeError(\"Expected a base32 CID.\");",
+    "boundary(typed-failure) if (code === undefined) throw new TypeError(\"Expected a DASL CID.\");",
     "eslint(no-restricted-globals) crypto.subtle",
     "eslint(no-restricted-globals) if (bytes === undefined) throw new TypeError(\"Expected a base32 CID.\");",
     "eslint(no-restricted-globals) if (code === undefined) throw new TypeError(\"Expected a DASL CID.\");"
   ],
   "packages/atproto/src/internal/eventStream.ts": [
+    "boundary(interop) const pair = yield* Effect.try({",
+    "boundary(interop) return yield* Effect.try({",
+    "boundary(typed-failure) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
+    "boundary(typed-failure) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
+    "boundary(typed-failure) throw new TypeError(\"Expected a binary XRPC WebSocket message.\");",
+    "boundary(typed-failure) throw new TypeError(\"Expected exactly two CBOR maps in an XRPC message.\");",
+    "boundary(typed-failure) throw new TypeError(\"Invalid XRPC error payload.\");",
+    "boundary(typed-failure) throw new TypeError(\"Invalid XRPC message tag.\");",
     "eslint(no-restricted-globals) cause: new TypeError(\"Missing XRPC message type.\"),",
     "eslint(no-restricted-globals) cause: new TypeError(\"Unknown XRPC message type.\"),",
     "eslint(no-restricted-globals) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
@@ -225,17 +420,21 @@
     "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC message tag.\");"
   ],
   "packages/atproto/src/internal/signedRepo.ts": [
+    "boundary(interop) Effect.tryPromise({",
     "eslint(no-restricted-globals) return Promise.reject(new Error(\"The repository has no head.\"));",
     "eslint(no-restricted-globals) return Promise.reject(new Error(\"The repository has no head.\"));",
     "typescript(no-restricted-types) run: () => Promise<A>,"
   ],
   "packages/atproto/test/Collection.test.ts": [
+    "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",
+    "boundary(interop) const sent = yield* Effect.promise(() => write.json());",
     "eslint(no-restricted-globals) .fn<typeof fetch>()",
     "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>();",
     "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>();",
     "eslint(no-restricted-globals) const transport: typeof fetch = (url, init) => {"
   ],
   "packages/atproto/test/Repo.test.ts": [
+    "boundary(typed-failure) if (!(url instanceof URL)) throw new Error(\"Expected a request URL.\");",
     "eslint(no-restricted-globals) .fn<typeof fetch>()",
     "eslint(no-restricted-globals) .fn<typeof fetch>()",
     "eslint(no-restricted-globals) .fn<typeof fetch>()",
@@ -255,15 +454,31 @@
     "eslint(no-restricted-globals) return Promise.resolve(Response.json({ records: [second] }));"
   ],
   "packages/atproto/test/RequireAccount.test.ts": [
+    "boundary(interop) (app) => Effect.promise(() => app.dispose()),",
+    "boundary(interop) Effect.promise(() => app.handler(request)),",
+    "boundary(interop) const readJson = (response: Response) => Effect.promise(() => response.json());",
     "eslint(no-restricted-globals) ).toEqual(new TypeError(`Invalid account protection for ${read.nsid}`));"
   ],
+  "packages/atproto/test/SignedRepo.test.ts": [
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
+    "boundary(interop) const other = yield* Effect.promise(() => Secp256k1Keypair.create());"
+  ],
   "packages/atproto/test/Xrpc.test.ts": [
+    "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",
     "eslint(no-restricted-globals) ).toThrow(TypeError);"
   ],
   "packages/atproto/test/XrpcBody.test.ts": [
     "eslint(no-restricted-globals) expect(() => XrpcBody.bytes(pattern)).toThrow(TypeError);"
   ],
   "packages/atproto/test/XrpcClient.test.ts": [
+    "boundary(interop) expect(yield* Effect.promise(() => sent.json())).toEqual({",
     "eslint(no-restricted-globals) .fn<typeof fetch>()",
     "eslint(no-restricted-globals) .fn<typeof fetch>()",
     "eslint(no-restricted-globals) .fn<typeof fetch>()",
@@ -280,10 +495,22 @@
     "eslint(no-restricted-globals) expect(() => group.middleware(copy, RequireAccount)).toThrow(TypeError);"
   ],
   "packages/atproto/test/XrpcServer.test.ts": [
+    "boundary(interop) (app) => Effect.promise(() => app.dispose()),",
+    "boundary(interop) (app) => Effect.promise(() => app.dispose()),",
+    "boundary(interop) Effect.promise(() =>",
+    "boundary(interop) expect(yield* Effect.promise(() => created.text())).toBe(\"\");",
+    "boundary(interop) expect(yield* Effect.promise(() => duplicate.json())).toEqual({",
+    "boundary(interop) expect(yield* Effect.promise(() => response.json())).toEqual({",
+    "boundary(interop) yield* Effect.promise(() => post?.json() ?? Promise.resolve(null)),",
     "eslint(no-restricted-globals) const transport: typeof fetch = (input, init) => {",
     "eslint(no-restricted-globals) yield* Effect.promise(() => post?.json() ?? Promise.resolve(null)),"
   ],
   "packages/atproto/test/XrpcStreaming.test.ts": [
+    "boundary(interop) (app) => Effect.promise(() => app.dispose()),",
+    "boundary(interop) Effect.promise(() => app.handler(request));",
+    "boundary(interop) const first = yield* Effect.promise(() => reader.read());",
+    "boundary(interop) expect(yield* Effect.promise(() => response.json())).toEqual({",
+    "boundary(typed-failure) if (!reader) throw new Error(\"Expected a streaming request body\");",
     "eslint(no-restricted-globals) Promise.resolve(",
     "eslint(no-restricted-globals) const transport: typeof fetch = (_input, init) => {",
     "eslint(no-restricted-globals) const transport: typeof fetch = (input, init) => {",
@@ -294,14 +521,19 @@
     "eslint(no-restricted-globals) transport: typeof fetch,"
   ],
   "packages/atproto/test/XrpcSubscription.test.ts": [
+    "boundary(typed-failure) throw cause;",
+    "boundary(typed-failure) throw new Error(\"Expected binary output.\");",
+    "boundary(typed-failure) throw new Error(\"handler must not run\");",
     "eslint(no-restricted-globals) const cause = new Error(\"socket constructor failed\");",
     "eslint(no-restricted-globals) throw new Error(\"Expected binary output.\");",
     "eslint(no-restricted-globals) throw new Error(\"handler must not run\");"
   ],
   "packages/atproto/test/fixtures/lexicons/check.mts": [
+    "boundary(typed-failure) if (!ok) throw new Error(contract);",
     "eslint(no-restricted-globals) if (!ok) throw new Error(contract);"
   ],
   "packages/atproto/test/fixtures/lexicons/generate.mjs": [
+    "boundary(interop) const emitted = await Effect.runPromise(Effect.flatMap(source, generate));",
     "eslint(no-restricted-globals) await Bun.write(\"generated/\" + name + \".ts\", emitted);"
   ],
   "packages/atproto/test/support/http.ts": [
@@ -310,9 +542,12 @@
     "eslint(no-restricted-globals) return Promise.resolve(response);"
   ],
   "packages/atproto/test/support/properties.ts": [
+    "boundary(interop) const digest = yield* Effect.promise(() =>",
+    "boundary(interop) return Effect.runPromise(",
     "eslint(no-restricted-globals) crypto.subtle.digest(\"SHA-256\", new Uint8Array(bytes)),"
   ],
   "packages/atproto/test/support/socket.ts": [
+    "boundary(typed-failure) throw new Error(\"XRPC subscriptions should never send client messages.\");",
     "eslint(no-restricted-globals) throw new Error(\"XRPC subscriptions should never send client messages.\");"
   ]
 }
