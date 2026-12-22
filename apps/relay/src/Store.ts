@@ -35,8 +35,8 @@ interface Checkpoint {
   readonly body: Uint8Array | null;
 }
 
-/** The upstream identity event and the cursor it must replace. */
-export interface IdentityBoundary {
+/** An upstream event that advances the cursor without adding a downstream commit. */
+export interface UpstreamBoundary {
   readonly expected: number;
   readonly cursor: number;
   readonly body: Uint8Array;
@@ -45,6 +45,7 @@ export interface IdentityBoundary {
 interface Head {
   readonly snapshot: Uint8Array | null;
   readonly needsSnapshot: number;
+  readonly detached: number;
 }
 
 interface AcceptedEvent {
@@ -83,14 +84,24 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (
     needs_snapshot INTEGER NOT NULL DEFAULT 0
   ) STRICT`;
 
-  // SQLite cannot change the old UNIQUE (origin, upstream_seq) in place.
-  if (legacy) yield* sql`ALTER TABLE relay_event RENAME TO relay_event_old`;
+  yield* sql`CREATE TABLE IF NOT EXISTS relay_expiry (
+    did TEXT PRIMARY KEY,
+    pending INTEGER NOT NULL
+  ) STRICT`;
+
+  // A snapshot recovered without a retained frame has no provider sequence.
+  // SQLite requires rebuilding the table to drop the old NOT NULL constraint.
+  const [required] = yield* sql`SELECT 1 FROM pragma_table_info('relay_event')
+    WHERE name = 'upstream_seq' AND "notnull" = 1`;
+
+  if (legacy || required)
+    yield* sql`ALTER TABLE relay_event RENAME TO relay_event_old`;
 
   yield* sql`CREATE TABLE IF NOT EXISTS relay_event (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     origin TEXT NOT NULL,
     endpoint TEXT NOT NULL,
-    upstream_seq INTEGER NOT NULL,
+    upstream_seq INTEGER,
     body BLOB NOT NULL,
     upstream_body BLOB,
     UNIQUE (origin, endpoint, upstream_seq)
@@ -105,6 +116,10 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (
       SELECT seq, origin, ${endpoint}, upstream_seq, body, upstream_body FROM relay_event_old`;
     yield* sql`DROP TABLE relay_event_old`;
     yield* sql`DROP TABLE relay_source`;
+  } else if (required) {
+    yield* sql`INSERT INTO relay_event (seq, origin, endpoint, upstream_seq, body, upstream_body)
+      SELECT seq, origin, endpoint, upstream_seq, body, upstream_body FROM relay_event_old`;
+    yield* sql`DROP TABLE relay_event_old`;
   }
 
   // Keep the startup binding separate from the current DID-directed route.
@@ -112,12 +127,23 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (
     did TEXT PRIMARY KEY,
     origin TEXT NOT NULL
   ) STRICT`;
+  // relay_identity also holds signed reset boundaries for unchanged heads.
   yield* sql`CREATE TABLE IF NOT EXISTS relay_identity (
     origin TEXT NOT NULL,
     endpoint TEXT NOT NULL,
     seq INTEGER NOT NULL,
     body BLOB NOT NULL,
     PRIMARY KEY (origin, endpoint)
+  ) STRICT`;
+
+  // Uncommitted resets can be replayed after a key rotation. Keep the
+  // original frame until the provider cursor covers its sequence.
+  yield* sql`CREATE TABLE IF NOT EXISTS relay_reset (
+    origin TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    body BLOB NOT NULL,
+    PRIMARY KEY (origin, endpoint, seq)
   ) STRICT`;
 
   const saved = yield* sql<{
@@ -162,19 +188,40 @@ export class RelayStore extends Context.Service<
   {
     /** Restore the current origin without changing the configured trust policy. */
     readonly activeOrigin: (did: string) => Effect.Effect<string, StoreError>;
-    /** Move authority and checkpoint the identity hint in one transaction. */
+    /** Confirm or move authority and save an optional replay boundary atomically. */
     readonly refresh: (
       origin: string,
       source: RelaySource,
-      boundary?: IdentityBoundary,
+      boundary?: UpstreamBoundary,
+    ) => Effect.Effect<void, StoreError>;
+    readonly pendingReset: (
+      origin: string,
+      seq: number,
+    ) => Effect.Effect<Uint8Array | undefined, StoreError>;
+    readonly rememberReset: (
+      origin: string,
+      seq: number,
+      body: Uint8Array,
     ) => Effect.Effect<void, StoreError>;
     readonly checkpoint: (
       origin: string,
     ) => Effect.Effect<Checkpoint, StoreError>;
     readonly head: (did: string) => Effect.Effect<Head, StoreError>;
-    /** Remember an expired cursor for every account, even across reconnects. */
+    /** Remember pending recovery for one DID or the whole provider across reconnects. */
     readonly requireSnapshots: (
       origin: string,
+      did?: string,
+    ) => Effect.Effect<void, StoreError>;
+    /** DIDs whose last update might have fallen outside the retained window. */
+    readonly expired: (
+      origin: string,
+    ) => Effect.Effect<ReadonlyArray<string>, StoreError>;
+    /** Install a verified snapshot without inventing a provider cursor. */
+    readonly reconcile: (
+      source: RelaySource,
+      previous: Head,
+      snapshot: Uint8Array | null,
+      body: Uint8Array | null,
     ) => Effect.Effect<void, StoreError>;
     readonly append: (
       source: RelaySource,
@@ -222,7 +269,9 @@ export class RelayStore extends Context.Service<
 
         const head = Effect.fn("RelayStore.head")(function* (did: string) {
           const [row] = yield* sql<Head>`
-            SELECT snapshot, needs_snapshot AS needsSnapshot FROM relay_account WHERE did = ${did}
+            SELECT snapshot, needs_snapshot AS needsSnapshot,
+              EXISTS (SELECT 1 FROM relay_expiry WHERE did = ${did} AND pending = 0) AS detached
+            FROM relay_account WHERE did = ${did}
           `;
 
           if (!row) return yield* new StoreError({ reason: "MissingAccount" });
@@ -230,9 +279,69 @@ export class RelayStore extends Context.Service<
           return row;
         }, Effect.mapError(toStoreError));
 
-        const requireSnapshots = (origin: string) =>
-          sql`UPDATE relay_account SET needs_snapshot = 1 WHERE did IN
-            (SELECT did FROM relay_authority WHERE origin = ${origin})`.pipe(
+        const requireSnapshots = Effect.fn("RelayStore.requireSnapshots")(
+          function* (origin: string, did?: string) {
+            yield* sql`UPDATE relay_account SET needs_snapshot = 1 WHERE did IN
+              (SELECT did FROM relay_authority WHERE origin = ${origin} AND (${did ?? null} IS NULL OR did = ${did ?? null}))`;
+
+            if (did === undefined)
+              yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending)
+                SELECT did, 1 FROM relay_authority WHERE origin = ${origin}`;
+          },
+          sql.withTransaction,
+          Effect.mapError(toStoreError),
+        );
+
+        const expired = (origin: string) =>
+          sql<{
+            did: string;
+          }>`SELECT did FROM relay_expiry JOIN relay_authority USING (did)
+            WHERE origin = ${origin} AND pending = 1`.pipe(
+            Effect.map(Arr.map((row) => row.did)),
+            Effect.mapError(toStoreError),
+          );
+
+        const reconcile = Effect.fn("RelayStore.reconcile")(
+          function* (
+            { origin, did }: RelaySource,
+            previous: Head,
+            snapshot: Uint8Array | null,
+            body: Uint8Array | null,
+          ) {
+            const updated = yield* sql`UPDATE relay_expiry SET pending = 0
+              WHERE did = ${did} AND pending = 1
+                AND (SELECT snapshot FROM relay_account WHERE did = ${did}) IS ${previous.snapshot}
+                AND EXISTS
+                (SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin})
+              RETURNING did`;
+
+            if (!updated.length) return;
+
+            yield* sql`UPDATE relay_account SET snapshot = ${snapshot}, needs_snapshot = 0 WHERE did = ${did}`;
+
+            if (body)
+              yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body)
+                VALUES (${origin}, ${endpoint}, NULL, ${body})`;
+          },
+          sql.withTransaction,
+          Effect.mapError(toStoreError),
+        );
+
+        const pendingReset = Effect.fn("RelayStore.pendingReset")(function* (
+          origin: string,
+          seq: number,
+        ) {
+          const [saved] = yield* sql<{
+            body: Uint8Array;
+          }>`SELECT body FROM relay_reset
+            WHERE origin = ${origin} AND endpoint = ${endpoint} AND seq = ${seq}`;
+
+          return saved?.body;
+        }, Effect.mapError(toStoreError));
+
+        const rememberReset = (origin: string, seq: number, body: Uint8Array) =>
+          sql`INSERT INTO relay_reset (origin, endpoint, seq, body)
+            VALUES (${origin}, ${endpoint}, ${seq}, ${body})`.pipe(
             Effect.asVoid,
             Effect.mapError(toStoreError),
           );
@@ -250,6 +359,9 @@ export class RelayStore extends Context.Service<
 
           if (updated.length === 0)
             return yield* new StoreError({ reason: "CheckpointChanged" });
+
+          yield* sql`DELETE FROM relay_reset
+            WHERE origin = ${origin} AND endpoint = ${endpoint} AND seq <= ${cursor}`;
         });
 
         const activeOrigin = Effect.fn("RelayStore.activeOrigin")(function* (
@@ -268,7 +380,7 @@ export class RelayStore extends Context.Service<
           function* (
             origin: string,
             source: RelaySource,
-            boundary?: IdentityBoundary,
+            boundary?: UpstreamBoundary,
           ) {
             const changed =
               yield* sql`UPDATE relay_authority SET origin = ${source.origin}
@@ -313,6 +425,7 @@ export class RelayStore extends Context.Service<
             if (account.length === 0)
               return yield* new StoreError({ reason: "CheckpointChanged" });
 
+            yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
             yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
               VALUES (${origin}, ${endpoint}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})`;
           },
@@ -364,9 +477,13 @@ export class RelayStore extends Context.Service<
         return RelayStore.of({
           activeOrigin,
           refresh,
+          pendingReset,
+          rememberReset,
           checkpoint,
           head,
           requireSnapshots,
+          expired,
+          reconcile,
           append,
           events,
         });

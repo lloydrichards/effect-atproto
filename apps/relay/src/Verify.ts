@@ -1,9 +1,12 @@
 /**
  * Verifies a repo event against its configured identity and last verified head.
  */
+import { RepoVerificationError } from "@atproto/repo";
 import { parseDidKey } from "@atproto/crypto";
 import {
+  Car,
   Identity,
+  LexCbor,
   Repo,
   SignedRepo,
   Sync,
@@ -12,7 +15,7 @@ import {
   XrpcRemoteError,
 } from "effect-atproto";
 import type { Commit } from "@repo/domain/RepoStream";
-import { Array as Arr, Data, Effect, Option, Schema } from "effect";
+import { Array as Arr, Data, Effect, Option, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 /** The account trusted at one PDS, optionally pinned to a signing key. */
@@ -27,8 +30,44 @@ export interface RelaySource {
 /** The PDS and signing key used to verify one account’s next commit. */
 export type ResolvedSource = RelaySource & { readonly signingKey: string };
 
+type VerificationReason = "continuity" | "signature" | "invalid";
+
+const decodeSigner = Schema.decodeOption(
+  LexCbor.from(Schema.Struct({ did: Syntax.Did })),
+);
+
+/** The peer uses RepoVerificationError for both DID and signature mismatches.
+ * Only consider rotation when the signed root actually belongs to this DID.
+ */
+export const repositoryReason = Effect.fnUntraced(function* (
+  failure: SignedRepo.RepositoryError,
+  did: string,
+  bytes: Uint8Array,
+): Effect.fn.Return<VerificationReason> {
+  if (failure.reason === "continuity") return "continuity";
+
+  if (!(failure.cause instanceof RepoVerificationError)) return "invalid";
+
+  const car = yield* Effect.option(Car.read(bytes, { cborOnly: true }));
+
+  if (Option.isNone(car)) return "invalid";
+
+  const [root] = car.value.roots;
+
+  if (!root) return "invalid";
+
+  const signer = Arr.findFirst(car.value.blocks, (block) =>
+    block.cid.equals(root),
+  ).pipe(Option.flatMap((block) => decodeSigner(block.bytes)));
+
+  return Option.isSome(signer) && signer.value.did === did
+    ? "signature"
+    : "invalid";
+});
+
 export class RejectedCommit extends Data.TaggedError("RelayRejectedCommit")<{
   readonly message: string;
+  readonly reason?: VerificationReason;
   readonly cause?: unknown;
 }> {}
 
@@ -128,11 +167,17 @@ export const verifyCommit = Effect.fn("Relay.verifyCommit")(function* (
 ) {
   const repositories = yield* SignedRepo.Repository;
 
-  return yield* repositories
-    .verify(source.did, source.signingKey, snapshot, event)
-    .pipe(
-      Effect.mapError(
-        (cause) => new RejectedCommit({ message: cause.message, cause }),
-      ),
-    );
+  const result = yield* Effect.result(
+    repositories.verify(source.did, source.signingKey, snapshot, event),
+  );
+
+  if (Result.isSuccess(result)) return result.success;
+
+  const cause = result.failure;
+
+  return yield* new RejectedCommit({
+    message: cause.message,
+    reason: yield* repositoryReason(cause, source.did, event.blocks),
+    cause,
+  });
 });

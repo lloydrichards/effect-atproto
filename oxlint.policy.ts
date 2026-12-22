@@ -48,6 +48,11 @@ export default defineConfig({
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
   overrides: [
     {
+      // @atproto/repo throws on malformed commits and returns a Promise for verification.
+      files: ["apps/relay/src/SignedCommit.ts"],
+      rules: { "boundary/interop": ["error", ["try", "tryPromise"]] },
+    },
+    {
       // The peer creates signing keys asynchronously for local PDS fixtures.
       files: ["apps/relay/test/support/signing.ts"],
       rules: { "boundary/interop": ["error", ["tryPromise"]] },

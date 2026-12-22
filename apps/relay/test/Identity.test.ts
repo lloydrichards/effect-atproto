@@ -1,18 +1,10 @@
 // https://atproto.com/specs/sync — #identity signals a fresh DID lookup.
 import { signingKeypair } from "./support/signing.js";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import {
-  SignedRepo,
-  Sync,
-  type Xrpc,
-  XrpcGroup,
-  XrpcServer,
-} from "effect-atproto";
+import { SignedRepo, XrpcServer } from "effect-atproto";
 import { PostCollection } from "@repo/domain/Post";
-import { subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
-  Data,
   Deferred,
   Effect,
   Layer,
@@ -20,44 +12,25 @@ import {
   Stream,
   String as Text,
 } from "effect";
-import { httpLayer } from "./support/http.js";
-import { Socket } from "effect/socket";
 import { expect, it } from "vitest";
-import { ingestion } from "../src/Relay.js";
 import { RelayStore } from "../src/Store.js";
-import type { RelaySource } from "../src/Verify.js";
-import { launch } from "./support/server.js";
+import {
+  time,
+  messages,
+  reset,
+  commit,
+  provider,
+  followWithInterval,
+  follow,
+  database,
+  live,
+} from "./support/provider.js";
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-const time = "2026-12-17T12:00:00Z";
-
-const feed = {
-  ...subscribeRepos,
-  message: {
-    ...subscribeRepos.message,
-    "#identity": Sync.subscribeRepos.message["#identity"],
-  },
-} as const;
-
-type Message = Xrpc.SubscriptionMessage<typeof feed>;
-
-const messages = Data.taggedEnum<Message>();
 
 const identity = messages["#identity"]({
   payload: { seq: 2, did, time, handle: "untrusted.example" },
 });
-
-const commit = (write: SignedRepo.StagedWrite, seq: number) =>
-  messages["#commit"]({
-    payload: {
-      ...write.diff,
-      seq,
-      time,
-      rebase: false,
-      tooBig: false,
-      blobs: [],
-    },
-  });
 
 const writes = Effect.gen(function* () {
   const repositories = yield* SignedRepo.Repository;
@@ -77,7 +50,20 @@ const writes = Effect.gen(function* () {
   const stale = yield* create(current, oldKey, "stale");
   const next = yield* create(current, key, "next");
 
-  return { oldKey: oldKey.did(), key: key.did(), first, stale, next };
+  const rotateAfterQueuedWrite = Effect.gen(function* () {
+    const queued = yield* repositories.open(did, stale.snapshot);
+
+    return yield* create(queued, key, "rotated");
+  });
+
+  return {
+    oldKey: oldKey.did(),
+    key: key.did(),
+    first,
+    stale,
+    next,
+    rotateAfterQueuedWrite,
+  };
 });
 
 function document(origin: string, key: string) {
@@ -100,56 +86,6 @@ function document(origin: string, key: string) {
     ],
   });
 }
-
-const provider = Effect.fnUntraced(function* (
-  events: (
-    cursor: number,
-  ) => Stream.Stream<Message, XrpcServer.DeclaredError<"InternalServerError">>,
-) {
-  const group = XrpcGroup.make("identity-provider", feed);
-  const cursors: Array<number> = [];
-
-  const handlers = XrpcServer.handlers<typeof group, never>(group, (builder) =>
-    builder.handle(feed, ({ params }) => {
-      const cursor = params.cursor ?? -1;
-      cursors.push(cursor);
-
-      return events(cursor);
-    }),
-  );
-
-  const address = yield* launch(
-    XrpcServer.layer(group).pipe(Layer.provide(handlers)),
-  );
-
-  return { origin: Text.replace(address, "127.0.0.1", "localhost"), cursors };
-});
-
-const followWithInterval =
-  (discoveryMs?: number) =>
-  (
-    source: RelaySource,
-    transport: (url: URL) => Effect.Effect<Response>,
-    ...others: ReadonlyArray<RelaySource>
-  ) =>
-    Layer.build(
-      ingestion([source, ...others], discoveryMs).pipe(
-        Layer.provide([
-          httpLayer(transport),
-          Socket.layerWebSocketConstructorGlobal,
-        ]),
-      ),
-    );
-
-const follow = followWithInterval();
-
-const database = (...sources: ReadonlyArray<RelaySource>) =>
-  RelayStore.layer(sources).pipe(
-    Layer.provide(SqliteClient.layer({ filename: ":memory:" })),
-  );
-
-const live = (...events: ReadonlyArray<Message>) =>
-  Stream.fromArray(events).pipe(Stream.concat(Stream.never));
 
 it.each(["live", "reconnect", "transient failure", "missed hint"] as const)(
   "refreshes the signing key across rotation (%s)",
@@ -585,6 +521,43 @@ it("indexes a destination peer past an identity hint while the incoming DID awai
     ),
   ));
 
+it("rebuilds an empty index when the first commit predates key rotation", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { first, next, key } = yield* writes;
+
+      const initial = messages["#identity"]({ payload: { did, time, seq: 1 } });
+
+      const host = yield* provider(() =>
+        live(initial, commit(first, 2), commit(next, 3)),
+      );
+
+      const source = { did, origin: host.origin };
+
+      yield* Effect.gen(function* () {
+        const store = yield* RelayStore;
+
+        yield* follow(source, (url) =>
+          Effect.succeed(
+            url.origin === host.origin
+              ? new Response(new Uint8Array(next.snapshot), {
+                  headers: { "content-type": "application/vnd.ipld.car" },
+                })
+              : document(host.origin, key),
+          ),
+        );
+
+        yield* store.events(0).pipe(Stream.take(1), Stream.runDrain);
+        expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
+        expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
+      }).pipe(Effect.scoped, Effect.provide(database(source)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(SignedRepo.Repository.layer),
+      Effect.timeout("8 seconds"),
+    ),
+  ));
+
 it("replays the incoming account's only write before a destination peer can pass it", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -743,6 +716,201 @@ it("retries an inactive migration and skips former-host events before a remainin
         expect((yield* store.checkpoint(old.origin)).cursor).toBe(4);
         expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
       }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(SignedRepo.Repository.layer),
+      Effect.timeout("8 seconds"),
+    ),
+  ));
+
+it.each([
+  "reconnect",
+  "gap without a hint",
+  "rotation during download",
+] as const)(
+  "recovers a pre-rotation write from the newer signed head (%s)",
+  (scenario) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { first, stale, key, oldKey, rotateAfterQueuedWrite } =
+          yield* writes;
+
+        const tip = yield* rotateAfterQueuedWrite;
+        const hint = messages["#identity"]({ payload: { did, seq: 3, time } });
+
+        const host = yield* provider((cursor) => {
+          if (scenario !== "reconnect")
+            return live(commit(first, 1), commit(tip, 4));
+
+          if (cursor === 1)
+            return live(
+              commit(first, 1),
+              commit(stale, 2),
+              hint,
+              commit(tip, 4),
+            );
+
+          return Stream.make(commit(first, 1)).pipe(
+            Stream.concat(Stream.fail(XrpcServer.error("InternalServerError"))),
+          );
+        });
+
+        const source = { did, origin: host.origin };
+        let lookups = 0;
+
+        yield* Effect.gen(function* () {
+          const store = yield* RelayStore;
+
+          yield* follow(source, (url) => {
+            if (url.origin === host.origin)
+              return Effect.succeed(
+                new Response(new Uint8Array(tip.snapshot), {
+                  headers: { "content-type": "application/vnd.ipld.car" },
+                }),
+              );
+
+            return Effect.succeed(
+              document(
+                host.origin,
+                ++lookups <= (scenario === "rotation during download" ? 2 : 1)
+                  ? oldKey
+                  : key,
+              ),
+            );
+          });
+
+          const saved = yield* store
+            .events(0)
+            .pipe(Stream.take(2), Stream.runCollect);
+
+          expect(Arr.map(saved, (event) => String(event.commit))).toEqual([
+            String(first.diff.commit),
+            String(tip.diff.commit),
+          ]);
+          expect(saved[1]?.ops).toHaveLength(2);
+          expect(host.cursors).toEqual(scenario === "reconnect" ? [0, 1] : [0]);
+          expect((yield* store.checkpoint(host.origin)).cursor).toBe(4);
+        }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(SignedRepo.Repository.layer),
+        Effect.timeout("8 seconds"),
+      ),
+    ),
+);
+
+it("replays a verified reset after an interrupted download and key rotation", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { oldKey, key, first, stale, rotateAfterQueuedWrite } =
+        yield* writes;
+
+      const tip = yield* rotateAfterQueuedWrite;
+      const sync = yield* reset(stale, 2);
+      const started = yield* Deferred.make<void>();
+      const aborted = yield* Deferred.make<void>();
+
+      const host = yield* provider(() =>
+        live(commit(first, 1), sync, commit(tip, 3)),
+      );
+
+      const source = { did, origin: host.origin };
+
+      const block = Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Deferred.succeed(aborted, undefined)),
+      );
+
+      yield* Effect.gen(function* () {
+        const store = yield* RelayStore;
+
+        yield* follow(source, (url) =>
+          url.origin === host.origin
+            ? block
+            : Effect.succeed(document(host.origin, oldKey)),
+        ).pipe(Effect.andThen(Deferred.await(started)), Effect.scoped);
+
+        yield* Deferred.await(aborted);
+        expect(yield* store.pendingReset(host.origin, 2)).toBeDefined();
+        expect((yield* store.checkpoint(host.origin)).cursor).toBe(1);
+        expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
+
+        yield* follow(source, (url) =>
+          Effect.succeed(
+            url.origin === host.origin
+              ? new Response(new Uint8Array(tip.snapshot), {
+                  headers: { "content-type": "application/vnd.ipld.car" },
+                })
+              : document(host.origin, key),
+          ),
+        );
+        yield* store.events(0).pipe(Stream.take(2), Stream.runDrain);
+        expect(host.cursors).toEqual([0, 1]);
+        expect(yield* store.pendingReset(host.origin, 2)).toBeUndefined();
+        expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
+        expect((yield* store.head(did)).snapshot).toEqual(tip.snapshot);
+      }).pipe(Effect.scoped, Effect.provide(database(source)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(SignedRepo.Repository.layer),
+      Effect.timeout("8 seconds"),
+    ),
+  ));
+
+it("rejects a signed block for a different DID without fetching a rotation snapshot", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const repositories = yield* SignedRepo.Repository;
+      const signer = yield* signingKeypair;
+
+      const empty = yield* repositories.open(
+        "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        null,
+      );
+
+      const wrong = yield* empty.stageCreate(signer, PostCollection, "wrong", {
+        $type: PostCollection,
+        text: "wrong",
+        createdAt: time,
+      });
+
+      const event = messages["#commit"]({
+        payload: { ...commit(wrong, 1).payload, repo: did },
+      });
+
+      const host = yield* provider(() => live(event));
+      const source = { did, origin: host.origin };
+      const stopped = yield* Deferred.make<void>();
+
+      const logger = Logger.make(({ message }) => {
+        if (
+          Arr.ensure(message).includes(
+            "Relay upstream stopped at its last verified cursor",
+          )
+        )
+          Deferred.doneUnsafe(stopped, Effect.void);
+      });
+
+      let downloads = 0;
+
+      yield* Effect.gen(function* () {
+        const store = yield* RelayStore;
+
+        yield* follow(source, (url) => {
+          if (url.origin === host.origin) {
+            downloads++;
+
+            return Effect.succeed(new Response(null, { status: 400 }));
+          }
+
+          return Effect.succeed(document(host.origin, signer.did()));
+        }).pipe(Effect.provide(Logger.layer([logger])));
+
+        yield* Deferred.await(stopped);
+        expect(downloads).toBe(0);
+        expect((yield* store.checkpoint(host.origin)).cursor).toBe(0);
+        expect((yield* store.head(did)).snapshot).toBeNull();
+      }).pipe(Effect.scoped, Effect.provide(database(source)));
     }).pipe(
       Effect.scoped,
       Effect.provide(SignedRepo.Repository.layer),

@@ -1,11 +1,77 @@
 /**
  * Download the configured PDS's current snapshot for verified Relay catch-up.
  */
-import { SignedRepo, Syntax, XrpcClient } from "effect-atproto";
-import { getRepo } from "@repo/domain/RepoStream";
-import { Effect, Schema, Stream } from "effect";
+import { RelayStore } from "./Store.js";
+import { decodeCommit, checkSignature, invalidSync } from "./SignedCommit.js";
+import { Car, SignedRepo, Sync, Syntax, Tid, XrpcClient } from "effect-atproto";
+import { type Commit, getRepo } from "@repo/domain/RepoStream";
+import { Effect, Equal, Result, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { RejectedCommit, type RelaySource } from "./Verify.js";
+import {
+  RejectedCommit,
+  repositoryReason,
+  resolveSource,
+  verifyCommit,
+  type RelaySource,
+  type ResolvedSource,
+} from "./Verify.js";
+
+/** The signed commit announcement sent when a provider resets a repository. */
+export const SyncEvent = Sync.subscribeRepos.message["#sync"];
+
+/** Check the single signed CAR block before trusting a reset or fetching a snapshot. */
+export const verifySync = Effect.fn("Relay.verifySync")(function* (
+  source: ResolvedSource,
+  event: typeof SyncEvent.Type,
+  previous: Uint8Array | null,
+  upstreamBody: Uint8Array,
+) {
+  const archive = yield* Car.read(event.blocks, { cborOnly: true }).pipe(
+    Effect.mapError(invalidSync),
+  );
+
+  const [root] = archive.roots;
+  const [block] = archive.blocks;
+
+  if (
+    !root ||
+    !block ||
+    archive.roots.length !== 1 ||
+    archive.blocks.length !== 1
+  )
+    return yield* invalidSync();
+
+  const obj = yield* decodeCommit(block.bytes, root);
+
+  if (
+    obj.did !== source.did ||
+    obj.rev !== event.rev ||
+    !Schema.is(Tid.Tid)(obj.rev)
+  )
+    return yield* invalidSync();
+
+  const repositories = yield* SignedRepo.Repository;
+  const { head } = yield* repositories.open(source.did, previous);
+
+  // The exact signed block may predate a key rotation.
+  if (head?.cid.equals(root)) return { commit: root, current: true };
+
+  if (head && event.rev <= head.rev) return yield* invalidSync();
+
+  const store = yield* RelayStore;
+  const verified = yield* store.pendingReset(source.origin, event.seq);
+
+  if (verified) {
+    if (!Equal.equals(verified, upstreamBody)) return yield* invalidSync();
+  } else {
+    if (!(yield* checkSignature(obj, source.signingKey)))
+      return yield* invalidSync();
+
+    yield* store.rememberReset(source.origin, event.seq, upstreamBody);
+  }
+
+  return { commit: root, current: false };
+});
 
 const maxSnapshotBytes = 16 * 1024 * 1024;
 
@@ -72,13 +138,21 @@ const downloadSnapshot = Effect.fn("Relay.downloadSnapshot")(
   Effect.timeout("8 seconds"),
 );
 
-/** Fully verify an upstream snapshot and derive its transition from the last saved head. */
-export const backfill = Effect.fn("Relay.backfill")(function* (
-  source: RelaySource & { readonly signingKey: string },
+/** Recover a pruned head or confirm that its signed root is already stored. */
+export const recoverExpired = Effect.fn("Relay.recoverExpired")(function* (
+  source: ResolvedSource,
   previous: Uint8Array | null,
 ) {
   const repositories = yield* SignedRepo.Repository;
   const snapshot = yield* downloadSnapshot(source);
+
+  if (previous) {
+    const { head } = yield* repositories.open(source.did, previous);
+    const { roots } = yield* Car.read(snapshot, { cborOnly: true });
+
+    if (roots.length === 1 && roots[0] && head?.cid.equals(roots[0]))
+      return null;
+  }
 
   return yield* repositories.recover(
     source.did,
@@ -86,4 +160,83 @@ export const backfill = Effect.fn("Relay.backfill")(function* (
     previous,
     snapshot,
   );
+});
+
+/** Fully verify an upstream snapshot and derive its transition from the last saved head. */
+export const backfill = Effect.fn("Relay.backfill")(function* (
+  source: ResolvedSource,
+  previous: Uint8Array | null,
+  binding: RelaySource,
+) {
+  const repositories = yield* SignedRepo.Repository;
+  const snapshot = yield* downloadSnapshot(source);
+
+  const verify = (key: string) =>
+    repositories.recover(source.did, key, previous, snapshot);
+
+  const result = yield* Effect.result(verify(source.signingKey));
+
+  if (Result.isSuccess(result)) return result.success;
+
+  if (
+    binding.signingKey ||
+    (yield* repositoryReason(result.failure, source.did, snapshot)) !==
+      "signature"
+  )
+    return yield* result.failure;
+
+  // A rotation can finish while the export is in flight. Retry the same
+  // bytes only if the DID still confirms this provider and has a new key.
+  const refreshed = yield* resolveSource(binding);
+
+  if (
+    refreshed.origin !== source.origin ||
+    refreshed.signingKey === source.signingKey
+  )
+    return yield* result.failure;
+
+  return yield* verify(refreshed.signingKey);
+});
+
+/** Verify an incremental write or obtain a signed snapshot across a gap or key change. */
+export const verifyIncrement = Effect.fn("Relay.verifyIncrement")(function* (
+  binding: RelaySource,
+  source: ResolvedSource,
+  previous: Uint8Array | null,
+  event: Commit,
+  cached: boolean,
+) {
+  const result = yield* Effect.result(verifyCommit(source, previous, event));
+
+  if (Result.isSuccess(result)) return { source, snapshot: result.success };
+
+  const failure = result.failure;
+
+  if (failure.reason === "continuity") return { recovery: undefined };
+
+  if (binding.signingKey || failure.reason !== "signature")
+    return yield* failure;
+
+  if (cached) {
+    // A missed hint can leave a live worker using a retired key.
+    const refreshed = yield* resolveSource(binding);
+
+    if (refreshed.origin !== source.origin) return yield* failure;
+
+    if (refreshed.signingKey !== source.signingKey) {
+      const snapshot = yield* verifyCommit(refreshed, previous, event);
+
+      return { source: refreshed, snapshot };
+    }
+
+    if (previous) return yield* failure;
+  }
+
+  // An initial identity hint may already have cached the current key before
+  // the first old-key write arrives. Only a newer verified head can bridge it.
+  const recovery = yield* backfill(source, previous, binding);
+
+  if (recovery.diff.rev <= event.rev) return yield* failure;
+
+  return { recovery };
 });

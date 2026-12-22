@@ -145,10 +145,12 @@ it("rolls back the provider cursor and account head if the log insert fails", ()
       });
       expect(yield* store.head(a.did)).toEqual({
         snapshot: first.snapshot,
+        detached: 0,
         needsSnapshot: 0,
       });
       expect(yield* store.head(b.did)).toEqual({
         snapshot: null,
+        detached: 0,
         needsSnapshot: 1,
       });
       expect(
@@ -161,6 +163,7 @@ it("rolls back the provider cursor and account head if the log insert fails", ()
       yield* store.append(b, first.cursor, yield* store.head(b.did), next);
       expect(yield* store.head(b.did)).toEqual({
         snapshot: next.snapshot,
+        detached: 0,
         needsSnapshot: 0,
       });
       expect(yield* store.checkpoint(origin)).toEqual({
