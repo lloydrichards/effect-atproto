@@ -1,6 +1,6 @@
 # anti-slop upstream
 
-The runtime plugin files come from [dmmulroy/anti-slop at `63dbb09`](https://github.com/dmmulroy/anti-slop/tree/63dbb09f73438e550a6991dc6d778f979ffbf183).
+The original runtime plugin files come from [dmmulroy/anti-slop at `63dbb09`](https://github.com/dmmulroy/anti-slop/tree/63dbb09f73438e550a6991dc6d778f979ffbf183).
 The entry points are `index.ts` and `effect/index.ts`.
 The copy includes both MIT licenses and the provenance of the bundled Stylistic rule.
 
@@ -15,3 +15,34 @@ The local [`require-named-effect-fn` rule](effect/rules/require-named-effect-fn.
 The local [`no-inline-schema-type-in-exports` rule](effect/rules/no-inline-schema-type-in-exports.ts) checks `typeof X.Type` in directly exported signatures when the local value comes directly from the Effect Schema module. Same-name type aliases are the intended declaration form.
 
 The local [tagged construction rule](effect/rules/no-manual-tagged-construction.ts) accepts literal expected values in `expect(...).toEqual`, `toStrictEqual` and `toMatchObject` in test and spec files. The rule still checks the actual value, fixtures and calls nested inside a matcher.
+
+## Additional deterministic rules
+
+[K-Mistele/anti-slop at 82550e3](https://github.com/K-Mistele/anti-slop/tree/82550e3682368fc31b4490c3891f6c6c8e07436c/src) supplied six generic, twelve Effect, eight Martin Fowler and six XState rules under the [same MIT license](LICENSE). The new entries in `rules/` and `effect/rules/`, the `martinfowler/` and `xstate/` plugins, `shared/{error-message,report-location}.ts`, `effect/shared/effect-modules.ts` and `modes/` use that revision. The 23 overlapping IDs retain their local implementations. Four existing local IDs remain alongside the imported rules. These include the narrower conditional spread and tagged union checks.
+
+- `no-dev-env-branch` derives from [AI Guard](https://github.com/ai-guard-dev/eslint-plugin-ai-guard) 1.4.7 ([MIT](vendor/ai-guard/LICENSE)).
+- `no-unbounded-retry` adapts the [Effect Oxlint](https://github.com/cevr/effect-oxlint) rule from `oxlint-plugin-effect` 0.32.4 (MIT).
+- `stream-large-files` adapts a pattern from [Enfect](https://github.com/mpsuesser/enfect) ([MIT](vendor/enfect/LICENSE)).
+
+The [tagged type check](effect/rules/no-manual-tagged-type.ts) recognizes a single `_tag` selector in the second argument of TypeScript's built-in `Extract` and `Exclude`. It still checks declarations, first arguments and locally shadowed utility names.
+
+The plugins use the workspace's `@oxlint/plugins` and Node's built-ins. All four entry points wrap rules with `withModes`. Generic and Effect diagnostics retain their full spans. The Git adapter compares local work to HEAD by default and accepts the CI base through `ANTI_SLOP_BASE`. It distinguishes file headers from added lines beginning with `++`. The local wrappers omit upstream lint suppressions.
+
+Run `bunx tsc -p tools/oxlint/anti-slop/vendor/tsconfig.json` to type-check all eight plugin entry points. The retry rule recognizes Effect 4 array arguments to `Schedule.min` and `Schedule.max`.
+
+## Third-party plugins
+
+The [reference installation guide](https://github.com/K-Mistele/anti-slop/tree/82550e3682368fc31b4490c3891f6c6c8e07436c/skills/install-anti-slop) recommends 33 additional deterministic rules. We used its locked package versions and copied the selected TypeScript modules and their helpers. These ports use the workspace's Effect, Oxlint plugin API and Node built-ins.
+
+| Local entry point                              | Package and source revision                                                                                                                              | License                                                                                     |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Landmines](vendor/landmines/index.ts)         | [@interfere/landmines 0.1.0 at 92084b1](https://github.com/interfere-inc/landmines/tree/92084b12872103b0f9245c0325ab571df00a574b/packages/landmines/src) | [MIT](vendor/landmines/LICENSE)                                                             |
+| [AI Guard](vendor/ai-guard/index.ts)           | [eslint-plugin-ai-guard 1.4.8 at 02e3488](https://github.com/ai-guard-dev/eslint-plugin-ai-guard/tree/02e34888fe5385c1fd28480cdea4916a27a09bdd/src)      | [MIT](vendor/ai-guard/LICENSE)                                                              |
+| [Effect Oxlint](vendor/effect-oxlint/index.ts) | [oxlint-plugin-effect 0.32.4 at c332613](https://github.com/cevr/effect-oxlint/tree/c3326134ce0151d845ea103aeac08c1461355939/src)                        | [MIT](vendor/effect-oxlint/LICENSE), [notices](vendor/effect-oxlint/THIRD_PARTY_NOTICES.md) |
+| [Enfect](vendor/enfect/index.ts)               | [@enfect/oxlint 0.10.1 at 4e168a9](https://github.com/mpsuesser/enfect/tree/4e168a9f27a65b994cb9e5fb26178f73c200a85a/plugins/oxlint/src)                 | [MIT](vendor/enfect/LICENSE), [anti-slop notice](vendor/enfect/ANTI-SLOP-LICENSE)           |
+
+- Landmines contributes four test rules. Its Zod-backed file-count allowances are removed. The shared ratchet controls scope and every reported line is visible.
+- AI Guard contributes six rules. They use Oxlint's ESTree types, direct visitor definitions, lexical lookup and context options. The property runner exception resolves the `check` import from `./support/properties.js`, including aliases. A local function with that name is insufficient. The separate AI Guard diff CLI is outside this port.
+- Effect Oxlint contributes twelve rules alongside the existing [internal-export rule](../effect/index.ts). The release declares MIT in its manifest and README without a standalone license file. We include the MIT terms with project attribution. The dynamic-import check recognizes the object form of `Effect.tryPromise` with a `try` callback.
+- Enfect contributes eleven rules. Both Effect plugins use the [same source helpers](vendor/effect-oxlint/runtime/index.ts) from Effect Oxlint, including a callee matcher that accepts constructor calls. The runner check covers the installed Effect runner variants. Test harnesses retain the separate nested-runner check under [boundary policy](../../../oxlint.policy.ts). The main policy derives app and package runner exceptions from the same adapter declarations. Command entry points are named separately.
+- The local corrected checks for unbounded retry and throwing inside Effect generators remain authoritative. All plugins use `withModes`.
