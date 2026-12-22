@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Record as Rec, String as Text } from "effect";
 import { overlaps, parseDiff } from "./anti-slop/modes/changed.ts";
-import { coverage } from "./ratchet.ts";
+import { auditCoverage as coverage } from "./ratchet.ts";
 import { verifyNative } from "./native.ts";
 import { fail, scan } from "./scan.mjs";
 
@@ -201,6 +201,30 @@ const examples = {
     "export const layerFake = 1",
     "export const layer = setup()",
   ],
+  "anti-slop-effect/review-retry-filter": [
+    'import { Effect as E } from "effect"; request.pipe(E.retry({ times: 2 }))',
+    'import { Effect } from "effect"; Effect.retry(request, { times: 2, while: transient })',
+    'import { Effect } from "effect"; Effect.retry(request, { times: 2, until: terminal })',
+    'import { Effect } from "effect"; Effect.retry(request, { ...policy, times: 2 })',
+    'import { Effect } from "effect"; function run(Effect) { Effect.retry({ times: 2 }) }',
+    'import { Effect } from "effect"; Effect.retry({ times: 0 })',
+    'import { Effect, Schedule } from "effect"; Effect.retry(job, Schedule.recurs(0))',
+    'import { Effect, Schedule } from "effect"; Effect.retry(job, { schedule: Schedule.recurs(2), while: transient })',
+    'import { Effect, Schedule } from "effect"; function run(Schedule) { Effect.retry(job, Schedule.recurs(3)) }',
+    'import { Effect } from "effect"; Effect.retry({ times: 2, schedule: transientOnly })',
+    'import { Effect } from "effect"; const opts = { times: 2 }; opts.while = transient; Effect.retry(opts)',
+    'import { Effect, Schedule } from "effect"; Effect.retry({ times: 2, schedule: Schedule.spaced(10), while: transient })',
+    'import { Effect, Schedule } from "effect"; function run(Schedule) { Effect.retry({ times: 2, schedule: Schedule.spaced(10) }) }',
+  ],
+  "anti-slop-effect/no-input-sized-concurrency": [
+    'import * as E from "effect/Effect"; E.forEach(items, run, { concurrency: items.length })',
+    'import { Effect } from "effect"; Effect.all(items, { concurrency: pool.length })',
+    'import { Effect } from "effect"; const opts = { concurrency: items.length }; opts.concurrency = 2; Effect.all(items, opts)',
+    'import { Effect } from "effect"; const items = jobs; const opts = { concurrency: items.length }; function run(items) { return Effect.all(items, opts) }',
+    'import { Effect } from "effect"; Effect.forEach(items, run, { concurrency: Math.min(4, items.length) })',
+    'import { Effect } from "effect"; list.map(Effect => Effect.all(items, { concurrency: items.length }))',
+    'import { Effect } from "effect"; Effect.all(items, { concurrency: items.length, ...opts })',
+  ],
   "anti-slop-effect/no-unbounded-retry": [
     'import { Effect as E, Schedule } from "effect"; fetchItem.pipe(E.retry(Schedule.spaced(200)))',
     'import { Effect as E } from "effect"; fetchItem.pipe(E.retry({ times: 2 }))',
@@ -323,6 +347,237 @@ const files = Arr.flatMap(Rec.keys(coverage), (rule) => {
   }));
 });
 
+files.push(
+  ...Arr.map(
+    [
+      "const times = 3; const policy = { times }; Effect.retry(policy)",
+      "Effect.retry({ times: 2, while: () => true })",
+      "Effect.retry({ times: 2, until: () => false })",
+      "Effect.retry(job, Schedule.recurs(2))",
+      "Effect.retry(job, {schedule: Schedule.recurs(3), while: undefined})",
+      "Effect.retry({schedule: Schedule.recurs(3), times: undefined})",
+      "const absent = undefined; Effect.retry({times: 1, until: absent})",
+      "Effect.retry({times: 2, while: () => true as const})",
+      "Effect.retry({times: 2, until: () => false as const})",
+      "const attempts = 3; Effect.retry({ schedule: Schedule.recurs(attempts) })",
+      "Effect.retry(job, { schedule: Schedule.exponential(100), times: 2 })",
+      "const interval = Schedule.spaced(100); Effect.retry({ times: 2, schedule: interval })",
+    ],
+    (body, index) => ({
+      rule: "anti-slop-effect/review-retry-filter",
+      bad: true,
+      source: `import { Effect, Schedule } from "effect"; ${body}`,
+      filename: `.cache/ratchet-${process.pid}/src/retry-filter-${index}.ts`,
+    }),
+  ),
+);
+
+files.push({
+  rule: "anti-slop-effect/no-input-sized-concurrency",
+  bad: true,
+  source:
+    'import { Effect } from "effect"; const opts = { concurrency: items.length }; Effect.all(items, opts)',
+  filename: `.cache/ratchet-${process.pid}/src/input-sized-options.ts`,
+});
+
+files.push(
+  ...Arr.map(
+    [
+      ["Effect.all(items.map(write), { concurrency: items.length })", true],
+      [
+        "let source = jobs; const tasks = source.map(write); if (cap) source = jobs.slice(0,4); else source = jobs.slice(0,8); Effect.all(tasks, { concurrency: source.length })",
+        false,
+      ],
+      [
+        "let source = jobs; const tasks = source.map(write); if (cap) {source = jobs.slice(0,4)} else if (tiny) {source = jobs.slice(0,1)} else {source = jobs.slice(0,8)}; Effect.all(tasks, { concurrency: source.length })",
+        false,
+      ],
+      [
+        "let source = jobs; const tasks = source.map(write); if (cap) source = jobs.slice(0,4); else source = source; Effect.all(tasks, { concurrency: source.length })",
+        true,
+      ],
+      [
+        "let source = jobs; const tasks = source.map(write); if (cap) source = jobs.slice(0, 4); Effect.all(tasks, { concurrency: source.length })",
+        true,
+      ],
+      [
+        "let source = jobs; const tasks = source.map(write); if (cap) { source = jobs.slice(0, 4); Effect.all(tasks, { concurrency: source.length }) }",
+        false,
+      ],
+      [
+        "let source = jobs; const tasks = source.map(write); source = jobs.slice(0, 4); Effect.all(tasks, { concurrency: source.length })",
+        false,
+      ],
+      [
+        "let source = jobs; const tasks = source.map(write); Effect.all(tasks, { concurrency: source.length })",
+        true,
+      ],
+      [
+        "const tasks = items.map(write); Effect.all(tasks, { concurrency: items.length })",
+        true,
+      ],
+      [
+        "const items = jobs.slice(0,4); const tasks = items.map(write); Effect.all(tasks, { concurrency: items.length })",
+        false,
+      ],
+      [
+        "const tasks = items.map(write); function run(items) { Effect.all(tasks, { concurrency: items.length }) }",
+        false,
+      ],
+      [
+        "const concurrency = items.length; Effect.forEach(items, write, { concurrency })",
+        true,
+      ],
+      [
+        "const items = [a,b]; Effect.all(items.map(write), { concurrency: items.length })",
+        false,
+      ],
+      [
+        "const items = jobs.slice(0,4); Effect.all(items.map(write), { concurrency: items.length })",
+        false,
+      ],
+      [
+        "const concurrency = items.length; function run(items) { Effect.all(items.map(write), { concurrency }) }",
+        false,
+      ],
+      ["Effect.all(items.map(write), { concurrency: queue.length })", false],
+    ],
+    ([body, bad], index) => ({
+      rule: "anti-slop-effect/no-input-sized-concurrency",
+      bad,
+      source: `import { Effect } from "effect"; ${body}`,
+      filename: `.cache/ratchet-${process.pid}/src/mapped-${index}.ts`,
+    }),
+  ),
+);
+
+// The literal and input-sized policies must agree about fixed inputs.
+const collectionCases = [
+  ["const items = [a, b] as const", false],
+  ["const items = [a, b]", false],
+  ["const items = [a, b]; items.shift()", false],
+  ["const items = jobs.slice(0,4); items.splice(0,1)", false],
+  ["const items = [a,b]; items.length = 0", false],
+  ["const items = [a,b]; items.splice(...args)", true],
+  ["const batch = jobs.slice(0,4); const items = batch.map(write)", false],
+  [
+    "const batch = jobs.slice(0,4); const items = batch.map(write); batch.push(...jobs)",
+    false,
+  ],
+  [
+    "const batch = jobs.slice(0,4); batch.push(...jobs); const items = batch.map(write)",
+    true,
+  ],
+  ["const items = jobs.slice(0,4).map(write); items.push(...jobs)", true],
+  ["const items = jobs.map(write)", true],
+  ["const items = [a, b]; const alias = items; alias.pop()", false],
+  ["const pair = [a, b] as const; const items = pair", false],
+  ["declare const items: readonly [Job, Job]", false],
+  ["const items = jobs.slice(0, 4)", false],
+  ["const cap = 8; const items = jobs.slice(0, cap)", false],
+  ["const cap = jobs.length; const items = jobs.slice(0, cap)", true],
+  ["const items = jobs.slice(0, 4); items.push(...jobs)", true],
+  ["const items = [a, b]; const alias = items; alias.length = size", true],
+  ["declare const items: readonly [first: Job, ...others: Job[]]", true],
+  ["const items = jobs.slice(0, limit)", true],
+  ["const items = jobs.slice(0, -1)", true],
+  ["const items = [a, ...jobs]", true],
+  ["declare const items: readonly [Job, ...Job[]]", true],
+  ["const items = [a]; items.push(...jobs)", true],
+  ["const items = [a]; const copy = items; copy.splice(0, 1, ...jobs)", true],
+  ["const items = [a]; items.length = amount", true],
+  [
+    "const items = [a]; runLater(items => E.all(items, { concurrency: 4 }))",
+    false,
+  ],
+];
+
+files.push(
+  ...Arr.flatMap(
+    [
+      ["effect/noUnboundedConcurrency", '"unbounded"'],
+      ["anti-slop-effect/no-input-sized-concurrency", "items.length"],
+    ],
+    ([rule, limit]) =>
+      Arr.map(collectionCases, ([setup, bad], index) => ({
+        rule,
+        bad,
+        source: `import { Effect as E } from "effect"; ${setup}; E.all(items, { concurrency: ${limit} })`,
+        filename: `.cache/ratchet-${process.pid}/src/${rule}-collection-${index}.ts`,
+      })),
+  ),
+);
+
+files.push(
+  ...Arr.flatMap(
+    [
+      ["effect/noUnboundedConcurrency", '"unbounded"'],
+      ["anti-slop-effect/no-input-sized-concurrency", "tasks.length"],
+    ],
+    ([rule, limit]) => {
+      const traverse = `E.all(tasks, { concurrency: ${limit} })`;
+
+      const cases = [
+        [
+          `const batch = [a]; ((_count) => { const tasks = batch.map(write); return ${traverse} })(batch.push(...jobs))`,
+          true,
+        ],
+        [
+          `const batch = [a]; ((_count) => { const tasks = batch.map(write); batch.push(...jobs); return ${traverse} })(0)`,
+          false,
+        ],
+        [
+          `for (const batch = [a]; more(); step()) { const tasks = batch.map(write); ${traverse}; batch.push(...page) }`,
+          true,
+        ],
+        [
+          `const batch = [a]; (() => { const tasks = batch.map(write); ${traverse} })(); batch.push(...jobs)`,
+          false,
+        ],
+        [
+          `const batch = [a]; (function () { const tasks = batch.map(write); ${traverse} })(); batch.push(...jobs)`,
+          false,
+        ],
+        [
+          `const batch = [a]; (async () => { await wait(); const tasks = batch.map(write); ${traverse} })(); batch.push(...jobs)`,
+          true,
+        ],
+        [
+          `const batch = [a]; for (const page of pages) { const tasks = batch.map(write); ${traverse}; batch.push(...page) }`,
+          true,
+        ],
+        [
+          `for (const page of pages) { const batch = [a]; const tasks = batch.map(write); ${traverse}; batch.push(...page) }`,
+          false,
+        ],
+        [
+          `const tasks = [a].map(write); const run = () => ${traverse}; tasks.push(...jobs); run()`,
+          true,
+        ],
+        [
+          `const batch = [a]; const tasks = batch.map(write); const run = () => ${traverse}; batch.push(...jobs); run()`,
+          false,
+        ],
+      ];
+
+      return Arr.map(cases, ([body, bad], index) => ({
+        rule,
+        bad,
+        source: `import { Effect as E } from "effect"; ${body}`,
+        filename: `.cache/ratchet-${process.pid}/src/${rule}-delayed-${index}.ts`,
+      }));
+    },
+  ),
+);
+
+files.push({
+  rule: "effect/noUnboundedConcurrency",
+  bad: true,
+  source:
+    'import { Effect } from "effect"; Effect.all([...jobs], { concurrency: "unbounded" })',
+  filename: `.cache/ratchet-${process.pid}/src/spread-jobs.ts`,
+});
+
 // A write invalidates the tuple initializer only while the alias still points at it.
 const tupleCases = [
   ["pair[0] = Schedule.recurs(3)", false],
@@ -390,6 +645,20 @@ files.push(
 );
 
 files.push(
+  {
+    rule: "anti-slop-effect/no-input-sized-concurrency",
+    bad: true,
+    source:
+      'import { Effect } from "effect"; list.map(items => Effect.all(items, { concurrency: items.length }))',
+    filename: `.cache/ratchet-${process.pid}/src/input-sized-all.ts`,
+  },
+  {
+    rule: "anti-slop-effect/review-retry-filter",
+    bad: true,
+    source:
+      'import * as E from "effect/Effect"; E.retry(request, { times: 3 })',
+    filename: `.cache/ratchet-${process.pid}/src/retry-direct.ts`,
+  },
   {
     rule: "ai-guard/no-assertionless-test",
     bad: true,

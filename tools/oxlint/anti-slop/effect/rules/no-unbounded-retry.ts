@@ -1,6 +1,7 @@
 // Ported from cevr/effect-oxlint's `no-unbounded-retry` (https://github.com/cevr/effect-oxlint, MIT,
 // oxlint-plugin-effect 0.32.4). This version also accepts the bounds Effect 4.1 offers: `Schedule.upTo`,
 // `Schedule.max` with a bounded schedule, bounded schedule constructors, and a later `Effect.timeout`.
+import { memberWritten, resolveConst, wrapped } from "../shared/static-values.ts";
 import { defineRule } from "@oxlint/plugins";
 
 import type { ESTree, SourceCode } from "@oxlint/plugins";
@@ -10,7 +11,6 @@ import {
 	keyName,
 	moduleCallName,
 	moduleMemberName,
-	resolveIdentifier,
 	unwrapExpression,
 	unwrapNode,
 	type EffectModuleNames,
@@ -36,105 +36,6 @@ const limits: ReadonlySet<string> = new Set(["take", "upTo"]);
 
 /** Effect operators that bound the elapsed time of everything before them in a pipeline. */
 const timeouts: ReadonlySet<string> = new Set(["timeout", "timeoutOption", "timeoutOrElse"]);
-
-const MAX_RESOLUTION_DEPTH = 16;
-
-/** Include transparent type assertions and parentheses around a value. */
-function wrapped(value: ESTree.Node): ESTree.Node {
-	let node = value;
-	while (node.parent && unwrapNode(node.parent) === value) { node = node.parent; }
-	return node;
-}
-
-const mutations = new Set(["copyWithin", "fill", "pop", "push", "shift", "splice", "unshift"]);
-
-function writesMember(member: ESTree.MemberExpression): boolean {
-	let target = wrapped(member);
-	const call = target.parent;
-	if (call?.type === "CallExpression" && call.callee === target) {
-		const property = member.property;
-		if (property.type === "TemplateLiteral" && property.expressions.length === 0) {
-			return mutations.has(property.quasis[0]?.value.cooked ?? "");
-		}
-		return (!member.computed || property.type === "Literal") && mutations.has(keyName(property) ?? "");
-	}
-	for (;;) {
-		const parent = target.parent;
-		if (!parent) { return false; }
-		switch (parent.type) {
-			case "AssignmentExpression": return parent.left === target;
-			case "UpdateExpression": return true;
-			case "UnaryExpression": return parent.operator === "delete";
-			case "ForInStatement": case "ForOfStatement": return parent.left === target;
-			case "Property": if (parent.value !== target) { return false; } break;
-			case "AssignmentPattern": if (parent.left !== target) { return false; } break;
-			case "ArrayPattern": case "ObjectPattern": case "RestElement": break;
-			default: return false;
-		}
-		target = parent;
-	}
-}
-
-type Identifier = Extract<ESTree.Node, { type: "Identifier" }>;
-
-/** A rebind holds through the rest of its branch, including standalone nested blocks.
- * Beyond that branch the assignment may not have run, so the alias is possible again. */
-function rebindEnd(write: Identifier): number {
-	const assignment = wrapped(write).parent;
-	if (assignment?.type !== "AssignmentExpression" || assignment.operator !== "=") { return 0; }
-	const next = unwrapExpression(assignment.right);
-	if (next.type === "Identifier" && next.name === write.name) { return 0; }
-	const statement = wrapped(assignment).parent;
-	if (statement?.type !== "ExpressionStatement") { return 0; }
-	let region: ESTree.Node = statement;
-	while (region.parent?.type === "BlockStatement" || region.parent?.type === "Program" || region.parent?.type === "SwitchCase") {
-		region = region.parent;
-	}
-	return region.range[1];
-}
-
-/** Inspect reads that can still point at the tuple before the schedule is built. */
-function memberWritten(source: SourceCode, id: Identifier, before: number): boolean {
-	const variable = resolveIdentifier(source, id);
-	if (!variable) { return false; }
-	let start = id.parent.range[1];
-	for (const reference of variable.references) {
-		const { identifier } = reference;
-		if (identifier.range[0] < start || identifier.range[0] >= before) { continue; }
-		if (reference.isWrite()) {
-			start = Math.max(start, rebindEnd(identifier));
-			continue;
-		}
-		const value = wrapped(identifier);
-		const parent = value.parent;
-		if (parent?.type === "MemberExpression" && parent.object === value && writesMember(parent)) { return true; }
-		const alias = parent?.type === "VariableDeclarator" && parent.init === value ? parent.id :
-			parent?.type === "AssignmentExpression" && parent.operator === "=" && parent.right === value ? parent.left : null;
-		if (alias?.type === "Identifier" && memberWritten(source, alias, before)) { return true; }
-	}
-	return false;
-}
-
-/** The initializer of a single `const` binding, or null. */
-function constInitializer(sourceCode: SourceCode, identifier: ESTree.IdentifierReference): ESTree.Expression | null {
-	const variable = resolveIdentifier(sourceCode, identifier);
-	if (variable === null || variable.defs.length !== 1) { return null; }
-	const [definition] = variable.defs;
-	if (definition?.type !== "Variable" || definition.node.type !== "VariableDeclarator") { return null; }
-	if (definition.parent?.type !== "VariableDeclaration" || definition.parent.kind !== "const") { return null; }
-	return definition.node.init ?? null;
-}
-
-/** Follow `const` bindings and strip wrappers until the expression is not an identifier. */
-function resolveConst(sourceCode: SourceCode, expression: ESTree.Expression): ESTree.Expression {
-	let current = unwrapExpression(expression);
-	for (let depth = 0; depth < MAX_RESOLUTION_DEPTH && current.type === "Identifier"; depth++) {
-		const initializer = constInitializer(sourceCode, current);
-		if (initializer === null) { return current; }
-		current = unwrapExpression(initializer);
-	}
-	return current;
-}
 
 /** The expression arguments of a call, or null when one is a spread. */
 function expressionArguments(call: ESTree.CallExpression): readonly ESTree.Expression[] | null {

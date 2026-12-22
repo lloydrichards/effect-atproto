@@ -11,6 +11,7 @@ import { noServiceConstructorImportsRule } from "./rules/no-service-constructor-
 import { noServiceParametersRule } from "./rules/no-service-parameters.ts";
 import { noStaticEffectServiceForwardersRule } from "./rules/no-static-effect-service-forwarders.ts";
 import { noTestCodeInSrcRule } from "./rules/no-test-code-in-src.ts";
+import { noInputSizedConcurrency, reviewRetryFilter } from "./rules/review-options.ts";
 import { noUnboundedRetryRule } from "./rules/no-unbounded-retry.ts";
 import { preferEffectMatchRule } from "./rules/prefer-effect-match.ts";
 import { preferTaggedErrorHandlingRule } from "./rules/prefer-tagged-error-handling.ts";
@@ -38,6 +39,8 @@ const antiSlopEffectPlugin = eslintCompatPlugin({
 		"no-service-parameters": noServiceParametersRule,
 		"no-static-effect-service-forwarders": noStaticEffectServiceForwardersRule,
 		"no-test-code-in-src": noTestCodeInSrcRule,
+		"no-input-sized-concurrency": noInputSizedConcurrency,
+		"review-retry-filter": reviewRetryFilter,
 		"no-unbounded-retry": noUnboundedRetryRule,
 		"prefer-effect-match": preferEffectMatchRule,
 		"prefer-tagged-error-handling": preferTaggedErrorHandlingRule,

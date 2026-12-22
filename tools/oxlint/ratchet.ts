@@ -68,6 +68,7 @@ export const coverage = {
   "anti-slop/no-disabled-type-assertion-rules": "all",
   "anti-slop/no-instanceof": "all",
   "anti-slop/no-reprovide-ambient-service": "all",
+  "anti-slop-effect/no-input-sized-concurrency": "all",
   "anti-slop-effect/no-manual-tagged-type": "all",
   "anti-slop-effect/no-ordie-in-service-construction": "all",
   "anti-slop-effect/no-service-parameters": "all",
@@ -115,3 +116,10 @@ function ratchet(scopes: Coverage) {
 }
 
 export default ratchet(coverage);
+
+// Collect evidence without changing ordinary lint or the enforcement manifest.
+export const candidates = {
+  "anti-slop-effect/review-retry-filter": "warn",
+} as const;
+
+export const auditCoverage = { ...coverage, ...candidates };

@@ -1,6 +1,6 @@
 /** Require finite concurrency for collections that can grow. */
 import type { ESTree } from "@oxlint/plugins";
-import * as Arr from "effect/Array";
+import { fixedCollection } from "../../../effect/shared/fixed-collection.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -18,9 +18,6 @@ const isUnboundedConcurrency = (argument: ESTree.Expression, resolve: ResolveCon
     return value.type === "Literal" && value.value === "unbounded";
   });
 };
-
-const fixedCollection = (node: ESTree.Argument): boolean =>
-  node.type === "ArrayExpression" || node.type === "ObjectExpression";
 
 /** Where `Effect.all` and `Effect.forEach` take their options. */
 const optionsIndex = (
@@ -54,13 +51,12 @@ export const noUnboundedConcurrency = Rule.define({
       CallExpression: (node) => {
         if (node.type !== "CallExpression" || node.callee.type === "Super") return Effect.void;
         const namespaces = visibleNamespaces(ctx, node, effectNamespaces);
-        if (Option.exists(Arr.head(node.arguments), fixedCollection)) return Effect.void;
         const unbounded = Option.exists(optionsIndex(node.callee, namespaces), (index) =>
           Option.exists(expressionArgument(node, index), (options) =>
             isUnboundedConcurrency(options, resolve),
           ),
         );
-        if (!unbounded) return Effect.void;
+        if (!unbounded || fixedCollection(ctx.sourceCode, node.arguments[0])) return Effect.void;
         // Report the call, so a suppression sits above the call whatever the options' shape.
         return ctx.report(
           Diagnostic.make({
