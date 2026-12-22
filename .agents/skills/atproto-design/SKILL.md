@@ -13,6 +13,12 @@ Read the [project guide](../../../.docs/README.md), the owning workspace README 
 - Group schemas, types, errors, functions, and services by the concept callers use. Give each concept a small surface with one owner for validation, ordering, and resource lifetime. Keep pure operations as functions. Use a service when it owns dependencies, shared state, or scoped work.
 - Capture construction-time dependencies in the Layer. Leave runtime choices such as the HTTP client at the app's composition boundary. Keep an operation's Effect requirements visible when callers supply them per use, such as the services needed by schemas passed to XRPC queries.
 
+## Review the service lifetime
+
+- Trace the first call and concurrent calls. Acquire shared dependencies once in the owning Layer. Defer expensive optional work when unrelated operations can succeed without it. For a cache, identify the owner, key, invalidation and whether a failed load can be retried. Keep account-specific state isolated.
+- Check what happens if acquisition fails halfway, the caller interrupts a stream or the Layer closes. Register cleanup as resources are acquired. Keep expected construction failures typed and distinguish them from invalid programmer configuration.
+- At the public boundary, expose the smallest failure information a caller can use to recover. Keep SDK exceptions and raw storage rows in their adapters. Choose a stable operation span where it helps diagnose I/O and keep pure inner loops cheap.
+
 ## Lay out a package
 
 - Give a public concept a named module under `src/`, such as `src/XrpcClient.ts`. Keep short implementations in that module. Put implementation code that needs its own file in `src/internal/`. Mark cross-file internal exports with `/** @internal */` and keep them out of the package entry points.
