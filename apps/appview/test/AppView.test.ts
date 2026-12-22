@@ -38,6 +38,15 @@ import {
   RelayRoutes,
 } from "../../relay/src/Relay.js";
 import { RelayStore } from "../../relay/src/Store.js";
+import {
+  commit,
+  database as relayDatabase,
+  follow,
+  live,
+  messages,
+  provider,
+  reset,
+} from "../../relay/test/support/provider.js";
 import { AppViewRoutes, ingestion } from "../src/AppView.js";
 import { InvalidCommit } from "../src/Projection.js";
 import { AppViewStore } from "../src/Store.js";
@@ -427,11 +436,11 @@ it("paginates by exact creation time and URI across concurrent inserts", () =>
       const second = entry("b", "2026-12-17T07:00:00.00090-05:00");
       const third = entry("c", "2026-12-17T12:00:00.0008Z");
 
-      yield* store.apply(0, { seq: 1, commitCid: "one" }, [
-        third,
-        second,
-        first,
-      ]);
+      yield* store.apply(
+        0,
+        { seq: 1, commitCid: "one" },
+        { did, posts: [third, second, first] },
+      );
 
       const page = yield* readTimeline(origin, { limit: 1 });
 
@@ -442,7 +451,11 @@ it("paginates by exact creation time and URI across concurrent inserts", () =>
 
       const newer = entry("new", "2026-12-17T12:00:01Z");
 
-      yield* store.apply(1, { seq: 2, commitCid: "two" }, [newer]);
+      yield* store.apply(
+        1,
+        { seq: 2, commitCid: "two" },
+        { did, posts: [newer] },
+      );
 
       const next = yield* readTimeline(origin, {
         limit: 1,
@@ -579,13 +592,17 @@ it("rolls back both the posts and Relay cursor when a commit fails partway throu
       const current = { seq: 1, commitCid: "current" };
       const next = { seq: 2, commitCid: "commit" };
 
-      yield* store.apply(0, current, [old]);
+      yield* store.apply(0, current, { did: old.author, posts: [old] });
 
       yield* sql`CREATE TRIGGER test_insert_failure BEFORE INSERT ON appview_post
         WHEN NEW.text = 'second' BEGIN SELECT RAISE(ABORT, 'test insert failure'); END`;
 
       const failure = yield* Effect.flip(
-        store.apply(1, next, [first, second], [old.uri]),
+        store.apply(1, next, {
+          did: old.author,
+          posts: [first, second],
+          deleted: [old.uri],
+        }),
       );
 
       expect(failure._tag).toBe("AppViewStoreError");
@@ -593,7 +610,11 @@ it("rolls back both the posts and Relay cursor when a commit fails partway throu
       expect(yield* store.timeline(30)).toEqual({ posts: [old] });
 
       yield* sql`DROP TRIGGER test_insert_failure`;
-      yield* store.apply(1, next, [first, second], [old.uri]);
+      yield* store.apply(1, next, {
+        did: old.author,
+        posts: [first, second],
+        deleted: [old.uri],
+      });
       expect(yield* store.checkpoint).toEqual(next);
       expect(yield* store.timeline(30)).toEqual({ posts: [second, first] });
     }).pipe(
@@ -608,7 +629,7 @@ it("rolls back both the posts and Relay cursor when a commit fails partway throu
 const source = {
   origin: "https://publisher.test",
   did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-};
+} as const;
 
 const firstKey = "3jui7kd2z2y2e";
 const secondKey = "3jui7kd2z2y2f";
@@ -937,3 +958,250 @@ it.each(["mismatched root", "missing block"])(
       ),
     ),
 );
+
+// https://atproto.com/specs/sync — provider status and signed repository state.
+const account = (seq: number, active: boolean, status?: string) => {
+  const payload = { did: source.did, seq, active, time: timestamp };
+
+  return messages["#account"]({
+    payload: status === undefined ? payload : { ...payload, status },
+  });
+};
+
+const waitForIndex = Effect.fnUntraced(function* (
+  database: string,
+  relay: string,
+  seq: number,
+) {
+  let checkpoint = yield* readCheckpoint(database, relay);
+
+  while (checkpoint.seq < seq) {
+    yield* Effect.sleep("25 millis");
+    checkpoint = yield* readCheckpoint(database, relay);
+  }
+
+  expect(checkpoint.seq).toBe(seq);
+
+  return checkpoint;
+});
+
+it.each(["changed", "unchanged", "quiet"] as const)(
+  "hides inactive posts across restart and restores the verified %s head after reactivation",
+  (scenario) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const directory = yield* FileSystem.FileSystem.use((fs) =>
+          fs.makeTempDirectoryScoped(),
+        );
+
+        const database = directory + "/index.sqlite";
+        const repositories = yield* SignedRepo.Repository;
+        const key = yield* signingKeypair;
+        const empty = yield* repositories.open(source.did, null);
+
+        const first = yield* empty.stageCreate(
+          key,
+          PostCollection,
+          firstKey,
+          basePost,
+        );
+
+        const repo = yield* repositories.open(source.did, first.snapshot);
+
+        const updated = yield* repo.stageUpdate(key, PostCollection, firstKey, {
+          ...basePost,
+          text: "Reconciled edit",
+        });
+
+        const tip = scenario === "changed" ? updated : first;
+        const sync = yield* reset(tip, 5);
+        const suspended = account(2, false, "deactivated");
+        const confirm = yield* Deferred.make<void>();
+
+        const host = yield* provider((cursor) => {
+          if (cursor === 0) return live(commit(first, 1), suspended);
+
+          return Stream.make(
+            suspended,
+            commit(updated, 3),
+            account(4, true),
+          ).pipe(
+            Stream.concat(
+              Stream.fromEffect(Deferred.await(confirm)).pipe(
+                Stream.map(() => sync),
+              ),
+            ),
+            Stream.concat(Stream.never),
+          );
+        });
+
+        const binding = {
+          did: source.did,
+          origin: host.origin,
+          signingKey: key.did(),
+        };
+
+        const cursors: Array<string | null> = [];
+        let downloads = 0;
+
+        const transport = () => {
+          downloads++;
+
+          return Effect.succeed(
+            new Response(new Uint8Array(tip.snapshot), {
+              headers: { "content-type": "application/vnd.ipld.car" },
+            }),
+          );
+        };
+
+        yield* Effect.gen(function* () {
+          const relay = yield* launch(RelayRoutes);
+          const store = yield* RelayStore;
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* follow(binding, transport);
+
+              const view = yield* startAppView(database, relay, cursors);
+              const saved = yield* waitForIndex(database, relay, 2);
+
+              expect(saved.commitCid).toBeNull();
+              expect(saved.boundary).toBeInstanceOf(Uint8Array);
+              expect(yield* readTimeline(view)).toEqual({ posts: [] });
+              expect((yield* store.head(source.did)).inactive).toBe(1);
+            }),
+          );
+
+          yield* follow(binding, transport);
+
+          const view = yield* startAppView(database, relay, cursors);
+          yield* waitForIndex(database, relay, 3);
+          expect((yield* store.checkpoint(host.origin)).cursor).toBe(4);
+          expect((yield* store.head(source.did)).snapshot).toEqual(
+            first.snapshot,
+          );
+          expect(yield* readTimeline(view)).toEqual({ posts: [] });
+
+          if (scenario !== "quiet") yield* Deferred.succeed(confirm, undefined);
+          yield* waitForIndex(database, relay, 4);
+
+          const timeline = yield* readTimeline(view);
+
+          expect(Arr.map(timeline.posts, (post) => post.text)).toEqual([
+            scenario === "changed" ? "Reconciled edit" : basePost.text,
+          ]);
+          expect(host.cursors).toEqual([0, 2]);
+          expect(cursors).toEqual(["0", "2"]);
+          expect(downloads).toBe(1);
+          expect((yield* store.head(source.did)).needsSnapshot).toBe(0);
+        }).pipe(Effect.scoped, Effect.provide(relayDatabase(binding)));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide([
+          Core,
+          BunFileSystem.layer,
+          SignedRepo.Repository.layer,
+        ]),
+        Effect.timeout("8 seconds"),
+      ),
+    ),
+);
+
+it("ignores info before a replay and rejects a replaced account boundary at the saved sequence", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const directory = yield* FileSystem.FileSystem.use((fs) =>
+        fs.makeTempDirectoryScoped(),
+      );
+
+      const database = directory + "/index.sqlite";
+      const cursors: Array<string | null> = [];
+      const suspended = account(1, false, "deactivated");
+      const info = messages["#info"]({ payload: { name: "Notice" } });
+
+      const relay = yield* provider((cursor) => {
+        if (cursor === 0) return live(suspended);
+
+        if (cursor === 1)
+          return live(info, suspended, account(2, false, "takendown"));
+
+        return live(info, account(2, false, "deleted"), account(3, true));
+      });
+
+      for (const seq of [1, 2]) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* startAppView(database, relay.origin, cursors);
+            yield* waitForIndex(database, relay.origin, seq);
+          }),
+        );
+      }
+
+      const saved = yield* readCheckpoint(database, relay.origin);
+      yield* resumeReplacedLog(database, relay.origin, cursors);
+      expect(cursors).toEqual(["0", "1", "2"]);
+      expect(yield* readCheckpoint(database, relay.origin)).toEqual(saved);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([Core, BunFileSystem.layer]),
+      Effect.timeout("8 seconds"),
+    ),
+  ));
+
+it("rolls back an account checkpoint when hiding posts fails and preserves other authors", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* AppViewStore;
+      const sql = yield* SqlClient.SqlClient;
+      const did = source.did;
+
+      const post = {
+        uri: `at://${did}/${PostCollection}/${firstKey}`,
+        author: did,
+        text: "hidden",
+        cid: "one",
+        createdAt: later,
+      };
+
+      const peer = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+      const visible = {
+        uri: `at://${peer}/${PostCollection}/${secondKey}`,
+        author: peer,
+        text: "visible",
+        cid: "two",
+        createdAt: timestamp,
+      };
+
+      const before = { seq: 2, commitCid: "two" };
+      const next = { seq: 3, commitCid: null, boundary: new Uint8Array([3]) };
+
+      yield* store.apply(
+        0,
+        { seq: 1, commitCid: "one" },
+        { did, posts: [post] },
+      );
+      yield* store.apply(1, before, { did: peer, posts: [visible] });
+      yield* sql`CREATE TRIGGER fail_status BEFORE INSERT ON appview_hidden
+      BEGIN SELECT RAISE(ABORT, 'write failed'); END`;
+
+      const failure = yield* Effect.flip(
+        store.apply(2, next, { did, active: false }),
+      );
+
+      expect(failure._tag).toBe("AppViewStoreError");
+      expect(yield* store.checkpoint).toEqual(before);
+      expect(yield* store.timeline(30)).toEqual({ posts: [post, visible] });
+
+      yield* sql`DROP TRIGGER fail_status`;
+      yield* store.apply(2, next, { did, active: false });
+      expect(yield* store.checkpoint).toEqual(next);
+      expect(yield* store.timeline(1)).toEqual({ posts: [visible] });
+    }).pipe(
+      Effect.provide(
+        AppViewStore.layer("http://relay.test").pipe(
+          Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })),
+        ),
+      ),
+    ),
+  ));

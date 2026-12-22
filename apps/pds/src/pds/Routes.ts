@@ -4,6 +4,7 @@
 import {
   CurrentAccount,
   RequireAccount,
+  Sync,
   XrpcServer,
   type Xrpc,
 } from "effect-atproto";
@@ -225,6 +226,19 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
           ),
         ),
       { errorStatus: { InvalidRequest: 400, InternalServerError: 500 } },
+    )
+    .handle(
+      Sync.getRepoStatus,
+      ({ params }) =>
+        Effect.gen(function* () {
+          const repository = yield* PdsRepository;
+
+          if (params.did !== repository.did)
+            return yield* Effect.fail(XrpcServer.error("RepoNotFound"));
+
+          return { did: params.did, active: true };
+        }),
+      { errorStatus: { RepoNotFound: 404 } },
     )
     .handle(
       getRepo,

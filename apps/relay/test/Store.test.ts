@@ -1,5 +1,5 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Context, Effect, Layer, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect, it } from "vitest";
 import { decodeSources } from "../src/Sources.js";
@@ -146,11 +146,17 @@ it("rolls back the provider cursor and account head if the log insert fails", ()
       expect(yield* store.head(a.did)).toEqual({
         snapshot: first.snapshot,
         detached: 0,
+        statusPending: 0,
+        inactive: 0,
+        activation: null,
         needsSnapshot: 0,
       });
       expect(yield* store.head(b.did)).toEqual({
         snapshot: null,
         detached: 0,
+        statusPending: 1,
+        inactive: 0,
+        activation: null,
         needsSnapshot: 1,
       });
       expect(
@@ -164,6 +170,9 @@ it("rolls back the provider cursor and account head if the log insert fails", ()
       expect(yield* store.head(b.did)).toEqual({
         snapshot: next.snapshot,
         detached: 0,
+        statusPending: 0,
+        inactive: 0,
+        activation: null,
         needsSnapshot: 0,
       });
       expect(yield* store.checkpoint(origin)).toEqual({
@@ -214,7 +223,40 @@ it("keeps a second endpoint's cursor independent and rejects stale writes", () =
     }).pipe(Effect.provide(database)),
   ));
 
-it("keeps recovery pending when a write was verified before expiry", () =>
+it("checks hosting status once for a snapshot recovery pending before the lifecycle upgrade", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE relay_expiry (did TEXT PRIMARY KEY, pending INTEGER NOT NULL) STRICT`;
+      yield* sql`INSERT INTO relay_expiry VALUES (${a.did}, 1), (${b.did}, 0)`;
+
+      const open = () =>
+        Layer.build(RelayStore.layer([a, b])).pipe(
+          Effect.map((services) => Context.get(services, RelayStore)),
+        );
+
+      const upgraded = yield* open();
+
+      expect((yield* upgraded.head(a.did)).statusPending).toBe(1);
+      expect((yield* upgraded.head(b.did)).detached).toBe(1);
+      yield* upgraded.account(
+        a,
+        { cursor: null, body: new Uint8Array() },
+        true,
+      );
+
+      const restarted = yield* open();
+
+      expect((yield* restarted.head(a.did)).statusPending).toBe(0);
+      expect(yield* restarted.expired(origin)).toEqual([a.did]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(SqliteClient.layer({ filename: ":memory:" })),
+      Effect.timeout("3 seconds"),
+    ),
+  ));
+
+it("preserves recovery across a stale append and rejects a move superseded by a live status", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const store = yield* RelayStore;
@@ -226,8 +268,16 @@ it("keeps recovery pending when a write was verified before expiry", () =>
           store.append(a, 0, initial, { cursor: 1, body, snapshot: body }),
         ),
       ).toMatchObject({ reason: "CheckpointChanged" });
-      expect((yield* store.head(a.did)).needsSnapshot).toBe(1);
+      expect((yield* store.head(a.did)).statusPending).toBe(1);
       expect((yield* store.checkpoint(origin)).cursor).toBe(0);
+
+      yield* store.account(a, { expected: 0, cursor: 1, body }, false);
+      const target = { ...a, origin: "https://new.example" };
+      expect(
+        yield* Effect.flip(store.refresh(origin, target, "pendingStatus")),
+      ).toMatchObject({ reason: "CheckpointChanged" });
+      expect(yield* store.activeOrigin(a.did)).toBe(origin);
+      expect((yield* store.head(a.did)).inactive).toBe(1);
     }).pipe(Effect.provide(database)),
   ));
 

@@ -1,7 +1,7 @@
 /**
  * The shared repo-event contract used by the public PDS and Relay streams.
  */
-import { Sync, Syntax, type SignedRepo } from "effect-atproto";
+import { Sync, Syntax, type SignedRepo, type Xrpc } from "effect-atproto";
 import { Array as Arr, Schema } from "effect";
 
 /** Validates the timezone-bearing datetime used in repo records and events. */
@@ -51,9 +51,25 @@ export const Commit = CoreCommit.mapFields((fields) => ({
 /** A sequenced commit with its signed commit CID, record operations, and CAR diff. */
 export type Commit = typeof Commit.Type;
 
+/** A provider's sequenced account status, including the optional reason for inactivity. */
+export const Account = CoreSubscribeRepos.message["#account"].mapFields(
+  (fields) => ({
+    ...fields,
+    seq: fields.seq.check(Schema.isGreaterThan(0)),
+  }),
+);
+
+/** A signed repository head that can confirm an unchanged snapshot after reactivation. */
+export const SyncEvent = CoreSubscribeRepos.message["#sync"].mapFields(
+  (fields) => ({
+    ...fields,
+    seq: fields.seq.check(Schema.isGreaterThan(0)),
+  }),
+);
+
 /**
- * Public demo feed for repository commits and informational messages.
- * Omit the cursor to follow only new commits.
+ * Follow verified commits, account status, and signed head confirmations.
+ * Omit the cursor to follow only new events. Informational messages have no sequence.
  */
 export const subscribeRepos = {
   ...CoreSubscribeRepos,
@@ -65,7 +81,15 @@ export const subscribeRepos = {
   })),
   message: {
     "#commit": Commit,
+    "#account": Account,
+    "#sync": SyncEvent,
     "#info": CoreSubscribeRepos.message["#info"],
   },
   errors: [...CoreSubscribeRepos.errors, "InternalServerError"],
 } as const;
+
+/** A replayable Relay message with its own downstream sequence. */
+export type RelayEvent = Exclude<
+  Xrpc.SubscriptionMessage<typeof subscribeRepos>,
+  { readonly _tag: "#info" }
+>;

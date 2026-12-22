@@ -216,7 +216,11 @@ The service checks CAR block hashes and continuity with the last verified head. 
 
 ## Subscribe to repository events and fetch a snapshot
 
-Pass `Sync.subscribeRepos` to `XrpcClient.subscribe` with the PDS or Relay origin. The decoded messages have `_tag` values `#commit`, `#sync`, `#identity`, `#account`, and `#info`. Supply a saved `cursor` to replay events, or omit it to follow new events. The demo specializes the generated contract for repository commits and informational messages. [AT Protocol event stream](https://atproto.com/specs/event-stream)
+Pass `Sync.subscribeRepos` to `XrpcClient.subscribe` with the PDS or Relay origin. The decoded messages have `_tag` values `#commit`, `#sync`, `#identity`, `#account`, and `#info`. Supply a saved `cursor` to replay events, or omit it to follow new events. [AT Protocol event stream](https://atproto.com/specs/event-stream)
+
+The demo Relay consumes `#identity` privately. Its feed supports `#commit`, `#account`, `#sync` and `#info`. On reconnect the demo AppView requires the event at its saved sequence. It checks the commit CID for a commit and the entire payload for an account or sync event. Informational messages have no sequence.
+
+The socket reader requests a 16 MiB high-water mark. If the adapter supports pausing, it resumes as the queue drains. Otherwise an overflow closes the socket. The reader delivers queued frames before reporting a read error.
 
 Query `Sync.getRepo` with the account DID and omit `since` to fetch a full repository CAR. To recover a missed range of commits, call `SignedRepo.Repository.recover` with the previous snapshot and the fetched snapshot. The resulting diff describes the net creates, updates, and deletes between those heads. Match the recovered commit CID and revision against the upstream stream before saving its cursor. Use `Identity.signingKeys` to find account-controlled signing key candidates in the DID document. [AT Protocol sync](https://atproto.com/specs/sync) · [AT Protocol DID documents](https://atproto.com/specs/did#did-documents)
 

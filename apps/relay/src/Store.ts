@@ -3,7 +3,13 @@
  * independently sequenced Relay log.
  */
 import { LexCbor } from "effect-atproto";
-import { Commit, subscribeRepos } from "@repo/domain/RepoStream";
+import {
+  Account,
+  Commit,
+  type RelayEvent,
+  subscribeRepos,
+  SyncEvent,
+} from "@repo/domain/RepoStream";
 import {
   Array as Arr,
   Context,
@@ -42,10 +48,17 @@ export interface UpstreamBoundary {
   readonly body: Uint8Array;
 }
 
+type AccountBoundary =
+  | (UpstreamBoundary & { readonly upstreamBody?: Uint8Array })
+  | { readonly cursor: null; readonly body: Uint8Array };
+
 interface Head {
   readonly snapshot: Uint8Array | null;
   readonly needsSnapshot: number;
   readonly detached: number;
+  readonly statusPending: number;
+  readonly inactive: number;
+  readonly activation: number | null;
 }
 
 interface AcceptedEvent {
@@ -56,7 +69,10 @@ interface AcceptedEvent {
 }
 
 const endpoint = subscribeRepos.nsid;
-const decodeCommit = Schema.decodeEffect(LexCbor.from(Commit));
+
+const decodeEvent = Schema.decodeEffect(
+  LexCbor.from(Schema.Union([Commit, Account, SyncEvent])),
+);
 
 const toStoreError = (cause: unknown) =>
   cause instanceof StoreError
@@ -84,10 +100,25 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (
     needs_snapshot INTEGER NOT NULL DEFAULT 0
   ) STRICT`;
 
+  const [hasLifecycle] =
+    yield* sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'relay_inactive'`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS relay_inactive (
+    did TEXT PRIMARY KEY,
+    activation INTEGER
+  ) STRICT`;
+
+  // Pending work after a gap runs in order, from status (2) to snapshot (1)
+  // to a verified head without a retained event (0).
   yield* sql`CREATE TABLE IF NOT EXISTS relay_expiry (
     did TEXT PRIMARY KEY,
     pending INTEGER NOT NULL
   ) STRICT`;
+
+  // Before account events, pending snapshots had no preceding status check.
+  // Creating relay_inactive in this transaction marks the upgrade complete.
+  if (!hasLifecycle)
+    yield* sql`UPDATE relay_expiry SET pending = 2 WHERE pending = 1`;
 
   // A snapshot recovered without a retained frame has no provider sequence.
   // SQLite requires rebuilding the table to drop the old NOT NULL constraint.
@@ -192,7 +223,7 @@ export class RelayStore extends Context.Service<
     readonly refresh: (
       origin: string,
       source: RelaySource,
-      boundary?: UpstreamBoundary,
+      boundary?: UpstreamBoundary | "pendingStatus",
     ) => Effect.Effect<void, StoreError>;
     readonly pendingReset: (
       origin: string,
@@ -216,12 +247,23 @@ export class RelayStore extends Context.Service<
     readonly expired: (
       origin: string,
     ) => Effect.Effect<ReadonlyArray<string>, StoreError>;
+    /** Recheck hosting if the snapshot disappeared during recovery. */
+    readonly recheckStatus: (
+      source: RelaySource,
+      previous: Head,
+    ) => Effect.Effect<void, StoreError>;
     /** Install a verified snapshot without inventing a provider cursor. */
     readonly reconcile: (
       source: RelaySource,
       previous: Head,
       snapshot: Uint8Array | null,
       body: Uint8Array | null,
+    ) => Effect.Effect<void, StoreError>;
+    /** Publish the provider's status and update the reconciliation requirement atomically. */
+    readonly account: (
+      source: RelaySource,
+      boundary: AccountBoundary,
+      active: boolean,
     ) => Effect.Effect<void, StoreError>;
     readonly append: (
       source: RelaySource,
@@ -231,7 +273,7 @@ export class RelayStore extends Context.Service<
     ) => Effect.Effect<void, StoreError>;
     readonly events: (
       cursor: number | undefined,
-    ) => Stream.Stream<Commit, FutureCursor | StoreError>;
+    ) => Stream.Stream<RelayEvent, FutureCursor | StoreError>;
   }
 >()("@repo/relay/Store") {
   /** Open or migrate the Relay database with the same account bindings. */
@@ -270,7 +312,10 @@ export class RelayStore extends Context.Service<
         const head = Effect.fn("RelayStore.head")(function* (did: string) {
           const [row] = yield* sql<Head>`
             SELECT snapshot, needs_snapshot AS needsSnapshot,
-              EXISTS (SELECT 1 FROM relay_expiry WHERE did = ${did} AND pending = 0) AS detached
+              EXISTS (SELECT 1 FROM relay_expiry WHERE did = ${did} AND pending = 2) AS statusPending,
+              EXISTS (SELECT 1 FROM relay_inactive WHERE did = ${did} AND activation IS NULL) AS inactive,
+              (SELECT activation FROM relay_inactive WHERE did = ${did}) AS activation,
+              needs_snapshot = 0 AND EXISTS (SELECT 1 FROM relay_expiry WHERE did = ${did}) AS detached
             FROM relay_account WHERE did = ${did}
           `;
 
@@ -286,7 +331,7 @@ export class RelayStore extends Context.Service<
 
             if (did === undefined)
               yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending)
-                SELECT did, 1 FROM relay_authority WHERE origin = ${origin}`;
+                SELECT did, 2 FROM relay_authority WHERE origin = ${origin}`;
           },
           sql.withTransaction,
           Effect.mapError(toStoreError),
@@ -296,28 +341,47 @@ export class RelayStore extends Context.Service<
           sql<{
             did: string;
           }>`SELECT did FROM relay_expiry JOIN relay_authority USING (did)
-            WHERE origin = ${origin} AND pending = 1`.pipe(
+            WHERE origin = ${origin} AND pending > 0`.pipe(
             Effect.map(Arr.map((row) => row.did)),
+            Effect.mapError(toStoreError),
+          );
+
+        // Consume the snapshot request only if it still describes this head.
+        const transition = (
+          { origin, did }: RelaySource,
+          previous: Head,
+          pending: 0 | 2,
+        ) =>
+          sql`UPDATE relay_expiry SET pending = ${pending}
+              WHERE did = ${did} AND pending = 1
+                AND (SELECT snapshot FROM relay_account WHERE did = ${did}) IS ${previous.snapshot}
+                AND (SELECT activation FROM relay_inactive WHERE did = ${did}) IS ${previous.activation}
+                AND NOT EXISTS (SELECT 1 FROM relay_inactive WHERE did = ${did} AND activation IS NULL)
+                AND EXISTS
+                (SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin})
+              RETURNING did`;
+
+        const recheckStatus = (source: RelaySource, previous: Head) =>
+          transition(source, previous, 2).pipe(
+            Effect.asVoid,
             Effect.mapError(toStoreError),
           );
 
         const reconcile = Effect.fn("RelayStore.reconcile")(
           function* (
-            { origin, did }: RelaySource,
+            source: RelaySource,
             previous: Head,
             snapshot: Uint8Array | null,
             body: Uint8Array | null,
           ) {
-            const updated = yield* sql`UPDATE relay_expiry SET pending = 0
-              WHERE did = ${did} AND pending = 1
-                AND (SELECT snapshot FROM relay_account WHERE did = ${did}) IS ${previous.snapshot}
-                AND EXISTS
-                (SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin})
-              RETURNING did`;
+            const { origin, did } = source;
+            const updated = yield* transition(source, previous, 0);
 
             if (!updated.length) return;
 
             yield* sql`UPDATE relay_account SET snapshot = ${snapshot}, needs_snapshot = 0 WHERE did = ${did}`;
+
+            yield* sql`DELETE FROM relay_inactive WHERE did = ${did}`;
 
             if (body)
               yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body)
@@ -380,8 +444,14 @@ export class RelayStore extends Context.Service<
           function* (
             origin: string,
             source: RelaySource,
-            boundary?: UpstreamBoundary,
+            boundary?: UpstreamBoundary | "pendingStatus",
           ) {
+            if (
+              boundary === "pendingStatus" &&
+              !(yield* head(source.did)).statusPending
+            )
+              return yield* new StoreError({ reason: "CheckpointChanged" });
+
             const changed =
               yield* sql`UPDATE relay_authority SET origin = ${source.origin}
               WHERE did = ${source.did} AND origin = ${origin} RETURNING did`;
@@ -389,16 +459,76 @@ export class RelayStore extends Context.Service<
             if (!changed.length)
               return yield* new StoreError({ reason: "AccountMoved" });
 
-            if (source.origin !== origin)
+            if (source.origin !== origin) {
               yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
                 ON CONFLICT (origin, endpoint) DO NOTHING`;
 
-            if (boundary) {
+              // A peer may have passed a write before the DID moved. Check
+              // hosting status first if the previous host deactivated it.
+              yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending)
+                VALUES (${source.did}, CASE WHEN EXISTS
+                  (SELECT 1 FROM relay_inactive WHERE did = ${source.did}) THEN 2 ELSE 1 END)`;
+            }
+
+            if (boundary && boundary !== "pendingStatus") {
               yield* advance(origin, boundary.expected, boundary.cursor);
               yield* sql`INSERT INTO relay_identity (origin, endpoint, seq, body)
                 VALUES (${origin}, ${endpoint}, ${boundary.cursor}, ${boundary.body})
                 ON CONFLICT (origin, endpoint) DO UPDATE SET seq = excluded.seq, body = excluded.body`;
             }
+          },
+          sql.withTransaction,
+          Effect.mapError(toStoreError),
+        );
+
+        const account = Effect.fn("RelayStore.account")(
+          function* (
+            { origin, did }: RelaySource,
+            boundary: AccountBoundary,
+            active: boolean,
+          ) {
+            if (boundary.cursor === null) {
+              // Discard a lookup superseded by a live status or a move.
+              const claimed = yield* sql`UPDATE relay_expiry SET pending = 1
+                WHERE did = ${did} AND pending = 2 AND EXISTS
+                (SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin})
+                RETURNING did`;
+
+              if (!claimed.length) return;
+
+              const saved = yield* head(did);
+
+              if (active === !saved.inactive) {
+                if (!active)
+                  yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
+
+                return;
+              }
+            } else {
+              yield* advance(origin, boundary.expected, boundary.cursor);
+
+              if ((yield* activeOrigin(did)) !== origin)
+                return yield* new StoreError({ reason: "AccountMoved" });
+
+              yield* sql`UPDATE relay_expiry SET pending = 1 WHERE did = ${did} AND pending = 2`;
+            }
+
+            if (active) {
+              const changed =
+                yield* sql`UPDATE relay_inactive SET activation = ${boundary.cursor ?? 0}
+                WHERE did = ${did} RETURNING did`;
+
+              if (changed.length)
+                yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending) VALUES (${did}, 1)`;
+            } else {
+              yield* sql`INSERT OR REPLACE INTO relay_inactive (did) VALUES (${did})`;
+              yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
+              yield* requireSnapshots(origin, did);
+            }
+
+            yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
+              VALUES (${origin}, ${endpoint}, ${boundary.cursor}, ${boundary.body},
+                ${boundary.cursor === null ? null : (boundary.upstreamBody ?? null)})`;
           },
           sql.withTransaction,
           Effect.mapError(toStoreError),
@@ -413,19 +543,23 @@ export class RelayStore extends Context.Service<
           ) {
             yield* advance(origin, expected, event.cursor);
 
+            // Expiry can mark the account for recovery without moving the cursor.
             const account = yield* sql`
               UPDATE relay_account SET snapshot = ${event.snapshot}, needs_snapshot = 0
               WHERE did = ${did} AND snapshot IS ${previous.snapshot}
                 AND needs_snapshot = ${previous.needsSnapshot}
-                AND EXISTS (
-                SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin}
-              ) RETURNING did
+                AND EXISTS (SELECT 1 FROM relay_expiry WHERE did = ${did} AND pending = 2) = ${previous.statusPending}
+                AND (SELECT activation FROM relay_inactive WHERE did = ${did}) IS ${previous.activation}
+                AND NOT EXISTS (SELECT 1 FROM relay_inactive WHERE did = ${did} AND activation IS NULL)
+                AND EXISTS (SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin})
+              RETURNING did
             `;
 
             if (account.length === 0)
               return yield* new StoreError({ reason: "CheckpointChanged" });
 
             yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
+            yield* sql`DELETE FROM relay_inactive WHERE did = ${did}`;
             yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
               VALUES (${origin}, ${endpoint}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})`;
           },
@@ -440,9 +574,24 @@ export class RelayStore extends Context.Service<
             `;
 
             if (row !== undefined) {
-              const event = yield* decodeCommit(row.body);
+              const event = yield* decodeEvent(row.body);
 
-              return { ...event, seq: row.seq };
+              if ("repo" in event)
+                return {
+                  _tag: "#commit" as const,
+                  payload: { ...event, seq: row.seq },
+                };
+
+              if ("active" in event)
+                return {
+                  _tag: "#account" as const,
+                  payload: { ...event, seq: row.seq },
+                };
+
+              return {
+                _tag: "#sync" as const,
+                payload: { ...event, seq: row.seq },
+              };
             }
 
             yield* Effect.sleep("100 millis");
@@ -468,7 +617,7 @@ export class RelayStore extends Context.Service<
 
               return Stream.unfold(after, (seq) =>
                 next(seq).pipe(
-                  Effect.map((event) => [event, event.seq] as const),
+                  Effect.map((event) => [event, event.payload.seq] as const),
                 ),
               );
             }),
@@ -483,7 +632,9 @@ export class RelayStore extends Context.Service<
           head,
           requireSnapshots,
           expired,
+          recheckStatus,
           reconcile,
+          account,
           append,
           events,
         });

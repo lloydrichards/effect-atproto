@@ -59,7 +59,6 @@ try {
     "identity.resolveHandle?handle=alice.test",
     "repo.describeRepo?repo=" + repo,
     "sync.getLatestCommit?did=" + repo,
-    "sync.getRepoStatus?did=" + repo,
     "sync.listRepos?limit=1",
     "sync.getBlob?did=" +
       repo +
@@ -71,6 +70,16 @@ try {
     assert.equal(response.status, 404, query);
     assert.equal(await response.text(), "", query);
   }
+
+  const status = origin + "/xrpc/com.atproto.sync.getRepoStatus?did=";
+  const hosted = await fetch(status + repo, { signal });
+  assert.equal(hosted.status, 200);
+  assert.deepEqual(await hosted.json(), { did: repo, active: true });
+  const absent = await fetch(status + "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", {
+    signal,
+  });
+  assert.equal(absent.status, 404);
+  assert.equal((await absent.json()).error, "RepoNotFound");
 
   const read = { repo, signal };
   const write = { ...read, headers: { authorization: `Bearer ${token}` } };

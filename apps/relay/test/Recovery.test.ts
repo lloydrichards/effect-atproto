@@ -8,9 +8,10 @@ import { RelayStore } from "../src/Store.js";
 import {
   time,
   messages,
-  reset,
   commit,
+  commits,
   provider,
+  reset,
   follow,
   database,
   live,
@@ -78,9 +79,10 @@ it.each(["new", "unchanged"] as const)(
             return Effect.succeed(snapshot(head));
           });
 
-          const saved = yield* store
-            .events(0)
-            .pipe(Stream.take(expected.length), Stream.runCollect);
+          const saved = yield* commits(store).pipe(
+            Stream.take(expected.length),
+            Stream.runCollect,
+          );
 
           expect(Arr.map(saved, (event) => String(event.commit))).toEqual(
             Arr.map(expected, (write) => String(write.diff.commit)),
@@ -135,9 +137,10 @@ it("publishes the net transition only when a write during the download reaches t
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(1);
         yield* Deferred.succeed(later, commit(tip, 3));
 
-        const saved = yield* store
-          .events(0)
-          .pipe(Stream.take(2), Stream.runCollect);
+        const saved = yield* commits(store).pipe(
+          Stream.take(2),
+          Stream.runCollect,
+        );
 
         expect(
           Arr.map(saved, (event) => [event.seq, String(event.commit)]),
@@ -183,7 +186,10 @@ it.each(["#sync", "OutdatedCursor"] as const)(
         yield* Effect.gen(function* () {
           const store = yield* RelayStore;
 
-          const blockDownload = (_: URL) => {
+          const blockDownload = (url: URL) => {
+            if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
+              return Effect.succeed(Response.json({ did, active: true }));
+
             return Deferred.succeed(started, undefined).pipe(
               Effect.andThen(Effect.never),
               Effect.onInterrupt(() => Deferred.succeed(aborted, undefined)),
@@ -207,9 +213,10 @@ it.each(["#sync", "OutdatedCursor"] as const)(
             return Effect.succeed(snapshot(next));
           });
 
-          const saved = yield* store
-            .events(0)
-            .pipe(Stream.take(2), Stream.runCollect);
+          const saved = yield* commits(store).pipe(
+            Stream.take(2),
+            Stream.runCollect,
+          );
 
           expect(String(saved[1]?.commit)).toBe(String(next.diff.commit));
           expect(downloads).toBe(1);
@@ -291,9 +298,10 @@ it.each(["reset signature", "snapshot signature", "revision"] as const)(
             active,
           ).pipe(Effect.provide(Logger.layer([logger])));
 
-          const saved = yield* store
-            .events(0)
-            .pipe(Stream.take(2), Stream.runCollect);
+          const saved = yield* commits(store).pipe(
+            Stream.take(2),
+            Stream.runCollect,
+          );
 
           expect(Arr.map(saved, (event) => event.repo)).toEqual([did, peer]);
           expect(downloads).toBe(fault === "snapshot signature" ? 1 : 0);
@@ -339,7 +347,7 @@ it("remembers a pending reset when another DID advances the shared cursor before
         const store = yield* RelayStore;
 
         yield* follow(source, download, active).pipe(
-          Effect.andThen(store.events(0).pipe(Stream.take(2), Stream.runDrain)),
+          Effect.andThen(commits(store).pipe(Stream.take(2), Stream.runDrain)),
           Effect.scoped,
         );
 
@@ -350,9 +358,10 @@ it("remembers a pending reset when another DID advances the shared cursor before
 
         yield* follow(source, download, active);
 
-        const saved = yield* store
-          .events(0)
-          .pipe(Stream.take(3), Stream.runCollect);
+        const saved = yield* commits(store).pipe(
+          Stream.take(3),
+          Stream.runCollect,
+        );
 
         expect(Arr.map(saved, (event) => String(event.commit))).toEqual([
           String(first.diff.commit),
@@ -397,12 +406,15 @@ it("keeps a recovered head through repeated expiry, a superseded reset and a rep
 
       let exported = missing;
 
-      const download = (url: URL) =>
-        Effect.succeed(
-          snapshot(
-            url.searchParams.get("did") === peer ? other.first : exported,
-          ),
+      const download = (url: URL) => {
+        const account = url.searchParams.get("did");
+
+        return Effect.succeed(
+          url.pathname === "/xrpc/com.atproto.sync.getRepoStatus"
+            ? Response.json({ did: account, active: true })
+            : snapshot(account === peer ? other.first : exported),
         );
+      };
 
       yield* Effect.gen(function* () {
         const store = yield* RelayStore;
@@ -419,9 +431,10 @@ it("keeps a recovered head through repeated expiry, a superseded reset and a rep
         exported = tip;
         yield* follow(source, download, active);
 
-        const log = yield* store
-          .events(0)
-          .pipe(Stream.take(4), Stream.runCollect);
+        const log = yield* commits(store).pipe(
+          Stream.take(4),
+          Stream.runCollect,
+        );
 
         expect(Arr.map(log, (event) => String(event.commit))).toEqual(
           Arr.map([first, other.first, missing, tip], (write) =>
@@ -430,6 +443,225 @@ it("keeps a recovered head through repeated expiry, a superseded reset and a rep
         );
         expect(host.cursors).toEqual([0, 3]);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(6);
+      }).pipe(Effect.scoped, Effect.provide(database(source, active)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(SignedRepo.Repository.layer),
+      Effect.timeout("8 seconds"),
+    ),
+  ));
+
+it.each(["reactivation", "deactivation", "deletion"] as const)(
+  "recovers a pruned %s from the provider after cursor expiry",
+  (scenario) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { first, create, signingKey } = yield* writer();
+        const next = yield* create("next", first);
+        const active = scenario === "reactivation";
+
+        const inactive = messages["#account"]({
+          payload: { did, seq: 2, time, active: false },
+        });
+
+        const host = yield* provider((cursor) => {
+          if (cursor > 0)
+            return active ? live(expired, commit(next, 5)) : live(expired);
+
+          return active
+            ? live(commit(first, 1), inactive)
+            : live(commit(first, 1));
+        });
+
+        const source = { origin: host.origin, did, signingKey };
+
+        const download = (url: URL) => {
+          if (url.pathname !== "/xrpc/com.atproto.sync.getRepoStatus")
+            return Effect.succeed(snapshot(next));
+
+          return Effect.succeed(
+            scenario === "deletion"
+              ? Response.json({ error: "RepoNotFound" }, { status: 400 })
+              : Response.json({ did, active }),
+          );
+        };
+
+        yield* Effect.gen(function* () {
+          const store = yield* RelayStore;
+
+          yield* follow(source, download).pipe(
+            Effect.andThen(
+              store
+                .events(0)
+                .pipe(Stream.take(active ? 2 : 1), Stream.runDrain),
+            ),
+            Effect.scoped,
+          );
+
+          yield* follow(source, download);
+
+          const events = yield* store
+            .events(0)
+            .pipe(Stream.take(active ? 4 : 2), Stream.runCollect);
+
+          expect(events[active ? 2 : 1]).toMatchObject({
+            _tag: "#account",
+            payload: { did, active },
+          });
+
+          if (active)
+            expect(events[3]).toMatchObject({
+              _tag: "#commit",
+              payload: { rev: next.diff.rev },
+            });
+
+          expect((yield* store.checkpoint(host.origin)).cursor).toBe(
+            active ? 5 : 1,
+          );
+          expect((yield* store.head(did)).inactive).toBe(active ? 0 : 1);
+        }).pipe(Effect.scoped, Effect.provide(database(source)));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(SignedRepo.Repository.layer),
+        Effect.timeout("8 seconds"),
+      ),
+    ),
+);
+
+// https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/packages/pds/src/api/com/atproto/sync/util.ts#L9-L17
+it("hides a missing repo before advancing past its retained write to a peer's commit", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { first, create, signingKey } = yield* writer();
+      const retained = yield* create("retained", first);
+      const other = yield* writer(peer);
+
+      const host = yield* provider(() =>
+        live(
+          commit(first, 1),
+          expired,
+          commit(retained, 4),
+          commit(other.first, 5),
+        ),
+      );
+
+      const source = { origin: host.origin, did, signingKey };
+
+      const active = {
+        origin: host.origin,
+        did: peer,
+        signingKey: other.signingKey,
+      };
+
+      const download = (url: URL) => {
+        if (url.pathname !== "/xrpc/com.atproto.sync.getRepoStatus")
+          return Effect.succeed(snapshot(other.first));
+
+        return Effect.succeed(
+          url.searchParams.get("did") === did
+            ? Response.json({ error: "RepoNotFound" }, { status: 404 })
+            : Response.json({ did: peer, active: true }),
+        );
+      };
+
+      yield* Effect.gen(function* () {
+        const store = yield* RelayStore;
+        yield* follow(source, download, active);
+
+        const events = yield* store
+          .events(0)
+          .pipe(Stream.take(3), Stream.runCollect);
+
+        expect(events).toMatchObject([
+          { _tag: "#commit", payload: { repo: did } },
+          { _tag: "#account", payload: { did, active: false } },
+          { _tag: "#commit", payload: { repo: peer } },
+        ]);
+        expect((yield* store.checkpoint(host.origin)).cursor).toBe(5);
+        expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
+        expect((yield* store.head(did)).inactive).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide(database(source, active)));
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(SignedRepo.Repository.layer),
+      Effect.timeout("8 seconds"),
+    ),
+  ));
+
+it("discards an inactive reply superseded by another expiry while a peer advances", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { first, signingKey } = yield* writer();
+      const other = yield* writer(peer);
+      const next = yield* other.create("next", other.first);
+
+      const inactive = messages["#account"]({
+        payload: { did, seq: 2, time, active: false },
+      });
+
+      const started = yield* Deferred.make<void>();
+      const held = yield* Deferred.make<Response>();
+
+      const host = yield* provider((cursor) =>
+        cursor === 0
+          ? live(commit(first, 1), inactive, expired, commit(other.first, 3))
+          : Stream.fromEffect(Deferred.await(started)).pipe(
+              Stream.flatMap(() => live(expired, commit(next, 5))),
+            ),
+      );
+
+      const source = { origin: host.origin, did, signingKey };
+
+      const active = {
+        origin: host.origin,
+        did: peer,
+        signingKey: other.signingKey,
+      };
+
+      let checks = 0;
+
+      const download = (url: URL) => {
+        const account = url.searchParams.get("did");
+
+        if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus") {
+          if (account === did && ++checks === 1) {
+            return Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(held)),
+            );
+          }
+
+          return Effect.succeed(Response.json({ did: account, active: true }));
+        }
+
+        if (account === did) return Effect.succeed(snapshot(first));
+
+        return Effect.succeed(snapshot(checks === 0 ? other.first : next));
+      };
+
+      yield* Effect.gen(function* () {
+        const store = yield* RelayStore;
+        yield* follow(source, download, active).pipe(
+          Effect.andThen(store.events(0).pipe(Stream.take(3), Stream.runDrain)),
+          Effect.scoped,
+        );
+        expect((yield* store.head(did)).statusPending).toBe(1);
+
+        yield* follow(source, download, active);
+        yield* store.events(3).pipe(Stream.take(2), Stream.runDrain);
+        expect((yield* store.checkpoint(host.origin)).cursor).toBe(5);
+        yield* Deferred.succeed(held, Response.json({ did, active: false }));
+
+        const restored = yield* store
+          .events(4)
+          .pipe(Stream.drop(1), Stream.take(2), Stream.runCollect);
+
+        expect(restored).toMatchObject([
+          { _tag: "#account", payload: { did, active: true } },
+          { _tag: "#sync", payload: { did, rev: first.diff.rev } },
+        ]);
+        expect(checks).toBe(2);
+        expect((yield* store.head(did)).inactive).toBe(0);
+        expect((yield* store.head(peer)).snapshot).toEqual(next.snapshot);
       }).pipe(Effect.scoped, Effect.provide(database(source, active)));
     }).pipe(
       Effect.scoped,

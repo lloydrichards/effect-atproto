@@ -1,4 +1,5 @@
 import {
+  LexCbor,
   XrpcClient,
   XrpcGroup,
   XrpcServer,
@@ -9,11 +10,23 @@ import {
   traceCommitFrame,
   withCommitConsumer,
 } from "../../../infra/PostTraceContext.js";
-import { subscribeRepos } from "@repo/domain/RepoStream";
+import { Account, subscribeRepos, SyncEvent } from "@repo/domain/RepoStream";
 import { getTimeline } from "@repo/domain/Timeline";
-import { Effect, Layer, Predicate, Schedule, Stream } from "effect";
+import {
+  Effect,
+  Equal,
+  Layer,
+  Predicate,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { InvalidCommit, projectPosts } from "./Projection.js";
 import { AppViewStore } from "./Store.js";
+
+const encodeBoundary = Schema.encodeEffect(
+  LexCbor.from(Schema.Union([Account, SyncEvent])),
+);
 
 const follow = Effect.fn("AppView.follow")(function* (origin: string) {
   const store = yield* AppViewStore;
@@ -24,10 +37,10 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
     let cursor = checkpoint.seq;
     let needsBoundary = cursor > 0;
 
-    if (needsBoundary && checkpoint.commitCid === null)
+    if (needsBoundary && checkpoint.commitCid === null && !checkpoint.boundary)
       return yield* new InvalidCommit({
         message:
-          "The saved Relay checkpoint has no commit CID. Start with a fresh index database.",
+          "The saved Relay checkpoint has no replay boundary. Start with a fresh index database.",
       });
 
     yield* client
@@ -48,14 +61,27 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
               return;
             }
 
-            const event = message.payload;
-            const commitCid = event.commit.toString();
+            const { seq } = message.payload;
+
+            const next = Predicate.isTagged(message, "#commit")
+              ? { seq, commitCid: message.payload.commit.toString() }
+              : {
+                  seq,
+                  commitCid: null,
+                  boundary: yield* encodeBoundary(message.payload),
+                };
 
             if (needsBoundary) {
-              if (event.seq !== cursor || commitCid !== checkpoint.commitCid)
+              const matches =
+                next.commitCid === null
+                  ? checkpoint.boundary &&
+                    Equal.equals(checkpoint.boundary, next.boundary)
+                  : next.commitCid === checkpoint.commitCid;
+
+              if (seq !== cursor || !matches)
                 return yield* new InvalidCommit({
                   message:
-                    "The Relay no longer matches the saved commit checkpoint.",
+                    "The Relay no longer matches the saved event checkpoint.",
                 });
 
               needsBoundary = false;
@@ -63,22 +89,31 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
               return;
             }
 
-            if (event.seq <= cursor)
+            if (seq <= cursor)
               return yield* new InvalidCommit({
                 message: "The Relay sequence repeated or moved backwards.",
               });
 
-            const { posts, deleted } = yield* projectPosts(event);
-            yield* store.apply(
-              cursor,
-              { seq: event.seq, commitCid },
-              posts,
-              deleted,
-            );
-            cursor = event.seq;
+            if (Predicate.isTagged(message, "#commit")) {
+              const changes = yield* projectPosts(message.payload);
+              yield* store.apply(cursor, next, {
+                did: message.payload.repo,
+                ...changes,
+              });
+            } else if (Predicate.isTagged(message, "#account")) {
+              yield* store.apply(cursor, next, message.payload);
+            } else {
+              // The Relay only forwards a signed reset for a verified, unchanged head.
+              yield* store.apply(cursor, next, {
+                did: message.payload.did,
+                posts: [],
+              });
+            }
+
+            cursor = seq;
           });
 
-          return Predicate.isTagged(message, "#info")
+          return !Predicate.isTagged(message, "#commit")
             ? process
             : process.pipe(
                 withCommitConsumer(

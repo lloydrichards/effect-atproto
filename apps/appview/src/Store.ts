@@ -4,10 +4,18 @@ import { Array as Arr, Context, Data, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 class StoreError extends Data.TaggedError("AppViewStoreError")<{
-  readonly cause: unknown;
+  readonly reason:
+    | "CheckpointChanged"
+    | "MissingCheckpoint"
+    | "OriginMismatch"
+    | "StorageFailure";
+  readonly cause?: unknown;
 }> {}
 
-const toStoreError = (cause: unknown) => new StoreError({ cause });
+const toStoreError = (cause: unknown) =>
+  cause instanceof StoreError
+    ? cause
+    : new StoreError({ reason: "StorageFailure", cause });
 
 /** An invalid continuation token for the public timeline. */
 class InvalidCursor extends Data.TaggedError("InvalidTimelineCursor") {}
@@ -35,7 +43,16 @@ interface TimelinePage {
 interface Checkpoint {
   readonly seq: number;
   readonly commitCid: string | null;
+  readonly boundary?: Uint8Array;
 }
+
+type Projection =
+  | { readonly did: string; readonly active: boolean }
+  | {
+      readonly did: string;
+      readonly posts: ReadonlyArray<TimelinePost>;
+      readonly deleted?: ReadonlyArray<string>;
+    };
 
 /**
  * Store a Relay checkpoint and its timeline projection in the same database.
@@ -47,8 +64,7 @@ export class AppViewStore extends Context.Service<
     readonly apply: (
       expected: number,
       next: Checkpoint,
-      posts: ReadonlyArray<TimelinePost>,
-      deleted?: ReadonlyArray<string>,
+      projection: Projection,
     ) => Effect.Effect<void, StoreError>;
     readonly timeline: (
       limit: number,
@@ -69,7 +85,20 @@ export class AppViewStore extends Context.Service<
           id INTEGER PRIMARY KEY CHECK (id = 1),
           relay_origin TEXT NOT NULL,
           seq INTEGER NOT NULL DEFAULT 0,
-          commit_cid TEXT
+          commit_cid TEXT,
+          boundary BLOB
+        ) STRICT`;
+
+        const [boundary] =
+          yield* sql`SELECT 1 FROM pragma_table_info('appview_checkpoint')
+          WHERE name = 'boundary'`;
+
+        if (!boundary)
+          yield* sql`ALTER TABLE appview_checkpoint ADD COLUMN boundary BLOB`;
+
+        yield* sql`CREATE TABLE IF NOT EXISTS appview_hidden (
+          did TEXT PRIMARY KEY,
+          pending INTEGER NOT NULL
         ) STRICT`;
 
         yield* sql`INSERT INTO appview_checkpoint (id, relay_origin)
@@ -80,11 +109,7 @@ export class AppViewStore extends Context.Service<
         `;
 
         if (saved?.relay_origin !== origin)
-          return yield* new StoreError({
-            cause: new Error(
-              "The index database belongs to a different Relay origin.",
-            ),
-          });
+          return yield* new StoreError({ reason: "OriginMismatch" });
 
         yield* sql`CREATE TABLE IF NOT EXISTS appview_post (
           uri TEXT PRIMARY KEY,
@@ -98,42 +123,58 @@ export class AppViewStore extends Context.Service<
           ON appview_post (created_at_ms DESC, uri ASC)`;
 
         const checkpoint = Effect.gen(function* () {
-          const [row] = yield* sql<Checkpoint>`
-            SELECT seq, commit_cid AS commitCid FROM appview_checkpoint WHERE id = 1
+          const [row] = yield* sql<{
+            seq: number;
+            commitCid: string | null;
+            boundary: Uint8Array | null;
+          }>`
+            SELECT seq, commit_cid AS commitCid, boundary FROM appview_checkpoint WHERE id = 1
           `;
 
           if (row === undefined)
-            return yield* new StoreError({
-              cause: new Error("The Relay checkpoint is missing."),
-            });
+            return yield* new StoreError({ reason: "MissingCheckpoint" });
 
-          return row;
+          const { seq, commitCid, boundary } = row;
+
+          return boundary === null
+            ? { seq, commitCid }
+            : { seq, commitCid, boundary };
         }).pipe(Effect.mapError(toStoreError));
 
         const apply = Effect.fn("AppViewStore.apply")(
           function* (
             expected: number,
             next: Checkpoint,
-            posts: ReadonlyArray<TimelinePost>,
-            deleted: ReadonlyArray<string> = [],
+            projection: Projection,
           ) {
             const updated = yield* sql`
-              UPDATE appview_checkpoint SET seq = ${next.seq}, commit_cid = ${next.commitCid}
+              UPDATE appview_checkpoint SET seq = ${next.seq}, commit_cid = ${next.commitCid}, boundary = ${next.boundary ?? null}
               WHERE id = 1 AND seq = ${expected} AND seq < ${next.seq} RETURNING seq
             `;
 
             if (updated.length === 0)
-              return yield* new StoreError({
-                cause: new Error(
-                  "The Relay checkpoint changed during indexing.",
-                ),
-              });
+              return yield* new StoreError({ reason: "CheckpointChanged" });
 
-            for (const uri of deleted) {
+            const { did } = projection;
+
+            if ("active" in projection) {
+              // An active status alone cannot prove that the old posts are current.
+              if (projection.active)
+                yield* sql`UPDATE appview_hidden SET pending = 1 WHERE did = ${did}`;
+              else
+                yield* sql`INSERT INTO appview_hidden (did, pending) VALUES (${did}, 0)
+                  ON CONFLICT (did) DO UPDATE SET pending = 0`;
+
+              return;
+            }
+
+            yield* sql`DELETE FROM appview_hidden WHERE did = ${did} AND pending = 1`;
+
+            for (const uri of projection.deleted ?? []) {
               yield* sql`DELETE FROM appview_post WHERE uri = ${uri}`;
             }
 
-            for (const post of posts) {
+            for (const post of projection.posts) {
               yield* sql`
                 INSERT INTO appview_post (uri, cid, author, text, created_at, created_at_ms)
                 VALUES (${post.uri}, ${post.cid}, ${post.author}, ${post.text}, ${post.createdAt}, ${Date.parse(post.createdAt)})
@@ -179,6 +220,7 @@ export class AppViewStore extends Context.Service<
                 rtrim(substr(created_at, 21, length(created_at) - 20 -
                   CASE WHEN substr(created_at, -1) = 'Z' THEN 1 ELSE 6 END), '0')
               ELSE '' END AS fraction FROM appview_post
+              WHERE NOT EXISTS (SELECT 1 FROM appview_hidden WHERE did = appview_post.author)
             )
             SELECT uri, cid, author, text, created_at AS createdAt, created_at_ms, fraction
             FROM ranked ${bound}
