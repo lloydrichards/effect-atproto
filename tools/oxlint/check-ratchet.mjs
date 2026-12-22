@@ -1,0 +1,482 @@
+import { Array as Arr, Effect, Record as Rec, String as Text } from "effect";
+import { overlaps, parseDiff } from "./anti-slop/modes/changed.ts";
+import { coverage } from "./ratchet.ts";
+import { fail, scan } from "./scan.mjs";
+
+const service = `import { Context, Effect, Layer } from "effect";
+export class Users extends Context.Service<Users, Shape>()("app/Users", {
+  make: Effect.gen(function* () { return { find: Effect.fn("Users.find")(function* () { return yield* read }) } })
+}) { static readonly layer = Layer.effect(this, this.make) }`;
+
+const hooks =
+  'import { useMachine, useActorRef, useSelector } from "@xstate/react"; ';
+
+const machine = 'import { setup } from "xstate"; ';
+
+const branch =
+  'switch (item.type) { case "get": return 1; case "put": return 2 }';
+
+// One rejected example and one nearby valid use, run with the project's plugin registrations.
+const examples = {
+  "landmines/strict-msw": [
+    'import { setupServer } from "msw/node"; const server = setupServer(); server.listen()',
+    'import { setupServer } from "msw/node"; const server = setupServer(); server.listen({onUnhandledRequest:"error"})',
+  ],
+  "landmines/no-fixed-sleep": [
+    'it("loads",async () => {await new Promise(resolve => setTimeout(resolve, 100))})',
+    'it("loads",async () => {await ready()})',
+  ],
+  "landmines/no-unsignaled-poll": [
+    "expect.poll(() => requests.length).toBe(1)",
+    'expect.poll(() => page.title()).toBe("ready")',
+  ],
+  "landmines/no-flake-masking": [
+    'it("loads", { retry: 3 }, run)',
+    'it("loads", run)',
+  ],
+  "ai-guard/no-assertionless-test": [
+    'import {it} from "vitest"; it("loads",()=>{load()})',
+    'import {it,expect} from "vitest"; it("loads",()=>{expect(load()).toBe(1)})',
+    'import {it} from "vitest"; import {check as verify} from "./support/properties.js"; it("checks", () => verify(schema, property))',
+  ],
+  "ai-guard/no-placeholder-implementation": [
+    'function load(){throw new Error("Not implemented")}',
+    'function load(){throw new Error("Invalid account ID")}',
+  ],
+  "ai-guard/no-test-env-branch": [
+    'const isTest = process.env.NODE_ENV === "test"; function load(){if(isTest)return {ok:true};return fetch(url)}',
+    'function load(){if(process.env.NODE_ENV === "test")log();return fetch(url)}',
+  ],
+  "ai-guard/no-tautological-assertion": [
+    'import {it,expect} from "vitest"; it("loads",()=>expect(x).toEqual(x))',
+    'import {it,expect} from "vitest"; it("loads",()=>expect(load()).toEqual(x))',
+  ],
+  "ai-guard/no-undeclared-import": [
+    'import api from "unlisted-fixture-module"',
+    'import {Effect} from "effect"',
+  ],
+  "ai-guard/no-silent-fallback": [
+    "async function load(){try{return await fetch(url)}catch{return []}}",
+    "async function load(){try{return await fetch(url)}catch(error){throw error}}",
+  ],
+  "effect/noAliasTestLayer": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; class Users { static Test = Users.Live }',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; class Users { static Test = makeTestLayer() }',
+  ],
+  "effect/noEagerAcquire": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.acquireRelease(Effect.succeed(open()), close)',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.acquireRelease(Effect.sync(open), close)',
+  ],
+  "effect/noManagedRuntimeInEffect": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.gen(function*(){const rt=ManagedRuntime.make(layer)})',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; const rt=ManagedRuntime.make(layer)',
+  ],
+  "effect/noPerCallCacheConstruction": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; const load=Effect.fn("load")(function*(){return yield* Effect.cached(fetchData)})',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; const data=Effect.cached(fetchData)',
+  ],
+  "effect/noPointFreeLog": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.forEach(lines, Console.log)',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.forEach(lines, line => Console.log(line))',
+  ],
+  "effect/noRunCollectOnUnboundedStream": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Stream.runCollect(Stream.fromQueue(queue))',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Stream.runCollect(Stream.fromQueue(queue).pipe(Stream.take(1)))',
+  ],
+  "effect/noSilentCatchAll": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.catch(() => Effect.void)',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.catch(error => Effect.logError(error))',
+  ],
+  "effect/noUnboundedConcurrency": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.forEach(items, run, {concurrency:"unbounded"})',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; Effect.forEach(items, run, {concurrency:4})',
+  ],
+  "effect/requireSuppressionReason": [
+    "// @ts-expect-error\nwrong()",
+    "// @ts-expect-error -- Testing invalid input\nwrong()",
+  ],
+  "effect/requireForceKillAfter": [
+    'import { ChildProcess } from "effect/process";ChildProcess.make("echo")',
+    'import { ChildProcess } from "effect/process";ChildProcess.make("echo",{forceKillAfter:"5 seconds"})',
+  ],
+  "effect/noLocaleCompare": [
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; a.localeCompare(b)',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; compare(a,b)',
+  ],
+  "effect/noDynamicImports": [
+    'consume(import("./view"))',
+    'const view = import("./view")',
+    'Effect.tryPromise({ try: () => import("./view"), catch: onError })',
+  ],
+  "enfect/effect-promise-vs-trypromise": [
+    "Effect.promise(load)",
+    "Effect.tryPromise({try: load,catch: onError})",
+  ],
+  "enfect/prefer-redacted-config": [
+    'Config.String("API_KEY")',
+    'Config.Redacted("API_KEY")',
+  ],
+  "enfect/avoid-option-getorthrow": [
+    "O.getOrThrow(opt)",
+    "O.getOrElse(opt,fallback)",
+  ],
+  "enfect/effect-run-in-body": [
+    "export function load(){return Effect.runPromise(value)}",
+    "export function load(){return value}",
+  ],
+  "enfect/no-cause-in-http-response": [
+    "Effect.catch(error => new Response(error.message))",
+    'Effect.catch(error => new Response("Request failed"))',
+  ],
+  "enfect/no-effect-ignore-then-as": [
+    "task.pipe(Effect.ignore,Effect.as(value))",
+    "task.pipe(Effect.as(value))",
+  ],
+  "enfect/avoid-expect-in-if": [
+    "if (result) expect(result).toBe(true)",
+    "expect(result).toBe(true)",
+  ],
+  "enfect/yield-in-for-loop": [
+    "Effect.gen(function*(){for (const item of items) yield* run(item)})",
+    "Effect.forEach(items,run,{concurrency:1})",
+  ],
+  "enfect/prefer-duration-constructors": [
+    "Effect.sleep(1000)",
+    "Effect.sleep(Duration.seconds(1))",
+  ],
+  "enfect/avoid-mutable-state": [
+    "Layer.effect(Tag,Effect.gen(function*(){let count=0; return {next:()=>++count}}))",
+    "Layer.effect(Tag,Effect.gen(function*(){const count=yield* Ref.make(0);return {count}}))",
+  ],
+  "enfect/prefer-option-over-null": [
+    "type Name=string | null",
+    "type Name=Option.Option<string>",
+  ],
+
+  "anti-slop/max-ternary-depth": [
+    "a ? b : c ? d : e ? f : g",
+    "a ? b : c ? d : e",
+  ],
+  "anti-slop/no-conditional-spread": ["f(...(xs ?? []))", "f(...xs)"],
+  "anti-slop/no-dev-env-branch": [
+    "const data = import.meta.env.DEV ? fakeData : await fetchData()",
+    "function log(process) { if (process.env.NODE_ENV === 'development') trace() }",
+  ],
+  "anti-slop/no-disabled-type-assertion-rules": [
+    "// oxlint-disable-next-line typescript/no-unsafe-type-assertion\nvalue as number",
+    "// Document typescript/no-unsafe-type-assertion",
+  ],
+  "anti-slop/no-instanceof": [
+    "value instanceof Error",
+    "Predicate.isError(value)",
+  ],
+  "anti-slop/no-reprovide-ambient-service": [
+    'import { Effect, Layer } from "effect"; import * as HttpClient from "effect/http/HttpClient"; Layer.effect(Store, Effect.gen(function*(){ const client = yield* HttpClient.HttpClient; return { run: () => task.pipe(Effect.provideService(HttpClient.HttpClient, client)) } }))',
+    "Layer.effect(Store, Effect.gen(function*(){ const db = yield* Db; return { read: () => db.get() } }))",
+  ],
+  "anti-slop-effect/no-manual-tagged-type": [
+    'type Read = { _tag: "Read" }',
+    'type Read = Extract<Message, { _tag: "Read" }>; type Other = Exclude<Message, { readonly _tag: "Read" }>',
+  ],
+  "anti-slop-effect/no-ordie-in-service-construction": [
+    Text.replace(
+      service,
+      "return { find",
+      "yield* load.pipe(Effect.orDie); return { find",
+    ),
+    Text.replace(service, "yield* read", "yield* read.pipe(Effect.orDie)"),
+  ],
+  "anti-slop-effect/no-service-parameters": [
+    'import { Context } from "effect"; const run = (ctx: Context.Context<Store>) => task(ctx)',
+    "const run = (name: string) => task(name)",
+  ],
+  "anti-slop-effect/no-static-effect-service-forwarders": [
+    Text.slice(service, 0, -1) +
+      "; static readonly find = (id: string) => Effect.gen(function*(){ const users = yield* Users; return yield* users.find(id) }) }",
+    service,
+  ],
+  "anti-slop-effect/no-test-code-in-src": [
+    "export const layerFake = 1",
+    "export const layer = setup()",
+  ],
+  "anti-slop-effect/no-unbounded-retry": [
+    'import { Effect as E, Schedule } from "effect"; fetchItem.pipe(E.retry(Schedule.spaced(200)))',
+    'import { Effect as E } from "effect"; fetchItem.pipe(E.retry({ times: 2 }))',
+    'import { Effect, Schedule } from "effect"; Effect.retry(job, Schedule.max([Schedule.spaced(200), Schedule.recurs(2)]))',
+    'import { Effect, Schedule } from "effect"; Effect.retry(job, Schedule.min([Schedule.once, Schedule.recurs(2)]))',
+  ],
+  "anti-slop-effect/prefer-tagged-error-handling": [
+    'Effect.catch((error) => Predicate.isTagged(error, "Gone") ? recover : Effect.fail(error))',
+    'Effect.catchTag("Gone", () => recover)',
+  ],
+  "anti-slop-effect/prefer-yield-service": [
+    'import { Effect } from "effect"; Effect.gen(function*(){ const deps = yield* Effect.context<Store>(); return () => operation.pipe(Effect.provideContext(deps)) })',
+    'import { Effect } from "effect"; Effect.gen(function*(){ const store = yield* Store; return () => store.get() })',
+  ],
+  "anti-slop-effect/require-cause-when-narrowing": [
+    'import { Effect } from "effect"; read.pipe(Effect.mapError(() => new BadRequest()))',
+    'import { Effect } from "effect"; read.pipe(Effect.mapError((cause) => new BadRequest({cause})))',
+  ],
+  "anti-slop-effect/require-operation-span": [
+    Text.replace(service, 'Effect.fn("Users.find")', "Effect.gen"),
+    service,
+  ],
+  "anti-slop-effect/require-service-make-layer": [
+    Text.replace(
+      service,
+      "static readonly layer = Layer.effect(this, this.make)",
+      "",
+    ),
+    service,
+  ],
+  "anti-slop-effect/stream-large-files": [
+    'fs.readFileString("/data/large.txt")',
+    'fs.readFileString("/data/catalog.txt")',
+  ],
+  "anti-slop-martinfowler/global-data": [
+    "export let state = 0",
+    "export const state = 0",
+  ],
+  "anti-slop-martinfowler/long-function": [
+    "function calculate() {" + Text.repeat("step();", 31) + "}",
+    "function calculate() { step() }",
+  ],
+  "anti-slop-martinfowler/long-parameter-list": [
+    "function calculate(a,b,c,d,e) {}",
+    "function calculate(a,b,c,d) {}",
+  ],
+  "anti-slop-martinfowler/loops": [
+    "const out = []; for (const x of xs) out.push(x.name)",
+    "function find(xs) { for (const x of xs) if (x.ok) return x }",
+  ],
+  "anti-slop-martinfowler/message-chains": [
+    "order.customer.address.city.name",
+    "order.customer.address.city",
+  ],
+  "anti-slop-martinfowler/mutable-data": [
+    "let count = 0; export function bump() { count++ }",
+    "export function next(count) { return count + 1 }",
+  ],
+  "anti-slop-martinfowler/mysterious-name": [
+    "function resolve() {}",
+    "function resolveHandle() {}",
+  ],
+  "anti-slop-martinfowler/repeated-switches": [
+    `function first(item){${branch}} function second(item){${branch}}`,
+    `function first(item){${branch}}`,
+  ],
+  "anti-slop-xstate/no-direct-xstate-create-machine": [
+    'import {createMachine} from "xstate"; createMachine({})',
+    machine + "setup({}).createMachine({})",
+  ],
+  "anti-slop-xstate/no-direct-xstate-use-selector": [
+    hooks + "function View(){return useSelector(ref, s => s.value)}",
+    hooks + "function View(){return useValue(ref)}",
+  ],
+  "anti-slop-xstate/no-multiple-xstate-hooks": [
+    hooks + "function View(){useMachine(a); useActorRef(b)}",
+    hooks + "function View(){useMachine(a)}",
+  ],
+  "anti-slop-xstate/no-single-use-xstate-actions": [
+    machine +
+      'setup({actions:{count:()=>{}}}).createMachine({on:{tick:{actions:"count"}}})',
+    machine + "setup({}).createMachine({on:{tick:{actions:()=>{}}}})",
+  ],
+  "anti-slop-xstate/no-single-use-xstate-guards": [
+    machine +
+      'setup({guards:{ready:()=>true}}).createMachine({on:{tick:{guard:"ready"}}})',
+    machine + "setup({}).createMachine({on:{tick:{guard:()=>true}}})",
+  ],
+  "anti-slop-xstate/require-xstate-event-satisfies": [
+    hooks +
+      'function View(){const [state,send] = useMachine(model);send({type:"tick"})}',
+    hooks +
+      'function View(){const [state,send] = useMachine(model);send({type:"tick"} satisfies Event)}',
+  ],
+};
+
+const expectedLine = {
+  "anti-slop-effect/no-ordie-in-service-construction": 3,
+  "anti-slop-effect/no-static-effect-service-forwarders": 4,
+  "anti-slop-effect/require-service-make-layer": 2,
+  "anti-slop-effect/require-operation-span": 3,
+};
+
+if (Arr.some(Rec.keys(examples), (id) => !Rec.has(coverage, id)))
+  fail("A tested ratchet rule is missing from the policy.");
+
+const testRules = new Set([
+  "ai-guard/no-assertionless-test",
+  "ai-guard/no-tautological-assertion",
+]);
+
+const files = Arr.flatMap(Rec.keys(coverage), (rule) => {
+  const extension = testRules.has(rule) ? ".test.ts" : ".ts";
+
+  return Arr.map(examples[rule], (source, index) => ({
+    rule,
+    source,
+    bad: index === 0,
+    filename: `.cache/ratchet-${process.pid}/src/${rule}-${index}${extension}`,
+  }));
+});
+
+// A write invalidates the tuple initializer only while the alias still points at it.
+const tupleCases = [
+  ["pair[0] = Schedule.recurs(3)", false],
+  ["const alias = pair; alias[1] = Schedule.once", false],
+  ["const alias = pair satisfies Tuple; alias[0] = Schedule.once", false],
+  ["let alias: Tuple; alias = pair; alias[0] = Schedule.once", false],
+  ["const alias = pair; [alias[0]] = [Schedule.once]", false],
+  ["const alias = pair; ({ item: alias[0] } = { item: Schedule.once })", false],
+  ["pair.splice(0, 1, Schedule.once)", false],
+  ['const alias = pair; alias["splice"](0, 1, Schedule.once)', false],
+  ["const alias = pair; alias[`splice`](0, 1, Schedule.once)", false],
+  ["let alias = pair; { alias = other } alias[0] = Schedule.once", true],
+  [
+    "let alias = pair; if (replace()) { alias = other; alias[0] = Schedule.once }",
+    true,
+  ],
+  [
+    "let alias = pair; if (replace()) { alias = other; } else { alias[0] = Schedule.once }",
+    false,
+  ],
+  [
+    "let alias = pair; if (replace()) { { alias = other } alias[0] = Schedule.once } alias[1] = Schedule.once",
+    false,
+  ],
+  [
+    "let alias = pair; if (replace()) alias = other; alias[0] = Schedule.once",
+    false,
+  ],
+  [
+    "let alias = pair; if (replace()) { alias = other } alias[0] = Schedule.once",
+    false,
+  ],
+  [
+    "let alias = pair; replace() && (alias = other); alias[0] = Schedule.once",
+    false,
+  ],
+  ["let alias = pair; alias = alias; alias[0] = Schedule.once", false],
+  [
+    "let alias = pair; alias = [Schedule.forever, Schedule.forever]; alias[0] = Schedule.once",
+    true,
+  ],
+  [
+    "let alias: Tuple = [Schedule.once, Schedule.once]; alias[0] = Schedule.once; alias = pair",
+    true,
+  ],
+  ["const alias = pair; const first = alias[0]", true],
+];
+
+files.push(
+  ...Arr.map(tupleCases, ([edit, bad], index) => ({
+    rule: "anti-slop-effect/no-unbounded-retry",
+    bad,
+    source: `import { Effect, Schedule } from "effect"; type Tuple = [Schedule.Schedule<unknown>, Schedule.Schedule<unknown>]; declare function replace(): boolean; const other: Tuple = [Schedule.once, Schedule.once]; const pair: Tuple = [Schedule.forever, Schedule.forever]; ${edit}; Effect.retry(job, Schedule.max(pair))`,
+    filename: `.cache/ratchet-${process.pid}/src/retry-edit-${index}.ts`,
+  })),
+);
+
+files.push(
+  ...Arr.map(["min", "max"], (method) => ({
+    rule: "anti-slop-effect/no-unbounded-retry",
+    bad: true,
+    source: `import { Effect, Schedule } from "effect"; const every = Schedule.spaced(200); const intervals = [every, Schedule.spaced(400)] as const; Effect.retry(job, Schedule.${method}(intervals))`,
+    filename: `.cache/ratchet-${process.pid}/src/retry-${method}-array.ts`,
+  })),
+);
+
+files.push(
+  {
+    rule: "ai-guard/no-assertionless-test",
+    bad: true,
+    source:
+      'import {it} from "vitest"; import {check} from "./support/properties.js"; it("reads",()=>{const check=()=>42; check()})',
+    filename: `.cache/ratchet-${process.pid}/src/shadow.test.ts`,
+  },
+  {
+    rule: "enfect/effect-run-in-body",
+    bad: true,
+    source: "export const run = Effect.runPromiseWith(context)",
+    filename: `.cache/ratchet-${process.pid}/src/runner.ts`,
+  },
+);
+
+await Effect.runPromise(
+  Effect.forEach(
+    files,
+    (file) =>
+      Effect.tryPromise({
+        try: () => Bun.write(file.filename, file.source),
+        catch: (cause) => ({ file: file.filename, cause }),
+      }),
+    { discard: true },
+  ),
+);
+
+const findings = scan(Arr.map(files, (file) => file.filename));
+
+await Effect.runPromise(
+  Effect.forEach(
+    files,
+    (file) =>
+      Effect.tryPromise({
+        try: () => Bun.file(file.filename).delete(),
+        catch: (cause) => ({ file: file.filename, cause }),
+      }),
+    { discard: true },
+  ),
+);
+
+for (const file of files) {
+  const matches = Arr.filter(
+    findings,
+    (row) => row.rule === file.rule && row.filename === file.filename,
+  );
+
+  if (
+    file.bad
+      ? !Arr.some(matches, (row) => row.line === (expectedLine[file.rule] ?? 1))
+      : matches.length > 0
+  ) {
+    process.stderr.write(
+      `Unexpected ${file.rule} diagnostics in ${file.filename} on ${file.bad ? "invalid" : "valid"} example. Lines ${Arr.join(
+        Arr.map(matches, (row) => String(row.line)),
+        ", ",
+      )}\n`,
+    );
+    process.exitCode = 1;
+  }
+}
+
+// A line starting with ++ in the source resembles a new-file header in a diff.
+const diff = parseDiff(`diff --git a/a.ts b/a.ts
+--- a/a.ts
++++ b/a.ts
+@@ -2 +2 @@
+-before
++++ counter
+@@ -6 +6 @@
+-before
++after
+@@ -10 +9,0 @@
+-removed
+diff --git "a/a\\"b.ts" "b/a\\"b.ts"
+--- "a/a\\"b.ts"
++++ "b/a\\"b.ts"
+@@ -1 +1 @@
+-before
++after`);
+
+if (!diff.get('a"b.ts')?.has(1)) fail("Missing Git-quoted path.");
+
+const touched = diff.get("a.ts");
+
+if (
+  !touched ||
+  overlaps(touched, 3, 5) ||
+  !overlaps(touched, 5, 7) ||
+  !overlaps(touched, 10, 10)
+)
+  fail("Changed lines must include multiline reports and deletion boundaries.");

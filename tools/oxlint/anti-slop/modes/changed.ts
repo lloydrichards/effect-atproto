@@ -32,6 +32,15 @@ const git = (cwd: string, args: ReadonlyArray<string>): string =>
 
 const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 
+// With core.quotePath=false Git still uses C escapes for quotes, backslashes
+// and control characters. Octal escapes here only represent ASCII controls.
+function destination(header: string): string {
+	if (!header.startsWith('"')) { return header; }
+	const escapes: Record<string, string> = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r" };
+	return header.slice(1, -1).replace(/\\([0-7]{3}|.)/gu, (_, code: string) =>
+		code.length === 3 ? String.fromCharCode(Number.parseInt(code, 8)) : escapes[code] ?? code);
+}
+
 /** Parses `git diff -U0` output into the new-side line numbers each file changed. */
 export function parseDiff(diff: string): Map<string, Set<number>> {
 	const files = new Map<string, Set<number>>();
@@ -45,7 +54,7 @@ export function parseDiff(diff: string): Map<string, Set<number>> {
 		}
 		if (inHeader && line.startsWith("+++ ")) {
 			inHeader = false;
-			const target = line.slice(4).replace(/\t$/, "");
+			const target = destination(line.slice(4).replace(/\t$/, ""));
 			current = null;
 			if (target.startsWith("b/")) {
 				current = files.get(target.slice(2)) ?? new Set();
