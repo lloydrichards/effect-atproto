@@ -14,6 +14,12 @@ Run `bun run check` before considering a change complete. It runs the adapter fi
 
 `bun install` patches the native TypeScript and Oxlint integrations for editors and tools that launch stock commands. The explicit Effect wrapper also protects the lint command from relying solely on an earlier patch. VS Code settings select the native TypeScript SDK; use Effect TS-Go as the sole TypeScript language server, not alongside another TS server.
 
+## Codex edit checks
+
+Run `bun install --frozen-lockfile` and `npm ci --prefix test/reference-pds --ignore-scripts` before trusting the [project hooks](../../.codex/hooks.json) in `/hooks`. The reference PDS probes need their own dependencies for type-aware linting. The [edit hook](../../tools/codex/check-edit.mjs) runs `bun run check` at the repository root after each patch. For shell commands it compares the paths, sizes and modification times of tracked and non-ignored untracked files before and after the command. This skips read-only commands and ignored build output. A tool that preserves both size and modification time can escape detection.
+
+The check runs synchronously. A failure adds diagnostics to the tool result and leaves the edit on disk. If the hook is disabled or times out, run `bun run check` manually.
+
 ## Inspect the full enforcement list
 
 Run `bun run lint:enforcement` from the root after installing the [reference PDS dependencies](../../test/reference-pds/README.md). Both `bun run lint` and `bun run lint:fix` run this pass, so CI also checks permissions during `bun run check`. The command writes `.cache/reports/oxlint-enforcement.json` from the installed linter and the workspace configuration.
