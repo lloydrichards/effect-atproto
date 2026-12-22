@@ -1,5 +1,6 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Array as Arr } from "effect";
+import { Effect, Schema, type Scope } from "effect";
+import { fixture, FixtureFailure, release } from "./fixture";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,52 +13,40 @@ const vite = new URL("./bin/vite.js", import.meta.resolve("vite/package.json"))
 const hostname = "127.0.0.1";
 const origin = (port: number) => "http://" + hostname + ":" + port;
 
-async function allocatePorts() {
-  const bind = () =>
-    Bun.serve({ hostname, port: 0, fetch: () => new Response() });
+const temporaryDirectory = (prefix: string) =>
+  Effect.acquireRelease(
+    fixture(() => mkdtemp(join(tmpdir(), prefix))),
+    (directory) =>
+      release(() => rm(directory, { recursive: true, force: true })),
+  );
 
-  const servers = [
-    bind(),
-    bind(),
-    bind(),
-    bind(),
-    bind(),
-    bind(),
-    bind(),
-    bind(),
-  ] as const;
+const port = Effect.acquireRelease(
+  Effect.sync(() =>
+    Bun.serve({ hostname, port: 0, fetch: () => new Response() }),
+  ),
+  (server) => release(() => server.stop(true)),
+).pipe(Effect.flatMap((server) => Effect.fromNullishOr(server.port)));
 
-  const [a, b, relay, client, appview, issuerA, issuerB, callback] = servers;
+// Reserve all eight ports together so the OS cannot return a duplicate.
+const allocatePorts = Effect.scoped(
+  Effect.all({
+    a: port,
+    b: port,
+    relay: port,
+    client: port,
+    appview: port,
+    issuerA: port,
+    issuerB: port,
+    callback: port,
+  }),
+);
 
-  try {
-    const portOf = (server: typeof a) => {
-      if (server.port === undefined)
-        throw new Error("Couldn’t allocate a test port.");
-
-      return server.port;
-    };
-
-    return {
-      a: portOf(a),
-      b: portOf(b),
-      relay: portOf(relay),
-      client: portOf(client),
-      appview: portOf(appview),
-      issuerA: portOf(issuerA),
-      issuerB: portOf(issuerB),
-      callback: portOf(callback),
-    };
-  } finally {
-    await Promise.all(Arr.map(servers, (server) => server.stop(true)));
-  }
-}
-
-async function startPds(
+const startPds = Effect.fnUntraced(function* (
   start: (
     command: Array<string>,
     vars: Record<string, string>,
     url: string,
-  ) => Promise<void>,
+  ) => Effect.Effect<void, FixtureFailure, Scope.Scope>,
   directory: string,
   label: "a" | "b",
   port: number,
@@ -69,9 +58,16 @@ async function startPds(
   const password = handle + "-test-password";
   const pds = `http://localhost:${port}`;
   const issuer = `http://localhost:${issuerPort}`;
-  const key = await Secp256k1Keypair.create({ exportable: true });
 
-  await start(
+  const key = yield* fixture(() =>
+    Secp256k1Keypair.create({ exportable: true }),
+  );
+
+  const signingKey = yield* Schema.encodeEffect(Schema.Uint8ArrayFromHex)(
+    yield* fixture(() => key.export()),
+  );
+
+  yield* start(
     ["bun", "run", "../pds/src/index.ts"],
     {
       PORT: String(port),
@@ -80,7 +76,7 @@ async function startPds(
       PDS_INSTANCE: label,
       PDS_HANDLE: handle,
       PDS_OAUTH_PORT: String(issuerPort),
-      PDS_SIGNING_KEY: Buffer.from(await key.export()).toString("hex"),
+      PDS_SIGNING_KEY: signingKey,
       PDS_PASSWORD: password,
     },
     origin(port) + "/health",
@@ -92,18 +88,26 @@ async function startPds(
     issuer,
     password,
   };
-}
+});
+
+const stop = Effect.fnUntraced(function* (child: Bun.Subprocess) {
+  if (child.exitCode === null) child.kill();
+  yield* fixture(() => child.exited).pipe(Effect.orDie);
+});
+
+const spawn = (start: () => Bun.Subprocess) =>
+  Effect.acquireRelease(Effect.sync(start), stop);
 
 /** Terminate TLS locally for either the Vite preview or a running Compose viewer. */
-export async function startHttpsPreview(port: number) {
+export const startHttpsPreview = Effect.fnUntraced(function* (port: number) {
   const upstream = origin(port);
-  const directory = await mkdtemp(join(tmpdir(), "effect-atproto-tls-"));
+  const directory = yield* temporaryDirectory("effect-atproto-tls-");
 
-  try {
-    const key = join(directory, "preview-key.pem");
-    const cert = join(directory, "preview-cert.pem");
+  const key = join(directory, "preview-key.pem");
+  const cert = join(directory, "preview-cert.pem");
 
-    const openssl = Bun.spawn(
+  const openssl = yield* spawn(() =>
+    Bun.spawn(
       [
         "openssl",
         "req",
@@ -121,200 +125,183 @@ export async function startHttpsPreview(port: number) {
         cert,
       ],
       { stderr: "ignore" },
-    );
+    ),
+  );
 
-    if ((await openssl.exited) !== 0)
-      throw new Error("Could not create the HTTPS preview fixture.");
-
-    return Bun.serve({
-      hostname,
-      port: 0,
-      tls: { key: Bun.file(key), cert: Bun.file(cert) },
-      fetch(incoming) {
-        const url = new URL(incoming.url);
-        const headers = new Headers(incoming.headers);
-        headers.delete("host");
-
-        return fetch(upstream + url.pathname + url.search, {
-          body: incoming.body,
-          headers,
-          method: incoming.method,
-          redirect: "manual",
-        });
-      },
+  if ((yield* fixture(() => openssl.exited)) !== 0)
+    return yield* new FixtureFailure({
+      message: "Could not create the HTTPS preview fixture.",
     });
-  } finally {
-    await rm(directory, { force: true, recursive: true });
-  }
-}
 
-export async function buildViewer() {
-  const directory = await mkdtemp(join(tmpdir(), "effect-viewer-"));
-  const stop = () => rm(directory, { recursive: true, force: true });
+  return yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname,
+        port: 0,
+        tls: { key: Bun.file(key), cert: Bun.file(cert) },
+        fetch(incoming) {
+          const url = new URL(incoming.url);
+          const headers = new Headers(incoming.headers);
+          headers.delete("host");
 
-  try {
-    const build = Bun.spawn(
-      ["node", vite, "build", "--outDir", directory, "--emptyOutDir"],
-      {
-        cwd: appDirectory,
-        env: { ...process.env, VITE_READ_ONLY: "1" },
-        stdout: "ignore",
-        stderr: "inherit",
-      },
-    );
+          return fetch(upstream + url.pathname + url.search, {
+            body: incoming.body,
+            headers,
+            method: incoming.method,
+            redirect: "manual",
+          });
+        },
+      }),
+    ),
+    (server) => release(() => server.stop(true)),
+  );
+});
 
-    if ((await build.exited) !== 0) throw new Error("Viewer build failed.");
+export const buildViewer = Effect.gen(function* () {
+  const directory = yield* temporaryDirectory("effect-viewer-");
 
-    return { directory, stop };
-  } catch (error) {
-    await stop();
-    throw error;
-  }
-}
+  const build = yield* spawn(() =>
+    Bun.spawn(["node", vite, "build", "--outDir", directory, "--emptyOutDir"], {
+      cwd: appDirectory,
+      env: { ...Bun.env, VITE_READ_ONLY: "1" },
+      stdout: "ignore",
+      stderr: "inherit",
+    }),
+  );
 
-export async function startStack(
+  if ((yield* fixture(() => build.exited)) !== 0)
+    return yield* new FixtureFailure({ message: "Viewer build failed." });
+
+  return { directory };
+});
+
+export const startStack = Effect.fnUntraced(function* (
   mode: "direct" | "forwarded" | "https",
   telemetry?: { readonly otlp: string; readonly tempo: string },
 ) {
-  const directory = await mkdtemp(join(tmpdir(), "effect-atproto-browser-"));
-  const processes: Array<Bun.Subprocess> = [];
+  const directory = yield* temporaryDirectory("effect-atproto-browser-");
   const preview = mode !== "direct";
-  let stopForwarder: (() => void | Promise<void>) | undefined;
 
-  const stop = async () => {
-    await stopForwarder?.();
-
-    for (const child of processes) {
-      if (child.exitCode === null) child.kill();
-    }
-
-    await Promise.all(Arr.map(processes, (child) => child.exited));
-    await rm(directory, { force: true, recursive: true });
-  };
-
-  const start = async (
+  const start = Effect.fnUntraced(function* (
     command: Array<string>,
     vars: Record<string, string>,
     url: string,
-  ) => {
-    const child = Bun.spawn(command, {
-      cwd: appDirectory,
-      env: {
-        ...process.env,
-        HOST: hostname,
-        OTEL_TRACES_EXPORTER: telemetry ? "otlp" : "none",
-        OTEL_EXPORTER_OTLP_ENDPOINT: telemetry?.otlp,
-        OTEL_BSP_SCHEDULE_DELAY: telemetry ? "300" : undefined,
-        POST_TRACE_CONTEXT_DB: telemetry
-          ? join(directory, "trace-context.sqlite")
-          : undefined,
-        ...vars,
-      },
-      stdout: "ignore",
-      stderr: "inherit",
-    });
-
-    processes.push(child);
+  ) {
+    const child = yield* spawn(() =>
+      Bun.spawn(command, {
+        cwd: appDirectory,
+        env: {
+          ...Bun.env,
+          HOST: hostname,
+          OTEL_TRACES_EXPORTER: telemetry ? "otlp" : "none",
+          OTEL_EXPORTER_OTLP_ENDPOINT: telemetry?.otlp,
+          OTEL_BSP_SCHEDULE_DELAY: telemetry ? "300" : undefined,
+          POST_TRACE_CONTEXT_DB: telemetry
+            ? join(directory, "trace-context.sqlite")
+            : undefined,
+          ...vars,
+        },
+        stdout: "ignore",
+        stderr: "inherit",
+      }),
+    );
 
     for (let attempt = 0; attempt < 100; attempt++) {
       if (child.exitCode !== null)
-        throw new Error("App exited before serving " + url);
+        return yield* new FixtureFailure({
+          message: "App exited before serving " + url,
+        });
 
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(500),
-      }).catch(() => undefined);
+      const response = yield* fixture(() =>
+        fetch(url, { signal: AbortSignal.timeout(500) }),
+      ).pipe(Effect.orElseSucceed(() => null));
 
-      if (response?.ok) {
-        await response.body?.cancel();
+      const body = response?.body;
 
-        return;
-      }
+      if (body) yield* fixture(() => body.cancel());
 
-      await response?.body?.cancel();
-      await Bun.sleep(50);
+      if (response?.ok) return;
+      yield* Effect.sleep("50 millis");
     }
 
-    throw new Error("App did not start at " + url);
-  };
+    return yield* new FixtureFailure({
+      message: "App did not start at " + url,
+    });
+  });
 
-  try {
-    const ports = await allocatePorts();
+  const ports = yield* allocatePorts;
+  const viteOrigin = origin(ports.client);
+  let client = preview ? `http://localhost:${ports.client}` : viteOrigin;
 
-    const viteOrigin = origin(ports.client);
-    let client = preview ? `http://localhost:${ports.client}` : viteOrigin;
+  if (mode === "https") {
+    const forwarder = yield* startHttpsPreview(ports.client);
 
-    if (mode === "https") {
-      const forwarder = await startHttpsPreview(ports.client);
-
-      client = `https://localhost:${forwarder.port}`;
-      stopForwarder = () => forwarder.stop(true);
-    }
-
-    const callback = preview ? origin(ports.callback) : client;
-
-    const a = await startPds(
-      start,
-      directory,
-      "a",
-      ports.a,
-      ports.issuerA,
-      callback,
-    );
-
-    const b = await startPds(
-      start,
-      directory,
-      "b",
-      ports.b,
-      ports.issuerB,
-      callback,
-    );
-
-    const relay = origin(ports.relay);
-    const appview = origin(ports.appview);
-
-    await start(
-      ["bun", "run", "../relay/src/index.ts"],
-      {
-        PORT: String(ports.relay),
-        RELAY_DB: join(directory, "relay.sqlite"),
-        RELAY_SOURCES: JSON.stringify([a.source, b.source]),
-      },
-      relay + "/health",
-    );
-
-    await start(
-      ["bun", "run", "../appview/src/index.ts"],
-      {
-        PORT: String(ports.appview),
-        CLIENT_ORIGIN: client,
-        RELAY_ORIGIN: relay,
-        APPVIEW_DB: join(directory, "appview.sqlite"),
-      },
-      appview + "/health",
-    );
-
-    await start(
-      ["node", vite, "--port", String(ports.client), "--bypass-lock"],
-      {
-        POST_TRACE_ENABLED: telemetry ? "1" : "",
-        POST_TRACE_OTLP_ORIGIN: telemetry?.otlp ?? "",
-        POST_TRACE_TEMPO_ORIGIN: telemetry?.tempo ?? "",
-        VITE_APPVIEW_ORIGIN: appview,
-        VITE_PDS_A_HANDLE: a.handle,
-        VITE_PDS_B_HANDLE: b.handle,
-        VITE_PDS_A_ORIGIN: a.source.origin,
-        VITE_PDS_B_ORIGIN: b.source.origin,
-        VITE_PREVIEW_CALLBACK: preview ? callback : "",
-        VITE_PREVIEW_ISSUER_A: a.issuer,
-        VITE_PREVIEW_ISSUER_B: b.issuer,
-      },
-      viteOrigin,
-    );
-
-    return { a, b, appview, client, preview, stop };
-  } catch (error) {
-    await stop();
-    throw error;
+    client = `https://localhost:${forwarder.port}`;
   }
-}
+
+  const callback = preview ? origin(ports.callback) : client;
+
+  const a = yield* startPds(
+    start,
+    directory,
+    "a",
+    ports.a,
+    ports.issuerA,
+    callback,
+  );
+
+  const b = yield* startPds(
+    start,
+    directory,
+    "b",
+    ports.b,
+    ports.issuerB,
+    callback,
+  );
+
+  const relay = origin(ports.relay);
+  const appview = origin(ports.appview);
+
+  yield* start(
+    ["bun", "run", "../relay/src/index.ts"],
+    {
+      PORT: String(ports.relay),
+      RELAY_DB: join(directory, "relay.sqlite"),
+      RELAY_SOURCES: yield* Schema.encodeEffect(
+        Schema.fromJsonString(Schema.Json),
+      )([a.source, b.source]),
+    },
+    relay + "/health",
+  );
+
+  yield* start(
+    ["bun", "run", "../appview/src/index.ts"],
+    {
+      PORT: String(ports.appview),
+      CLIENT_ORIGIN: client,
+      RELAY_ORIGIN: relay,
+      APPVIEW_DB: join(directory, "appview.sqlite"),
+    },
+    appview + "/health",
+  );
+
+  yield* start(
+    ["node", vite, "--port", String(ports.client), "--bypass-lock"],
+    {
+      POST_TRACE_ENABLED: telemetry ? "1" : "",
+      POST_TRACE_OTLP_ORIGIN: telemetry?.otlp ?? "",
+      POST_TRACE_TEMPO_ORIGIN: telemetry?.tempo ?? "",
+      VITE_APPVIEW_ORIGIN: appview,
+      VITE_PDS_A_HANDLE: a.handle,
+      VITE_PDS_B_HANDLE: b.handle,
+      VITE_PDS_A_ORIGIN: a.source.origin,
+      VITE_PDS_B_ORIGIN: b.source.origin,
+      VITE_PREVIEW_CALLBACK: preview ? callback : "",
+      VITE_PREVIEW_ISSUER_A: a.issuer,
+      VITE_PREVIEW_ISSUER_B: b.issuer,
+    },
+    viteOrigin,
+  );
+
+  return { a, b, appview, client, preview };
+});

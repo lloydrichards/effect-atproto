@@ -16,15 +16,19 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 
 ## Effect boundaries
 
-Both lint commands run `bun run lint:policy` before the type-aware pass. It applies [the boundary rules](../../oxlint.policy.ts) to apps and packages including test helpers. Keep native errors, Promise APIs and runtime globals out of new operations. Use tagged failures, Deferred, Clock and injected clients. Keep unavoidable host access inside the adapter that implements the service. Give each adapter an exact file override with only the host names it needs. The browser bootstrap may read document and window. The OAuth transport may call fetch. Both retain the Error and Promise restrictions.
+Both lint commands run `bun run lint:policy` before the type-aware pass. Every [boundary rule](../../oxlint.policy.ts) diagnostic in apps and packages fails the check, including those in tests and helpers. The migration baseline has been removed.
 
-[The migration baseline](../../tools/oxlint/policy-baseline.json) records each existing diagnostic by path, rule and trimmed source line. Each entry matches once. Remove entries when cleaning code. Moving a use to another file or adding a second copy requires fixing the use. Do not regenerate the baseline to accept new violations.
+Use tagged failures for expected errors. Use fibers and Deferred for coordination, Clock for time and injected clients for I/O. The browser bootstrap supplies the [browser layer](../../apps/client/src/PreviewTransport.ts) during hydration. Importing the client modules during prerendering requires no browser globals.
 
-[The policy fixtures](../../tools/oxlint/fixtures) run in the same Oxlint invocation. Register each fixture in [the check script](../../tools/oxlint/check-policy.mjs). Put the expected diagnostic codes on the offending line after `// expect `. Passing lines need no marker. An unexpected diagnostic or missing expected code fails the check.
+The [boundary plugin](../../tools/oxlint/boundaries.ts) resolves Effect imports, including aliases. Keep `Effect.try` and `Effect.tryPromise` at the adapter for a throwing or rejecting API. Map the cause to a failure the caller can handle. A rejected `Effect.promise` defects. Outer tests, entry points and callbacks invoked by foreign runtimes may start an Effect. Keep nested runners out of workflows.
 
-The [boundary plugin](../../tools/oxlint/boundaries.ts) resolves Effect imports, including aliases. Use `Effect.try` or `Effect.tryPromise` only in a named adapter for a throwing or rejecting peer. An override lists the exact allowed methods for that file. It leaves runner checks and typed failures active. A rejected `Effect.promise` defects, so reserve it for infallible integrations.
+Declare each adapter by exact file and list only its required methods and host names. Three contracts deserve particular care.
 
-Ordinary test files and declared entry points such as the browser bootstrap and lexicon CLI may run the outer Effect. Only the OAuth store may throw the three configured provider exceptions from its foreign callbacks. Inside a workflow use fibers and Deferred. Keep throws and literal string failures out of callbacks too. These checks inspect syntax and imports. Review inferred return types, indirect aliases and error semantics separately.
+- The OAuth provider and store callbacks throw only the provider exceptions specified for each adapter.
+- Synchronous SDK constructors reject invalid definitions with `TypeError` through [one definition helper](../../packages/atproto/src/internal/definition.ts). Invalid handler bindings and duplicate mounts are `XrpcBindingError` defects during layer construction. Malformed wire data belongs in the typed failure channel.
+- The optional repository peer calls [SigningKey.sign](../../packages/atproto/src/SigningKey.ts) directly. Its type-only module preserves the native callback signature without importing the peer. Runtime Promise APIs remain restricted there.
+
+[Policy fixtures](../../tools/oxlint/fixtures) run in the same Oxlint invocation. Register each fixture in the [check script](../../tools/oxlint/check-policy.mjs). Put expected diagnostic codes on the offending line after `// expect `. Passing lines need no marker. An unexpected diagnostic or a missing expected code fails the check. Review inferred return types, indirect aliases and failure semantics separately.
 
 ## Lint suppressions
 

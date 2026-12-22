@@ -1,3 +1,4 @@
+import { fixture, release } from "./support/fixture";
 import {
   PostTrace,
   PostTraceCommit,
@@ -214,7 +215,7 @@ const readActivity = Effect.fnUntraced(
   function* (scenario: number | "linked" | "inconsistent" | undefined) {
     const tempo = yield* Effect.acquireRelease(
       Effect.sync(() => serveTempo(scenario)),
-      (server) => Effect.promise(() => server.stop(true)),
+      (server) => release(() => server.stop(true)),
     );
 
     const gateway = yield* telemetryGateway({
@@ -222,32 +223,32 @@ const readActivity = Effect.fnUntraced(
     });
 
     const vite = yield* Effect.acquireRelease(
-      Effect.promise(() =>
+      fixture(() =>
         createServer({
           configFile: false,
           plugins: [gateway],
           server: { host: "127.0.0.1", port: 0, watch: null, ws: false },
         }),
       ),
-      (server) => Effect.promise(() => server.close()),
+      (server) => release(() => server.close()),
     );
 
-    yield* Effect.promise(() => vite.listen());
+    yield* fixture(() => vite.listen());
 
     const local = yield* Effect.fromNullishOr(vite.resolvedUrls?.local[0]);
 
     const client = yield* Effect.acquireRelease(
-      Effect.promise(() => request.newContext()),
-      (context) => Effect.promise(() => context.dispose()),
+      fixture(() => request.newContext()),
+      (context) => release(() => context.dispose()),
     );
 
-    const response = yield* Effect.promise(() =>
+    const response = yield* fixture(() =>
       client.get(new URL("/__telemetry/post/" + action, local).href),
     );
 
     expect(response.status()).toBe(200);
 
-    const body = yield* Effect.promise(() => response.text());
+    const body = yield* fixture(() => response.text());
 
     return yield* Schema.decodeEffect(Schema.fromJsonString(PostTrace))(body);
   },
