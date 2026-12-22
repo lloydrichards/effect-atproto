@@ -48,6 +48,50 @@ export default defineConfig({
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
   overrides: [
     {
+      // The repository layer imports its optional peer. XrpcSession cancels rejected Web response bodies.
+      files: [
+        "packages/atproto/src/SignedRepo.ts",
+        "packages/atproto/src/XrpcSession.ts",
+      ],
+      rules: { "boundary/interop": ["error", ["tryPromise"]] },
+    },
+    {
+      // The peer calls sign directly. Keep its Promise return type in this type-only contract.
+      files: ["packages/atproto/src/SigningKey.ts"],
+      rules: { "typescript/no-restricted-types": "off" },
+    },
+    {
+      // Startup loads the optional OAuth module and imports the configured signing key.
+      files: ["apps/pds/src/index.ts"],
+      rules: { "boundary/interop": ["error", ["tryPromise"]] },
+    },
+    {
+      // The loopback OAuth provider requires native fetch and throws OAuthError from its callbacks.
+      files: [
+        "apps/pds/src/pds/LocalOAuth.ts",
+        "tools/oxlint/fixtures/issuer.ts",
+      ],
+      rules: {
+        "boundary/interop": ["error", ["tryPromise"]],
+        "boundary/typed-failure": ["error", "oauth-provider"],
+        "eslint/no-restricted-globals": ["error", restricted("Bun", "fetch")],
+      },
+    },
+    {
+      // The provider calls this password verifier directly.
+      files: ["apps/pds/src/pds/OAuthStore.ts"],
+      rules: { "eslint/no-restricted-globals": ["error", restricted("Bun")] },
+    },
+    {
+      // The optional repository peer signs and reads asynchronously. Tests call the reference SDK directly.
+      files: [
+        "packages/atproto/src/internal/signedRepo.ts",
+        "apps/pds/test/Pds.test.ts",
+        "packages/atproto/test/SignedRepo.test.ts",
+      ],
+      rules: { "boundary/interop": ["error", ["tryPromise"]] },
+    },
+    {
       // @atproto/repo throws on malformed commits and returns a Promise for verification.
       files: ["apps/relay/src/SignedCommit.ts"],
       rules: { "boundary/interop": ["error", ["try", "tryPromise"]] },

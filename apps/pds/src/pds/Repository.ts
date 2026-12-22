@@ -24,8 +24,12 @@ class WriteRejected extends Data.TaggedError("PdsWriteRejected")<{
 }> {}
 
 class RepositoryError extends Data.TaggedError("PdsRepositoryError")<{
-  readonly cause: unknown;
+  readonly reason: "BindingMismatch" | "MissingHead" | "OperationFailed";
+  readonly cause?: unknown;
 }> {}
+
+const operationFailed = (cause: unknown) =>
+  new RepositoryError({ reason: "OperationFailed", cause });
 
 class FutureCursor extends Data.TaggedError("PdsFutureCursor")<{}> {}
 
@@ -138,34 +142,44 @@ export class PdsRepository extends Context.Service<
           body BLOB NOT NULL
         ) STRICT`;
 
-        yield* sql`INSERT INTO pds_repo (id, did, signer) VALUES (1, ${did}, ${signer})
+        // Only a database without commits can start with an empty head.
+        const emptyHistory = sql`NOT EXISTS (SELECT 1 FROM pds_repo_event)`;
+
+        yield* sql`INSERT INTO pds_repo (id, did, signer)
+          SELECT 1, ${did}, ${signer} WHERE ${emptyHistory}
           ON CONFLICT (id) DO NOTHING`;
 
+        const validHead = sql`id = 1 AND (
+          (cid IS NOT NULL AND car IS NOT NULL) OR
+          (cid IS NULL AND car IS NULL AND ${emptyHistory})
+        )`;
+
         const [configured] = yield* sql<{ did: string; signer: string }>`
-          SELECT did, signer FROM pds_repo WHERE id = 1
+          SELECT did, signer FROM pds_repo WHERE ${validHead}
         `;
 
-        if (configured?.did !== did || configured.signer !== signer) {
+        if (!configured)
+          return yield* new RepositoryError({ reason: "MissingHead" });
+
+        if (configured.did !== did || configured.signer !== signer) {
           return yield* new RepositoryError({
-            cause: new Error(
-              "The database belongs to a different repository or signing key.",
-            ),
+            reason: "BindingMismatch",
           });
         }
 
         const readHead = Effect.gen(function* () {
           const [head] =
-            yield* sql<Head>`SELECT cid, car FROM pds_repo WHERE id = 1`;
+            yield* sql<Head>`SELECT cid, car FROM pds_repo WHERE ${validHead}`;
 
           if (!head)
             return yield* new RepositoryError({
-              cause: new Error("Repository head is missing."),
+              reason: "MissingHead",
             });
 
           return head;
         }).pipe(
           Effect.catchTag("SqlError", (cause) =>
-            Effect.fail(new RepositoryError({ cause })),
+            Effect.fail(operationFailed(cause)),
           ),
         );
 
@@ -232,14 +246,14 @@ export class PdsRepository extends Context.Service<
           },
           (effect) => writer.withPermit(effect),
           Effect.catchTags({
-            SqlError: (cause) => Effect.fail(new RepositoryError({ cause })),
-            SchemaError: (cause) => Effect.fail(new RepositoryError({ cause })),
+            SqlError: (cause) => Effect.fail(operationFailed(cause)),
+            SchemaError: (cause) => Effect.fail(operationFailed(cause)),
             SignedRepositoryError: (cause) =>
-              Effect.fail(new RepositoryError({ cause })),
+              Effect.fail(operationFailed(cause)),
             SignedRecordAlreadyExists: () =>
               Effect.fail(new WriteRejected({ code: "RecordAlreadyExists" })),
             SignedRecordNotFound: (cause) =>
-              Effect.fail(new RepositoryError({ cause })),
+              Effect.fail(operationFailed(cause)),
           }),
         );
 
@@ -341,7 +355,7 @@ export class PdsRepository extends Context.Service<
             return record === null ? null : yield* readPost(did, record);
           },
           Effect.catchTag("SignedRepositoryError", (cause) =>
-            Effect.fail(new RepositoryError({ cause })),
+            Effect.fail(operationFailed(cause)),
           ),
         );
 
@@ -363,7 +377,7 @@ export class PdsRepository extends Context.Service<
             return { ...page, records };
           },
           Effect.catchTag("SignedRepositoryError", (cause) =>
-            Effect.fail(new RepositoryError({ cause })),
+            Effect.fail(operationFailed(cause)),
           ),
         );
 
@@ -410,9 +424,8 @@ export class PdsRepository extends Context.Service<
             }),
           ).pipe(
             Stream.catchTags({
-              SqlError: (cause) => Stream.fail(new RepositoryError({ cause })),
-              SchemaError: (cause) =>
-                Stream.fail(new RepositoryError({ cause })),
+              SqlError: (cause) => Stream.fail(operationFailed(cause)),
+              SchemaError: (cause) => Stream.fail(operationFailed(cause)),
             }),
           );
 
@@ -437,7 +450,7 @@ const readPost = Effect.fnUntraced(function* (
 ) {
   const value = yield* decodePost(record.bytes, {
     onExcessProperty: "error",
-  }).pipe(Effect.mapError((cause) => new RepositoryError({ cause })));
+  }).pipe(Effect.mapError(operationFailed));
 
   return {
     uri: `at://${did}/${record.path}`,

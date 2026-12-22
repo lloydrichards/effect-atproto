@@ -58,6 +58,7 @@ const required = [
   "cli.ts",
   "entry.ts",
   "oauth.ts",
+  "issuer.ts",
   "peer.ts",
   "support.ts",
   "transport.ts",

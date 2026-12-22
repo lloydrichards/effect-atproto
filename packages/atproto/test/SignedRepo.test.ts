@@ -1,9 +1,18 @@
 // https://atproto.com/specs/repository and https://atproto.com/specs/sync
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Array as Arr, Effect, Equal, Schema } from "effect";
+import { Array as Arr, Data, Effect, Equal, Schema } from "effect";
 import { expect, it } from "vitest";
 import { Car, LexCbor, SignedRepo } from "../src/index.js";
 import { block, check, identify } from "./support/properties.js";
+
+class KeyCreationError extends Data.TaggedError("KeyCreationError")<{
+  readonly cause: unknown;
+}> {}
+
+const signingKey = Effect.tryPromise({
+  try: () => Secp256k1Keypair.create(),
+  catch: (cause) => new KeyCreationError({ cause }),
+});
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const collection = "app.bsky.feed.post";
@@ -32,7 +41,7 @@ it("preserves CID equivalence across signing, reopening and CBOR", () =>
     (input) =>
       Effect.gen(function* () {
         const repositories = yield* SignedRepo.Repository;
-        const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+        const key = yield* signingKey;
         const empty = yield* repositories.open(did, null);
         const ref = yield* identify(input);
 
@@ -83,7 +92,7 @@ it("rejects unsupported nested links before signing creates and updates", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const key = yield* signingKey;
       const empty = yield* repositories.open(did, null);
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
       const opened = yield* repositories.open(did, first.snapshot);
@@ -125,7 +134,7 @@ it("stages and verifies successive snapshots without changing earlier views", ()
   Effect.runPromise(
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const key = yield* signingKey;
       const empty = yield* repositories.open(did, null);
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
 
@@ -187,7 +196,7 @@ it("stages and verifies successive snapshots without changing earlier views", ()
 
 const stageFirst = Effect.gen(function* () {
   const repositories = yield* SignedRepo.Repository;
-  const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+  const key = yield* signingKey;
   const empty = yield* repositories.open(did, null);
 
   const { snapshot, diff } = yield* empty.stageCreate(
@@ -218,7 +227,7 @@ it("rejects a diff signed by a different key", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { repositories, diff } = yield* stageFirst;
-      const other = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const other = yield* signingKey;
 
       const signature = yield* Effect.flip(
         repositories.verify(did, other.did(), null, diff),
@@ -265,7 +274,7 @@ it("uses the first CAR root as the repository commit", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const key = yield* signingKey;
       const empty = yield* repositories.open(did, null);
 
       const staged = yield* empty.stageCreate(
@@ -314,7 +323,7 @@ it("verifies create operations by path and CID regardless of event order", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const key = yield* signingKey;
       const empty = yield* repositories.open(did, null);
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
       const current = yield* repositories.open(did, first.snapshot);
@@ -364,7 +373,7 @@ it("requires all record blocks in a recovery snapshot", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const key = yield* signingKey;
       const empty = yield* repositories.open(did, null);
 
       const staged = yield* empty.stageCreate(
@@ -413,7 +422,7 @@ it("verifies edits and deletes, preserves shared blocks, and recovers their net 
   Effect.runPromise(
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const key = yield* signingKey;
       const empty = yield* repositories.open(did, null);
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
       const one = yield* repositories.open(did, first.snapshot);
