@@ -204,44 +204,6 @@
   "apps/client/vite.config.ts": [
     "eslint(no-restricted-globals) const env = loadEnv(mode, process.cwd(), [\"VITE_\", \"POST_TRACE_\"]);"
   ],
-  "apps/pds/src/index.ts": [
-    "boundary(interop) ? yield* Effect.promise(() => import(\"./pds/LocalOAuth.js\"))",
-    "boundary(interop) const key = yield* Effect.tryPromise({"
-  ],
-  "apps/pds/src/pds/LocalOAuth.ts": [
-    "boundary(interop) const initialize = Effect.tryPromise({",
-    "boundary(interop) const token = yield* Effect.tryPromise({",
-    "boundary(typed-failure) throw new Error(\"Request target differs from the configured PDS.\");",
-    "boundary(typed-failure) throw new Error(\"The local issuer can fetch only its own endpoints.\");",
-    "boundary(typed-failure) throw new OAuthError(",
-    "eslint(no-restricted-globals) Bun.password.hash(Redacted.value(config.password)),",
-    "eslint(no-restricted-globals) Promise.all([",
-    "eslint(no-restricted-globals) const safeFetch: typeof fetch = Object.assign(",
-    "eslint(no-restricted-globals) fetch.preconnect(url, options);",
-    "eslint(no-restricted-globals) return fetch(input, { ...init, redirect: \"error\" });",
-    "eslint(no-restricted-globals) throw new Error(\"Request target differs from the configured PDS.\");",
-    "eslint(no-restricted-globals) throw new Error(\"The local issuer can fetch only its own endpoints.\");",
-    "eslint(no-restricted-globals) }) satisfies typeof fetch.preconnect,"
-  ],
-  "apps/pds/src/pds/OAuthStore.ts": [
-    "eslint(no-restricted-globals) return Bun.password.verify(password, passwordHash).then((valid) => {"
-  ],
-  "apps/pds/src/pds/Repository.ts": [
-    "eslint(no-restricted-globals) cause: new Error(",
-    "eslint(no-restricted-globals) cause: new Error(\"Repository head is missing.\"),"
-  ],
-  "apps/pds/test/Pds.test.ts": [
-    "boundary(interop) const diff = yield* Effect.promise(() =>",
-    "boundary(interop) const repo = yield* Effect.promise(() =>",
-    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
-    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
-    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
-    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
-    "boundary(interop) key: yield* Effect.promise(() => Secp256k1Keypair.create()),",
-    "boundary(interop) yield* Effect.promise(() => repo.getRecord(PostCollection, rkey)),",
-    "eslint(no-restricted-globals) new Error(\"Alice's stream did not tail the second commit.\"),",
-    "eslint(no-restricted-globals) new Error(\"Bob's stream produced no commit.\"),"
-  ],
   "packages/atproto/scripts/example.mjs": [
     "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",
     "boundary(interop) await Effect.runPromise("
@@ -275,10 +237,6 @@
     "eslint(no-restricted-globals) throw new TypeError(\"Duplicate Lexicon union tag.\");",
     "eslint(no-restricted-globals) throw new TypeError(\"Expected one canonical Lexicon $type.\");"
   ],
-  "packages/atproto/src/SignedRepo.ts": [
-    "boundary(interop) Effect.tryPromise({",
-    "typescript(no-restricted-types) readonly sign: (bytes: Uint8Array) => Promise<Uint8Array>;"
-  ],
   "packages/atproto/src/Xrpc.ts": [
     "boundary(typed-failure) throw new TypeError(\"Expected an XRPC message type such as #commit.\");",
     "eslint(no-restricted-globals) throw new TypeError(\"Expected an XRPC message type such as #commit.\");"
@@ -286,9 +244,6 @@
   "packages/atproto/src/XrpcBody.ts": [
     "boundary(typed-failure) throw new TypeError(\"Invalid XRPC byte body media type.\");",
     "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC byte body media type.\");"
-  ],
-  "packages/atproto/src/XrpcClient.ts": [
-    "boundary(interop) return Effect.try({"
   ],
   "packages/atproto/src/XrpcGroup.ts": [
     "boundary(typed-failure) throw new TypeError(",
@@ -309,9 +264,6 @@
     "eslint(no-restricted-globals) throw new TypeError(`Missing HTTP status for ${endpoint.nsid}: ${code}`);",
     "eslint(no-restricted-globals) throw new TypeError(`Missing RequireAccount for ${route.endpoint.nsid}`);",
     "eslint(no-restricted-globals) throw new TypeError(`Missing XRPC handlers for ${group.name}`);"
-  ],
-  "packages/atproto/src/XrpcSession.ts": [
-    "boundary(interop) yield* Effect.tryPromise({"
   ],
   "packages/atproto/src/internal/cbor.ts": [
     "boundary(interop) Effect.try({",
@@ -376,12 +328,6 @@
     "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC error payload.\");",
     "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC message tag.\");"
   ],
-  "packages/atproto/src/internal/signedRepo.ts": [
-    "boundary(interop) Effect.tryPromise({",
-    "eslint(no-restricted-globals) return Promise.reject(new Error(\"The repository has no head.\"));",
-    "eslint(no-restricted-globals) return Promise.reject(new Error(\"The repository has no head.\"));",
-    "typescript(no-restricted-types) run: () => Promise<A>,"
-  ],
   "packages/atproto/test/Collection.test.ts": [
     "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",
     "boundary(interop) const sent = yield* Effect.promise(() => write.json());",
@@ -415,17 +361,6 @@
     "boundary(interop) Effect.promise(() => app.handler(request)),",
     "boundary(interop) const readJson = (response: Response) => Effect.promise(() => response.json());",
     "eslint(no-restricted-globals) ).toEqual(new TypeError(`Invalid account protection for ${read.nsid}`));"
-  ],
-  "packages/atproto/test/SignedRepo.test.ts": [
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const other = yield* Effect.promise(() => Secp256k1Keypair.create());"
   ],
   "packages/atproto/test/Xrpc.test.ts": [
     "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",

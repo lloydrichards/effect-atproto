@@ -54,6 +54,51 @@ export const localIdentity = (port: number) => ({
   origin: `http://localhost:${port}`,
 });
 
+function issuerFetch(origin: string, issuer: string): typeof fetch {
+  const requireLocalEndpoint = (input: string | URL) => {
+    const target = new URL(input);
+
+    if (target.origin !== origin && target.origin !== issuer)
+      throw new OAuthError(
+        "invalid_request",
+        "The local issuer can fetch only its own endpoints.",
+        400,
+      );
+  };
+
+  return Object.assign(
+    (input: string | Request | URL, init?: RequestInit) => {
+      requireLocalEndpoint(input instanceof Request ? input.url : input);
+
+      return fetch(input, { ...init, redirect: "error" });
+    },
+    {
+      preconnect: ((url, options) => {
+        requireLocalEndpoint(url);
+        fetch.preconnect(url, options);
+      }) satisfies typeof fetch.preconnect,
+    },
+  );
+}
+
+const loopbackMetadata = (clientOrigin: string) => (id: string) => {
+  const metadata = atprotoLoopbackClientMetadata(id);
+
+  if (
+    metadata.redirect_uris.length !== 1 ||
+    metadata.redirect_uris[0] !== clientOrigin + "/" ||
+    (metadata.scope !== "atproto " + PostWriteScope &&
+      metadata.scope !== "atproto " + CreatePostScope)
+  )
+    throw new OAuthError(
+      "invalid_client",
+      "Expected the local demo client.",
+      400,
+    );
+
+  return metadata;
+};
+
 /**
  * Start the issuer in the PDS scope and supply identity routes and a verifier.
  */
@@ -70,36 +115,20 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
     deactivated: false,
   };
 
-  const initialize = Effect.tryPromise({
-    try: () =>
-      Promise.all([
-        JoseKey.generate(["ES256"], "local-oauth"),
-        Bun.password.hash(Redacted.value(config.password)),
-      ]),
-    catch: (cause) => new LocalOAuthError({ cause }),
-  });
+  const failed = (cause: unknown) => new LocalOAuthError({ cause });
 
-  const [key, passwordHash] = yield* initialize;
-
-  const requireLocalEndpoint = (input: string | URL) => {
-    const target = new URL(input);
-
-    if (target.origin !== origin && target.origin !== issuer)
-      throw new Error("The local issuer can fetch only its own endpoints.");
-  };
-
-  const safeFetch: typeof fetch = Object.assign(
-    (input: string | Request | URL, init?: RequestInit) => {
-      requireLocalEndpoint(input instanceof Request ? input.url : input);
-
-      return fetch(input, { ...init, redirect: "error" });
-    },
-    {
-      preconnect: ((url, options) => {
-        requireLocalEndpoint(url);
-        fetch.preconnect(url, options);
-      }) satisfies typeof fetch.preconnect,
-    },
+  const [key, passwordHash] = yield* Effect.all(
+    [
+      Effect.tryPromise({
+        try: () => JoseKey.generate(["ES256"], "local-oauth"),
+        catch: failed,
+      }),
+      Effect.tryPromise({
+        try: () => Bun.password.hash(Redacted.value(config.password)),
+        catch: failed,
+      }),
+    ],
+    { concurrency: 2 },
   );
 
   const provider = new OAuthProvider({
@@ -107,27 +136,11 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
     keyset: [key],
     store: localOAuthStore(account, passwordHash),
     allowHttp: true,
-    safeFetch,
+    safeFetch: issuerFetch(origin, issuer),
     accessTokenMode: AccessTokenMode.stateful,
     metadata: { protected_resources: [origin] },
     cookie: { age: null },
-    loopbackMetadata: (id) => {
-      const metadata = atprotoLoopbackClientMetadata(id);
-
-      if (
-        metadata.redirect_uris.length !== 1 ||
-        metadata.redirect_uris[0] !== config.clientOrigin + "/" ||
-        (metadata.scope !== "atproto " + PostWriteScope &&
-          metadata.scope !== "atproto " + CreatePostScope)
-      )
-        throw new OAuthError(
-          "invalid_client",
-          "Expected the local demo client.",
-          400,
-        );
-
-      return metadata;
-    },
+    loopbackMetadata: loopbackMetadata(config.clientOrigin),
   });
 
   const middleware = oauthMiddleware(provider);
@@ -280,14 +293,14 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
       if (!Text.startsWith(authorization, "DPoP "))
         return yield* new AccountChallenge({ reason: "InvalidToken", nonce });
 
+      const url = URL.parse(target, origin);
+
+      if (url?.origin !== origin)
+        return yield* new AccountVerifierUnavailable({ nonce });
+
       const token = yield* Effect.tryPromise({
-        try: () => {
-          const url = new URL(target, origin);
-
-          if (url.origin !== origin)
-            throw new Error("Request target differs from the configured PDS.");
-
-          return provider.authenticateRequest(
+        try: () =>
+          provider.authenticateRequest(
             method,
             url,
             { ...headers },
@@ -295,8 +308,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
               audience: [did],
               scope: ["atproto"],
             },
-          );
-        },
+          ),
         catch: (cause) =>
           cause instanceof OAuthError
             ? new AccountChallenge({

@@ -47,7 +47,7 @@ const isTid = Schema.is(Tid);
 const attempt = <A>(
   operation: RepositoryError["operation"],
   message: string,
-  run: () => Promise<A>,
+  run: () => PromiseLike<A>,
 ) =>
   Effect.tryPromise({
     try: run,
@@ -385,18 +385,24 @@ const stage = Effect.fnUntraced(function* (
           )) as typeof operation.record,
         };
 
-  const update = yield* attempt(
-    "stage",
-    "Could not sign the repository commit.",
-    () => {
-      if (current !== null) return current.repo.formatCommit(write, key);
+  const message = "Could not sign the repository commit.";
+  let update: Reference.CommitData;
 
-      if (write.action !== WriteOpAction.Create)
-        return Promise.reject(new Error("The repository has no head."));
+  if (current !== null) {
+    update = yield* attempt("stage", message, () =>
+      current.repo.formatCommit(write, key),
+    );
+  } else {
+    if (write.action !== WriteOpAction.Create)
+      return yield* new RepositoryError({
+        operation: "stage",
+        message: "The repository has no head.",
+      });
 
-      return Repo.formatInitCommit(new MemoryBlockstore(), did, key, [write]);
-    },
-  );
+    update = yield* attempt("stage", message, () =>
+      Repo.formatInitCommit(new MemoryBlockstore(), did, key, [write]),
+    );
+  }
 
   const blocks = yield* exportCar("stage", update.cid, update.relevantBlocks);
 

@@ -43,6 +43,7 @@ const RepositoryConfig = Config.all({
 
 class PdsConfigError extends Data.TaggedError("PdsConfigError")<{
   readonly message: string;
+  readonly cause?: unknown;
 }> {}
 
 const isHandle = Schema.is(Syntax.Handle);
@@ -104,7 +105,14 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
   });
 
   const oauth = oauthEnabled
-    ? yield* Effect.promise(() => import("./pds/LocalOAuth.js"))
+    ? yield* Effect.tryPromise({
+        try: () => import("./pds/LocalOAuth.js"),
+        catch: (cause) =>
+          new PdsConfigError({
+            message: "Could not load the local OAuth issuer.",
+            cause,
+          }),
+      })
     : undefined;
 
   const did = oauth

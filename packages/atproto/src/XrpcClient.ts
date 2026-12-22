@@ -153,16 +153,16 @@ export class XrpcSubscriptionError<
 }> {}
 
 function endpointUrl(nsid: string, origin: string) {
-  return Effect.try({
-    try: () => new URL(origin),
-    catch: (cause) =>
-      new XrpcRequestError({
-        nsid,
-        reason: "origin",
-        message: "Expected an absolute HTTP(S) origin.",
-        cause,
-      }),
-  }).pipe(
+  return Schema.decodeEffect(Schema.URLFromString)(origin).pipe(
+    Effect.mapError(
+      (cause) =>
+        new XrpcRequestError({
+          nsid,
+          reason: "origin",
+          message: "Expected an absolute HTTP(S) origin.",
+          cause,
+        }),
+    ),
     Effect.flatMap((url) => {
       if (
         (url.protocol !== "https:" && url.protocol !== "http:") ||

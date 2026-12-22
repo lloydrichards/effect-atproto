@@ -153,7 +153,11 @@ const interop = defineRule({
   },
 });
 
-function oauthException(sourceCode: SourceCode, value: ESTree.Expression) {
+function oauthException(
+  sourceCode: SourceCode,
+  value: ESTree.Expression,
+  adapter: string,
+) {
   if (value.type !== "NewExpression" || value.callee.type !== "Identifier")
     return false;
 
@@ -166,7 +170,13 @@ function oauthException(sourceCode: SourceCode, value: ESTree.Expression) {
     binding.node.type === "ImportSpecifier" &&
     binding.node.imported.type === "Identifier" &&
     Arr.contains(
-      ["InvalidGrantError", "InvalidRequestError", "InvalidCredentialsError"],
+      adapter === "oauth-provider"
+        ? ["OAuthError"]
+        : [
+            "InvalidGrantError",
+            "InvalidRequestError",
+            "InvalidCredentialsError",
+          ],
       binding.node.imported.name,
     )
   );
@@ -222,7 +232,7 @@ function errorMapper(
 const typedFailure = defineRule({
   meta: {
     type: "problem",
-    schema: [{ type: "string", enum: ["oauth-store"] }],
+    schema: [{ type: "string", enum: ["oauth-store", "oauth-provider"] }],
     messages: {
       failure:
         "Model the failure with a typed reason and preserve the original cause.",
@@ -232,8 +242,13 @@ const typedFailure = defineRule({
     return {
       ThrowStatement(node) {
         if (
-          context.options[0] === "oauth-store" &&
-          oauthException(context.sourceCode, node.argument) &&
+          (context.options[0] === "oauth-store" ||
+            context.options[0] === "oauth-provider") &&
+          oauthException(
+            context.sourceCode,
+            node.argument,
+            context.options[0],
+          ) &&
           !nested(context.sourceCode, node)
         )
           return;

@@ -21,11 +21,23 @@ import {
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { createRecord, PostCollection } from "../src/pds/Contract.js";
 import { localSession } from "../src/pds/LocalSession.js";
 import { PdsRepository } from "../src/pds/Repository.js";
 import { PdsRoutes } from "../src/pds/Routes.js";
+
+class ReferenceRepoError extends Data.TaggedError("ReferenceRepoError")<{
+  readonly cause: unknown;
+}> {}
+
+const reference = <A>(run: () => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new ReferenceRepoError({ cause }),
+  });
+
+const signingKey = reference(() => Secp256k1Keypair.create());
 
 const aliceDid = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const bobDid = "did:web:localhost%3a9002";
@@ -126,11 +138,11 @@ const verify = Effect.fnUntraced(function* (
   rkey: string,
   text: string,
 ) {
-  const diff = yield* Effect.promise(() =>
+  const diff = yield* reference(() =>
     verifyDiffCar(previous, commit.blocks, config.did, config.key.did()),
   );
 
-  const repo = yield* Effect.promise(() =>
+  const repo = yield* reference(() =>
     Repo.createFromCommit(
       previous?.storage ?? new MemoryBlockstore(),
       diff.commit,
@@ -140,9 +152,9 @@ const verify = Effect.fnUntraced(function* (
   expect(commit.repo).toBe(config.did);
   expect(String(commit.commit)).toBe(repo.cid.toString());
   expect(commit.rev).toBe(repo.commit.rev);
-  expect(
-    yield* Effect.promise(() => repo.getRecord(PostCollection, rkey)),
-  ).toEqual(post(text));
+  expect(yield* reference(() => repo.getRecord(PostCollection, rkey))).toEqual(
+    post(text),
+  );
 
   return repo;
 });
@@ -173,14 +185,14 @@ it("accepts only the correct account and emits signed public commits on two inde
         const alice = {
           database: directory + "/alice.sqlite",
           did: aliceDid,
-          key: yield* Effect.promise(() => Secp256k1Keypair.create()),
+          key: yield* signingKey,
           token: aliceToken,
         };
 
         const bob = {
           database: directory + "/bob.sqlite",
           did: bobDid,
-          key: yield* Effect.promise(() => Secp256k1Keypair.create()),
+          key: yield* signingKey,
           token: bobToken,
         };
 
@@ -320,10 +332,7 @@ it("accepts only the correct account and emits signed public commits on two inde
 
         const bobCommit = bobMessages[0]?.payload;
 
-        if (!bobCommit)
-          return yield* Effect.die(
-            new Error("Bob's stream produced no commit."),
-          );
+        assert.isDefined(bobCommit, "Bob's stream produced no commit.");
         expect([aliceCommit.seq, bobCommit.seq]).toEqual([1, 1]);
         expect(aliceCommit.since).toBeNull();
         expect(aliceCommit).not.toHaveProperty("prevData");
@@ -384,10 +393,10 @@ it("accepts only the correct account and emits signed public commits on two inde
         expect(Arr.map(messages, ({ payload }) => payload.seq)).toEqual([1, 2]);
         const second = messages[1]?.payload;
 
-        if (!second)
-          return yield* Effect.die(
-            new Error("Alice's stream did not tail the second commit."),
-          );
+        assert.isDefined(
+          second,
+          "Alice's stream did not tail the second commit.",
+        );
         expect(second.since).toBe(aliceCommit.rev);
         expect(String(second.prevData)).toBe(String(aliceRepo.commit.data));
         yield* verify(second, alice, aliceRepo, "3jui7kd2z2y2f", "Alice again");
@@ -406,7 +415,7 @@ it("keeps the head and replay intact across restart and checks the granted write
         const config = {
           database: directory + "/alice.sqlite",
           did: aliceDid,
-          key: yield* Effect.promise(() => Secp256k1Keypair.create()),
+          key: yield* signingKey,
           token: aliceToken,
         };
 
@@ -493,7 +502,7 @@ it("reads records without authentication and resumes a page after reopening the 
           database: directory + "/alice.sqlite",
           did: aliceDid,
           handle: "alice.test",
-          key: yield* Effect.promise(() => Secp256k1Keypair.create()),
+          key: yield* signingKey,
           token: aliceToken,
         } as const;
 
@@ -630,7 +639,7 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
         const config = {
           database: directory + "/alice.sqlite",
           did: aliceDid,
-          key: yield* Effect.promise(() => Secp256k1Keypair.create()),
+          key: yield* signingKey,
           token: aliceToken,
         };
 
@@ -710,6 +719,90 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
           [1, first.commit.cid],
           [2, second.commit.cid],
         ]);
+      }),
+    ),
+  ));
+
+it("distinguishes a mismatched database, a missing head and a database failure", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const key = yield* signingKey;
+
+        const open = (did: string) =>
+          Layer.build(PdsRepository.layer({ did, key }));
+
+        const state = yield* open(aliceDid);
+        const repo = Context.get(state, PdsRepository);
+        expect(yield* repo.snapshot).toBeNull();
+        expect(yield* Effect.flip(open(bobDid))).toMatchObject({
+          _tag: "PdsRepositoryError",
+          reason: "BindingMismatch",
+        });
+        const write = repo.remove({ rkey: "missing" });
+        yield* sql`UPDATE pds_repo SET cid = 'orphan'`;
+        expect(yield* Effect.flip(repo.snapshot)).toMatchObject({
+          reason: "MissingHead",
+        });
+        expect(yield* Effect.flip(write)).toMatchObject({
+          reason: "MissingHead",
+        });
+        yield* sql`UPDATE pds_repo SET cid = NULL, car = X'01'`;
+        expect(yield* Effect.flip(repo.snapshot)).toMatchObject({
+          reason: "MissingHead",
+        });
+        yield* sql`DELETE FROM pds_repo`;
+        expect(yield* Effect.flip(repo.snapshot)).toMatchObject({
+          reason: "MissingHead",
+        });
+        yield* sql`DROP TABLE pds_repo`;
+        expect(yield* Effect.flip(repo.snapshot)).toMatchObject({
+          reason: "OperationFailed",
+          cause: { _tag: "SqlError" },
+        });
+      }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
+    ),
+  ));
+
+it("refuses to initialize an empty head over retained repository events", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const directory = yield* FileSystem.FileSystem.use((fs) =>
+          fs.makeTempDirectoryScoped(),
+        );
+
+        const config = {
+          database: directory + "/alice.sqlite",
+          did: aliceDid,
+          key: yield* signingKey,
+          token: aliceToken,
+        };
+
+        yield* Effect.scoped(
+          Effect.flatMap(start(config), (origin) =>
+            create(origin, aliceDid, aliceToken, "First post"),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const reopen = Layer.build(PdsRepository.layer(config));
+          yield* sql`UPDATE pds_repo SET cid = NULL, car = NULL`;
+          expect(yield* Effect.flip(reopen)).toMatchObject({
+            reason: "MissingHead",
+          });
+          yield* sql`DELETE FROM pds_repo`;
+          expect(yield* Effect.flip(reopen)).toMatchObject({
+            reason: "MissingHead",
+          });
+          expect(yield* sql`SELECT id FROM pds_repo`).toHaveLength(0);
+          expect(yield* sql`SELECT seq FROM pds_repo_event`).toHaveLength(1);
+        }).pipe(
+          Effect.provide(SqliteClient.layer({ filename: config.database })),
+        );
       }),
     ),
   ));

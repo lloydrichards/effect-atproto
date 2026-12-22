@@ -3,6 +3,7 @@
  * incremental updates using {@link Repository}.
  */
 import { Context, Effect, Layer } from "effect";
+import type { SigningKey } from "./SigningKey.js";
 import type * as Car from "./Car.js";
 import type * as LexCbor from "./LexCbor.js";
 import {
@@ -10,6 +11,8 @@ import {
   type RecordNotFound,
   RepositoryError,
 } from "./SignedRepoErrors.js";
+
+export type { SigningKey } from "./SigningKey.js";
 
 type LexValue =
   | null
@@ -36,16 +39,6 @@ export interface Head {
   readonly cid: LexCbor.CidLink;
   readonly rev: string;
   readonly data: LexCbor.CidLink;
-}
-
-/**
- * A repository key provider. Sign receives the canonical unsigned commit
- * bytes and performs the AT Protocol signature operation.
- */
-export interface SigningKey {
-  readonly did: () => string;
-  readonly jwtAlg: string;
-  readonly sign: (bytes: Uint8Array) => Promise<Uint8Array>;
 }
 
 /**
