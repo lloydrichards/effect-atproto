@@ -7,13 +7,6 @@
   "apps/appview/src/index.ts": [
     "boundary(interop) const url = yield* Effect.try({"
   ],
-  "apps/appview/test/AppView.test.ts": [
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "eslint(no-restricted-globals) const socket = new WebSocket(url);",
-    "eslint(no-restricted-globals) if (connection.readyState !== WebSocket.CLOSED)"
-  ],
   "apps/client/previewGateway.ts": [
     "boundary(interop) const encoded = await Effect.runPromise(",
     "boundary(interop) const result = await Effect.runPromise(",
@@ -271,19 +264,11 @@
     "boundary(interop) yield* Effect.try({"
   ],
   "apps/relay/test/Relay.test.ts": [
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const key = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(interop) const wrongKey = yield* Effect.promise(() => Secp256k1Keypair.create());",
-    "boundary(typed-failure) if (this.blocked.has(origin)) throw new Error(\"Simulated upstream outage\");",
     "eslint(no-restricted-globals) .fn<typeof globalThis.fetch>()",
     "eslint(no-restricted-globals) .mockRejectedValueOnce(new TypeError(\"Temporary network outage\"))",
     "eslint(no-restricted-globals) Promise.resolve(",
     "eslint(no-restricted-globals) Promise.resolve(",
-    "eslint(no-restricted-globals) const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() =>",
-    "eslint(no-restricted-globals) const socket = new WebSocket(url);",
-    "eslint(no-restricted-globals) if (!socket || socket.readyState >= WebSocket.CLOSED) {",
-    "eslint(no-restricted-globals) if (this.blocked.has(origin)) throw new Error(\"Simulated upstream outage\");",
-    "eslint(no-restricted-globals) return yield* Effect.die(new Error(\"Expected a signed event\"));"
+    "eslint(no-restricted-globals) const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() =>"
   ],
   "packages/atproto/scripts/example.mjs": [
     "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",

@@ -1,9 +1,10 @@
-import { Secp256k1Keypair } from "@atproto/crypto";
+import { signingKeypair } from "./support/signing.js";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import {
   Identity,
   SignedRepo,
+  type Xrpc,
   XrpcClient,
   XrpcGroup,
   XrpcServer,
@@ -12,9 +13,12 @@ import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
   Context,
+  Data,
+  Deferred,
   Effect,
   FileSystem,
   Layer,
+  Logger,
   Predicate,
   Redacted,
   Stream,
@@ -36,6 +40,7 @@ import { PdsRoutes } from "../../pds/src/pds/Routes.js";
 import { ingestion, RelayRoutes } from "../src/Relay.js";
 import { RelayStore } from "../src/Store.js";
 import {
+  RejectedCommit,
   resolveSource,
   verifyCommit,
   type RelaySource,
@@ -69,7 +74,7 @@ const startPds = Effect.fn("Test.startPds")(function* (
   label: "a" | "b",
 ) {
   const did = `did:plc:${Text.repeat(label, 24)}` as const;
-  const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+  const key = yield* signingKeypair;
 
   const repo = PdsRepository.layer({ did, key }).pipe(
     Layer.provide(
@@ -88,30 +93,44 @@ const startPds = Effect.fn("Test.startPds")(function* (
 
 class Connections {
   private readonly blocked = new Set<string>();
-  private readonly sockets = new Map<string, WebSocket>();
+  private readonly sockets = new Map<
+    string,
+    ReturnType<typeof Socket.WebSocketConstructor.Service>
+  >();
   private readonly cursors = new Map<string, Array<string>>();
 
-  readonly connect = (url: string) => {
-    const target = new URL(url);
-    target.protocol = target.protocol === "wss:" ? "https:" : "http:";
-    const origin = target.origin;
+  // Override only the event stream. Snapshot downloads still reach the PDS.
+  constructor(private readonly streamOrigin?: string) {}
 
-    if (this.blocked.has(origin)) throw new Error("Simulated upstream outage");
-    const socket = new WebSocket(url);
-    this.sockets.set(origin, socket);
-    const history = this.cursors.get(origin) ?? [];
-    history.push(target.searchParams.get("cursor") ?? "");
-    this.cursors.set(origin, history);
+  readonly connect =
+    (open: typeof Socket.WebSocketConstructor.Service) => (url: string) => {
+      const target = new URL(url);
+      const origin = Text.replace(target.origin, /^ws/, "http");
 
-    return socket;
-  };
+      if (this.streamOrigin) target.host = new URL(this.streamOrigin).host;
+
+      const socket = open(target.href);
+
+      if (this.blocked.has(origin)) {
+        socket.close();
+
+        return socket;
+      }
+
+      this.sockets.set(origin, socket);
+      const history = this.cursors.get(origin) ?? [];
+      history.push(target.searchParams.get("cursor") ?? "");
+      this.cursors.set(origin, history);
+
+      return socket;
+    };
 
   pause(origin: string) {
     return Effect.callback<void>((resume) => {
       this.blocked.add(origin);
       const socket = this.sockets.get(origin);
 
-      if (!socket || socket.readyState >= WebSocket.CLOSED) {
+      if (!socket || socket.readyState === 3) {
         resume(Effect.void);
 
         return;
@@ -146,7 +165,10 @@ const startRelay = Effect.fn("Test.startRelay")(function* (
   const workers = ingestion(sources).pipe(
     Layer.provide(Core),
     Layer.provide(
-      Layer.succeed(Socket.WebSocketConstructor, connections.connect),
+      Layer.succeed(
+        Socket.WebSocketConstructor,
+        connections.connect(yield* Socket.WebSocketConstructor),
+      ),
     ),
   );
 
@@ -423,7 +445,7 @@ it("discovers a controlled Multikey only when the DID document binds the configu
     Effect.gen(function* () {
       const origin = "http://localhost:9001";
       const did = "did:web:localhost%3A9001";
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const key = yield* signingKeypair;
       const signingKey = key.did();
 
       const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() =>
@@ -535,88 +557,177 @@ it("resolves an unpinned signing key after transient DID lookup failures", () =>
     ),
   ));
 
-function startTransientUpstream(pdsOrigin: string, replayBoundary: boolean) {
+// https://atproto.com/specs/event-stream — replay can include the saved event.
+// Interrupt after one real signed commit, then control what the Relay sees on resume.
+type Replay = "inclusive" | "exclusive" | "expired" | "changed" | "repeated";
+
+const startReplay = Effect.fnUntraced(function* (policy: Replay) {
+  const directory = yield* FileSystem.FileSystem.use((fs) =>
+    fs.makeTempDirectoryScoped(),
+  );
+
+  const source = yield* startPds(directory, "a");
+  const first = yield* post(source, "Saved boundary");
+  const second = yield* post(source, "First unseen commit");
+  const third = yield* post(source, "Snapshot head");
+  const [boundary, next, tip] = yield* replay(source.origin, 3);
+
+  if (!boundary || !next || !tip)
+    return yield* Effect.die("Missing PDS commits");
+
+  const messages =
+    Data.taggedEnum<Xrpc.SubscriptionMessage<typeof subscribeRepos>>();
+
+  const commit = (payload: Commit) => messages["#commit"]({ payload });
+  const released = yield* Deferred.make<void>();
   const upstream = XrpcGroup.make("transient-upstream", subscribeRepos);
 
-  const handlers = XrpcServer.handlers(upstream, (builder) =>
-    builder.handle(subscribeRepos, ({ params }) =>
-      Stream.unwrap(
-        XrpcClient.use((client) => {
-          const events = client
-            .subscribe(subscribeRepos, {
-              origin: pdsOrigin,
-              params,
-            })
-            .pipe(
-              Stream.mapError(() => XrpcServer.error("InternalServerError")),
-            );
+  const saved = commit(boundary);
 
-          if (params.cursor === 0)
-            return Effect.succeed(
-              events.pipe(
-                Stream.take(1),
-                Stream.concat(
-                  Stream.fail(XrpcServer.error("InternalServerError")),
-                ),
-              ),
-            );
+  const prefix = {
+    inclusive: [saved],
+    exclusive: [],
+    expired: [messages["#info"]({ payload: { name: "OutdatedCursor" } })],
+    // Same sequence and CID, different event body.
+    changed: [commit({ ...boundary, time: "2000-01-01T00:00:00Z" })],
+    repeated: [saved, saved],
+  } as const;
 
-          // The PDS replays the saved sequence. Also exercise sources that skip it.
-          return Effect.succeed(
-            replayBoundary ? events : Stream.drop(events, 1),
+  const handlers = XrpcServer.handlers<typeof upstream, never>(
+    upstream,
+    (builder) =>
+      builder.handle(subscribeRepos, ({ params }) => {
+        if (params.cursor === 0)
+          return Stream.make(saved).pipe(
+            Stream.concat(Stream.fail(XrpcServer.error("InternalServerError"))),
           );
-        }),
-      ),
-    ),
+
+        return Stream.fromArray([
+          ...prefix[policy],
+          commit(next),
+          commit(tip),
+        ]).pipe(
+          Stream.concat(Stream.never),
+          Stream.ensuring(Deferred.succeed(released, undefined)),
+        );
+      }),
   );
 
-  return launch(
-    XrpcServer.layer(upstream).pipe(
-      Layer.provide(handlers),
-      Layer.provide(Client),
-    ),
+  const upstreamOrigin = yield* launch(
+    XrpcServer.layer(upstream).pipe(Layer.provide(handlers)),
   );
-}
 
-// https://atproto.com/specs/event-stream — the cursor is inclusive.
-// The Relay also accepts upstreams that resume at the next sequence.
-it.each(["inclusive", "exclusive"])(
+  const sockets = new Connections(upstreamOrigin);
+  const database = directory + "/relay.sqlite";
+  const relay = yield* startRelay(database, [source], sockets);
+
+  return { relay, source, sockets, database, released, first, second, third };
+});
+
+it.each(["inclusive", "exclusive"] as const)(
   "resumes once per commit after a transient error with an %s cursor",
   (policy) =>
     run(
       Effect.scoped(
         Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const directory = yield* fs.makeTempDirectoryScoped();
-          const a = yield* startPds(directory, "a");
-          const b = yield* startPds(directory, "b");
+          const { relay, source, sockets, first, second, third } =
+            yield* startReplay(policy);
 
-          const origin = yield* startTransientUpstream(
-            a.origin,
-            policy === "inclusive",
-          );
-
-          const sockets = new Connections();
-
-          const relay = yield* startRelay(
-            directory + "/relay.sqlite",
-            [{ ...a, origin }, b],
-            sockets,
-          );
-
-          const first = yield* post(a, "Before the upstream error");
-          const second = yield* post(a, "After the upstream error");
-          const events = yield* replay(relay, 2);
+          const events = yield* replay(relay, 3);
 
           expect(Arr.map(events, (event) => String(event.commit))).toEqual([
             first.commit.cid,
             second.commit.cid,
+            third.commit.cid,
           ]);
-          expect(sockets.attempts(origin)).toEqual(["0", "1"]);
+          expect(sockets.attempts(source.origin)).toEqual(["0", "1"]);
         }),
       ),
     ),
 );
+
+it.each(["changed", "repeated"] as const)(
+  "disconnects on a %s boundary and keeps the saved upstream cursor and Relay log",
+  (policy) =>
+    run(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const stopped = yield* Deferred.make<void>();
+
+          // Socket closure alone can also mean the worker is waiting to retry.
+          const logger = Logger.make(({ message }) => {
+            if (
+              Arr.some(
+                Arr.ensure(message),
+                (part) => part instanceof RejectedCommit,
+              )
+            )
+              Deferred.doneUnsafe(stopped, Effect.void);
+          });
+
+          const { relay, source, sockets, database, released, first } =
+            yield* startReplay(policy).pipe(
+              Effect.provide(Logger.layer([logger])),
+            );
+
+          yield* Deferred.await(released);
+          yield* Deferred.await(stopped).pipe(Effect.timeout("2 seconds"));
+          expect(sockets.attempts(source.origin)).toEqual(["0", "1"]);
+
+          const checkpoint = yield* RelayStore.use((store) =>
+            store.checkpoint(source.origin),
+          ).pipe(
+            Effect.provide(
+              RelayStore.layer([source]).pipe(
+                Layer.provide(SqliteClient.layer({ filename: database })),
+              ),
+            ),
+          );
+
+          expect(checkpoint.cursor).toBe(1);
+          const [saved] = yield* replay(relay, 1, 1);
+          expect(saved?.commit.toString()).toBe(first.commit.cid);
+          const future = yield* Effect.flip(replay(relay, 1, 2));
+          expect(future).toMatchObject({
+            _tag: "XrpcSubscriptionError",
+            reason: {
+              _tag: "Remote",
+              error: { _tag: "Declared", code: "FutureCursor" },
+            },
+          });
+        }),
+      ),
+    ),
+);
+
+it("waits for the verified snapshot head after OutdatedCursor even when the next commit is contiguous", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, source, sockets, database, first, third } =
+          yield* startReplay("expired");
+
+        const events = yield* replay(relay, 2);
+
+        expect(sockets.attempts(source.origin)).toEqual(["0", "1"]);
+        expect(
+          Arr.map(events, (event) => [event.seq, String(event.commit)]),
+        ).toEqual([
+          [1, first.commit.cid],
+          [2, third.commit.cid],
+        ]);
+        expect(events[1]?.since).toBe(first.commit.rev);
+        expect(events[1]?.ops).toHaveLength(2);
+
+        // The snapshot is already available at upstream 2, but only 3 matches it.
+        const published = yield* SqlClient.SqlClient.use(
+          (sql) => sql`SELECT upstream_seq FROM relay_event WHERE seq = 2`,
+        ).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
+
+        expect(published).toEqual([{ upstream_seq: 3 }]);
+      }),
+    ),
+  ));
 
 it("rejects a wrong signing key and record operations that differ from the signed repo diff", () =>
   run(
@@ -630,8 +741,9 @@ it("rejects a wrong signing key and record operations that differ from the signe
         const [event] = events;
 
         if (event === undefined)
-          return yield* Effect.die(new Error("Expected a signed event"));
-        const wrongKey = yield* Effect.promise(() => Secp256k1Keypair.create());
+          return yield* Effect.die("Expected a signed event");
+
+        const wrongKey = yield* signingKeypair;
 
         const wrongSigner = yield* Effect.flip(
           verifyCommit(

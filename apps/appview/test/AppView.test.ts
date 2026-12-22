@@ -1,4 +1,4 @@
-import { Secp256k1Keypair } from "@atproto/crypto";
+import { signingKeypair } from "../../relay/test/support/signing.js";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { LexCbor, SignedRepo, XrpcClient } from "effect-atproto";
@@ -13,9 +13,11 @@ import { getTimeline } from "@repo/domain/Timeline";
 import {
   Array as Arr,
   Context,
+  Deferred,
   Effect,
   FileSystem,
   Layer,
+  Logger,
   Option,
   Predicate,
   Redacted,
@@ -37,6 +39,7 @@ import {
 } from "../../relay/src/Relay.js";
 import { RelayStore } from "../../relay/src/Store.js";
 import { AppViewRoutes, ingestion } from "../src/AppView.js";
+import { InvalidCommit } from "../src/Projection.js";
 import { AppViewStore } from "../src/Store.js";
 
 const token = Text.repeat("c", 64);
@@ -73,7 +76,7 @@ const startPds = Effect.fn("Test.startPds")(function* (
   label: "a" | "b",
 ) {
   const did = `did:plc:${Text.repeat(label, 24)}` as const;
-  const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+  const key = yield* signingKeypair;
 
   const repo = PdsRepository.layer({ did, key }).pipe(
     Layer.provide(
@@ -94,7 +97,7 @@ function startAppView(
   database: string,
   relayOrigin: string,
   cursors: Array<string | null>,
-  sockets?: Array<WebSocket>,
+  sockets?: Array<ReturnType<typeof Socket.WebSocketConstructor.Service>>,
 ) {
   const store = AppViewStore.layer(relayOrigin).pipe(
     Layer.provide(SqliteClient.layer({ filename: database })),
@@ -103,13 +106,16 @@ function startAppView(
   const workers = ingestion(relayOrigin).pipe(
     Layer.provide(Core),
     Layer.provide(
-      Layer.succeed(Socket.WebSocketConstructor, (url) => {
-        cursors.push(new URL(url).searchParams.get("cursor"));
-        const socket = new WebSocket(url);
-        sockets?.push(socket);
+      Layer.effect(
+        Socket.WebSocketConstructor,
+        Effect.map(Socket.WebSocketConstructor, (open) => (url: string) => {
+          cursors.push(new URL(url).searchParams.get("cursor"));
+          const socket = open(url);
+          sockets?.push(socket);
 
-        return socket;
-      }),
+          return socket;
+        }),
+      ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
     ),
   );
 
@@ -119,7 +125,7 @@ function startAppView(
 }
 
 const waitForDisconnect = Effect.fnUntraced(function* (
-  sockets: Array<WebSocket>,
+  sockets: Array<ReturnType<typeof Socket.WebSocketConstructor.Service>>,
 ) {
   let socket = Arr.head(sockets);
 
@@ -130,12 +136,38 @@ const waitForDisconnect = Effect.fnUntraced(function* (
 
   const connection = socket.value;
 
-  if (connection.readyState !== WebSocket.CLOSED)
+  if (connection.readyState !== 3)
     yield* Effect.callback<void>((resume) => {
       connection.addEventListener("close", () => resume(Effect.void), {
         once: true,
       });
     });
+});
+
+const resumeReplacedLog = Effect.fnUntraced(function* (
+  database: string,
+  relay: string,
+  cursors: Array<string | null>,
+) {
+  const stopped = yield* Deferred.make<void>();
+
+  const sockets: Array<ReturnType<typeof Socket.WebSocketConstructor.Service>> =
+    [];
+
+  const logger = Logger.make(({ message }) => {
+    if (Arr.some(Arr.ensure(message), (part) => part instanceof InvalidCommit))
+      Deferred.doneUnsafe(stopped, Effect.void);
+  });
+
+  const view = yield* startAppView(database, relay, cursors, sockets).pipe(
+    Effect.provide(Logger.layer([logger])),
+  );
+
+  yield* waitForDisconnect(sockets);
+  yield* Deferred.await(stopped).pipe(Effect.timeout("2 seconds"));
+  expect(sockets).toHaveLength(1);
+
+  return view;
 });
 
 const post = Effect.fn("Test.post")(function* (
@@ -364,16 +396,7 @@ it(
         ).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
         yield* post(a, "Published after the checkpoint changed", later);
 
-        const sockets: Array<WebSocket> = [];
-
-        const unchanged = yield* startAppView(
-          database,
-          relay,
-          cursors,
-          sockets,
-        );
-
-        yield* waitForDisconnect(sockets);
+        const unchanged = yield* resumeReplacedLog(database, relay, cursors);
 
         expect(yield* readTimeline(unchanged)).toEqual({ posts: expected });
       }).pipe(
@@ -615,14 +638,72 @@ const append = Effect.fnUntraced(function* (
   return yield* repositories.open(source.did, write.snapshot);
 });
 
+const readCheckpoint = (database: string, relay: string) =>
+  AppViewStore.use((store) => store.checkpoint).pipe(
+    Effect.provide(
+      AppViewStore.layer(relay).pipe(
+        Layer.provide(SqliteClient.layer({ filename: database })),
+      ),
+    ),
+  );
+
 const replayServices = Layer.mergeAll(
   Core,
   BunFileSystem.layer,
   SignedRepo.Repository.layer,
   RelayStore.layer([source]).pipe(
-    Layer.provide(SqliteClient.layer({ filename: ":memory:" })),
+    Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })),
   ),
 );
+
+it("stops if the Relay replays the saved commit at a different sequence", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const directory = yield* FileSystem.FileSystem.use((fs) =>
+        fs.makeTempDirectoryScoped(),
+      );
+
+      const database = directory + "/index.sqlite";
+      const relay = yield* launch(RelayRoutes);
+      const repositories = yield* SignedRepo.Repository;
+      const key = yield* signingKeypair;
+      const empty = yield* repositories.open(source.did, null);
+
+      const first = yield* empty.stageCreate(
+        key,
+        PostCollection,
+        firstKey,
+        basePost,
+      );
+
+      yield* append(first, 1);
+      const cursors: Array<string | null> = [];
+
+      const posts = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const view = yield* startAppView(database, relay, cursors);
+
+          return yield* waitForPosts(view, 1);
+        }),
+      );
+
+      // Simulate a replacement log with the same commit CID at sequence 2.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE relay_event SET seq = 2 WHERE seq = 1`;
+      const resumed = yield* resumeReplacedLog(database, relay, cursors);
+
+      expect(cursors).toEqual(["0", "1"]);
+      expect(yield* readTimeline(resumed)).toEqual({ posts });
+      expect(yield* readCheckpoint(database, relay)).toEqual({
+        seq: 1,
+        commitCid: first.diff.commit.toString(),
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(replayServices),
+      Effect.timeout("8 seconds"),
+    ),
+  ));
 
 it("projects rich signed posts, retires hidden edits and resumes at the next commit", () =>
   Effect.runPromise(
@@ -634,7 +715,7 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
       const database = directory + "/rich.sqlite";
       const relay = yield* launch(RelayRoutes);
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+      const key = yield* signingKeypair;
       const initial = yield* repositories.open(source.did, null);
 
       // The repository's LexMap type omits bigint, but its CBOR writer signs it.
@@ -789,7 +870,7 @@ it.each(["mismatched root", "missing block"])(
     Effect.runPromise(
       Effect.gen(function* () {
         const repositories = yield* SignedRepo.Repository;
-        const key = yield* Effect.promise(() => Secp256k1Keypair.create());
+        const key = yield* signingKeypair;
         const empty = yield* repositories.open(source.did, null);
 
         const first = yield* empty.stageCreate(
@@ -812,7 +893,11 @@ it.each(["mismatched root", "missing block"])(
 
         const database = directory + "/index.sqlite";
         const relay = yield* launch(RelayRoutes);
-        const sockets: Array<WebSocket> = [];
+
+        const sockets: Array<
+          ReturnType<typeof Socket.WebSocketConstructor.Service>
+        > = [];
+
         yield* append(first, 1);
         const view = yield* startAppView(database, relay, [], sockets);
         const posts = yield* waitForPosts(view, 1);
@@ -838,17 +923,7 @@ it.each(["mismatched root", "missing block"])(
         yield* waitForDisconnect(sockets);
         expect(yield* readTimeline(view)).toEqual({ posts });
 
-        const checkpoint = yield* AppViewStore.use(
-          (store) => store.checkpoint,
-        ).pipe(
-          Effect.provide(
-            AppViewStore.layer(relay).pipe(
-              Layer.provide(SqliteClient.layer({ filename: database })),
-            ),
-          ),
-        );
-
-        expect(checkpoint).toEqual({
+        expect(yield* readCheckpoint(database, relay)).toEqual({
           seq: 1,
           commitCid: first.diff.commit.toString(),
         });
