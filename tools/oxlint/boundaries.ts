@@ -68,7 +68,7 @@ const interop = defineRule({
     const entry = () =>
       permits("run") || /\.test\.[cm]?[jt]sx?$/u.test(context.filename);
 
-    function check(node: ESTree.Node, method: string | undefined) {
+    function check(node: ESTree.Node, method?: string) {
       if (!method) return;
 
       if (bridges.has(method)) {
@@ -291,7 +291,7 @@ const typedFailure = defineRule({
         if (!isStringLiteral(value) && value?.type !== "TemplateLiteral")
           return;
 
-        for (let fn: ESTree.Node | null = node.parent; fn; fn = fn.parent) {
+        for (const fn of Arr.reverse(context.sourceCode.getAncestors(node))) {
           if (fn.type === "FunctionDeclaration") return;
 
           if (

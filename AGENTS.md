@@ -12,6 +12,10 @@ For research updates, start at the [OKF index](.docs/research/atproto/index.md).
 
 Use the [package design skill](.agents/skills/atproto-design/SKILL.md) for public and internal module boundaries, the [testing skill](.agents/skills/atproto-testing/SKILL.md) for public API coverage, and the [JSDoc skill](.agents/skills/atproto-jsdocs/SKILL.md) for public declarations. See [coding taste](.agents/TASTE.md) for TypeScript and Effect conventions.
 
+## Lint rules
+
+Use [maintain-anti-slop](.agents/skills/maintain-anti-slop/SKILL.md) when importing or updating a plugin. Use [ratchet-anti-slop-rule](.agents/skills/ratchet-anti-slop-rule/SKILL.md) to measure findings and expand enforcement.
+
 ## Work with Effect
 
 Before changing Effect code, read the [Effect guidance](.docs/agents/effect-guidance.md) and start API lookups in the version-matched `.references/effect/LLMS.md`.

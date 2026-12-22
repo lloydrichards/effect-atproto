@@ -9,10 +9,31 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 - Warnings fail lint, and unused disable directives are errors. Keep the existing bans on explicit `any`, non-null assertions, deep nesting, and unassigned non-CSS imports.
 - The compiler plugin has `diagnostics: false`, as in the workshop. Oxlint is the single Effect diagnostic authority; `bun run type-check` alone is not the complete safety gate.
 - Unstable and experimental APIs remain checked. The [shared TypeScript config](../../packages/config-typescript/base.json) lists the workspace defaults. The [AT Protocol package](../../packages/atproto/tsconfig.json) lists individual Effect exports used by its source, tests and compiled example.
-- Tests may own their Layers (`strict-effect-provide` is disabled for `*.test.ts` and `*.test.tsx`). The library's build cleanup entry point may import `node:fs`; no broad tooling or test exemption is applied.
+- Tests that install runtime layers at their outer boundary are listed individually for `strict-effect-provide`. New tests inherit the full policy. Keep native build and test adapters in the named entry points.
 - Built output, coverage, and reference checkouts are excluded. Application source is not excluded.
 
 `bun install` patches the native TypeScript and Oxlint integrations for editors and tools that launch stock commands. The explicit Effect wrapper also protects the lint command from relying solely on an earlier patch. VS Code settings select the native TypeScript SDK; use Effect TS-Go as the sole TypeScript language server, not alongside another TS server.
+
+## Inspect the full enforcement list
+
+Run `bun run lint:enforcement` from the root after installing the [reference PDS dependencies](../../test/reference-pds/README.md). CI runs it after `bun run check`. The command writes `.cache/reports/oxlint-enforcement.json` from the installed linter and the workspace configuration.
+
+| Report section                                                | What to inspect                                                                                                      |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `main.native`                                                 | Effective presets and categories. Oxlint prints core ESLint names without a prefix. Both `deny` and `warn` block CI. |
+| `main.configured`, `main.options`                             | Local rule options, type-aware checking, unused directives and warning policy.                                       |
+| `main.plugins`, `main.coverage`, `main.areas`                 | JavaScript rules omitted by `--print-config`, including the scope of every ratcheted rule.                           |
+| `main.checks`                                                 | Additional internal-export and unsafe-type rules by path.                                                            |
+| `main.exemptions`, `main.inline`                              | Each file and rule exception with its reason and matching lines, plus the two exact line directives.                 |
+| `boundary.rules`, `boundary.adapters`, `boundary.permissions` | Default restrictions, adapter declarations and evidence for each allowed method, global or failure contract.         |
+| `main.ignores`, `boundary.ignores`, `boundary.targets`        | Files outside each pass. Plugin sources and deliberately invalid fixtures have separate checks.                      |
+
+### Review an exception
+
+1. Run the ordinary checks first. Inspect the reported lines and try a typed API, a narrower rule option or a discoverable TypeScript project. For example, the [client tests](../../apps/client/test/tsconfig.json) need Bun types, and the [sync probe](../../test/reference-pds/tsconfig.json) names the unstable exports it consumes.
+2. For a genuine conflict, give the exact file, rule and contract in [the workspace policy](../../tools/oxlint.rules.ts) or [the adapter policy](../../oxlint.policy.ts). Explain what would break, including any independent check. Prefer an option such as permitting the Effect discriminator `_tag` over disabling a rule.
+3. Rerun `bun run lint:enforcement`. It removes the file exceptions while preserving positive checks, then measures the adapter pass with every permission withdrawn. A missing reason or an exception with no matching diagnostic fails. Deliberate policy fixtures have their own expected diagnostics in `lint:policy`.
+4. Inspect **all** matching lines. An exception applies to a rule throughout the named file. A new use in that file can still pass if the original use remains. The report is evidence for review and is regenerated locally. It is never an accepted count of outstanding violations.
 
 ## Effect boundaries
 
@@ -44,21 +65,53 @@ The `effect/no-unused-internal` rule fails lint when a tagged export has no prod
 
 ## Anti-slop rules
 
-The root config loads both vendored anti-slop plugins through the normal lint command. The [shared preset](../../tools/oxlint/anti-slop.ts) matches Stack Effect's 27 rule settings, including its Effect rules and the `typeof` allowance for type guards. [Workspace overrides](../../tools/oxlint.rules.ts) stage adoption in experiments. Both licenses and the source revision are recorded with the [vendored plugins](../../tools/oxlint/anti-slop/UPSTREAM.md). [Stack Effect's shared preset](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json)
+Use the [maintenance skill](../../.agents/skills/maintain-anti-slop/SKILL.md) for plugin changes and the [ratchet skill](../../.agents/skills/ratchet-anti-slop-rule/SKILL.md) for rule audits and incremental enforcement.
 
-The PDS applies all 27 rules to app source and integration tests.
+The [shared preset](../../tools/oxlint/anti-slop.ts) retains the original 27 settings from [Stack Effect](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json). The [ratchet](../../tools/oxlint/ratchet.ts) adds 32 anti-slop rules and 33 third-party rules. The [source guide](../../tools/oxlint/anti-slop/vendor/README.md) links examples for writing and testing a rule. See [provenance](../../tools/oxlint/anti-slop/UPSTREAM.md) for versions and local adaptations. No model or third-party review service runs during lint.
 
-The XRPC client and byte codec accept raw values where they validate erased inputs and outputs. The server has a scoped exception for bridging typed handlers to the runtime router. The code records the invariant behind each assertion. Four XRPC test files use literal tags to verify the values returned to callers independently of the production constructors.
+### Third-party sources
 
-The fork's native-rule suggestions overlap with existing checks for accumulating spreads, non-null assertions, explicit `any`, unsafe assertions, and preservation of caught errors. The comparison added the checks below through the existing Oxlint installation. [K-Mistele anti-slop configuration](https://github.com/K-Mistele/anti-slop#configure)
+The plugins run from TypeScript in `tools/oxlint/anti-slop/vendor`. The [source revisions and licenses](../../tools/oxlint/anti-slop/UPSTREAM.md#third-party-plugins) identify the upstream releases and local changes. Only the selected rules and their helpers are included.
 
-| Scope                             | Rules added                                                                                                                                                                        |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Default                           | `array-callback-return`, `eqeqeq`, `no-empty`, `no-promise-executor-return`, `no-self-compare`, `no-useless-assignment`, `no-warning-comments` for `@nocommit`, and `prefer-const` |
-| Type-aware default                | `no-misused-promises`, `return-await` for error-handling correctness, and `switch-exhaustiveness-check` with explicit defaults allowed                                             |
-| App and package TypeScript source | `no-unsafe-argument`, `no-unsafe-assignment`, `no-unsafe-call`, `no-unsafe-member-access`, and `no-unsafe-return`                                                                  |
+| Plugin                                                                      | Rules | Coverage                                                                                                                          |
+| --------------------------------------------------------------------------- | ----: | --------------------------------------------------------------------------------------------------------------------------------- |
+| [Effect Oxlint](../../tools/oxlint/anti-slop/vendor/effect-oxlint/index.ts) |    12 | Resource acquisition, runtime and layer lifetime, streams, concurrency, logging, child processes, imports and suppression reasons |
+| [Enfect](../../tools/oxlint/anti-slop/vendor/enfect/index.ts)               |    11 | Effect execution, errors, secrets, Option, mutable state, iteration, durations and assertions                                     |
+| [AI Guard](../../tools/oxlint/anti-slop/vendor/ai-guard/index.ts)           |     6 | Placeholders, test shortcuts, assertion quality, undeclared imports and silent fallbacks                                          |
+| [Landmines](../../tools/oxlint/anti-slop/vendor/landmines/index.ts)         |     4 | MSW, fixed sleeps, polling recorder state, retries and timeouts                                                                   |
 
-The existing max-depth and callback-depth checks cover nesting, and TypeScript covers switch fallthrough.
+Enfect's runner check applies to library and service code. Test files still pass through `boundary/interop` in apps and packages. The [exception list](../../tools/oxlint.rules.ts) reuses the adapter permissions for starting a runtime, and names the standalone command hosts separately. Check new uses in exempt files in the enforcement report.
+
+### Subscription lifetime
+
+The `main.subscriptionRetry` entry documents one intentional exception to the retry limit. Relay and AppView run [followSubscription](../../infra/Subscription.ts) for the lifetime of each subscription. A transient outage logs a warning after 240 failed connections and starts another batch. A clean end, a terminal error or closing the scope stops the worker. The exception documents this outer loop. The ordinary retry rule still checks every batch.
+
+### Ratcheting rules
+
+`bun run check` runs `lint:rules` to type-check all eight plugin entry points and check passing and failing examples for each added rule, then runs the normal lint pass. 62 rules check whole files everywhere they apply. SDK source and tests use changed lines for `prefer-option-over-null`. Client tests use changed lines for `no-flake-masking` and Relay tests for `no-service-parameters`. Set `ANTI_SLOP_BASE` to the immediate PR base when reviewing these areas. During a rollout, a new rule can check whole files in the listed areas and changed lines elsewhere. Each plugin keeps its own scope, such as skipping tests for function length.
+
+Run the following commands from the workspace root.
+
+```sh
+bun run lint:audit
+bun run lint:audit --json
+bun run lint:ratchet --rule anti-slop/no-instanceof --area relay
+# Replace 81 with the PR number for this checkout.
+base=$(gh pr view 81 --json baseRefOid --jq .baseRefOid) &&
+  test -n "$base" && ANTI_SLOP_BASE="$base" bun run lint
+```
+
+The audit forces full-file mode for all 65 ratcheted rules. The JSON report includes zeros by area and the location of each finding. The text summary lists affected areas. `lint:ratchet` adds locations and messages. Both report existing findings without failing on their count. Missing files, unclassified paths, invalid filters and malformed results need investigation. The separate [Effect boundary policy](#effect-boundaries) has its own targets.
+
+For a rule still checking changed lines, set `ANTI_SLOP_BASE` to the immediate parent branch or SHA of the PR being reviewed. With no explicit base the local check covers staged, unstaged and new files against HEAD. CI checks the PR base SHA or the previous tip on pushes. One lint worker avoids concurrent Git processes exhausting memory. When Git cannot compute a diff, the plugin warns and checks every line.
+
+Fix one cause at a time. At zero, add the area to the rule in [ratchet.ts](../../tools/oxlint/ratchet.ts). Once all areas pass, set the rule to `"all"`. Recheck the counts, run the relevant tests and run `bun run check`. Keep the full-file checks in clean areas as you work through the remaining findings.
+
+### Scope of the native checks
+
+The [upstream recommendations](https://github.com/K-Mistele/anti-slop#configure) overlap with the workspace checks for non-null assertions, explicit `any`, unsafe assertions and preservation of caught errors. The five type-aware unsafe argument, assignment, call, member access and return checks cover `.ts`, `.tsx`, `.cts` and app or package source `.mts`. The standalone `check.mts` consumer imports generated modules that exist only during `pack:check`. JavaScript tooling still receives the main rules. The additional five checks need TypeScript project information to resolve their inputs.
+
+TypeScript checks `noImplicitReturns` and switch fallthrough. Oxlint also checks fallthrough. Its return check can miss exhaustive switches and flag generators that return a yielded failure but have no success value. Its void-type check flags no-content XRPC contracts and `Deferred.make<void>()`. Keep those exceptions confined to the files in the report.
 
 ## Evaluation baseline
 
@@ -83,7 +136,7 @@ Effective configurations were inspected with `--print-config`, not inferred from
 | Unstable / experimental API checks   | No Oxlint rules       | Disabled       | Checked, unstable allowlist |
 | Effect diagnostics                   | TS6 compiler plugin   | Oxlint         | Oxlint                      |
 
-The aligned configuration has 104 Effect rules at error severity and 27 native-API advisories at warning severity. `denyWarnings` makes both blocking. “Strict” does not mean every available maintainer or style rule is enabled; this is the upstream strict policy plus the existing project safeguards, not a blind enable-all configuration.
+At the time of this comparison the aligned configuration had 104 Effect rules at error severity and 27 native-API advisories at warning severity. `denyWarnings` makes both blocking. “Strict” does not mean every available maintainer or style rule is enabled; this is the upstream strict policy plus the existing project safeguards, not a blind enable-all configuration.
 
 ## Executed qualification
 

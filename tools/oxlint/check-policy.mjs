@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Array as Arr, Effect, Option, Schema } from "effect";
 
 const fixtures = "tools/oxlint/fixtures";
 
@@ -64,28 +64,45 @@ const required = [
   "transport.ts",
 ];
 
-for (const file of required) {
-  const path = `${fixtures}/${file}`;
-  const fixture = Bun.file(path);
+await Effect.runPromise(
+  Effect.forEach(
+    required,
+    (file) =>
+      Effect.gen(function* () {
+        const path = `${fixtures}/${file}`;
+        const fixture = Bun.file(path);
 
-  if (!(await fixture.exists())) {
-    process.stderr.write(`Missing required policy fixture: ${path}\n`);
-    process.exit(1);
-  }
+        if (
+          !(yield* Effect.tryPromise({
+            try: () => fixture.exists(),
+            catch: (cause) => ({ path, cause }),
+          }))
+        ) {
+          process.stderr.write(`Missing required policy fixture: ${path}\n`);
+          process.exit(1);
+        }
 
-  const expected = [];
-  const source = await fixture.text();
+        const source = yield* Effect.tryPromise({
+          try: () => fixture.text(),
+          catch: (cause) => ({ path, cause }),
+        });
 
-  for (const [index, line] of source.split("\n").entries()) {
-    const rules = line.split("// expect ")[1];
+        const expected = Arr.flatMap(source.split("\n"), (line, index) => {
+          const rules = line.split("// expect ")[1];
 
-    if (!rules) continue;
+          return rules
+            ? Arr.map(
+                rules.split(" "),
+                (rule) => `${String(rule)} ${index + 1}`,
+              )
+            : [];
+        });
 
-    for (const rule of rules.split(" ")) expected.push(`${rule} ${index + 1}`);
-  }
-
-  remaining.set(path, expected);
-}
+        remaining.set(path, expected);
+      }),
+    { discard: true },
+  ),
+);
 
 for (const { filename, code, labels, message } of decoded.value.diagnostics) {
   const { line, column } = labels[0].span;
