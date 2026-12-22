@@ -10,3 +10,4 @@ export const lookup = fetch("/"); // expect eslint(no-restricted-globals)
 export type Transport = () => Promise<Response>; // expect typescript(no-restricted-types)
 export const shadow = (Error: () => number) => Error();
 export const typed = Effect.fail(new Conflict({ cause: 1 }));
+export const focus = Effect.sync(() => document.hasFocus()); // expect eslint(no-restricted-globals)

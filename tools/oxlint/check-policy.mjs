@@ -8,7 +8,7 @@ const result = Bun.spawnSync(
     "oxlint",
     "--disable-nested-config",
     "-c",
-    "tools/oxlint/policy.ts",
+    "oxlint.policy.ts",
     "--format=json",
     "apps",
     "packages",
@@ -28,7 +28,7 @@ const report = Schema.fromJsonString(
     diagnostics: Schema.Array(
       Schema.Struct({
         filename: Schema.String,
-        code: Schema.String,
+        code: Schema.optionalKey(Schema.String),
         message: Schema.String,
         labels: Schema.NonEmptyArray(
           Schema.Struct({
@@ -63,7 +63,7 @@ for (const file of new Bun.Glob("*.ts").scanSync(fixtures)) {
   remaining.set(path, expected);
 }
 
-for (const { filename, code, labels, message } of diagnostics) {
+for (const { filename, code = "parse", labels, message } of diagnostics) {
   const { line, column } = labels[0].span;
 
   if (!lines.has(filename))

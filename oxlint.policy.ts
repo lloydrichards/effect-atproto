@@ -1,0 +1,83 @@
+import { Array as Arr } from "effect";
+import { defineConfig } from "oxlint";
+
+// Keep native error, Promise and globalThis checks active in host adapters.
+const capabilities = [
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "AggregateError",
+  "EvalError",
+  "ReferenceError",
+  "URIError",
+  "DOMException",
+  "Promise",
+  "globalThis",
+  "window",
+  "document",
+  "self",
+  "location",
+  "navigator",
+  "localStorage",
+  "sessionStorage",
+  "process",
+  "Bun",
+  "fetch",
+  "WebSocket",
+  "crypto",
+  "Buffer",
+  "performance",
+  "setTimeout",
+  "clearTimeout",
+  "setInterval",
+  "clearInterval",
+];
+
+const restricted = (...allowed: Array<string>) => ({
+  checkGlobalObject: true,
+  globals: Arr.filter(capabilities, (name) => !Arr.contains(allowed, name)),
+});
+
+// Run separately while existing uses are being removed. Keep new code clean.
+export default defineConfig({
+  categories: { correctness: "off" },
+  plugins: ["eslint", "typescript"],
+  ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
+  overrides: [
+    {
+      // Browser bootstrap owns hydration and reads the initial location.
+      files: ["apps/client/src/client.ts", "tools/oxlint/fixtures/browser.ts"],
+      rules: {
+        "eslint/no-restricted-globals": [
+          "error",
+          restricted("document", "window", "location"),
+        ],
+      },
+    },
+    {
+      // The OAuth peer requires a native Fetch implementation.
+      files: ["apps/client/src/PreviewTransport.ts"],
+      rules: {
+        "eslint/no-restricted-globals": [
+          "error",
+          restricted("window", "location", "fetch"),
+        ],
+      },
+    },
+    {
+      // The generator reads the CLI and launches the formatter.
+      files: ["packages/atproto/scripts/lexicon.mjs"],
+      rules: {
+        "eslint/no-restricted-globals": ["error", restricted("process", "Bun")],
+      },
+    },
+  ],
+  rules: {
+    "eslint/no-restricted-globals": ["error", restricted()],
+    "typescript/no-restricted-types": [
+      "error",
+      { types: { Promise: "Return an Effect from workspace operations." } },
+    ],
+  },
+});

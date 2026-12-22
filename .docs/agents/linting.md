@@ -16,7 +16,7 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 
 ## Effect boundaries
 
-Both lint commands run `bun run lint:policy` before the type-aware pass. It applies [the boundary rules](../../tools/oxlint/policy.ts) to apps and packages including test helpers. Keep native errors, Promise APIs and runtime globals out of new operations. Use tagged failures, Deferred, Clock and injected clients. Keep unavoidable host access inside the adapter that implements the service.
+Both lint commands run `bun run lint:policy` before the type-aware pass. It applies [the boundary rules](../../oxlint.policy.ts) to apps and packages including test helpers. Keep native errors, Promise APIs and runtime globals out of new operations. Use tagged failures, Deferred, Clock and injected clients. Keep unavoidable host access inside the adapter that implements the service. Give each adapter an exact file override with only the host names it needs. The browser bootstrap may read document and window. The OAuth transport may call fetch. Both retain the Error and Promise restrictions.
 
 [The migration baseline](../../tools/oxlint/policy-baseline.json) records each existing diagnostic by path, rule and trimmed source line. Each entry matches once. Remove entries when cleaning code. Moving a use to another file or adding a second copy requires fixing the use. Do not regenerate the baseline to accept new violations.
 
