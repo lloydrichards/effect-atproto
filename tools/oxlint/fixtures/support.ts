@@ -1,0 +1,12 @@
+import { Data, Effect } from "effect";
+
+class Conflict extends Data.TaggedError("Conflict")<{ cause: unknown }> {}
+
+export const wrapped = new Conflict({
+  cause: new Error("changed"), // expect eslint(no-restricted-globals)
+});
+export const host = globalThis.fetch.preconnect; // expect eslint(no-restricted-globals) eslint(no-restricted-globals)
+export const lookup = fetch("/"); // expect eslint(no-restricted-globals)
+export type Transport = () => Promise<Response>; // expect typescript(no-restricted-types)
+export const shadow = (Error: () => number) => Error();
+export const typed = Effect.fail(new Conflict({ cause: 1 }));

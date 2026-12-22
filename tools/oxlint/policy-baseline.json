@@ -1,0 +1,340 @@
+{
+  "apps/appview/src/Store.ts": [
+    "eslint(no-restricted-globals) cause: new Error(",
+    "eslint(no-restricted-globals) cause: new Error(",
+    "eslint(no-restricted-globals) cause: new Error(\"The Relay checkpoint is missing.\"),"
+  ],
+  "apps/appview/test/AppView.test.ts": [
+    "eslint(no-restricted-globals) const socket = new WebSocket(url);",
+    "eslint(no-restricted-globals) if (connection.readyState !== WebSocket.CLOSED)"
+  ],
+  "apps/client/previewGateway.ts": [
+    "eslint(no-restricted-globals) const response = await new Promise<IncomingMessage>((resolve, reject) => {",
+    "eslint(no-restricted-globals) if (!Buffer.isBuffer(chunk))",
+    "eslint(no-restricted-globals) if (!value) throw new Error(\"Expected a loopback origin in \" + name);",
+    "eslint(no-restricted-globals) return Buffer.concat(chunks);",
+    "eslint(no-restricted-globals) throw new Error(\"Expected a raw request body.\");",
+    "eslint(no-restricted-globals) throw new Error(\"The issuer returned a redirect outside the preview.\");"
+  ],
+  "apps/client/src/Activity.ts": [
+    "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(id)?.focus()),",
+    "eslint(no-restricted-globals) const waterfall = document.getElementById(\"trace-waterfall\");",
+    "eslint(no-restricted-globals) window.location.origin + \"/__telemetry/post/\" + traceId,",
+    "eslint(no-restricted-globals) window.location.origin + \"/__telemetry/post/\" + traceId,"
+  ],
+  "apps/client/src/BrowserLogin.ts": [
+    "eslint(no-restricted-globals) : Promise.resolve(undefined);",
+    "eslint(no-restricted-globals) const did = localStorage.getItem(previewAccountKey);",
+    "eslint(no-restricted-globals) const send: typeof fetch = (input, init) => {",
+    "eslint(no-restricted-globals) localStorage.setItem(previewAccountKey, session.did),",
+    "eslint(no-restricted-globals) new URL(previewCallback ?? window.location.origin).href,",
+    "eslint(no-restricted-globals) new URL(previewCallback ?? window.location.origin).href,",
+    "eslint(no-restricted-globals) window.location.assign(previewAuthorizationUrl(url)),",
+    "eslint(no-restricted-globals) window.location.assign(previewAuthorizationUrl(url)),",
+    "typescript(no-restricted-types) fetchHandler(url: string, init?: RequestInit): Promise<Response>;"
+  ],
+  "apps/client/src/PostFlow.ts": [
+    "eslint(no-restricted-globals) (bottom > window.innerHeight &&",
+    "eslint(no-restricted-globals) block: height > window.innerHeight ? \"start\" : \"nearest\",",
+    "eslint(no-restricted-globals) bottom - top > window.innerHeight - 32)",
+    "eslint(no-restricted-globals) const chart = document.getElementById(\"recorded-trace\");",
+    "eslint(no-restricted-globals) const diagram = document.getElementById(\"post-flow\");",
+    "eslint(no-restricted-globals) const toggle = document.activeElement;",
+    "eslint(no-restricted-globals) else if (bottom > window.innerHeight)",
+    "eslint(no-restricted-globals) if (bottom <= window.innerHeight) return;",
+    "eslint(no-restricted-globals) window.requestAnimationFrame(() => {"
+  ],
+  "apps/client/src/PreviewTransport.ts": [
+    "eslint(no-restricted-globals) const proxy = new URL(url.pathname + url.search, window.location.origin);",
+    "eslint(no-restricted-globals) const proxy = new URL(url.pathname + url.search, window.location.origin);",
+    "eslint(no-restricted-globals) export const previewFetch: typeof fetch = (input, init) => {",
+    "eslint(no-restricted-globals) fetch(proxy, {",
+    "eslint(no-restricted-globals) if (!previewCallback) return fetch(input, init);",
+    "eslint(no-restricted-globals) request.body === null ? Promise.resolve(null) : request.arrayBuffer();",
+    "eslint(no-restricted-globals) return Promise.reject(new Error(\"This destination is outside the demo.\"));",
+    "eslint(no-restricted-globals) return Promise.reject(new Error(\"This destination is outside the demo.\"));",
+    "eslint(no-restricted-globals) throw new Error(\"This authorization page is outside the demo.\");",
+    "eslint(no-restricted-globals) window.location.origin,",
+    "eslint(no-restricted-globals) window.location.origin,"
+  ],
+  "apps/client/src/Timeline.ts": [
+    "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(\"timeline-title\")?.focus()),"
+  ],
+  "apps/client/src/app.ts": [
+    "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(\"activity-title\")?.focus()),"
+  ],
+  "apps/client/src/client.ts": [
+    "eslint(no-restricted-globals) ? browserPostTelemetry(window.location.origin)",
+    "eslint(no-restricted-globals) ? browserPostTelemetry(window.location.origin)",
+    "eslint(no-restricted-globals) const root = document.getElementById(\"app\");",
+    "eslint(no-restricted-globals) const state = document.getElementById(\"state\");"
+  ],
+  "apps/client/src/services.ts": [
+    "eslint(no-restricted-globals) ? window.location.origin",
+    "eslint(no-restricted-globals) ? window.location.origin",
+    "eslint(no-restricted-globals) import.meta.env.VITE_READ_ONLY === \"1\" && typeof window !== \"undefined\""
+  ],
+  "apps/client/telemetryGateway.ts": [
+    "eslint(no-restricted-globals) const decoded = Buffer.from(id, \"base64\");",
+    "eslint(no-restricted-globals) throw new Error(setting + \" must be a loopback HTTP origin.\");"
+  ],
+  "apps/client/test/TelemetryGateway.test.ts": [
+    "eslint(no-restricted-globals) Bun.serve({"
+  ],
+  "apps/client/test/TimelineObservation.test.ts": [
+    "eslint(no-restricted-globals) Bun.serve({",
+    "eslint(no-restricted-globals) const receipt = Promise.withResolvers<void>();",
+    "eslint(no-restricted-globals) page.evaluate(() => performance.timeOrigin + performance.now()),",
+    "eslint(no-restricted-globals) page.evaluate(() => performance.timeOrigin + performance.now()),",
+    "typescript(no-restricted-types) receipt: Promise<void>,"
+  ],
+  "apps/client/test/TwoPds.test.ts": [
+    "eslint(no-restricted-globals) () => document.documentElement.scrollWidth <= window.innerWidth,",
+    "eslint(no-restricted-globals) () => document.documentElement.scrollWidth <= window.innerWidth,",
+    "eslint(no-restricted-globals) .evaluate((element) => element === document.activeElement),",
+    "eslint(no-restricted-globals) await page.evaluate(() => document.documentElement.scrollWidth),",
+    "eslint(no-restricted-globals) await replay.evaluate((button) => button === document.activeElement),",
+    "eslint(no-restricted-globals) await search.evaluate((input) => input === document.activeElement),",
+    "eslint(no-restricted-globals) await stop.evaluate((button) => button === document.activeElement),",
+    "eslint(no-restricted-globals) await store.evaluate((element) => element === document.activeElement),",
+    "eslint(no-restricted-globals) await summary.evaluate((element) => element === document.activeElement),",
+    "eslint(no-restricted-globals) const [deleted] = await Promise.all([",
+    "eslint(no-restricted-globals) const [exchange] = await Promise.all([",
+    "eslint(no-restricted-globals) const [put] = await Promise.all([",
+    "eslint(no-restricted-globals) const [resolved, document, par] = await Promise.all([",
+    "eslint(no-restricted-globals) const [response] = await Promise.all([",
+    "eslint(no-restricted-globals) heading.evaluate((element) => element === document.activeElement),",
+    "eslint(no-restricted-globals) return top >= 0 && bottom <= window.innerHeight;",
+    "eslint(no-restricted-globals) window.scrollBy(0, element.getBoundingClientRect().top + 160),"
+  ],
+  "apps/client/test/support/stack.ts": [
+    "eslint(no-restricted-globals) ...process.env,",
+    "eslint(no-restricted-globals) Bun.serve({ hostname, port: 0, fetch: () => new Response() });",
+    "eslint(no-restricted-globals) PDS_SIGNING_KEY: Buffer.from(await key.export()).toString(\"hex\"),",
+    "eslint(no-restricted-globals) await Bun.sleep(50);",
+    "eslint(no-restricted-globals) await Promise.all(Arr.map(processes, (child) => child.exited));",
+    "eslint(no-restricted-globals) await Promise.all(Arr.map(servers, (server) => server.stop(true)));",
+    "eslint(no-restricted-globals) const build = Bun.spawn(",
+    "eslint(no-restricted-globals) const child = Bun.spawn(command, {",
+    "eslint(no-restricted-globals) const openssl = Bun.spawn(",
+    "eslint(no-restricted-globals) const response = await fetch(url, {",
+    "eslint(no-restricted-globals) env: { ...process.env, VITE_READ_ONLY: \"1\" },",
+    "eslint(no-restricted-globals) if ((await build.exited) !== 0) throw new Error(\"Viewer build failed.\");",
+    "eslint(no-restricted-globals) return Bun.serve({",
+    "eslint(no-restricted-globals) return fetch(upstream + url.pathname + url.search, {",
+    "eslint(no-restricted-globals) throw new Error(\"App did not start at \" + url);",
+    "eslint(no-restricted-globals) throw new Error(\"App exited before serving \" + url);",
+    "eslint(no-restricted-globals) throw new Error(\"Could not create the HTTPS preview fixture.\");",
+    "eslint(no-restricted-globals) throw new Error(\"Couldn’t allocate a test port.\");",
+    "eslint(no-restricted-globals) tls: { key: Bun.file(key), cert: Bun.file(cert) },",
+    "eslint(no-restricted-globals) tls: { key: Bun.file(key), cert: Bun.file(cert) },",
+    "typescript(no-restricted-types) ) => Promise<void>,",
+    "typescript(no-restricted-types) let stopForwarder: (() => void | Promise<void>) | undefined;"
+  ],
+  "apps/client/vite.config.ts": [
+    "eslint(no-restricted-globals) const env = loadEnv(mode, process.cwd(), [\"VITE_\", \"POST_TRACE_\"]);"
+  ],
+  "apps/pds/src/pds/LocalOAuth.ts": [
+    "eslint(no-restricted-globals) Bun.password.hash(Redacted.value(config.password)),",
+    "eslint(no-restricted-globals) Promise.all([",
+    "eslint(no-restricted-globals) const safeFetch: typeof fetch = Object.assign(",
+    "eslint(no-restricted-globals) fetch.preconnect(url, options);",
+    "eslint(no-restricted-globals) return fetch(input, { ...init, redirect: \"error\" });",
+    "eslint(no-restricted-globals) throw new Error(\"Request target differs from the configured PDS.\");",
+    "eslint(no-restricted-globals) throw new Error(\"The local issuer can fetch only its own endpoints.\");",
+    "eslint(no-restricted-globals) }) satisfies typeof fetch.preconnect,"
+  ],
+  "apps/pds/src/pds/OAuthStore.ts": [
+    "eslint(no-restricted-globals) return Bun.password.verify(password, passwordHash).then((valid) => {"
+  ],
+  "apps/pds/src/pds/Repository.ts": [
+    "eslint(no-restricted-globals) cause: new Error(",
+    "eslint(no-restricted-globals) cause: new Error(\"Repository head is missing.\"),"
+  ],
+  "apps/pds/test/Pds.test.ts": [
+    "eslint(no-restricted-globals) new Error(\"Alice's stream did not tail the second commit.\"),",
+    "eslint(no-restricted-globals) new Error(\"Bob's stream produced no commit.\"),"
+  ],
+  "apps/relay/src/Relay.ts": [
+    "eslint(no-restricted-globals) Buffer.from(checkpoint.body).equals(upstreamBody)"
+  ],
+  "apps/relay/src/Store.ts": [
+    "eslint(no-restricted-globals) cause: new Error(",
+    "eslint(no-restricted-globals) cause: new Error(",
+    "eslint(no-restricted-globals) cause: new Error(",
+    "eslint(no-restricted-globals) cause: new Error(\"The upstream is not configured.\"),"
+  ],
+  "apps/relay/test/Relay.test.ts": [
+    "eslint(no-restricted-globals) .fn<typeof globalThis.fetch>()",
+    "eslint(no-restricted-globals) .mockRejectedValueOnce(new TypeError(\"Temporary network outage\"))",
+    "eslint(no-restricted-globals) Promise.resolve(",
+    "eslint(no-restricted-globals) Promise.resolve(",
+    "eslint(no-restricted-globals) const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() =>",
+    "eslint(no-restricted-globals) const socket = new WebSocket(url);",
+    "eslint(no-restricted-globals) if (!socket || socket.readyState >= WebSocket.CLOSED) {",
+    "eslint(no-restricted-globals) if (this.blocked.has(origin)) throw new Error(\"Simulated upstream outage\");",
+    "eslint(no-restricted-globals) return yield* Effect.die(new Error(\"Expected a signed event\"));"
+  ],
+  "packages/atproto/scripts/lexicon.mjs": [
+    "eslint(no-restricted-globals) const args = process.argv.slice(2);",
+    "eslint(no-restricted-globals) const files = new Bun.Glob(\"*.json\").scanSync({",
+    "eslint(no-restricted-globals) const formatted = Bun.spawnSync(",
+    "eslint(no-restricted-globals) process.exitCode = 1;",
+    "eslint(no-restricted-globals) try: () => Bun.file(destination).text(),",
+    "eslint(no-restricted-globals) try: () => Bun.file(name).text(),",
+    "eslint(no-restricted-globals) try: () => Bun.write(destination, output),"
+  ],
+  "packages/atproto/src/Collection.ts": [
+    "eslint(no-restricted-globals) if (!Schema.is(Nsid)(nsid)) throw new TypeError(\"Invalid collection NSID.\");"
+  ],
+  "packages/atproto/src/Lexicon.ts": [
+    "eslint(no-restricted-globals) throw new TypeError(\"Duplicate Lexicon union tag.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Expected one canonical Lexicon $type.\");"
+  ],
+  "packages/atproto/src/SignedRepo.ts": [
+    "typescript(no-restricted-types) readonly sign: (bytes: Uint8Array) => Promise<Uint8Array>;"
+  ],
+  "packages/atproto/src/Xrpc.ts": [
+    "eslint(no-restricted-globals) throw new TypeError(\"Expected an XRPC message type such as #commit.\");"
+  ],
+  "packages/atproto/src/XrpcBody.ts": [
+    "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC byte body media type.\");"
+  ],
+  "packages/atproto/src/XrpcGroup.ts": [
+    "eslint(no-restricted-globals) throw new TypeError("
+  ],
+  "packages/atproto/src/XrpcServer.ts": [
+    "eslint(no-restricted-globals) throw new TypeError(",
+    "eslint(no-restricted-globals) throw new TypeError(",
+    "eslint(no-restricted-globals) throw new TypeError(`Duplicate XRPC route: ${endpoint.nsid}`);",
+    "eslint(no-restricted-globals) throw new TypeError(`Invalid account protection for ${endpoint.nsid}`);",
+    "eslint(no-restricted-globals) throw new TypeError(`Missing HTTP status for ${endpoint.nsid}: ${code}`);",
+    "eslint(no-restricted-globals) throw new TypeError(`Missing RequireAccount for ${route.endpoint.nsid}`);",
+    "eslint(no-restricted-globals) throw new TypeError(`Missing XRPC handlers for ${group.name}`);"
+  ],
+  "packages/atproto/src/internal/cbor.ts": [
+    "eslint(no-restricted-globals) if (!isInput(item)) throw new TypeError(\"Invalid CBOR array item.\");",
+    "eslint(no-restricted-globals) if (!isMap(node)) throw new TypeError(\"Expected an AT Protocol data map.\");",
+    "eslint(no-restricted-globals) if (!isText(key)) throw new TypeError(\"Invalid CBOR map key.\");",
+    "eslint(no-restricted-globals) if (ancestors.has(node)) throw new TypeError(\"Cyclic CBOR value.\");",
+    "eslint(no-restricted-globals) if (info > 27) throw new TypeError(\"Invalid or indefinite CBOR item.\");",
+    "eslint(no-restricted-globals) if (n !== linkTag) throw new TypeError(\"Unknown CBOR tag.\");",
+    "eslint(no-restricted-globals) if (rest.length) throw new TypeError(\"Unexpected trailing CBOR data.\");",
+    "eslint(no-restricted-globals) throw new RangeError(\"Expected a signed 64-bit integer.\");",
+    "eslint(no-restricted-globals) throw new RangeError(\"Truncated CBOR item.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"CBOR encoding requires safe integer numbers.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Expected a zero-prefixed binary CID.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Expected unique string CBOR map keys.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Invalid CBOR map value.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Nonminimal CBOR argument.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Undefined CBOR map value.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Unknown CBOR major type.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Unsupported CBOR simple value or float.\");"
+  ],
+  "packages/atproto/src/internal/cid.ts": [
+    "eslint(no-restricted-globals) crypto.subtle",
+    "eslint(no-restricted-globals) if (bytes === undefined) throw new TypeError(\"Expected a base32 CID.\");",
+    "eslint(no-restricted-globals) if (code === undefined) throw new TypeError(\"Expected a DASL CID.\");"
+  ],
+  "packages/atproto/src/internal/eventStream.ts": [
+    "eslint(no-restricted-globals) cause: new TypeError(\"Missing XRPC message type.\"),",
+    "eslint(no-restricted-globals) cause: new TypeError(\"Unknown XRPC message type.\"),",
+    "eslint(no-restricted-globals) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
+    "eslint(no-restricted-globals) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Expected a binary XRPC WebSocket message.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Expected exactly two CBOR maps in an XRPC message.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC error payload.\");",
+    "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC message tag.\");"
+  ],
+  "packages/atproto/src/internal/signedRepo.ts": [
+    "eslint(no-restricted-globals) return Promise.reject(new Error(\"The repository has no head.\"));",
+    "eslint(no-restricted-globals) return Promise.reject(new Error(\"The repository has no head.\"));",
+    "typescript(no-restricted-types) run: () => Promise<A>,"
+  ],
+  "packages/atproto/test/Collection.test.ts": [
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>();",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>();",
+    "eslint(no-restricted-globals) const transport: typeof fetch = (url, init) => {"
+  ],
+  "packages/atproto/test/Repo.test.ts": [
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>().mockImplementation((input) => {",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>().mockImplementation((input) => {",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>();",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>();",
+    "eslint(no-restricted-globals) if (!(url instanceof URL)) throw new Error(\"Expected a request URL.\");",
+    "eslint(no-restricted-globals) request: typeof fetch,",
+    "eslint(no-restricted-globals) return Promise.resolve(",
+    "eslint(no-restricted-globals) return Promise.resolve(",
+    "eslint(no-restricted-globals) return Promise.resolve(Response.json({ records: [] }));",
+    "eslint(no-restricted-globals) return Promise.resolve(Response.json({ records: [], cursor: \"next\" }));",
+    "eslint(no-restricted-globals) return Promise.resolve(Response.json({ records: [second] }));"
+  ],
+  "packages/atproto/test/RequireAccount.test.ts": [
+    "eslint(no-restricted-globals) ).toEqual(new TypeError(`Invalid account protection for ${read.nsid}`));"
+  ],
+  "packages/atproto/test/Xrpc.test.ts": [
+    "eslint(no-restricted-globals) ).toThrow(TypeError);"
+  ],
+  "packages/atproto/test/XrpcBody.test.ts": [
+    "eslint(no-restricted-globals) expect(() => XrpcBody.bytes(pattern)).toThrow(TypeError);"
+  ],
+  "packages/atproto/test/XrpcClient.test.ts": [
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .fn<typeof fetch>()",
+    "eslint(no-restricted-globals) .mockRejectedValue(new Error(\"Connection refused\"));",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>().mockResolvedValue(",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>().mockResolvedValue(new Response());",
+    "eslint(no-restricted-globals) const request = vi.fn<typeof fetch>();",
+    "eslint(no-restricted-globals) request: typeof fetch,",
+    "eslint(no-restricted-globals) vi.fn<typeof fetch>().mockResolvedValue(Response.json(\"alice\")),"
+  ],
+  "packages/atproto/test/XrpcGroup.test.ts": [
+    "eslint(no-restricted-globals) expect(() => group.middleware(copy, RequireAccount)).toThrow(TypeError);"
+  ],
+  "packages/atproto/test/XrpcServer.test.ts": [
+    "eslint(no-restricted-globals) const transport: typeof fetch = (input, init) => {",
+    "eslint(no-restricted-globals) yield* Effect.promise(() => post?.json() ?? Promise.resolve(null)),"
+  ],
+  "packages/atproto/test/XrpcStreaming.test.ts": [
+    "eslint(no-restricted-globals) Promise.resolve(",
+    "eslint(no-restricted-globals) const transport: typeof fetch = (_input, init) => {",
+    "eslint(no-restricted-globals) const transport: typeof fetch = (input, init) => {",
+    "eslint(no-restricted-globals) const transport: typeof fetch = (input, init) => {",
+    "eslint(no-restricted-globals) if (!reader) throw new Error(\"Expected a streaming request body\");",
+    "eslint(no-restricted-globals) if (mode === \"fail\") controller.error(new Error(\"fixture body failure\"));",
+    "eslint(no-restricted-globals) return Promise.resolve(",
+    "eslint(no-restricted-globals) transport: typeof fetch,"
+  ],
+  "packages/atproto/test/XrpcSubscription.test.ts": [
+    "eslint(no-restricted-globals) const cause = new Error(\"socket constructor failed\");",
+    "eslint(no-restricted-globals) throw new Error(\"Expected binary output.\");",
+    "eslint(no-restricted-globals) throw new Error(\"handler must not run\");"
+  ],
+  "packages/atproto/test/fixtures/lexicons/check.mts": [
+    "eslint(no-restricted-globals) if (!ok) throw new Error(contract);"
+  ],
+  "packages/atproto/test/fixtures/lexicons/generate.mjs": [
+    "eslint(no-restricted-globals) await Bun.write(\"generated/\" + name + \".ts\", emitted);"
+  ],
+  "packages/atproto/test/support/http.ts": [
+    "eslint(no-restricted-globals) return Promise.reject(new Error(`Unexpected request to ${request.url}`));",
+    "eslint(no-restricted-globals) return Promise.reject(new Error(`Unexpected request to ${request.url}`));",
+    "eslint(no-restricted-globals) return Promise.resolve(response);"
+  ],
+  "packages/atproto/test/support/properties.ts": [
+    "eslint(no-restricted-globals) crypto.subtle.digest(\"SHA-256\", new Uint8Array(bytes)),"
+  ],
+  "packages/atproto/test/support/socket.ts": [
+    "eslint(no-restricted-globals) throw new Error(\"XRPC subscriptions should never send client messages.\");"
+  ]
+}
