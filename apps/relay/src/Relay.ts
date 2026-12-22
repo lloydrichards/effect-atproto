@@ -414,14 +414,14 @@ const follow = Effect.fn("Relay.follow")(function* (
       // catches up. Keep that request when skipping covered frames.
       if ((head.detached || head.needsSnapshot) && head.snapshot) {
         const repositories = yield* SignedRepo.Repository;
-        const saved = yield* repositories.open(did, head.snapshot);
+        const saved = yield* repositories.open(did, Option.some(head.snapshot));
 
         if (
-          saved.head &&
-          (rev < saved.head.rev ||
+          Option.isSome(saved.head) &&
+          (rev < saved.head.value.rev ||
             (Predicate.isTagged(message, "#commit") &&
-              rev === saved.head.rev &&
-              saved.head.cid.equals(message.payload.commit)))
+              rev === saved.head.value.rev &&
+              saved.head.value.cid.equals(message.payload.commit)))
         ) {
           if (Predicate.isTagged(message, "#sync"))
             yield* verifySync(source, message.payload, null, upstreamBody);
@@ -703,7 +703,7 @@ const follow = Effect.fn("Relay.follow")(function* (
         traceFrame: (message) =>
           Predicate.isTagged(message, "#commit")
             ? trace(message)
-            : Effect.undefined,
+            : Effect.succeedNone,
       })
       .pipe(
         Stream.runForEach(

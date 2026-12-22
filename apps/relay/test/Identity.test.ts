@@ -42,7 +42,7 @@ const writes = Effect.gen(function* () {
   const repositories = yield* SignedRepo.Repository;
   const oldKey = yield* signingKeypair;
   const key = yield* signingKeypair;
-  const empty = yield* repositories.open(did, null);
+  const empty = yield* repositories.open(did, Option.none());
 
   const create = (repo: typeof empty, signer: typeof key, text: string) =>
     repo.stageCreate(signer, PostCollection, text, {
@@ -52,12 +52,12 @@ const writes = Effect.gen(function* () {
     });
 
   const first = yield* create(empty, oldKey, "first");
-  const current = yield* repositories.open(did, first.snapshot);
+  const current = yield* repositories.open(did, Option.some(first.snapshot));
   const stale = yield* create(current, oldKey, "stale");
   const next = yield* create(current, key, "next");
 
   const rotateAfterQueuedWrite = Effect.gen(function* () {
-    const queued = yield* repositories.open(did, stale.snapshot);
+    const queued = yield* repositories.open(did, Option.some(stale.snapshot));
 
     return yield* create(queued, key, "rotated");
   });
@@ -450,7 +450,7 @@ const peerWrite = Effect.gen(function* () {
   const signer = yield* signingKeypair;
   const repositories = yield* SignedRepo.Repository;
   const resident = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-  const empty = yield* repositories.open(resident, null);
+  const empty = yield* repositories.open(resident, Option.none());
 
   const other = yield* empty.stageCreate(signer, PostCollection, "other", {
     $type: PostCollection,
@@ -1354,7 +1354,7 @@ it("rejects a signed block for a different DID without fetching a rotation snaps
 
       const empty = yield* repositories.open(
         "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
-        null,
+        Option.none(),
       );
 
       const wrong = yield* empty.stageCreate(signer, PostCollection, "wrong", {

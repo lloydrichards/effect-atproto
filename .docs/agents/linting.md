@@ -88,7 +88,7 @@ The `main.subscriptionRetry` entry documents one intentional exception to the re
 
 ### Ratcheting rules
 
-`bun run check` runs `lint:rules` to type-check all eight plugin entry points and check passing and failing examples for each added rule, then runs the normal lint pass. 62 rules check whole files everywhere they apply. SDK source and tests use changed lines for `prefer-option-over-null`. Client tests use changed lines for `no-flake-masking` and Relay tests for `no-service-parameters`. Set `ANTI_SLOP_BASE` to the immediate PR base when reviewing these areas. During a rollout, a new rule can check whole files in the listed areas and changed lines elsewhere. Each plugin keeps its own scope, such as skipping tests for function length.
+`bun run check` runs `lint:rules` to type-check all eight plugin entry points and check passing and failing examples for each added rule, then runs the normal lint pass. 63 rules check whole files everywhere they apply. Client tests use changed lines for `no-flake-masking` and Relay tests for `no-service-parameters`. Set `ANTI_SLOP_BASE` to the immediate PR base when reviewing these areas. During a rollout, a new rule can check whole files in the listed areas and changed lines elsewhere. Each plugin keeps its own scope, such as skipping tests for function length.
 
 Run the following commands from the workspace root.
 

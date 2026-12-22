@@ -150,7 +150,7 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
       Predicate.isTagged(account, "None") ||
       !Schema.is(Syntax.Handle)(handle)
     )
-      return null;
+      return Option.none();
 
     const xrpc = yield* XrpcClient;
     const { fetch: previewFetch } = yield* Browser;
@@ -164,21 +164,22 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
       .pipe(
         browserRequest({}),
         Effect.provideService(FetchHttpClient.Fetch, previewFetch),
+        Effect.asSome,
         Effect.catchTag("XrpcRemoteError", (error) =>
           error.reason.code === "HandleNotFound"
-            ? Effect.succeed(null)
+            ? Effect.succeedNone
             : Effect.fail(error),
         ),
       );
 
-    if (!response) return null;
+    if (Option.isNone(response)) return Option.none();
 
-    const parsed = Identity.parseWebDid(response.did, development);
+    const parsed = Identity.parseWebDid(response.value.did, development);
 
-    if (parsed?.url.origin !== origin)
+    if (Option.isNone(parsed) || parsed.value.url.origin !== origin)
       return yield* new IdentityMismatch({ handle });
 
-    return parsed.did;
+    return Option.some(parsed.value.did);
   },
 );
 
@@ -187,7 +188,7 @@ function oauthAdapters(previewFetch: Fetch, provide: ProvideBrowser) {
   const handleResolver: HandleResolver = {
     resolve: (handle, options) =>
       Effect.runPromise(
-        provide(resolveLocalHandle(handle)),
+        provide(resolveLocalHandle(handle)).pipe(Effect.map(Option.getOrNull)),
         options?.signal ? { signal: options.signal } : undefined,
       ),
   };
@@ -207,7 +208,6 @@ const BrowserIdentity = Layer.unwrap(
       lookupHandle: (handle) =>
         resolveLocalHandle(handle).pipe(
           Effect.provideContext(context),
-          Effect.map((did) => did ?? undefined),
           Effect.mapError(
             (cause) =>
               new Identity.ResolutionError({
@@ -367,7 +367,10 @@ export class BrowserLogin extends Context.Service<
     ) {
       const webDid = Identity.parseWebDid(session.did, development);
 
-      if (!Arr.some(accounts, ({ origin }) => webDid?.url.origin === origin))
+      if (
+        Option.isNone(webDid) ||
+        !Arr.some(accounts, ({ origin }) => webDid.value.url.origin === origin)
+      )
         return yield* new BrowserFailure({
           message: "The signed-in account is outside this demo.",
         });

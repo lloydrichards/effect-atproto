@@ -98,8 +98,9 @@ export const resolveSource = Effect.fn("Relay.resolveSource")(function* (
   const origin = Identity.pdsOrigin(document, { allowDevelopment: true });
 
   if (
-    !origin ||
-    (origin !== source.origin && !source.migrationOrigins?.includes(origin))
+    Option.isNone(origin) ||
+    (origin.value !== source.origin &&
+      !source.migrationOrigins?.includes(origin.value))
   )
     return yield* new RejectedCommit({
       message: "The DID document points to a different PDS.",
@@ -114,7 +115,7 @@ export const resolveSource = Effect.fn("Relay.resolveSource")(function* (
       message: "The DID document has no usable repository signing key.",
     });
 
-  return { ...source, origin, signingKey: key.value };
+  return { ...source, origin: origin.value, signingKey: key.value };
 });
 
 /** Check the current provider after a gap or verify a proposed destination. */
@@ -205,7 +206,12 @@ export const verifyCommit = Effect.fn("Relay.verifyCommit")(function* (
   const repositories = yield* SignedRepo.Repository;
 
   const result = yield* Effect.result(
-    repositories.verify(source.did, source.signingKey, snapshot, event),
+    repositories.verify(
+      source.did,
+      source.signingKey,
+      Option.fromNullishOr(snapshot),
+      event,
+    ),
   );
 
   if (Result.isSuccess(result)) return result.success;

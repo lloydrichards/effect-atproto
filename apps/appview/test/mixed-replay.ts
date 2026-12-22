@@ -63,11 +63,15 @@ const readHead = Effect.fnUntraced(function* (
   bytes: Uint8Array,
 ) {
   const repositories = yield* SignedRepo.Repository;
-  const { head } = yield* repositories.open(source.did, bytes);
+  const { head } = yield* repositories.open(source.did, Option.some(bytes));
 
-  assert.ok(head);
+  assert.ok(Option.isSome(head));
 
-  return { did: source.did, cid: head.cid.toString(), rev: head.rev };
+  return {
+    did: source.did,
+    cid: head.value.cid.toString(),
+    rev: head.value.rev,
+  };
 });
 
 const exportedHead = Effect.fnUntraced(function* (source: RelaySource) {

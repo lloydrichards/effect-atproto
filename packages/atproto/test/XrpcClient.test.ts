@@ -3,6 +3,7 @@ import { type Fetch, web } from "./support/http.js";
 import {
   Context,
   Effect,
+  Option,
   Layer,
   Record as Rec,
   Result,
@@ -232,6 +233,33 @@ it.each([
     ),
 );
 
+it("keeps absent remote metadata distinct from an empty message", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const request = vi
+        .fn<Fetch>()
+        .mockResolvedValueOnce(
+          Response.json({ error: "Missing" }, { status: 400 }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ error: "Missing", message: "" }, { status: 400 }),
+        );
+
+      const absent = yield* run(Effect.flip(queryProfile), request);
+      const empty = yield* run(Effect.flip(queryProfile), request);
+
+      expect(absent).toMatchObject({
+        _tag: "XrpcRemoteError",
+        retryAfter: Option.none(),
+        reason: { message: Option.none() },
+      });
+      expect(empty).toMatchObject({
+        _tag: "XrpcRemoteError",
+        reason: { message: Option.some("") },
+      });
+    }),
+  ));
+
 it("preserves remote status, error name and Retry-After", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -252,9 +280,9 @@ it("preserves remote status, error name and Retry-After", () =>
         reason: {
           _tag: "Undeclared",
           code: "FutureError",
-          message: "Try later",
+          message: Option.some("Try later"),
         },
-        retryAfter: "9",
+        retryAfter: Option.some("9"),
       });
     }),
   ));
@@ -279,6 +307,7 @@ it.each([
         const result = yield* run(queryProfile.pipe(Effect.result), request);
         expect(Result.isFailure(result) && result.failure).toMatchObject({
           _tag: "XrpcResponseError",
+          mediaType: Option.some(type),
           status,
           reason,
         });

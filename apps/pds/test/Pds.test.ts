@@ -278,7 +278,7 @@ it("accepts only the correct account and emits signed public commits on two inde
 
               expect(rejected).toMatchObject({
                 status,
-                reason: { code, message },
+                reason: { code, message: Option.fromNullishOr(message) },
               });
               expect(rejected).toHaveProperty("reason._tag", "Declared");
             }),

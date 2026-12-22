@@ -2,7 +2,15 @@
 import { signingKeypair } from "./support/signing.js";
 import { SignedRepo, XrpcServer } from "effect-atproto";
 import { PostCollection } from "@repo/domain/Post";
-import { Array as Arr, Deferred, flow, Effect, Logger, Stream } from "effect";
+import {
+  Array as Arr,
+  Deferred,
+  flow,
+  Effect,
+  Logger,
+  Option,
+  Stream,
+} from "effect";
 import { expect, it } from "vitest";
 import { RelayStore } from "../src/Store.js";
 import {
@@ -32,7 +40,10 @@ const writer = Effect.fnUntraced(function* (account: string = did) {
     text: string,
     previous?: SignedRepo.StagedWrite,
   ) {
-    const repo = yield* repositories.open(account, previous?.snapshot ?? null);
+    const repo = yield* repositories.open(
+      account,
+      Option.fromNullishOr(previous?.snapshot),
+    );
 
     return yield* repo.stageCreate(key, PostCollection, text, {
       $type: PostCollection,

@@ -266,16 +266,16 @@ bun build browser.mjs --target=browser --outdir=dist
 
 install_consumer server "@atproto/repo@$backend"
 cat > server.mts <<'EOF'
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { SignedRepo } from "effect-atproto";
 
 const snapshot = await Effect.runPromise(
   Effect.gen(function* () {
     const repository = yield* SignedRepo.Repository;
-    return yield* repository.open("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", null);
+    return yield* repository.open("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", Option.none());
   }).pipe(Effect.provide(SignedRepo.Repository.layer)),
 );
-if (snapshot.head !== null) throw new Error("Expected an empty repository");
+if (!Option.isNone(snapshot.head)) throw new Error("Expected an empty repository");
 EOF
 "$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable server.mts
 node server.mts

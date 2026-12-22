@@ -1,7 +1,15 @@
 /**
  * Derive the client and handler contracts from XRPC endpoint descriptors.
  */
-import type { Effect, Schema, Scope, Stream, Tracer, Types } from "effect";
+import type {
+  Effect,
+  Option,
+  Schema,
+  Scope,
+  Stream,
+  Tracer,
+  Types,
+} from "effect";
 import type { HttpServerRequest } from "effect/http";
 import type * as Xrpc from "./Xrpc.js";
 import type * as XrpcBody from "./XrpcBody.js";
@@ -111,11 +119,11 @@ export interface SubscriptionFrameSpan {
 
 /**
  * Select tracing metadata for a decoded subscription message. Return
- * `undefined` to skip tracing this frame.
+ * None to skip tracing this frame.
  */
 export type SubscriptionFrameTrace<D extends Xrpc.Subscription> = (
   message: Xrpc.SubscriptionMessage<D>,
-) => Effect.Effect<SubscriptionFrameSpan | undefined>;
+) => Effect.Effect<Option.Option<SubscriptionFrameSpan>>;
 
 /**
  * The destination, query parameters, and optional frame tracing for a WebSocket subscription.

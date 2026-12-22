@@ -142,13 +142,13 @@ function isResolvableHandle(
 /**
  * Parse a hostname-level `did:web` and derive its DID document URL. Opt in to
  * development to allow `.test` hostnames and HTTP `localhost` with an optional
- * percent-encoded port.
+ * percent-encoded port. Return None for unsupported or invalid DIDs.
  */
 export function parseWebDid(
   input: string,
   options: { readonly allowDevelopment?: boolean } = {},
-): { readonly did: `did:web:${string}`; readonly url: URL } | undefined {
-  if (!isWebDid(input)) return undefined;
+): Option.Option<{ readonly did: `did:web:${string}`; readonly url: URL }> {
+  if (!isWebDid(input)) return Option.none();
   const host = Text.slice(input, "did:web:".length);
   const allowDevelopment = options.allowDevelopment ?? false;
 
@@ -157,23 +157,23 @@ export function parseWebDid(
       `http://${Text.replace(host, "%3A", ":")}/.well-known/did.json`,
     );
 
-    return url === null ? undefined : { did: input, url };
+    return url === null ? Option.none() : Option.some({ did: input, url });
   }
 
-  if (!isResolvableHandle(host, allowDevelopment)) return undefined;
+  if (!isResolvableHandle(host, allowDevelopment)) return Option.none();
   const url = URL.parse(`https://${host}/.well-known/did.json`);
 
-  return url === null ? undefined : { did: input, url };
+  return url === null ? Option.none() : Option.some({ did: input, url });
 }
 
 /**
  * Read the first AT Protocol PDS service as an HTTPS origin. Development mode
- * also accepts HTTP `localhost`.
+ * also accepts HTTP `localhost`. Return None if the service is absent or invalid.
  */
 export function pdsOrigin(
   document: DidDocument,
   options: { readonly allowDevelopment?: boolean } = {},
-): string | undefined {
+): Option.Option<string> {
   const service = Arr.findFirst(
     document.service ?? [],
     ({ id, type }) =>
@@ -185,10 +185,10 @@ export function pdsOrigin(
     decodeUrl(serviceEndpoint),
   );
 
-  if (Option.isNone(parsed)) return undefined;
+  if (Option.isNone(parsed)) return Option.none();
   const url = parsed.value;
 
-  if (url.href !== `${url.origin}/`) return undefined;
+  if (url.href !== `${url.origin}/`) return Option.none();
 
   const developmentOrigin =
     options.allowDevelopment &&
@@ -196,8 +196,8 @@ export function pdsOrigin(
     url.hostname === "localhost";
 
   return url.protocol === "https:" || developmentOrigin
-    ? url.origin
-    : undefined;
+    ? Option.some(url.origin)
+    : Option.none();
 }
 
 function claimedHandle(document: DidDocument) {
@@ -230,12 +230,12 @@ export interface ResolverOptions {
    */
   readonly allowDevelopment?: boolean;
   /**
-   * Resolve a normalized handle to a DID. Return `undefined` for a missing
+   * Resolve a normalized handle to a DID. Return None for a missing
    * handle. The resolver checks the result against the DID document.
    */
   readonly lookupHandle?: (
     handle: Handle,
-  ) => Effect.Effect<string | undefined, ResolutionError>;
+  ) => Effect.Effect<Option.Option<string>, ResolutionError>;
 }
 
 /**
@@ -352,16 +352,16 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
           `https://${handle}/.well-known/atproto-did`,
           (response) => response.text,
           { notFound: "handle-not-found", accept: "text/plain" },
-        ).pipe(Effect.map(Text.trim));
+        ).pipe(Effect.map(Text.trim), Effect.asSome);
 
-    if (did === undefined) {
+    if (Option.isNone(did)) {
       return yield* new ResolutionError({
         identifier: handle,
         reason: "handle-not-found",
       });
     }
 
-    return { handle, did };
+    return { handle, did: did.value };
   });
 
   const resolveDidDocument = Effect.fn("Identity.resolveDidDocument")(
@@ -389,12 +389,12 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
       } else if (isWebDid(did)) {
         const parsed = parseWebDid(did, options);
 
-        if (!parsed)
+        if (Option.isNone(parsed))
           return yield* new ResolutionError({
             identifier: did,
             reason: "invalid-did",
           });
-        url = parsed.url;
+        url = parsed.value.url;
       } else {
         return yield* new ResolutionError({
           identifier: did,

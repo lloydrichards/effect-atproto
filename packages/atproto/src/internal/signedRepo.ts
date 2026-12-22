@@ -135,8 +135,8 @@ type Operations = typeof Repository.Service;
 const load = Effect.fnUntraced(function* (
   ...[did, bytes, expectedCid]: Parameters<Operations["open"]>
 ): Effect.fn.Return<Option.Option<Opened>, RepositoryError> {
-  if (bytes === null) {
-    if (expectedCid !== undefined && expectedCid !== null)
+  if (Option.isNone(bytes)) {
+    if (expectedCid !== undefined && Option.isSome(expectedCid))
       return yield* new RepositoryError({
         operation: "open",
         message: "The repository head has no CAR.",
@@ -145,9 +145,12 @@ const load = Effect.fnUntraced(function* (
     return Option.none();
   }
 
-  const { root, blocks } = yield* readArchive(bytes, "open");
+  const { root, blocks } = yield* readArchive(bytes.value, "open");
 
-  if (expectedCid !== undefined && root.toString() !== expectedCid)
+  if (
+    expectedCid !== undefined &&
+    !Option.contains(expectedCid, root.toString())
+  )
     return yield* new RepositoryError({
       operation: "open",
       message: "The repository CAR root differs from the expected head.",
@@ -178,20 +181,18 @@ export const open = Effect.fn("SignedRepo.open")(function* (
 });
 
 function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
-  const head = Option.getOrNull(
-    Option.map(current, ({ repo }) => ({
-      cid: repo.cid,
-      rev: repo.commit.rev,
-      data: repo.commit.data,
-    })),
-  );
+  const head = Option.map(current, ({ repo }) => ({
+    cid: repo.cid,
+    rev: repo.commit.rev,
+    data: repo.commit.data,
+  }));
 
   const getRecord = Effect.fn("SignedRepo.getRecord")(function* (
     collection: string,
     rkey: string,
     pin?: string,
   ) {
-    if (Option.isNone(current)) return null;
+    if (Option.isNone(current)) return Option.none();
 
     const path = `${collection}/${rkey}`;
 
@@ -200,9 +201,9 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
     );
 
     if (cid === null || (pin !== undefined && pin !== cid.toString()))
-      return null;
+      return Option.none();
 
-    return yield* readRecord(current.value.storage, path, cid);
+    return Option.some(yield* readRecord(current.value.storage, path, cid));
   });
 
   const listRecords = Effect.fn("SignedRepo.listRecords")(function* (
@@ -306,7 +307,7 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
       function* (key, collection, rkey) {
         const target = yield* locate(current, collection, rkey);
 
-        if (target.cid === null) return null;
+        if (target.cid === null) return Option.none();
 
         const { snapshot, diff } = yield* stage(did, current, key, {
           action: WriteOpAction.Delete,
@@ -314,7 +315,7 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
           rkey,
         });
 
-        return {
+        return Option.some({
           snapshot,
           diff: {
             ...diff,
@@ -327,7 +328,7 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
               },
             ],
           },
-        };
+        });
       },
     ),
   };
@@ -497,18 +498,17 @@ const describeWrite = (
   }
 };
 
-function matchesCid(
-  actual: LexCbor.CidLink | null | undefined,
-  expected: LexCbor.CidLink | null | undefined,
-) {
-  if (expected === undefined || expected === null) return actual === expected;
+function matchesCid(actual: LexCbor.CidLink, expected: LexCbor.CidLink) {
+  return isDaslCid(actual) && equivalent(actual, expected);
+}
 
-  return (
-    actual !== undefined &&
-    actual !== null &&
-    isDaslCid(actual) &&
-    equivalent(actual, expected)
-  );
+function matchesPrevious(
+  actual: RepoDiff["prevData"],
+  expected: RepoDiff["prevData"],
+) {
+  return expected === undefined
+    ? actual === undefined
+    : actual !== undefined && matchesCid(actual, expected);
 }
 
 /** @internal */
@@ -533,7 +533,7 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
 
   if (
     event.since !== (head?.rev ?? null) ||
-    !matchesCid(event.prevData, head?.data)
+    !matchesPrevious(event.prevData, head?.data)
   )
     return yield* new RepositoryError({
       operation: "verify",
@@ -573,12 +573,15 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
 
       return (
         operation?.action === verified.action &&
-        matchesCid(operation.cid, verified.cid) &&
-        (verified.cid === null || blocks.has(verified.cid)) &&
+        (verified.cid === null
+          ? operation.cid === null
+          : operation.cid !== null &&
+            matchesCid(operation.cid, verified.cid) &&
+            blocks.has(verified.cid)) &&
         (operation.action === "create" ||
           operation.prev === undefined ||
           (verified.action !== "create" &&
-            matchesCid(operation.prev, verified.prev)))
+            matchesPrevious(operation.prev, verified.prev)))
       );
     });
 

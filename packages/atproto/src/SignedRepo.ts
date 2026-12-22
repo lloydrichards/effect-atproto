@@ -2,8 +2,9 @@
  * Open account repository snapshots, stage signed writes, and verify
  * incremental updates using {@link Repository}.
  */
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, type Option, type Schema } from "effect";
 import type { SigningKey } from "./SigningKey.js";
+import type { subscribeRepos } from "./Sync.js";
 import type * as Car from "./Car.js";
 import type * as LexCbor from "./LexCbor.js";
 import {
@@ -15,10 +16,7 @@ import {
 export type { SigningKey } from "./SigningKey.js";
 
 type LexValue =
-  | null
-  | boolean
-  | number
-  | string
+  | Exclude<Schema.Json, Schema.JsonArray | Schema.JsonObject>
   | Uint8Array
   | LexCbor.CidLink
   | Array<LexValue>
@@ -88,7 +86,8 @@ export interface RepoDiff {
   readonly repo: string;
   readonly commit: LexCbor.CidLink;
   readonly rev: string;
-  readonly since: string | null;
+  /** The previous revision, or the protocol's explicit null on the first commit. */
+  readonly since: (typeof subscribeRepos.message)["#commit"]["Type"]["since"];
   readonly prevData?: LexCbor.CidLink;
   readonly ops: ReadonlyArray<RecordOperation>;
   readonly blocks: Uint8Array;
@@ -140,15 +139,15 @@ export interface RecoveredSnapshot extends StagedWrite {}
  * separate snapshots that the caller may commit to durable storage.
  */
 export interface Snapshot {
-  /** Commit metadata of this view, or null for an empty repository. */
-  readonly head: Head | null;
+  /** Commit metadata of this view, or None for an empty repository. */
+  readonly head: Option.Option<Head>;
 
-  /** Read a record and optionally require its exact current CID. */
+  /** Read a record and optionally require its exact current CID. Return None for a missing record or a CID mismatch. */
   readonly getRecord: (
     collection: string,
     rkey: string,
     cid?: string,
-  ) => Effect.Effect<StoredRecord | null, RepositoryError>;
+  ) => Effect.Effect<Option.Option<StoredRecord>, RepositoryError>;
 
   /**
    * Read a collection page. Keys are descending by default and ascending
@@ -180,12 +179,12 @@ export interface Snapshot {
     record: LexMap,
   ) => Effect.Effect<StagedUpdate, RepositoryError | RecordNotFound>;
 
-  /** Stage removal of a record. An absent record returns null without a commit. */
+  /** Stage removal of a record. An absent record returns None without a commit. */
   readonly stageDelete: (
     key: SigningKey,
     collection: string,
     rkey: string,
-  ) => Effect.Effect<StagedWrite | null, RepositoryError>;
+  ) => Effect.Effect<Option.Option<StagedWrite>, RepositoryError>;
 }
 
 /**
@@ -195,39 +194,39 @@ export class Repository extends Context.Service<
   Repository,
   {
     /**
-     * Open the account's committed CAR, or pass null for empty state. The
+     * Open the account's committed CAR, or pass `Option.none()` for empty state. The
      * supplied bytes must stay read-only for the lifetime of the view. Provide
-     * the persisted head CID to check it against the CAR root, or null to
-     * require an empty snapshot.
+     * the persisted head CID in `Option.some(cid)` to check the CAR root.
+     * Pass `Option.none()` to require empty state. Omit the argument to skip the check.
      */
     readonly open: (
       did: string,
-      bytes: Uint8Array | null,
-      expectedCid?: string | null,
+      bytes: Option.Option<Uint8Array>,
+      expectedCid?: Option.Option<string>,
     ) => Effect.Effect<Snapshot, RepositoryError>;
 
     /**
      * Verify a diff against a committed snapshot and trusted
      * signing key. Return the new snapshot after validating the signature,
-     * continuity, and advertised record operations.
+     * continuity, and advertised record operations. Pass None for the first commit.
      */
     readonly verify: (
       did: string,
       signingKey: string,
-      snapshot: Uint8Array | null,
+      snapshot: Option.Option<Uint8Array>,
       event: RepoDiff,
     ) => Effect.Effect<Uint8Array, RepositoryError>;
 
     /**
      * Verify a full snapshot and derive a diff against the last
-     * verified CAR, or null for an empty baseline. Callers must match the
+     * verified CAR, or None for an empty baseline. Callers must match the
      * snapshot's commit CID and revision to an upstream event before using
      * its stream cursor.
      */
     readonly recover: (
       did: string,
       signingKey: string,
-      previous: Uint8Array | null,
+      previous: Option.Option<Uint8Array>,
       snapshot: Uint8Array,
     ) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
   }

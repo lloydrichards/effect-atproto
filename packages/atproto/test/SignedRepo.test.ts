@@ -1,6 +1,6 @@
 // https://atproto.com/specs/repository and https://atproto.com/specs/sync
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Array as Arr, Data, Effect, Equal, Schema } from "effect";
+import { Array as Arr, Data, Effect, Equal, Option, Schema } from "effect";
 import { expect, it } from "vitest";
 import { Car, LexCbor, SignedRepo } from "../src/index.js";
 import { block, check, identify } from "./support/properties.js";
@@ -42,7 +42,7 @@ it("preserves CID equivalence across signing, reopening and CBOR", () =>
       Effect.gen(function* () {
         const repositories = yield* SignedRepo.Repository;
         const key = yield* signingKey;
-        const empty = yield* repositories.open(did, null);
+        const empty = yield* repositories.open(did, Option.none());
         const ref = yield* identify(input);
 
         const staged = yield* empty.stageCreate(key, collection, firstKey, {
@@ -51,10 +51,14 @@ it("preserves CID equivalence across signing, reopening and CBOR", () =>
           data: { "/": input.bytes, bytes: input.bytes },
         });
 
-        const reopened = yield* repositories.open(did, staged.snapshot);
+        const reopened = yield* repositories.open(
+          did,
+          Option.some(staged.snapshot),
+        );
+
         const stored = yield* reopened.getRecord(collection, firstKey);
 
-        if (!reopened.head || !stored) return false;
+        if (Option.isNone(reopened.head) || Option.isNone(stored)) return false;
         const link = LexCbor.from(LexCbor.CidLink);
         const commit = staged.diff.commit;
 
@@ -72,13 +76,16 @@ it("preserves CID equivalence across signing, reopening and CBOR", () =>
           }),
         );
 
-        const { embed, data } = yield* Schema.decodeEffect(post)(stored.bytes);
+        const { embed, data } = yield* Schema.decodeEffect(post)(
+          stored.value.bytes,
+        );
+
         const same = Schema.toEquivalence(LexCbor.CidLink);
 
         return (
-          same(commit, reopened.head.cid) &&
+          same(commit, reopened.head.value.cid) &&
           same(commit, decoded) &&
-          same(staged.recordCid, stored.cid) &&
+          same(staged.recordCid, stored.value.cid) &&
           same(ref, embed.ref) &&
           Equal.equals(data.bytes, input.bytes) &&
           Equal.equals(data["/"], input.bytes) &&
@@ -93,9 +100,9 @@ it("rejects unsupported nested links before signing creates and updates", () =>
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKey;
-      const empty = yield* repositories.open(did, null);
+      const empty = yield* repositories.open(did, Option.none());
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
-      const opened = yield* repositories.open(did, first.snapshot);
+      const opened = yield* repositories.open(did, Option.some(first.snapshot));
 
       // The first generic DAG-PB CID in the interop baseline.
       const bytes = yield* Schema.decodeEffect(Schema.Uint8ArrayFromHex)(
@@ -135,23 +142,25 @@ it("stages and verifies successive snapshots without changing earlier views", ()
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKey;
-      const empty = yield* repositories.open(did, null);
+      const empty = yield* repositories.open(did, Option.none());
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
 
-      expect(empty.head).toBeNull();
-      expect(yield* empty.getRecord(collection, firstKey)).toBeNull();
+      expect(empty.head).toEqual(Option.none());
+      expect(yield* empty.getRecord(collection, firstKey)).toEqual(
+        Option.none(),
+      );
 
       const initial = yield* repositories.verify(
         did,
         key.did(),
-        null,
+        Option.none(),
         first.diff,
       );
 
       const head = yield* repositories.open(
         did,
-        first.snapshot,
-        first.diff.commit.toString(),
+        Option.some(first.snapshot),
+        Option.some(first.diff.commit.toString()),
       );
 
       const second = yield* head.stageCreate(
@@ -164,18 +173,22 @@ it("stages and verifies successive snapshots without changing earlier views", ()
       const received = yield* repositories.verify(
         did,
         key.did(),
-        initial,
+        Option.some(initial),
         second.diff,
       );
 
-      expect(yield* head.getRecord(collection, secondKey)).toBeNull();
+      expect(yield* head.getRecord(collection, secondKey)).toEqual(
+        Option.none(),
+      );
       expect(second.diff.since).toBe(first.diff.rev);
-      expect(second.diff.prevData).toEqual(head.head?.data);
+      expect(second.diff.prevData).toEqual(
+        Option.getOrUndefined(head.head)?.data,
+      );
 
       const next = yield* repositories.open(
         did,
-        received,
-        second.diff.commit.toString(),
+        Option.some(received),
+        Option.some(second.diff.commit.toString()),
       );
 
       const found = yield* next.getRecord(
@@ -184,20 +197,20 @@ it("stages and verifies successive snapshots without changing earlier views", ()
         second.recordCid.toString(),
       );
 
-      if (found === null)
+      if (Option.isNone(found))
         return yield* Effect.die(
           "The verified snapshot is missing the staged record.",
         );
 
-      expect(found.cid.equals(second.recordCid)).toBe(true);
-      expect(yield* decodeRecord(found.bytes)).toEqual(record);
+      expect(found.value.cid.equals(second.recordCid)).toBe(true);
+      expect(yield* decodeRecord(found.value.bytes)).toEqual(record);
     }).pipe(Effect.provide(SignedRepo.Repository.layer)),
   ));
 
 const stageFirst = Effect.gen(function* () {
   const repositories = yield* SignedRepo.Repository;
   const key = yield* signingKey;
-  const empty = yield* repositories.open(did, null);
+  const empty = yield* repositories.open(did, Option.none());
 
   const { snapshot, diff } = yield* empty.stageCreate(
     key,
@@ -209,11 +222,43 @@ const stageFirst = Effect.gen(function* () {
   return { repositories, key, snapshot, diff };
 });
 
+it("distinguishes an unchecked head from an explicitly empty or pinned head", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { repositories, snapshot, diff } = yield* stageFirst;
+      const bytes = Option.some(snapshot);
+      const pin = Option.some(diff.commit.toString());
+
+      const empty = yield* repositories.open(did, Option.none(), Option.none());
+      const loaded = yield* repositories.open(did, bytes);
+
+      expect(empty.head).toEqual(Option.none());
+      expect(Option.map(loaded.head, (head) => head.cid)).toEqual(
+        Option.some(diff.commit),
+      );
+      expect(diff.since).toBeNull();
+      expect(
+        yield* loaded.getRecord(collection, firstKey, "different"),
+      ).toEqual(Option.none());
+      expect(
+        yield* Effect.flip(repositories.open(did, bytes, Option.none())),
+      ).toMatchObject({ operation: "open" });
+      expect(
+        yield* Effect.flip(repositories.open(did, Option.none(), pin)),
+      ).toMatchObject({ operation: "open" });
+      expect(
+        yield* Effect.flip(
+          repositories.open(did, bytes, Option.some("different")),
+        ),
+      ).toMatchObject({ operation: "open" });
+    }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+  ));
+
 it("rejects a duplicate key in a reopened snapshot", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const { repositories, key, snapshot } = yield* stageFirst;
-      const opened = yield* repositories.open(did, snapshot);
+      const opened = yield* repositories.open(did, Option.some(snapshot));
 
       const duplicate = yield* Effect.flip(
         opened.stageCreate(key, collection, firstKey, record),
@@ -230,7 +275,7 @@ it("rejects a diff signed by a different key", () =>
       const other = yield* signingKey;
 
       const signature = yield* Effect.flip(
-        repositories.verify(did, other.did(), null, diff),
+        repositories.verify(did, other.did(), Option.none(), diff),
       );
 
       expect(signature).toMatchObject({
@@ -262,7 +307,10 @@ it("rejects advertised writes that differ from the verified operations", () =>
         (ops) =>
           Effect.gen(function* () {
             const advertised = yield* Effect.flip(
-              repositories.verify(did, key.did(), null, { ...diff, ops }),
+              repositories.verify(did, key.did(), Option.none(), {
+                ...diff,
+                ops,
+              }),
             );
 
             expect(advertised).toMatchObject({
@@ -281,7 +329,7 @@ it("uses the first CAR root as the repository commit", () =>
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKey;
-      const empty = yield* repositories.open(did, null);
+      const empty = yield* repositories.open(did, Option.none());
 
       const staged = yield* empty.stageCreate(
         key,
@@ -297,17 +345,26 @@ it("uses the first CAR root as the repository commit", () =>
         archive.blocks,
       );
 
-      const verified = yield* repositories.verify(did, key.did(), null, {
-        ...staged.diff,
-        blocks,
-      });
+      const verified = yield* repositories.verify(
+        did,
+        key.did(),
+        Option.none(),
+        {
+          ...staged.diff,
+          blocks,
+        },
+      );
 
-      expect((yield* repositories.open(did, verified)).head?.cid).toEqual(
-        staged.diff.commit,
-      );
-      expect((yield* repositories.open(did, blocks)).head?.cid).toEqual(
-        staged.diff.commit,
-      );
+      expect(
+        Option.getOrUndefined(
+          (yield* repositories.open(did, Option.some(verified))).head,
+        )?.cid,
+      ).toEqual(staged.diff.commit);
+      expect(
+        Option.getOrUndefined(
+          (yield* repositories.open(did, Option.some(blocks))).head,
+        )?.cid,
+      ).toEqual(staged.diff.commit);
 
       const reversed = yield* Car.write(
         [staged.recordCid, staged.diff.commit],
@@ -315,7 +372,7 @@ it("uses the first CAR root as the repository commit", () =>
       );
 
       const rejected = yield* Effect.flip(
-        repositories.verify(did, key.did(), null, {
+        repositories.verify(did, key.did(), Option.none(), {
           ...staged.diff,
           blocks: reversed,
         }),
@@ -330,9 +387,13 @@ it("verifies create operations by path and CID regardless of event order", () =>
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKey;
-      const empty = yield* repositories.open(did, null);
+      const empty = yield* repositories.open(did, Option.none());
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
-      const current = yield* repositories.open(did, first.snapshot);
+
+      const current = yield* repositories.open(
+        did,
+        Option.some(first.snapshot),
+      );
 
       const second = yield* current.stageCreate(key, collection, secondKey, {
         ...record,
@@ -342,7 +403,7 @@ it("verifies create operations by path and CID regardless of event order", () =>
       const { diff } = yield* repositories.recover(
         did,
         key.did(),
-        null,
+        Option.none(),
         second.snapshot,
       );
 
@@ -353,17 +414,24 @@ it("verifies create operations by path and CID regardless of event order", () =>
           "Expected both creates in the recovered diff.",
         );
 
-      const verified = yield* repositories.verify(did, key.did(), null, {
-        ...diff,
-        ops: [secondOp, firstOp],
-      });
+      const verified = yield* repositories.verify(
+        did,
+        key.did(),
+        Option.none(),
+        {
+          ...diff,
+          ops: [secondOp, firstOp],
+        },
+      );
 
-      const opened = yield* repositories.open(did, verified);
+      const opened = yield* repositories.open(did, Option.some(verified));
 
-      expect(opened.head?.cid).toEqual(second.diff.commit);
+      expect(Option.getOrUndefined(opened.head)?.cid).toEqual(
+        second.diff.commit,
+      );
 
       const duplicate = yield* Effect.flip(
-        repositories.verify(did, key.did(), null, {
+        repositories.verify(did, key.did(), Option.none(), {
           ...diff,
           ops: [firstOp, firstOp],
         }),
@@ -380,7 +448,7 @@ it("requires all record blocks in a recovery snapshot", () =>
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKey;
-      const empty = yield* repositories.open(did, null);
+      const empty = yield* repositories.open(did, Option.none());
 
       const staged = yield* empty.stageCreate(
         key,
@@ -397,7 +465,7 @@ it("requires all record blocks in a recovery snapshot", () =>
       );
 
       const rejected = yield* Effect.flip(
-        repositories.recover(did, key.did(), null, incomplete),
+        repositories.recover(did, key.did(), Option.none(), incomplete),
       );
 
       expect(rejected.message).toBe(
@@ -407,20 +475,22 @@ it("requires all record blocks in a recovery snapshot", () =>
       const recovered = yield* repositories.recover(
         did,
         key.did(),
-        null,
+        Option.none(),
         staged.snapshot,
       );
 
       const verified = yield* repositories.verify(
         did,
         key.did(),
-        null,
+        Option.none(),
         recovered.diff,
       );
 
-      const snapshot = yield* repositories.open(did, verified);
+      const snapshot = yield* repositories.open(did, Option.some(verified));
 
-      expect(snapshot.head?.cid.equals(staged.diff.commit)).toBe(true);
+      expect(
+        Option.getOrUndefined(snapshot.head)?.cid.equals(staged.diff.commit),
+      ).toBe(true);
     }).pipe(Effect.provide(SignedRepo.Repository.layer)),
   ));
 
@@ -429,11 +499,11 @@ it("verifies edits and deletes, preserves shared blocks, and recovers their net 
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKey;
-      const empty = yield* repositories.open(did, null);
+      const empty = yield* repositories.open(did, Option.none());
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
-      const one = yield* repositories.open(did, first.snapshot);
+      const one = yield* repositories.open(did, Option.some(first.snapshot));
       const second = yield* one.stageCreate(key, collection, secondKey, record);
-      const two = yield* repositories.open(did, second.snapshot);
+      const two = yield* repositories.open(did, Option.some(second.snapshot));
       const replacement = { ...record, text: "Edited text" };
 
       const edited = yield* two.stageUpdate(
@@ -453,7 +523,7 @@ it("verifies edits and deletes, preserves shared blocks, and recovers their net 
       ]);
 
       const badEdit = yield* repositories
-        .verify(did, key.did(), second.snapshot, {
+        .verify(did, key.did(), Option.some(second.snapshot), {
           ...edited.diff,
           ops: [
             {
@@ -473,21 +543,21 @@ it("verifies edits and deletes, preserves shared blocks, and recovers their net 
       const verified = yield* repositories.verify(
         did,
         key.did(),
-        second.snapshot,
+        Option.some(second.snapshot),
         structuredClone(edited.diff),
       );
 
-      const current = yield* repositories.open(did, verified);
+      const current = yield* repositories.open(did, Option.some(verified));
       const remaining = yield* current.getRecord(collection, secondKey);
 
-      expect(remaining?.cid).toEqual(first.recordCid);
+      expect(Option.getOrUndefined(remaining)?.cid).toEqual(first.recordCid);
 
       const removed = yield* current.stageDelete(key, collection, secondKey);
 
-      if (removed === null)
+      if (Option.isNone(removed))
         return yield* Effect.die("Expected a signed delete.");
 
-      expect(removed.diff.ops).toEqual([
+      expect(removed.value.diff.ops).toEqual([
         {
           action: "delete",
           path: `${collection}/${secondKey}`,
@@ -499,38 +569,42 @@ it("verifies edits and deletes, preserves shared blocks, and recovers their net 
       const final = yield* repositories.verify(
         did,
         key.did(),
-        verified,
-        removed.diff,
+        Option.some(verified),
+        removed.value.diff,
       );
 
       const recovered = yield* repositories.recover(
         did,
         key.did(),
-        second.snapshot,
+        Option.some(second.snapshot),
         final,
       );
 
       expect(recovered.diff.ops).toEqual([
         ...edited.diff.ops,
-        ...removed.diff.ops,
+        ...removed.value.diff.ops,
       ]);
 
       const replayed = yield* repositories.verify(
         did,
         key.did(),
-        second.snapshot,
+        Option.some(second.snapshot),
         recovered.diff,
       );
 
-      const head = yield* repositories.open(did, replayed);
+      const head = yield* repositories.open(did, Option.some(replayed));
       const found = yield* head.getRecord(collection, firstKey);
 
-      if (found === null)
+      if (Option.isNone(found))
         return yield* Effect.die("Expected the edited record after replay.");
 
-      expect(yield* decodeRecord(found.bytes)).toEqual(replacement);
-      expect(yield* head.getRecord(collection, secondKey)).toBeNull();
-      expect(yield* head.stageDelete(key, collection, secondKey)).toBeNull();
+      expect(yield* decodeRecord(found.value.bytes)).toEqual(replacement);
+      expect(yield* head.getRecord(collection, secondKey)).toEqual(
+        Option.none(),
+      );
+      expect(yield* head.stageDelete(key, collection, secondKey)).toEqual(
+        Option.none(),
+      );
       expect(
         yield* head
           .stageUpdate(key, collection, secondKey, record)

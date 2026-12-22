@@ -415,22 +415,22 @@ const program = Effect.gen(function* () {
 
   const snapshot = yield* repo.open(
     did,
-    Buffer.concat(chunks),
-    created.commit.cid,
+    Option.some(Buffer.concat(chunks)),
+    Option.some(created.commit.cid),
   );
 
   const stored = yield* snapshot.getRecord(collection, rkey);
 
-  assert.ok(snapshot.head);
-  assert.equal(snapshot.head.rev, commit.rev);
-  assert.equal(stored?.cid.toString(), created.cid);
-  assert.ok(stored);
+  assert.ok(Option.isSome(snapshot.head));
+  assert.equal(snapshot.head.value.rev, commit.rev);
+  assert.ok(Option.isSome(stored));
+  assert.equal(stored.value.cid.toString(), created.cid);
   assert.deepEqual(
-    yield* Schema.decodeEffect(LexCbor.from(posts.record))(stored.bytes),
+    yield* Schema.decodeEffect(LexCbor.from(posts.record))(stored.value.bytes),
     record,
   );
 
-  const inactiveDid = yield* checkSyncReads(fixture, did, snapshot.head);
+  const inactiveDid = yield* checkSyncReads(fixture, did, snapshot.head.value);
 
   const target = { repo: did, collection, rkey } as const;
   const read = yield* xrpc.query(getRecord, { origin, params: target });
