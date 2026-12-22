@@ -762,12 +762,12 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
 
           return traceFrame
             ? Effect.flatMap(traceFrame(message), (trace) =>
-                trace
+                Option.isSome(trace)
                   ? write.pipe(
-                      Effect.withSpan(trace.name, {
-                        attributes: trace.attributes,
+                      Effect.withSpan(trace.value.name, {
+                        attributes: trace.value.attributes,
                         kind: "producer",
-                        parent: trace.parent,
+                        parent: trace.value.parent,
                       }),
                     )
                   : write,

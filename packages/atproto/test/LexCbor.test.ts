@@ -224,25 +224,21 @@ it.each([
     ),
 );
 
+const scalar = Schema.Union([
+  Schema.Null,
+  Schema.Boolean,
+  Schema.Int,
+  text,
+  Schema.Uint8Array,
+]);
+
 type Nested =
-  | null
-  | boolean
-  | number
-  | string
-  | Uint8Array
+  | typeof scalar.Type
   | ReadonlyArray<Nested>
   | { readonly [key: string]: Nested };
 
 const nested: Schema.Schema<Nested> = Schema.suspend(() =>
-  Schema.Union([
-    Schema.Null,
-    Schema.Boolean,
-    Schema.Int,
-    text,
-    Schema.Uint8Array,
-    Schema.Array(nested),
-    Schema.Record(text, nested),
-  ]),
+  Schema.Union([scalar, Schema.Array(nested), Schema.Record(text, nested)]),
 );
 
 it("preserves nested values regardless of map insertion order", () =>

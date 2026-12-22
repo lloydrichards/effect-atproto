@@ -13,7 +13,7 @@ Start with [a public profile query](README.md#read-a-public-profile). All exampl
 
 ## Handle XRPC errors
 
-Use `Effect.catchTag` to handle an invalid request (`XrpcRequestError`), transport failure (`XrpcTransportError`), remote XRPC error (`XrpcRemoteError`), or invalid response (`XrpcResponseError`). Remote errors include the HTTP status and any `Retry-After` header. Inspect `XrpcRemoteError.reason` to identify a declared error code.
+Use `Effect.catchTag` to handle an invalid request (`XrpcRequestError`), transport failure (`XrpcTransportError`), remote XRPC error (`XrpcRemoteError`), or invalid response (`XrpcResponseError`). Inspect `XrpcRemoteError.reason` to identify a declared error code. The HTTP status is always present. Use `Option` from `effect` to read `retryAfter`, `reason.message` on remote errors and `mediaType` on invalid responses. For example, `Option.getOrElse(error.reason.message, () => error.reason.code)` falls back to the code only when the server omitted the message.
 
 Provide an Effect `HttpClient` that returns responses for error statuses so XRPC can decode them. Pass an explicit HTTP or HTTPS origin on every call. Use `Xrpc.procedure` for POST. Omit its output descriptor when success has no body.
 
@@ -57,7 +57,7 @@ To read a record directly from its Personal Data Server (PDS), find the PDS in t
 
 ```ts
 import { Identity, Repo, XrpcClient } from "effect-atproto";
-import { Console, Effect, Layer, Schema } from "effect";
+import { Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 const getProfileRecord = Repo.getRecord(
@@ -77,12 +77,12 @@ const program = Effect.gen(function* () {
   const document = yield* identity.resolveDidDocument(did);
   const origin = Identity.pdsOrigin(document);
 
-  if (origin === undefined)
+  if (Option.isNone(origin))
     return yield* Effect.fail("The account has no PDS origin.");
 
   const xrpc = yield* XrpcClient;
   const { value } = yield* xrpc.query(getProfileRecord, {
-    origin,
+    origin: origin.value,
     params: { repo: did, collection: "app.bsky.actor.profile", rkey: "self" },
   });
   yield* Console.log(value);
@@ -90,6 +90,8 @@ const program = Effect.gen(function* () {
 
 await Effect.runPromise(program.pipe(Effect.provide(layer)));
 ```
+
+Both `Identity.parseWebDid` and `Identity.pdsOrigin` return `Option`. A custom `lookupHandle` callback can return `Effect.succeedSome(did)` for a match or `Effect.succeedNone` for a missing handle. The resolver reports a missing handle as `handle-not-found` and keeps transport failures in the error channel.
 
 Pass a record schema to `Repo.listRecords` to read a collection or to `Repo.createRecord` to write through an authenticated client. `Identity.Resolver` supports `did:plc` and hostname-level `did:web`. Call the resolver’s `resolveHandle` or `resolveDid` method to verify the handle binding.
 
@@ -210,7 +212,17 @@ Install the optional backend in the application that provides `SignedRepo.Reposi
 npm install @atproto/repo@0.12.2
 ```
 
-Provide `SignedRepo.Repository.layer` to open a committed CAR by account DID. A PDS can call `snapshot.stageCreate`, `snapshot.stageUpdate`, or `snapshot.stageDelete` with its signing key and the repository path. Persist the resulting full CAR and public diff together. A Relay can call `repository.verify` with the trusted signing DID, its last committed snapshot, and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
+Provide `SignedRepo.Repository.layer` to open a committed CAR by account DID. Pass `Option.some(bytes)` for an existing snapshot or `Option.none()` for empty state. The same convention applies to the previous snapshot in `verify` and `recover`.
+
+| Call                                               | Head check                                       |
+| -------------------------------------------------- | ------------------------------------------------ |
+| `repository.open(did, snapshot)`                   | Skip the persisted CID check.                    |
+| `repository.open(did, snapshot, Option.none())`    | Require an empty repository.                     |
+| `repository.open(did, snapshot, Option.some(cid))` | Require the CAR root to match the persisted CID. |
+
+Read `snapshot.head` and the results of `getRecord` and `stageDelete` as `Option` values. Deleting a missing record returns `None` and creates no commit. A signed diff keeps its protocol values, including `since: null` on the first commit and `cid: null` on a deletion.
+
+A PDS can call `snapshot.stageCreate`, `snapshot.stageUpdate`, or `snapshot.stageDelete` with its signing key and the repository path. Persist the resulting full CAR and public diff together. A Relay can call `repository.verify` with the trusted signing DID, its last committed snapshot, and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
 
 The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Both views use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository)
 
@@ -302,6 +314,8 @@ Register one concrete descriptor with a literal NSID per `.handle` or `.middlewa
 The compiled example runs a query through those layers using Effect's in-process Web handler.
 
 ## Subscribe to an event stream
+
+On both the client and server, a `traceFrame` callback returns `Effect.succeedSome(span)` to trace the frame or `Effect.succeedNone` to skip it. For subscription failures, the peer's close reason and the remote error's message are also `Option` values.
 
 Supply a `Socket.WebSocketConstructor` such as Effect's global WebSocket Layer alongside the client. Each run opens one socket and closes it when reading stops. The stream scopes parameter encoding and message decoding. If the set of wire tags varies at runtime, define a subscription per message map and choose between the complete descriptors.
 

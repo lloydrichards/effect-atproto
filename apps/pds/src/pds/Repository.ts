@@ -198,7 +198,12 @@ export class PdsRepository extends Context.Service<
       ),
     );
 
-    const open = (head: Head) => repository.open(did, head.car, head.cid);
+    const open = (head: Head) =>
+      repository.open(
+        did,
+        Option.fromNullishOr(head.car),
+        Option.fromNullishOr(head.cid),
+      );
 
     const readSnapshot = readHead.pipe(Effect.flatMap(open));
 
@@ -284,7 +289,9 @@ export class PdsRepository extends Context.Service<
       write(
         swap,
         Effect.fnUntraced(function* (snapshot) {
-          const rkey = requestedKey ?? (yield* tids.next(snapshot.head?.rev));
+          const rkey =
+            requestedKey ??
+            (yield* tids.next(Option.getOrUndefined(snapshot.head)?.rev));
 
           const staged = yield* snapshot.stageCreate(
             key,
@@ -308,14 +315,14 @@ export class PdsRepository extends Context.Service<
 
           if (
             swapRecord !== undefined &&
-            (existing?.cid.toString() ?? null) !== swapRecord
+            (Option.isSome(existing) ? existing.value.cid.toString() : null) !==
+              swapRecord
           )
             return yield* new WriteRejected({ code: "InvalidSwap" });
 
-          const staged =
-            existing === null
-              ? yield* snapshot.stageCreate(key, PostCollection, rkey, post)
-              : yield* snapshot.stageUpdate(key, PostCollection, rkey, post);
+          const staged = Option.isNone(existing)
+            ? yield* snapshot.stageCreate(key, PostCollection, rkey, post)
+            : yield* snapshot.stageUpdate(key, PostCollection, rkey, post);
 
           return { staged, result: postWritten(rkey, staged) };
         }),
@@ -328,17 +335,21 @@ export class PdsRepository extends Context.Service<
           if (swapRecord !== undefined) {
             const existing = yield* snapshot.getRecord(PostCollection, rkey);
 
-            if ((existing?.cid.toString() ?? null) !== swapRecord)
+            if (
+              (Option.isSome(existing)
+                ? existing.value.cid.toString()
+                : null) !== swapRecord
+            )
               return yield* new WriteRejected({ code: "InvalidSwap" });
           }
 
           const staged = yield* snapshot.stageDelete(key, PostCollection, rkey);
 
-          return staged === null
+          return Option.isNone(staged)
             ? { result: {} }
             : {
-                staged,
-                result: { commit: commitMeta(staged.diff) },
+                staged: staged.value,
+                result: { commit: commitMeta(staged.value.diff) },
               };
         }),
       );
@@ -353,9 +364,9 @@ export class PdsRepository extends Context.Service<
           pinnedCid,
         );
 
-        return record === null
+        return Option.isNone(record)
           ? Option.none()
-          : Option.some(yield* readPost(did, record));
+          : Option.some(yield* readPost(did, record.value));
       },
       Effect.catchTag("SignedRepositoryError", (cause) =>
         Effect.fail(operationFailed(cause)),

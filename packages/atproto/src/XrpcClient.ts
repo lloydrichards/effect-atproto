@@ -35,6 +35,7 @@ import type {
   ErrorCode,
   OutgoingBytes,
   SubscriptionClientServices,
+  SubscriptionFrameSpan,
   SubscriptionFrameTrace,
   SubscriptionOptions,
 } from "./XrpcTypes.js";
@@ -83,12 +84,15 @@ export class XrpcTransportError extends Data.TaggedError("XrpcTransportError")<{
 interface ResponseDetails {
   readonly nsid: string;
   readonly status: number;
-  readonly retryAfter: string | undefined;
+  readonly retryAfter: Option.Option<string>;
 }
 
 type RemoteReason<Code extends string> = Data.TaggedEnum<{
-  Declared: { readonly code: Code; readonly message: string | undefined };
-  Undeclared: { readonly code: string; readonly message: string | undefined };
+  Declared: { readonly code: Code; readonly message: Option.Option<string> };
+  Undeclared: {
+    readonly code: string;
+    readonly message: Option.Option<string>;
+  };
 }>;
 
 const remoteReasons = Data.taggedEnum<RemoteReason<string>>();
@@ -97,7 +101,8 @@ const remoteReasons = Data.taggedEnum<RemoteReason<string>>();
  * A non-success HTTP response with an XRPC JSON error envelope. A `Declared`
  * reason carries a code from the endpoint descriptor, while `Undeclared`
  * preserves any other server code. HTTP status and raw `Retry-After` are
- * available independently of the reason.
+ * available independently of the reason. Missing error messages and
+ * `Retry-After` headers are None.
  */
 export class XrpcRemoteError<
   Code extends string = string,
@@ -108,12 +113,12 @@ export class XrpcRemoteError<
 /**
  * The HTTP response could not be used as an XRPC result. Inspect `reason`
  * for envelope, media type, body, or schema failures and `status` for the
- * observed HTTP status.
+ * observed HTTP status. The media type is None if unavailable.
  */
 export class XrpcResponseError extends Data.TaggedError("XrpcResponseError")<
   ResponseDetails & {
     readonly reason: "error-envelope" | "media-type" | "body" | "schema";
-    readonly mediaType: string | undefined;
+    readonly mediaType: Option.Option<string>;
     readonly cause?: unknown;
   }
 > {}
@@ -132,7 +137,10 @@ type SubscriptionReason<Code extends string> = Data.TaggedEnum<{
   Open: { readonly cause: unknown };
   Read: { readonly cause: unknown };
   Frame: { readonly cause: unknown };
-  Closed: { readonly code: number; readonly closeReason: string | undefined };
+  Closed: {
+    readonly code: number;
+    readonly closeReason: Option.Option<string>;
+  };
   Message: { readonly type: string; readonly cause: unknown };
   Remote: { readonly error: RemoteReason<Code> };
 }>;
@@ -143,7 +151,8 @@ const subscriptionReasons = Data.taggedEnum<SubscriptionReason<string>>();
  * A subscription attempt failed. `reason` distinguishes an opening failure,
  * socket read, peer close, wire framing, payload validation, and remote error.
  * A peer close always preserves the WebSocket close code. A remote error frame
- * preserves the XRPC code and optional message.
+ * preserves the XRPC code and optional message. Missing close reasons and
+ * remote messages are None.
  */
 export class XrpcSubscriptionError<
   Code extends string = string,
@@ -333,8 +342,16 @@ export function xrpcUnaryOperations(
       );
 
     const { status, headers } = response;
-    const details = { nsid, status, retryAfter: headers["retry-after"] };
-    const mediaType = responseMediaType(headers["content-type"]);
+
+    const details = {
+      nsid,
+      status,
+      retryAfter: Option.fromNullishOr(headers["retry-after"]),
+    };
+
+    const mediaType = Option.fromNullishOr(
+      responseMediaType(headers["content-type"]),
+    );
 
     if (status < 200 || status >= 300) {
       return yield* remoteFailure(response.json, details, mediaType, errors);
@@ -372,7 +389,7 @@ export function xrpcUnaryOperations(
       return undefined;
     }
 
-    if (mediaType !== jsonMediaType) {
+    if (!Option.contains(mediaType, jsonMediaType)) {
       return yield* new XrpcResponseError({
         ...details,
         reason: "media-type",
@@ -566,7 +583,9 @@ function subscribe<P extends Schema.Top, M extends Schema.Top>(
               reason: Predicate.isTagged(cause.reason, "SocketCloseError")
                 ? subscriptionReasons.Closed({
                     code: cause.reason.code,
-                    closeReason: cause.reason.closeReason,
+                    closeReason: Option.fromNullishOr(
+                      cause.reason.closeReason,
+                    ).pipe(Option.filter((reason) => reason.length > 0)),
                   })
                 : subscriptionReasons.Read({ cause }),
             }),
@@ -579,6 +598,31 @@ function subscribe<P extends Schema.Top, M extends Schema.Top>(
     }),
   );
 }
+
+const recordFrameSpan = Effect.fnUntraced(function* (
+  trace: SubscriptionFrameSpan,
+  startTime: bigint,
+  endTime: bigint,
+) {
+  // The parent is known only after decoding yields the message.
+  const tracer = yield* Effect.tracer;
+
+  const span = tracer.span({
+    name: trace.name,
+    parent: Option.some(trace.parent),
+    annotations: Context.empty(),
+    links: [],
+    startTime,
+    kind: "consumer",
+    root: false,
+    sampled: true,
+  });
+
+  for (const [key, attribute] of Rec.toEntries(trace.attributes ?? {}))
+    span.attribute(key, attribute);
+
+  span.end(endTime, Exit.void);
+});
 
 const decodeMessage = Effect.fnUntraced(function* <M extends Schema.Top>(
   endpoint: SubscriptionEndpoint<Schema.Top, M>,
@@ -641,28 +685,10 @@ const decodeMessage = Effect.fnUntraced(function* <M extends Schema.Top>(
 
   if (tracing) {
     const endTime = clock?.currentTimeNanosUnsafe() ?? 0n;
-    const trace = yield* traceFrame(message);
+    const selected = yield* traceFrame(message);
 
-    if (trace?.parent.sampled) {
-      // The parent is known only after decoding yields the message.
-      const tracer = yield* Effect.tracer;
-
-      const span = tracer.span({
-        name: trace.name,
-        parent: Option.some(trace.parent),
-        annotations: Context.empty(),
-        links: [],
-        startTime,
-        kind: "consumer",
-        root: false,
-        sampled: true,
-      });
-
-      for (const [key, attribute] of Rec.toEntries(trace.attributes ?? {}))
-        span.attribute(key, attribute);
-
-      span.end(endTime, Exit.void);
-    }
+    if (Option.isSome(selected) && selected.value.parent.sampled)
+      yield* recordFrameSpan(selected.value, startTime, endTime);
   }
 
   return Stream.make(message);
@@ -767,7 +793,7 @@ const remoteFailure = Effect.fnUntraced(function* (
   mediaType: XrpcResponseError["mediaType"],
   errors?: ReadonlyArray<string>,
 ) {
-  if (mediaType !== jsonMediaType)
+  if (!Option.contains(mediaType, jsonMediaType))
     return yield* new XrpcResponseError({
       ...details,
       reason: "error-envelope",
@@ -798,7 +824,7 @@ function remoteReason(
   message?: string,
   errors?: ReadonlyArray<string>,
 ): RemoteReason<string> {
-  const fields = { code, message };
+  const fields = { code, message: Option.fromNullishOr(message) };
 
   return errors?.includes(code)
     ? remoteReasons.Declared(fields)

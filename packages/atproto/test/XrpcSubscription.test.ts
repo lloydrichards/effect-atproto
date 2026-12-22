@@ -6,6 +6,7 @@ import {
   Data,
   Deferred,
   Effect,
+  Option,
   Equal,
   Exit,
   Fiber,
@@ -35,13 +36,15 @@ const origin = "https://events.test";
 const path = "/xrpc/com.example.repos.events";
 const cursor = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
+const note = Schema.optional(Schema.NullOr(Schema.String));
+
 const feed = Xrpc.subscription("com.example.repos.events", {
   params: Schema.Struct({ cursor: Schema.optionalKey(cursor) }),
   message: {
     "#commit": Schema.Struct({ seq: Schema.Int, blocks: Schema.Uint8Array }),
     "#info": Schema.Struct({
       name: Schema.String,
-      note: Schema.optional(Schema.NullOr(Schema.String)),
+      note,
     }),
   },
   errors: ["FutureCursor"],
@@ -56,7 +59,7 @@ type ExpectedMessage = Data.TaggedEnum<{
   "#info": {
     readonly payload: {
       readonly name: string;
-      readonly note?: string | null | undefined;
+      readonly note?: typeof note.Type;
     };
   };
 }>;
@@ -169,12 +172,12 @@ it.each([true, false])(
         params: {},
         traceFrame: (message) =>
           Predicate.isTagged(message, "#commit")
-            ? Effect.succeed({
+            ? Effect.succeedSome({
                 name: "receive commit",
                 parent,
                 attributes: { seq: message.payload.seq },
               })
-            : Effect.undefined,
+            : Effect.succeedNone,
       });
 
       expect(yield* Stream.runCollect(Stream.take(stream, 1))).toEqual([
@@ -410,37 +413,47 @@ it("bounds unread bytes while a consumer is paused and reports overflow after dr
 
 // https://atproto.com/specs/event-stream — a source can replay the saved sequence.
 // Only the consumer can decide whether the boundary event is already committed.
-it("passes the saved cursor and delivers a replayed boundary before reporting closure", () => {
-  const fixture = scriptedSocket((socket) => {
-    socket.open();
-    socket.message(commitFrame(4));
-    socket.message(commitFrame(9));
-    socket.peerClose(1000, "rotate");
-  });
-
-  const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient;
-    const events = xrpc.subscribe(feed, { origin, params: { cursor: 4 } });
-    const received: Array<Message> = [];
-
-    const failure = yield* Effect.flip(
-      Stream.runForEach(events, (event) =>
-        Effect.sync(() => received.push(event)),
-      ),
-    );
-
-    expect(received).toEqual([commit(4), commit(9)]);
-    expect(failure).toMatchObject({
-      _tag: "XrpcSubscriptionError",
-      reason: { _tag: "Closed", code: 1000, closeReason: "rotate" },
+it.each([
+  ["", Option.none()],
+  ["rotate", Option.some("rotate")],
+] as const)(
+  "replays the saved boundary before reporting peer close reason %j",
+  (reason, expected) => {
+    const fixture = scriptedSocket((socket) => {
+      socket.open();
+      socket.message(commitFrame(4));
+      socket.message(commitFrame(9));
+      socket.peerClose(1000, reason);
     });
-    expect(Arr.map(fixture.connections, ({ url }) => url.search)).toEqual([
-      "?cursor=4",
-    ]);
-  });
 
-  return Effect.runPromise(withClient(program, fixture.construct));
-});
+    const program = Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
+      const events = xrpc.subscribe(feed, { origin, params: { cursor: 4 } });
+      const received: Array<Message> = [];
+
+      const failure = yield* Effect.flip(
+        Stream.runForEach(events, (event) =>
+          Effect.sync(() => received.push(event)),
+        ),
+      );
+
+      expect(received).toEqual([commit(4), commit(9)]);
+      expect(failure).toMatchObject({
+        _tag: "XrpcSubscriptionError",
+        reason: {
+          _tag: "Closed",
+          code: 1000,
+          closeReason: expected,
+        },
+      });
+      expect(Arr.map(fixture.connections, ({ url }) => url.search)).toEqual([
+        "?cursor=4",
+      ]);
+    });
+
+    return Effect.runPromise(withClient(program, fixture.construct));
+  },
+);
 
 it("emits informational messages and preserves a terminal remote code", () => {
   const fixture = scriptedSocket((socket) => {
@@ -472,7 +485,11 @@ it("emits informational messages and preserves a terminal remote code", () => {
       _tag: "XrpcSubscriptionError",
       reason: {
         _tag: "Remote",
-        error: { _tag: "Declared", code: "FutureCursor", message: "ahead" },
+        error: {
+          _tag: "Declared",
+          code: "FutureCursor",
+          message: Option.some("ahead"),
+        },
       },
     });
     expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
@@ -807,7 +824,7 @@ it("mounts typed subscription handlers and frames their declared failures after 
         const fixture = serverSocket();
 
         const app = yield* withRouter(({ params }) => {
-          expectTypeOf(params.cursor).toEqualTypeOf<number | undefined>();
+          expectTypeOf(params).toEqualTypeOf<{ readonly cursor?: number }>();
           expect(params.cursor).toBe(7);
 
           return Stream.make(commit(8)).pipe(

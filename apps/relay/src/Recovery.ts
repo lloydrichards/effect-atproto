@@ -64,12 +64,18 @@ export const verifySync = Effect.fn("Relay.verifySync")(function* (
     return yield* invalidSync();
 
   const repositories = yield* SignedRepo.Repository;
-  const { head } = yield* repositories.open(source.did, previous);
+
+  const { head } = yield* repositories.open(
+    source.did,
+    Option.fromNullishOr(previous),
+  );
 
   // The exact signed block may predate a key rotation.
-  if (head?.cid.equals(root)) return { commit: root, current: true };
+  if (Option.isSome(head) && head.value.cid.equals(root))
+    return { commit: root, current: true };
 
-  if (head && event.rev <= head.rev) return yield* invalidSync();
+  if (Option.isSome(head) && event.rev <= head.value.rev)
+    return yield* invalidSync();
 
   const store = yield* RelayStore;
   const verified = yield* store.pendingReset(source.origin, event.seq);
@@ -161,17 +167,26 @@ export const recoverExpired = Effect.fn("Relay.recoverExpired")(function* (
   const snapshot = yield* downloadSnapshot(source);
 
   if (previous) {
-    const { head } = yield* repositories.open(source.did, previous);
+    const { head } = yield* repositories.open(
+      source.did,
+      Option.fromNullishOr(previous),
+    );
+
     const { roots } = yield* Car.read(snapshot, { cborOnly: true });
 
-    if (roots.length === 1 && roots[0] && head?.cid.equals(roots[0]))
+    if (
+      roots.length === 1 &&
+      roots[0] &&
+      Option.isSome(head) &&
+      head.value.cid.equals(roots[0])
+    )
       return null;
   }
 
   return yield* repositories.recover(
     source.did,
     source.signingKey,
-    previous,
+    Option.fromNullishOr(previous),
     snapshot,
   );
 });
@@ -186,7 +201,12 @@ export const backfill = Effect.fn("Relay.backfill")(function* (
   const snapshot = yield* downloadSnapshot(source);
 
   const verify = (key: string) =>
-    repositories.recover(source.did, key, previous, snapshot);
+    repositories.recover(
+      source.did,
+      key,
+      Option.fromNullishOr(previous),
+      snapshot,
+    );
 
   const result = yield* Effect.result(verify(source.signingKey));
 
@@ -268,15 +288,15 @@ export const confirmHead = Effect.fn("Relay.confirmHead")(function* (
 ) {
   const account = yield* Schema.decodeUnknownEffect(Syntax.Did)(did);
   const repositories = yield* SignedRepo.Repository;
-  const { head } = yield* repositories.open(did, snapshot);
+  const { head } = yield* repositories.open(did, Option.some(snapshot));
 
-  if (!head) return yield* invalidSync();
+  if (Option.isNone(head)) return yield* invalidSync();
 
   const archive = yield* Car.read(snapshot, { cborOnly: true });
 
   const blocks = yield* Car.write(
-    [head.cid],
-    Arr.filter(archive.blocks, (block) => block.cid.equals(head.cid)),
+    [head.value.cid],
+    Arr.filter(archive.blocks, (block) => block.cid.equals(head.value.cid)),
   );
 
   return yield* Schema.encodeEffect(LexCbor.from(SyncEvent))({
@@ -284,6 +304,6 @@ export const confirmHead = Effect.fn("Relay.confirmHead")(function* (
     seq: 1,
     time: DateTime.formatIso(yield* DateTime.now),
     blocks,
-    rev: head.rev,
+    rev: head.value.rev,
   });
 });

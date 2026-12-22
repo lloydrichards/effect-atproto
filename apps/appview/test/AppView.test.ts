@@ -534,7 +534,7 @@ const append = Effect.fnUntraced(function* (
     body,
   });
 
-  return yield* repositories.open(source.did, write.snapshot);
+  return yield* repositories.open(source.did, Option.some(write.snapshot));
 });
 
 const replayServices = Layer.mergeAll(
@@ -557,7 +557,7 @@ it("stops if the Relay replays the saved commit at a different sequence", () =>
       const relay = yield* launch(RelayRoutes);
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKeypair;
-      const empty = yield* repositories.open(source.did, null);
+      const empty = yield* repositories.open(source.did, Option.none());
 
       const first = yield* empty.stageCreate(
         key,
@@ -606,7 +606,7 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
       const relay = yield* launch(RelayRoutes);
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKeypair;
-      const initial = yield* repositories.open(source.did, null);
+      const initial = yield* repositories.open(source.did, Option.none());
 
       // The repository's LexMap type omits bigint, but its CBOR writer signs it.
       const extension = { caption: "unrecognized" };
@@ -761,7 +761,7 @@ it.each(["mismatched root", "missing block"])(
       Effect.gen(function* () {
         const repositories = yield* SignedRepo.Repository;
         const key = yield* signingKeypair;
-        const empty = yield* repositories.open(source.did, null);
+        const empty = yield* repositories.open(source.did, Option.none());
 
         const first = yield* empty.stageCreate(
           key,
@@ -770,7 +770,10 @@ it.each(["mismatched root", "missing block"])(
           basePost,
         );
 
-        const head = yield* repositories.open(source.did, first.snapshot);
+        const head = yield* repositories.open(
+          source.did,
+          Option.some(first.snapshot),
+        );
 
         const other = yield* head.stageCreate(key, PostCollection, secondKey, {
           ...basePost,
@@ -846,7 +849,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
         const database = directory + "/index.sqlite";
         const repositories = yield* SignedRepo.Repository;
         const key = yield* signingKeypair;
-        const empty = yield* repositories.open(source.did, null);
+        const empty = yield* repositories.open(source.did, Option.none());
 
         const first = yield* empty.stageCreate(
           key,
@@ -855,7 +858,10 @@ it.each(["changed", "unchanged", "quiet"] as const)(
           basePost,
         );
 
-        const repo = yield* repositories.open(source.did, first.snapshot);
+        const repo = yield* repositories.open(
+          source.did,
+          Option.some(first.snapshot),
+        );
 
         const updated = yield* repo.stageUpdate(key, PostCollection, firstKey, {
           ...basePost,

@@ -1,5 +1,5 @@
 // https://atproto.com/specs/did#did-documents and https://atproto.com/specs/handle
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { expect, it } from "vitest";
 import { Identity, type Syntax, XrpcClient } from "../src/index.js";
 import { scriptedHttp } from "./support/http.js";
@@ -97,22 +97,26 @@ it("selects only account-controlled signing keys in document order", () => {
   ).toEqual(["did:key:z1234", "did:key:z5678"]);
 });
 
-it("derives a DID document URL only for a supported Web DID hostname", () => {
-  expect(Identity.parseWebDid("did:web:pds.example.com")?.url.href).toBe(
-    "https://pds.example.com/.well-known/did.json",
+const url = (identifier: string, allowDevelopment = false) =>
+  Option.map(
+    Identity.parseWebDid(identifier, { allowDevelopment }),
+    (parsed) => parsed.url.href,
   );
-  expect(Identity.parseWebDid("did:web:pds.example.com:user")).toBeUndefined();
-  expect(
-    Identity.parseWebDid("did:web:pds.example.com%3A8443"),
-  ).toBeUndefined();
-  expect(
-    Identity.parseWebDid("did:web:pds.example.com@other.example.com"),
-  ).toBeUndefined();
-  expect(Identity.parseWebDid("did:web:something.local")).toBeUndefined();
-  expect(Identity.parseWebDid(localDid)).toBeUndefined();
-  expect(
-    Identity.parseWebDid(localDid, { allowDevelopment: true })?.url.href,
-  ).toBe("http://localhost:9001/.well-known/did.json");
+
+it("derives a DID document URL only for a supported Web DID hostname", () => {
+  expect(url("did:web:pds.example.com")).toEqual(
+    Option.some("https://pds.example.com/.well-known/did.json"),
+  );
+  expect(url("did:web:pds.example.com:user")).toEqual(Option.none());
+  expect(url("did:web:pds.example.com%3A8443")).toEqual(Option.none());
+  expect(url("did:web:pds.example.com@other.example.com")).toEqual(
+    Option.none(),
+  );
+  expect(url("did:web:something.local")).toEqual(Option.none());
+  expect(url(localDid)).toEqual(Option.none());
+  expect(url(localDid, true)).toEqual(
+    Option.some("http://localhost:9001/.well-known/did.json"),
+  );
 });
 
 it("resolves an HTTPS handle against the PLC document and reads its PDS origin", () =>
@@ -142,8 +146,8 @@ it("resolves an HTTPS handle against the PLC document and reads its PDS origin",
 
       expect(identity.did).toBe(did);
       expect(identity.handle).toBe("alice.example.com");
-      expect(Identity.pdsOrigin(identity.document)).toBe(
-        "https://pds.example.com:8443",
+      expect(Identity.pdsOrigin(identity.document)).toEqual(
+        Option.some("https://pds.example.com:8443"),
       );
       expect(http.requests).toMatchObject([
         { url: "https://alice.example.com/.well-known/atproto-did" },
@@ -184,17 +188,17 @@ it("checks a local DID against an injected handle lookup", () =>
             Effect.sync(() => {
               lookups.push(handle);
 
-              return localDid;
+              return Option.some(localDid);
             }),
         },
       );
 
       expect(lookups).toEqual(["alice.test"]);
       expect(identity.handle).toBe("alice.test");
-      expect(Identity.pdsOrigin(identity.document)).toBeUndefined();
+      expect(Identity.pdsOrigin(identity.document)).toEqual(Option.none());
       expect(
         Identity.pdsOrigin(identity.document, { allowDevelopment: true }),
-      ).toBe("http://localhost:9001");
+      ).toEqual(Option.some("http://localhost:9001"));
     }),
   ));
 
@@ -224,11 +228,29 @@ it("fails when the DID document returns a different identity or a different clai
           }),
         ),
         http,
-        { lookupHandle: () => Effect.succeed(did) },
+        { lookupHandle: () => Effect.succeedSome(did) },
       );
 
       expect(errors.wrongDid.reason).toBe("document-mismatch");
       expect(errors.wrongHandle.reason).toBe("handle-mismatch");
+    }),
+  ));
+
+it("reports a missing handle without fetching a document when the lookup returns None", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const http = scriptedHttp();
+
+      const failure = yield* provideResolver(
+        Identity.Resolver.use((resolver) =>
+          Effect.flip(resolver.resolveHandle("alice.example.com")),
+        ),
+        http,
+        { lookupHandle: () => Effect.succeedNone },
+      );
+
+      expect(failure.reason).toBe("handle-not-found");
+      expect(http.requests).toEqual([]);
     }),
   ));
 

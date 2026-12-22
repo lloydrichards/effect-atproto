@@ -48,7 +48,7 @@ export const coverage = {
   "enfect/yield-in-for-loop": "all",
   "enfect/prefer-duration-constructors": "all",
   "enfect/avoid-mutable-state": "all",
-  "enfect/prefer-option-over-null": ["root", "infra", "tools", "interop", "domain", "sdk-tools", "appview", "appview-test", "client", "client-test", "pds", "pds-test", "relay", "relay-test"],
+  "enfect/prefer-option-over-null": "all",
   "ai-guard/no-placeholder-implementation": "all",
   "ai-guard/no-test-env-branch": "all",
   "ai-guard/no-tautological-assertion": "all",

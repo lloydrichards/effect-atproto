@@ -115,21 +115,19 @@ export const rememberCommitSpan = (
 export const traceCommitFrame =
   (producer: Producer, name: string) =>
   (message: Xrpc.SubscriptionMessage<typeof subscribeRepos>) => {
-    if (!Predicate.isTagged(message, "#commit")) return Effect.undefined;
+    if (!Predicate.isTagged(message, "#commit")) return Effect.succeedNone;
 
     const commit = message.payload.commit.toString();
 
     return Effect.flatMap(CommitTraceContext, (context) =>
       context.parent(commit, producer),
     ).pipe(
-      Effect.map(Option.getOrUndefined),
       Effect.map(
-        (parent) =>
-          parent && {
-            name,
-            parent,
-            attributes: { [PostTraceCommit]: commit },
-          },
+        Option.map((parent) => ({
+          name,
+          parent,
+          attributes: { [PostTraceCommit]: commit },
+        })),
       ),
     );
   };
