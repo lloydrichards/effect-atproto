@@ -36,6 +36,7 @@ const capabilities = [
 
 const restricted = (...allowed: Array<string>) => ({
   checkGlobalObject: true,
+  globalObjects: ["global"],
   globals: Arr.filter(capabilities, (name) => !Arr.contains(allowed, name)),
 });
 
@@ -57,7 +58,10 @@ export default defineConfig({
     },
     {
       // The OAuth peer requires a native Fetch implementation.
-      files: ["apps/client/src/PreviewTransport.ts"],
+      files: [
+        "apps/client/src/PreviewTransport.ts",
+        "tools/oxlint/fixtures/transport.ts",
+      ],
       rules: {
         "eslint/no-restricted-globals": [
           "error",
@@ -67,7 +71,10 @@ export default defineConfig({
     },
     {
       // The generator reads the CLI and launches the formatter.
-      files: ["packages/atproto/scripts/lexicon.mjs"],
+      files: [
+        "packages/atproto/scripts/lexicon.mjs",
+        "tools/oxlint/fixtures/cli.ts",
+      ],
       rules: {
         "eslint/no-restricted-globals": ["error", restricted("process", "Bun")],
       },
