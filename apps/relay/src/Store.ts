@@ -1,22 +1,42 @@
 /**
- * Stores per-PDS checkpoints and the Relay's independently sequenced event log.
+ * Persist a cursor per provider stream, a verified snapshot per DID and one
+ * independently sequenced Relay log.
  */
 import { LexCbor } from "effect-atproto";
-import { Commit } from "@repo/domain/RepoStream";
-import { Context, Data, Effect, Layer, Schema, Stream } from "effect";
+import { Commit, subscribeRepos } from "@repo/domain/RepoStream";
+import {
+  Array as Arr,
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Schema,
+  Stream,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import type { RelaySource } from "./Verify.js";
 
 class StoreError extends Data.TaggedError("RelayStoreError")<{
-  readonly cause: unknown;
+  readonly reason:
+    | "BindingMismatch"
+    | "CheckpointChanged"
+    | "MissingAccount"
+    | "MissingUpstream"
+    | "UpstreamMismatch"
+    | "StorageFailure";
+  readonly cause?: unknown;
 }> {}
 
 class FutureCursor extends Data.TaggedError("RelayFutureCursor") {}
 
 interface Checkpoint {
   readonly cursor: number;
-  readonly snapshot: Uint8Array | null;
   readonly body: Uint8Array | null;
+}
+
+interface Head {
+  readonly snapshot: Uint8Array | null;
+  readonly needsSnapshot: number;
 }
 
 interface AcceptedEvent {
@@ -26,19 +46,111 @@ interface AcceptedEvent {
   readonly upstreamBody?: Uint8Array | undefined;
 }
 
+const endpoint = subscribeRepos.nsid;
 const decodeCommit = Schema.decodeEffect(LexCbor.from(Commit));
-const toStoreError = (cause: unknown) => new StoreError({ cause });
 
-/** Read or advance an upstream checkpoint and replay committed Relay events. */
+const toStoreError = (cause: unknown) =>
+  cause instanceof StoreError
+    ? cause
+    : new StoreError({ reason: "StorageFailure", cause });
+
+const initialize = Effect.fn("RelayStore.initialize")(function* (
+  sql: SqlClient.SqlClient,
+  sources: ReadonlyArray<RelaySource>,
+) {
+  const [legacy] =
+    yield* sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'relay_source'`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS relay_provider (
+    origin TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    cursor INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (origin, endpoint)
+  ) STRICT`;
+  yield* sql`CREATE TABLE IF NOT EXISTS relay_account (
+    did TEXT PRIMARY KEY,
+    origin TEXT NOT NULL,
+    signing_key TEXT NOT NULL,
+    snapshot BLOB,
+    needs_snapshot INTEGER NOT NULL DEFAULT 0
+  ) STRICT`;
+
+  // SQLite cannot change the old UNIQUE (origin, upstream_seq) in place.
+  if (legacy) yield* sql`ALTER TABLE relay_event RENAME TO relay_event_old`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS relay_event (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    origin TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    upstream_seq INTEGER NOT NULL,
+    body BLOB NOT NULL,
+    upstream_body BLOB,
+    UNIQUE (origin, endpoint, upstream_seq)
+  ) STRICT`;
+
+  if (legacy) {
+    yield* sql`INSERT INTO relay_provider (origin, endpoint, cursor)
+      SELECT origin, ${endpoint}, cursor FROM relay_source`;
+    yield* sql`INSERT INTO relay_account (did, origin, signing_key, snapshot)
+      SELECT did, origin, signing_key, snapshot FROM relay_source`;
+    yield* sql`INSERT INTO relay_event (seq, origin, endpoint, upstream_seq, body, upstream_body)
+      SELECT seq, origin, ${endpoint}, upstream_seq, body, upstream_body FROM relay_event_old`;
+    yield* sql`DROP TABLE relay_event_old`;
+    yield* sql`DROP TABLE relay_source`;
+  }
+
+  const saved = yield* sql<{
+    did: string;
+    origin: string;
+    signing_key: string;
+  }>`
+    SELECT did, origin, signing_key FROM relay_account`;
+
+  if (saved.length > 0) {
+    const configured = new Map(
+      Arr.map(sources, (source) => [source.did, source] as const),
+    );
+
+    if (configured.size !== sources.length || saved.length !== sources.length)
+      return yield* new StoreError({ reason: "UpstreamMismatch" });
+
+    for (const row of saved) {
+      const source = configured.get(row.did);
+
+      if (
+        source?.origin !== row.origin ||
+        (source.signingKey ?? "") !== row.signing_key
+      )
+        return yield* new StoreError({ reason: "BindingMismatch" });
+    }
+
+    return;
+  }
+
+  for (const source of sources) {
+    yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
+      ON CONFLICT (origin, endpoint) DO NOTHING`;
+    yield* sql`INSERT INTO relay_account (did, origin, signing_key)
+      VALUES (${source.did}, ${source.origin}, ${source.signingKey ?? ""})`;
+  }
+});
+
+/** Read verified heads, commit provider progress and replay the downstream log. */
 export class RelayStore extends Context.Service<
   RelayStore,
   {
     readonly checkpoint: (
       origin: string,
     ) => Effect.Effect<Checkpoint, StoreError>;
-    readonly append: (
+    readonly head: (did: string) => Effect.Effect<Head, StoreError>;
+    /** Remember an expired cursor for every account, even across reconnects. */
+    readonly requireSnapshots: (
       origin: string,
+    ) => Effect.Effect<void, StoreError>;
+    readonly append: (
+      source: RelaySource,
       expected: number,
+      previous: Head,
       event: AcceptedEvent,
     ) => Effect.Effect<void, StoreError>;
     readonly events: (
@@ -46,103 +158,78 @@ export class RelayStore extends Context.Service<
     ) => Stream.Stream<Commit, FutureCursor | StoreError>;
   }
 >()("@repo/relay/Store") {
-  /** Open the Relay state for fixed origin, account, and key bindings. */
+  /** Open or migrate the Relay database with the same account bindings. */
   static readonly layer = (sources: ReadonlyArray<RelaySource>) =>
     Layer.effect(
       RelayStore,
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`CREATE TABLE IF NOT EXISTS relay_source (
-          origin TEXT PRIMARY KEY,
-          did TEXT NOT NULL UNIQUE,
-          signing_key TEXT NOT NULL,
-          cursor INTEGER NOT NULL DEFAULT 0,
-          snapshot BLOB
-        ) STRICT`;
-        yield* sql`CREATE TABLE IF NOT EXISTS relay_event (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          origin TEXT NOT NULL,
-          upstream_seq INTEGER NOT NULL,
-          body BLOB NOT NULL,
-          upstream_body BLOB,
-          UNIQUE (origin, upstream_seq)
-        ) STRICT`;
-
-        yield* sql.withTransaction(
-          Effect.forEach(
-            sources,
-            Effect.fnUntraced(function* (source) {
-              const pin = source.signingKey ?? "";
-
-              yield* sql`INSERT INTO relay_source (origin, did, signing_key)
-            VALUES (${source.origin}, ${source.did}, ${pin})
-            ON CONFLICT (origin) DO NOTHING`;
-
-              const [saved] = yield* sql<{ did: string; signing_key: string }>`
-            SELECT did, signing_key FROM relay_source WHERE origin = ${source.origin}
-          `;
-
-              if (saved?.did !== source.did || saved.signing_key !== pin)
-                return yield* new StoreError({
-                  cause: new Error(
-                    "The origin is already bound to another account or key.",
-                  ),
-                });
-            }),
-            { discard: true },
-          ).pipe(
-            Effect.andThen(
-              Effect.gen(function* () {
-                const [configured] = yield* sql<{
-                  count: number;
-                }>`SELECT COUNT(*) AS count FROM relay_source`;
-
-                if (configured?.count !== sources.length) {
-                  return yield* new StoreError({
-                    cause: new Error(
-                      "The database belongs to a different set of upstreams.",
-                    ),
-                  });
-                }
-              }),
-            ),
-          ),
+        yield* initialize(sql, sources).pipe(
+          sql.withTransaction,
+          Effect.mapError(toStoreError),
         );
 
         const checkpoint = Effect.fn("RelayStore.checkpoint")(function* (
           origin: string,
         ) {
           const [row] = yield* sql<Checkpoint>`
-            SELECT source.cursor, source.snapshot, COALESCE(event.upstream_body, event.body) AS body
-            FROM relay_source AS source
+            SELECT provider.cursor, COALESCE(event.upstream_body, event.body) AS body
+            FROM relay_provider AS provider
             LEFT JOIN relay_event AS event
-              ON event.origin = source.origin AND event.upstream_seq = source.cursor
-            WHERE source.origin = ${origin}
+              ON event.origin = provider.origin AND event.endpoint = provider.endpoint
+              AND event.upstream_seq = provider.cursor
+            WHERE provider.origin = ${origin} AND provider.endpoint = ${endpoint}
           `;
 
-          if (row === undefined)
-            return yield* new StoreError({
-              cause: new Error("The upstream is not configured."),
-            });
+          if (!row) return yield* new StoreError({ reason: "MissingUpstream" });
 
           return row;
         }, Effect.mapError(toStoreError));
 
-        const append = Effect.fn("RelayStore.append")(
-          function* (origin: string, expected: number, event: AcceptedEvent) {
-            const updated = yield* sql<{ cursor: number }>`
-            UPDATE relay_source SET cursor = ${event.cursor}, snapshot = ${event.snapshot}
-            WHERE origin = ${origin} AND cursor = ${expected} RETURNING cursor
+        const head = Effect.fn("RelayStore.head")(function* (did: string) {
+          const [row] = yield* sql<Head>`
+            SELECT snapshot, needs_snapshot AS needsSnapshot FROM relay_account WHERE did = ${did}
           `;
 
+          if (!row) return yield* new StoreError({ reason: "MissingAccount" });
+
+          return row;
+        }, Effect.mapError(toStoreError));
+
+        const requireSnapshots = (origin: string) =>
+          sql`UPDATE relay_account SET needs_snapshot = 1 WHERE origin = ${origin}`.pipe(
+            Effect.asVoid,
+            Effect.mapError(toStoreError),
+          );
+
+        const append = Effect.fn("RelayStore.append")(
+          function* (
+            { origin, did }: RelaySource,
+            expected: number,
+            previous: Head,
+            event: AcceptedEvent,
+          ) {
+            const updated = yield* sql`
+              UPDATE relay_provider SET cursor = ${event.cursor}
+              WHERE origin = ${origin} AND endpoint = ${endpoint} AND cursor = ${expected}
+                AND cursor < ${event.cursor} RETURNING cursor
+            `;
+
             if (updated.length === 0)
-              return yield* new StoreError({
-                cause: new Error(
-                  "The upstream checkpoint changed during verification.",
-                ),
-              });
-            yield* sql`INSERT INTO relay_event (origin, upstream_seq, body, upstream_body)
-            VALUES (${origin}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})`;
+              return yield* new StoreError({ reason: "CheckpointChanged" });
+
+            const account = yield* sql`
+              UPDATE relay_account SET snapshot = ${event.snapshot}, needs_snapshot = 0
+              WHERE did = ${did} AND snapshot IS ${previous.snapshot}
+                AND needs_snapshot = ${previous.needsSnapshot}
+                AND origin = ${origin} RETURNING did
+            `;
+
+            if (account.length === 0)
+              return yield* new StoreError({ reason: "CheckpointChanged" });
+
+            yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
+              VALUES (${origin}, ${endpoint}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})`;
           },
           sql.withTransaction,
           Effect.mapError(toStoreError),
@@ -189,7 +276,13 @@ export class RelayStore extends Context.Service<
             }),
           );
 
-        return RelayStore.of({ checkpoint, append, events });
+        return RelayStore.of({
+          checkpoint,
+          head,
+          requireSnapshots,
+          append,
+          events,
+        });
       }),
     );
 }

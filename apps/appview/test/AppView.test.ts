@@ -629,7 +629,7 @@ const append = Effect.fnUntraced(function* (
   const repositories = yield* SignedRepo.Repository;
   const body = yield* Schema.encodeEffect(LexCbor.from(Commit))(event);
 
-  yield* store.append(source.origin, seq - 1, {
+  yield* store.append(source, seq - 1, yield* store.head(source.did), {
     cursor: seq,
     snapshot: write.snapshot,
     body,

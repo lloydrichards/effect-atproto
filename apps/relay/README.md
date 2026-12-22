@@ -1,6 +1,6 @@
 # Relay
 
-The Relay verifies signed repository updates from two local PDSes and publishes one public event stream.
+The Relay verifies signed repository updates from configured PDSes and publishes one public event stream.
 
 ## Run
 
@@ -10,14 +10,28 @@ Run `bun run dev` here and open [http://127.0.0.1:9003/health](http://127.0.0.1:
 
 ## Enable the public repo stream
 
-Start both [PDS instances](../pds/README.md#enable-protected-writes-and-public-repo-events) with test accounts. Set `RELAY_SOURCES` to a JSON list of two `{ origin, did, signingKey? }` entries. Pin `signingKey` to the **public** signing key DID printed by the PDS, or omit it to discover the key from the account's DID document on each connection. For the OAuth demo, use the `http://localhost:<port>` origin advertised in the DID document. Set `RELAY_DB` to a writable SQLite path and keep the same origin, account, and pin configuration across restarts. [AT Protocol DID documents](https://atproto.com/specs/did#did-documents)
+For the local demo, start both [PDS instances](../pds/README.md#enable-protected-writes-and-public-repo-events) with test accounts. Set `RELAY_SOURCES` to a nonempty JSON list of `{ origin, did, signingKey? }` entries. Each DID must appear once. Accounts on the same origin share one subscription. For example, a PDS that hosts two accounts can use these bindings.
 
-With those variables set, run `bun run dev`. Connect to `ws://127.0.0.1:9003/xrpc/com.atproto.sync.subscribeRepos?cursor=0` to replay verified commits and follow new ones. Leave the cursor out to follow only new commits. Downstream clients save the Relay's cursor. The Relay separately saves one upstream cursor for each PDS.
+```json
+[
+  {
+    "origin": "https://pds.example",
+    "did": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  { "origin": "https://pds.example", "did": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }
+]
+```
 
-The Relay verifies the signed CAR diff and previous repo head before publishing. During a disconnect it keeps following the other PDS. Each reconnect requests the last committed upstream cursor. The PDS can start with the next event or replay the saved event once. If the replay changes any part of the event or repeats the same sequence again, the Relay stops following that source and keeps its last good checkpoint.
+Replace the example origin and DIDs with your own. Pin `signingKey` to the **public** signing key DID printed by the PDS, or omit it to discover the key from the account's DID document on each connection. For the OAuth demo, use the `http://localhost:<port>` origin advertised in the DID document. Set `RELAY_DB` to a writable SQLite path and keep the same origin, account, and pin configuration across restarts. [AT Protocol DID documents](https://atproto.com/specs/did#did-documents)
+
+With those variables set, run `bun run dev`. Connect to `ws://127.0.0.1:9003/xrpc/com.atproto.sync.subscribeRepos?cursor=0` to replay verified commits and follow new ones. Leave the cursor out to follow only new commits. Downstream clients save the Relay's cursor. The Relay saves a separate upstream cursor for each origin and subscription endpoint. It verifies each commit against the last signed snapshot for that DID. The new snapshot, provider cursor, and Relay event commit together.
+
+On the first restart with an existing demo database, the Relay migrates the account bindings, snapshots, and log in one transaction. It preserves upstream cursors and downstream sequence numbers, so the AppView can reuse its checkpoint. Back up the database before upgrading. The migration rebuilds the event table and requires space for a second copy during the transaction.
+
+A commit for an unconfigured DID stops that provider. Other providers keep running. Each reconnect requests the last committed upstream cursor. The PDS can start with the next event or replay the saved event once. If the replay changes any part of the event or repeats the same sequence again, the Relay stops following that source and keeps its last good checkpoint.
 
 The Relay’s own stream includes the event at the requested cursor. A cursor beyond the end of the log returns `FutureCursor`. The [AppView](../appview/README.md) requires both the saved sequence and commit CID to match before it resumes indexing.
 
-On a broken commit chain or `OutdatedCursor`, the Relay fetches the current full snapshot via `com.atproto.sync.getRepo`. It verifies the signature and complete tree, derives the net creates, updates, and deletes since the saved head, and waits for an upstream event with the same CID and revision. It then saves the snapshot, upstream cursor, and recovered event in one transaction. The AppView indexes that event through the usual stream. Recovery caps the download at 16 MiB and the emitted transition at 200 operations and a 2 MB diff. Invalid proofs stop that source at its last good cursor. [AT Protocol sync](https://atproto.com/specs/sync)
+After `OutdatedCursor`, the Relay marks every account on that provider for recovery. When the next commit for a marked account arrives or a commit chain breaks, the Relay fetches the current full snapshot via `com.atproto.sync.getRepo`. It verifies the signature and complete tree, derives the net creates, updates, and deletes since the saved head, and waits for an upstream event with the same CID and revision. It then saves the snapshot, upstream cursor, and recovered event in one transaction. The AppView indexes that event through the usual stream. Recovery caps the download at 16 MiB and the emitted transition at 200 operations and a 2 MB diff. Invalid proofs stop that source at its last good cursor. [AT Protocol sync](https://atproto.com/specs/sync)
 
-Run `bun run test` here to exercise both PDS connections, independent reconnects, replay across a Relay restart, and signature and operation validation. See the [AppView](../appview/README.md) for the indexing rules and the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#appview-implementation-slice) for how the index resumes after a restart.
+Run `bun run test` here to exercise interleaved accounts, independent reconnects, database migration, rollback, and signature and operation validation. See the [AppView](../appview/README.md) for the indexing rules and the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#appview-implementation-slice) for how the index resumes after a restart.
