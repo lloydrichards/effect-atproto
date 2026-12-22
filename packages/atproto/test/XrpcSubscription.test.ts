@@ -212,11 +212,11 @@ it.each([true, false])(
   },
 );
 
-it.each(["handshake", "read"] as const)(
+it.each(["handshake", "read", "paused processing"] as const)(
   "closes the socket when a fiber is interrupted during %s",
   (phase) => {
     const fixture = scriptedSocket((socket) => {
-      if (phase === "read") {
+      if (phase !== "handshake") {
         socket.open();
         socket.message(commitFrame(7));
       }
@@ -229,14 +229,20 @@ it.each(["handshake", "read"] as const)(
 
       const fiber = yield* Effect.forkChild(
         Stream.runForEach(stream, () =>
-          Deferred.succeed(readStarted, undefined),
+          Deferred.succeed(readStarted, undefined).pipe(
+            Effect.andThen(
+              phase === "paused processing" ? Effect.never : Effect.void,
+            ),
+          ),
         ),
       );
 
       const socket = yield* wait(fixture.opened);
 
-      if (phase === "read") yield* wait(readStarted);
-      expect(socket.readyState).toBe(phase === "read" ? 1 : 0);
+      if (phase !== "handshake") yield* wait(readStarted);
+
+      if (phase === "paused processing") socket.message(commitFrame(8));
+      expect(socket.readyState).toBe(phase === "handshake" ? 0 : 1);
       yield* Fiber.interrupt(fiber);
       const exit = yield* Fiber.await(fiber);
       expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(
@@ -250,6 +256,155 @@ it.each(["handshake", "read"] as const)(
     return Effect.runPromise(withClient(program, fixture.construct));
   },
 );
+
+it.each(["drain", "interrupt"] as const)(
+  "resumes a paused transport before closing on %s",
+  (end) => {
+    const fixture = scriptedSocket((socket) => {
+      socket.open();
+      socket.message(commitFrame(1));
+    });
+
+    const calls: Array<string> = [];
+
+    const construct = (url: string) => {
+      const socket = fixture.construct(url);
+      socket.addEventListener("close", () => calls.push("close"));
+
+      return Object.assign(socket, {
+        pause: () => calls.push("pause"),
+        resume: () => calls.push("resume"),
+      });
+    };
+
+    const program = Effect.gen(function* () {
+      const client = yield* XrpcClient;
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const received: Array<number> = [];
+
+      const consumer = yield* client
+        .subscribe(feed, { origin, params: {} })
+        .pipe(
+          Stream.take(5),
+          Stream.runForEach((message) =>
+            Effect.gen(function* () {
+              if (!Predicate.isTagged(message, "#commit")) return;
+
+              received.push(message.payload.seq);
+
+              if (message.payload.seq === 1) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+              } else expect(calls).toEqual(["pause", "resume"]);
+            }),
+          ),
+          Effect.forkChild,
+        );
+
+      const socket = yield* wait(fixture.opened);
+      yield* wait(started);
+      // The watermark counts encoded bytes, including the CBOR framing.
+      const size = 4 * 1024 * 1024;
+      const payload = new Uint8Array(size);
+      const header = { op: 1, t: "#commit" };
+
+      const overhead =
+        frame(header, { seq: 2, blocks: payload }).byteLength - size;
+
+      for (const seq of [2, 3, 4, 5]) {
+        const bytes = frame(header, {
+          seq,
+          blocks: payload.subarray(overhead),
+        });
+
+        expect(bytes.byteLength).toBe(size);
+        expect(calls).toEqual([]);
+        socket.message(bytes);
+      }
+
+      expect(calls).toEqual(["pause"]);
+      expect(socket.readyState).toBe(1);
+
+      if (end === "drain") {
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(consumer).pipe(Effect.timeout("2 seconds"));
+        expect(received).toEqual([1, 2, 3, 4, 5]);
+      } else {
+        yield* Fiber.interrupt(consumer);
+        const exit = yield* Fiber.await(consumer);
+        expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(
+          true,
+        );
+        expect(received).toEqual([1]);
+      }
+
+      expect(calls).toEqual(["pause", "resume", "close"]);
+      expect(socket.clientCloses).toEqual([1000]);
+    });
+
+    return Effect.runPromise(withClient(program, construct));
+  },
+);
+
+it("bounds unread bytes while a consumer is paused and reports overflow after draining buffered frames", () => {
+  const fixture = scriptedSocket((socket) => {
+    socket.open();
+    socket.message(commitFrame(1));
+  });
+
+  const program = Effect.gen(function* () {
+    const client = yield* XrpcClient;
+    const paused = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    const received: Array<number> = [];
+
+    const consumer = yield* client.subscribe(feed, { origin, params: {} }).pipe(
+      Stream.runForEach((message) =>
+        Effect.gen(function* () {
+          if (!Predicate.isTagged(message, "#commit")) return;
+
+          received.push(message.payload.seq);
+
+          if (message.payload.seq === 1) {
+            yield* Deferred.succeed(paused, undefined);
+            yield* Deferred.await(resume);
+          }
+        }),
+      ),
+      Effect.flip,
+      Effect.forkChild,
+    );
+
+    const socket = yield* wait(fixture.opened);
+    yield* wait(paused);
+
+    // Four 4 MiB payloads plus CBOR framing cross the 16 MiB socket limit.
+    const payload = new Uint8Array(4 * 1024 * 1024);
+
+    const send = (seq: number) =>
+      socket.message(frame({ op: 1, t: "#commit" }, { seq, blocks: payload }));
+
+    send(2);
+    send(3);
+    send(4);
+    expect(socket.readyState).toBe(1);
+    send(5);
+    expect(yield* wait(socket.closed)).toBe(1008);
+    socket.message(commitFrame(6));
+    expect(received).toEqual([1]);
+
+    yield* Deferred.succeed(resume, undefined);
+    const error = yield* Fiber.join(consumer).pipe(Effect.timeout("2 seconds"));
+    expect(error).toMatchObject({
+      _tag: "XrpcSubscriptionError",
+      reason: { _tag: "Read" },
+    });
+    expect(received).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  return Effect.runPromise(withClient(program, fixture.construct));
+});
 
 // https://atproto.com/specs/event-stream — a source can replay the saved sequence.
 // Only the consumer can decide whether the boundary event is already committed.

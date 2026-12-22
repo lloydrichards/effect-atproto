@@ -14,7 +14,9 @@ Start both [PDS instances](../pds/README.md#enable-protected-writes-and-public-r
 
 With those variables set, run `bun run dev`. Connect to `ws://127.0.0.1:9003/xrpc/com.atproto.sync.subscribeRepos?cursor=0` to replay verified commits and follow new ones. Leave the cursor out to follow only new commits. Downstream clients save the Relay's cursor. The Relay separately saves one upstream cursor for each PDS.
 
-The Relay verifies the signed CAR diff and previous repo head before publishing. During a disconnect it keeps following the other PDS. Each reconnect starts from the last committed upstream cursor and ignores an identical replay of that boundary event.
+The Relay verifies the signed CAR diff and previous repo head before publishing. During a disconnect it keeps following the other PDS. Each reconnect requests the last committed upstream cursor. The PDS can start with the next event or replay the saved event once. If the replay changes any part of the event or repeats the same sequence again, the Relay stops following that source and keeps its last good checkpoint.
+
+The Relay’s own stream includes the event at the requested cursor. A cursor beyond the end of the log returns `FutureCursor`. The [AppView](../appview/README.md) requires both the saved sequence and commit CID to match before it resumes indexing.
 
 On a broken commit chain or `OutdatedCursor`, the Relay fetches the current full snapshot via `com.atproto.sync.getRepo`. It verifies the signature and complete tree, derives the net creates, updates, and deletes since the saved head, and waits for an upstream event with the same CID and revision. It then saves the snapshot, upstream cursor, and recovered event in one transaction. The AppView indexes that event through the usual stream. Recovery caps the download at 16 MiB and the emitted transition at 200 operations and a 2 MB diff. Invalid proofs stop that source at its last good cursor. [AT Protocol sync](https://atproto.com/specs/sync)
 

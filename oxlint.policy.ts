@@ -48,6 +48,11 @@ export default defineConfig({
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
   overrides: [
     {
+      // The peer creates signing keys asynchronously for local PDS fixtures.
+      files: ["apps/relay/test/support/signing.ts"],
+      rules: { "boundary/interop": ["error", ["tryPromise"]] },
+    },
+    {
       files: [
         "apps/client/src/client.ts",
         "packages/atproto/scripts/lexicon.mjs",
