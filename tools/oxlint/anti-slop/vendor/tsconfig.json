@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "target": "ES2023",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["bun"]
+  },
+  "files": [
+    "../index.ts",
+    "../effect/index.ts",
+    "../martinfowler/index.ts",
+    "../xstate/index.ts",
+    "ai-guard/index.ts",
+    "effect-oxlint/index.ts",
+    "enfect/index.ts",
+    "landmines/index.ts"
+  ]
+}
