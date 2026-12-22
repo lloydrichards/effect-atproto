@@ -48,7 +48,7 @@ Keep [#27] as the parent. Plan one PR for each linked issue. B1 can start from m
 
 The [SDK decodes all five message types](../packages/atproto/src/Sync.ts). The Relay consumes identity hints and publishes verified commits, account status and signed head confirmations through the [demo contract](../packages/domain/src/RepoStream.ts). The [AppView checkpoint](../apps/appview/src/AppView.ts) identifies a replayed event by sequence and commit CID or complete lifecycle payload. An `#info` message has no sequence.
 
-After B6, decide whether to extract a scoped `Sync.follow` from the proven consumers. Keep application transactions and provider policy with their owners. Public federation remains outside this milestone.
+The [mixed-server replay probe](research/atproto/two-pds-proof-of-concept.md#mixed-server-replay) supports deferring a public `Sync.follow`. The Relay accepts two upstream replay behaviors. The AppView requires an exact match and commits progress with the index. Keep these policies in the applications. Public federation remains outside this milestone.
 
 ## Later PRs and dependencies
 

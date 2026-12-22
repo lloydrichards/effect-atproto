@@ -2,12 +2,13 @@
 import { signingKeypair } from "./support/signing.js";
 import { SignedRepo, XrpcServer } from "effect-atproto";
 import { PostCollection } from "@repo/domain/Post";
-import { Array as Arr, Deferred, Effect, Logger, Stream } from "effect";
+import { Array as Arr, Deferred, flow, Effect, Logger, Stream } from "effect";
 import { expect, it } from "vitest";
 import { RelayStore } from "../src/Store.js";
 import {
   time,
   messages,
+  withRepository,
   commit,
   commits,
   provider,
@@ -16,6 +17,8 @@ import {
   database,
   live,
 } from "./support/provider.js";
+
+const runWithRepository = flow(withRepository, Effect.runPromise);
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const peer = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -51,7 +54,7 @@ const snapshot = (write: SignedRepo.StagedWrite) =>
 it.each(["new", "unchanged"] as const)(
   "accepts a signed reset once across reconnect (%s head)",
   (scenario) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { first, create, signingKey } = yield* writer();
         const head = scenario === "new" ? yield* create("next", first) : first;
@@ -91,16 +94,12 @@ it.each(["new", "unchanged"] as const)(
           expect(host.cursors).toEqual([0, 2]);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
         }).pipe(Effect.scoped, Effect.provide(database(source)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
 it("publishes the net transition only when a write during the download reaches the stream", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, create, signingKey } = yield* writer();
       const next = yield* create("next", first);
@@ -154,17 +153,13 @@ it("publishes the net transition only when a write during the download reaches t
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
         expect((yield* store.head(did)).snapshot).toEqual(tip.snapshot);
       }).pipe(Effect.scoped, Effect.provide(database(source)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it.each(["#sync", "OutdatedCursor"] as const)(
   "resumes interrupted %s recovery from the last verified head",
   (scenario) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { first, create, signingKey } = yield* writer();
         const next = yield* create("next", first);
@@ -224,18 +219,14 @@ it.each(["#sync", "OutdatedCursor"] as const)(
           expect((yield* store.head(did)).needsSnapshot).toBe(0);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(2);
         }).pipe(Effect.scoped, Effect.provide(database(source)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
 it.each(["reset signature", "snapshot signature", "revision"] as const)(
   "preserves the checkpoint on invalid %s while another host advances",
   (fault) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { first, create, signingKey } = yield* writer();
         const next = yield* create("next", first);
@@ -309,16 +300,12 @@ it.each(["reset signature", "snapshot signature", "revision"] as const)(
           expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
           expect((yield* store.checkpoint(healthy.origin)).cursor).toBe(1);
         }).pipe(Effect.scoped, Effect.provide(database(source, active)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
 it("remembers a pending reset when another DID advances the shared cursor before restart", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, create, signingKey } = yield* writer();
       const next = yield* create("next", first);
@@ -372,15 +359,11 @@ it("remembers a pending reset when another DID advances the shared cursor before
         expect((yield* store.head(did)).needsSnapshot).toBe(0);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(4);
       }).pipe(Effect.scoped, Effect.provide(database(source, active)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it("keeps a recovered head through repeated expiry, a superseded reset and a replayed commit", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, create, signingKey } = yield* writer();
       const missing = yield* create("pruned", first);
@@ -389,11 +372,15 @@ it("keeps a recovered head through repeated expiry, a superseded reset and a rep
 
       const boundary = commit(other.first, 3);
       const oldReset = yield* reset(first, 5);
+      const release = yield* Deferred.make<typeof oldReset>();
 
       const host = yield* provider((cursor) =>
         cursor === 0
           ? live(commit(first, 1), expired, boundary)
-          : live(expired, commit(missing, 4), oldReset, commit(tip, 6)),
+          : Stream.make(expired, commit(missing, 4)).pipe(
+              Stream.concat(Stream.fromEffect(Deferred.await(release))),
+              Stream.concat(live(commit(tip, 6))),
+            ),
       );
 
       const source = { origin: host.origin, did, signingKey };
@@ -405,9 +392,16 @@ it("keeps a recovered head through repeated expiry, a superseded reset and a rep
       };
 
       let exported = missing;
+      let downloads = 0;
 
       const download = (url: URL) => {
         const account = url.searchParams.get("did");
+
+        if (
+          account === did &&
+          url.pathname === "/xrpc/com.atproto.sync.getRepo"
+        )
+          downloads++;
 
         return Effect.succeed(
           url.pathname === "/xrpc/com.atproto.sync.getRepoStatus"
@@ -431,6 +425,21 @@ it("keeps a recovered head through repeated expiry, a superseded reset and a rep
         exported = tip;
         yield* follow(source, download, active);
 
+        // The exact replay advances the provider without fetching the tip.
+        // Keep the reset and tip off the wire until this boundary is durable.
+        let progress = yield* store.checkpoint(host.origin);
+
+        while (progress.cursor === 3) {
+          expect(downloads).toBe(1);
+          yield* Effect.sleep("5 millis");
+          progress = yield* store.checkpoint(host.origin);
+        }
+
+        expect(downloads).toBe(1);
+        expect(progress.cursor).toBe(4);
+        expect((yield* store.head(did)).needsSnapshot).toBe(1);
+        yield* Deferred.succeed(release, oldReset);
+
         const log = yield* commits(store).pipe(
           Stream.take(4),
           Stream.runCollect,
@@ -444,17 +453,13 @@ it("keeps a recovered head through repeated expiry, a superseded reset and a rep
         expect(host.cursors).toEqual([0, 3]);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(6);
       }).pipe(Effect.scoped, Effect.provide(database(source, active)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it.each(["reactivation", "deactivation", "deletion"] as const)(
   "recovers a pruned %s from the provider after cursor expiry",
   (scenario) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { first, create, signingKey } = yield* writer();
         const next = yield* create("next", first);
@@ -520,17 +525,13 @@ it.each(["reactivation", "deactivation", "deletion"] as const)(
           );
           expect((yield* store.head(did)).inactive).toBe(active ? 0 : 1);
         }).pipe(Effect.scoped, Effect.provide(database(source)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
 // https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/packages/pds/src/api/com/atproto/sync/util.ts#L9-L17
 it("hides a missing repo before advancing past its retained write to a peer's commit", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, create, signingKey } = yield* writer();
       const retained = yield* create("retained", first);
@@ -581,15 +582,11 @@ it("hides a missing repo before advancing past its retained write to a peer's co
         expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
         expect((yield* store.head(did)).inactive).toBe(1);
       }).pipe(Effect.scoped, Effect.provide(database(source, active)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it("discards an inactive reply superseded by another expiry while a peer advances", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, signingKey } = yield* writer();
       const other = yield* writer(peer);
@@ -663,15 +660,11 @@ it("discards an inactive reply superseded by another expiry while a peer advance
         expect((yield* store.head(did)).inactive).toBe(0);
         expect((yield* store.head(peer)).snapshot).toEqual(next.snapshot);
       }).pipe(Effect.scoped, Effect.provide(database(source, active)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it("discards a late snapshot after a retained write and a second expiry", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, create, signingKey } = yield* writer();
       const stale = yield* create("stale", first);
@@ -730,9 +723,5 @@ it("discards a late snapshot after a retained write and a second expiry", () =>
           _tag: "RelayFutureCursor",
         });
       }).pipe(Effect.scoped, Effect.provide(database(source)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));

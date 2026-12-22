@@ -1,7 +1,7 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { XrpcClient } from "effect-atproto";
-import { Config, Data, Effect, Layer, Option } from "effect";
+import { Config, Data, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
 import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
@@ -46,10 +46,9 @@ const main = Effect.gen(function* () {
   if (Option.isNone(database))
     return HttpRouter.serve(Health).pipe(Layer.provide(server));
 
-  const url = yield* Effect.try({
-    try: () => new URL(relayOrigin),
-    catch: invalidOrigin,
-  });
+  const url = yield* Schema.decodeEffect(Schema.URLFromString)(
+    relayOrigin,
+  ).pipe(Effect.mapError(invalidOrigin));
 
   if (
     (url.protocol !== "http:" && url.protocol !== "https:") ||

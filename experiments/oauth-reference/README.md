@@ -81,8 +81,17 @@ The [same job](#verify-discovery-and-sync) runs the original record and snapshot
 
 The probe uses a changed body for stale writes. The stock PDS accepts a byte-identical put as a no-op before it checks the swap. Check the [upstream implementation](https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/packages/pds/src/api/com/atproto/repo/putRecord.ts) when updating the pin.
 
-### Event coverage
+### Mixed-server replay
 
-The stock probe decodes `#identity`, `#account`, `#sync` and `#commit`. Only the demo commit path is verified, persisted, replayed and indexed across services. The Relay handles an `OutdatedCursor` informational message by recovering a snapshot. The AppView stops at its saved checkpoint if the Relay loses that history. Neither service applies identity rotations, deactivations or upstream sync resets. Those remain [external federation work](https://github.com/lloydrichards/effect-atproto/issues/27).
+The interop job runs the [mixed replay probe](../../apps/appview/test/mixed-replay.ts) against a disposable stock PDS and two demo PDS instances. After installing the dependencies above, run just this probe from the workspace root with the following commands.
 
-The AppView test separately exercises a signed fixture with rich fields, hidden edits and restart recovery. It makes no public firehose connection. Browser OAuth refresh and revocation use the separate `npm run probe` described above.
+```sh
+bun run --cwd packages/atproto build
+bun run --cwd experiments/oauth-reference probe:mixed
+```
+
+Node starts the stock PDS. It passes the temporary session and the public signing key from the local PLC fixture to Bun over stdin. The probe reads back a stock post with a language and link facet and checks that all three accounts appear in the AppView.
+
+With both consumers offline, the probe edits and deletes stock posts and adds a demo post. It checks the first event each writer returns at its saved cursor, then restarts the Relay and AppView on the existing databases. A [clean rebuild](../../.docs/research/atproto/two-pds-proof-of-concept.md#mixed-server-replay) must produce identical timeline rows, verified heads and provider cursors.
+
+The [Relay tests](../../apps/relay/test) cover rotation, migration, resets and expired cursors. The [AppView tests](../../apps/appview/test/AppView.test.ts) cover account visibility, hidden edits and replay at the saved event. Browser OAuth refresh and revocation use the separate `npm run probe` described above.

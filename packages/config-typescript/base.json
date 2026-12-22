@@ -44,6 +44,8 @@
           "@effect/platform-bun/BunFileSystem#layer",
           "@effect/platform-bun/BunHttpServer",
           "@effect/platform-bun/BunRuntime",
+          "@effect/platform-bun/BunStdio#layer",
+          "effect/Stdio#Stdio",
           "@effect/sql-sqlite-bun/SqliteClient#layer",
           "effect/FileSystem#FileSystem",
           "effect/crypto/SecureRandom#randomBytesUnsafe",

@@ -1,7 +1,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import {
   Car,
-  type SignedRepo,
+  SignedRepo,
   Sync,
   Syntax,
   type Xrpc,
@@ -16,6 +16,7 @@ import {
   Layer,
   Predicate,
   Schema,
+  type Scope,
   Stream,
   String as Text,
 } from "effect";
@@ -27,6 +28,15 @@ import type { RelaySource } from "../../src/Verify.js";
 import { launch } from "./server.js";
 
 export const time = "2026-12-17T12:00:00Z";
+
+export const withRepository = <A, E>(
+  test: Effect.Effect<A, E, SignedRepo.Repository | Scope.Scope>,
+) =>
+  Layer.build(SignedRepo.Repository.layer).pipe(
+    Effect.flatMap((context) => Effect.provide(test, context)),
+    Effect.scoped,
+    Effect.timeout("8 seconds"),
+  );
 
 const feed = {
   ...subscribeRepos,

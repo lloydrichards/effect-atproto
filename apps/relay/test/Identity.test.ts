@@ -6,6 +6,7 @@ import { PostCollection } from "@repo/domain/Post";
 import {
   Array as Arr,
   Deferred,
+  flow,
   Effect,
   Layer,
   Logger,
@@ -17,6 +18,7 @@ import { RelayStore } from "../src/Store.js";
 import {
   time,
   messages,
+  withRepository,
   reset,
   commit,
   commits,
@@ -26,6 +28,8 @@ import {
   database,
   live,
 } from "./support/provider.js";
+
+const runWithRepository = flow(withRepository, Effect.runPromise);
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -91,7 +95,7 @@ function document(origin: string, key: string) {
 it.each(["live", "reconnect", "transient failure", "missed hint"] as const)(
   "refreshes the signing key across rotation (%s)",
   (scenario) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { oldKey, key, first, next } = yield* writes;
 
@@ -167,18 +171,14 @@ it.each(["live", "reconnect", "transient failure", "missed hint"] as const)(
             scenario === "missed hint" ? 4 : 3,
           );
         }).pipe(Effect.scoped, Effect.provide(database(source)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
 it.each(["missing DID", "old key", "wrong destination DID"] as const)(
   "stops without committing unverified progress after %s",
   (fault) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { oldKey, key, first, stale } = yield* writes;
 
@@ -236,11 +236,7 @@ it.each(["missing DID", "old key", "wrong destination DID"] as const)(
           expect(yield* store.activeOrigin(did)).toBe(host.origin);
           expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
         }).pipe(Effect.scoped, Effect.provide(database(source)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
@@ -264,7 +260,7 @@ it.each([
 ])(
   "moves the same DID on a former host's $_tag without hiding it or accepting stale writes",
   (signal) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { oldKey, key, first, stale, next } = yield* writes;
 
@@ -356,11 +352,7 @@ it.each([
           Effect.provide(RelayStore.layer([source])),
           Effect.provide(state),
         );
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
@@ -408,7 +400,7 @@ it("keeps a pinned account moving when an idle DID on the same host cannot resol
   ));
 
 it("discovers a move from a quiet host and waits for activation", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { oldKey, first } = yield* writes;
       const old = yield* provider(() => live());
@@ -450,11 +442,7 @@ it("discovers a move from a quiet host and waits for activation", () =>
         expect(yield* store.activeOrigin(did)).toBe(target.origin);
         expect((yield* store.checkpoint(target.origin)).cursor).toBe(8);
       }).pipe(Effect.scoped, Effect.provide(database(source)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 const peerWrite = Effect.gen(function* () {
@@ -483,7 +471,7 @@ it.each([
 ] as const)(
   "confirms inactivity at a queued %s (PLC %i) and resumes a peer across reconnect",
   (scenario, status) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { oldKey, first, stale } = yield* writes;
         const { signer, resident, other } = yield* peerWrite;
@@ -572,16 +560,12 @@ it.each([
             other.snapshot,
           );
         }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
 it("indexes a destination peer past an identity hint while the incoming DID awaits activation", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { oldKey, first } = yield* writes;
       const { signer, resident, other } = yield* peerWrite;
@@ -650,11 +634,7 @@ it("indexes a destination peer past an identity hint while the incoming DID awai
         expect(target.cursors).toEqual([0, 3]);
         expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
       }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 const expired = messages["#info"]({ payload: { name: "OutdatedCursor" } });
@@ -662,7 +642,7 @@ const expired = messages["#info"]({ payload: { name: "OutdatedCursor" } });
 it.each(["tombstone", "deactivated export"] as const)(
   "rechecks quiet account status after a %s during recovery",
   (scenario) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { first, oldKey } = yield* writes;
         const host = yield* provider(() => live(commit(first, 1), expired));
@@ -702,16 +682,12 @@ it.each(["tombstone", "deactivated export"] as const)(
           expect((yield* store.head(did)).inactive).toBe(1);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(1);
         }).pipe(Effect.scoped, Effect.provide(database(source)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
 it("keeps a peer advancing while the new host awaits activation after a former-host status", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, oldKey, key } = yield* writes;
       const { signer, resident, other } = yield* peerWrite;
@@ -755,15 +731,11 @@ it("keeps a peer advancing while the new host awaits activation after a former-h
         expect((yield* store.head(resident)).snapshot).toEqual(other.snapshot);
         expect((yield* store.checkpoint(former.origin)).cursor).toBe(3);
       }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it("discards a destination check superseded by a second expiry", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, oldKey } = yield* writes;
       const { signer, resident, other } = yield* peerWrite;
@@ -844,17 +816,13 @@ it("discards a destination check superseded by a second expiry", () =>
         expect(yield* store.activeOrigin(did)).toBe(host.origin);
         expect(target.cursors).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
   "reconciles a moved account without losing peer progress (%s)",
   (scenario) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { first, oldKey, next, key } = yield* writes;
         const { signer, resident, other } = yield* peerWrite;
@@ -978,23 +946,21 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
           expect((yield* store.checkpoint(target.origin)).cursor).toBe(9);
           expect(target.cursors).toEqual([0, skipped ? 9 : 0]);
         }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
-it("rebuilds an empty index when the first commit predates key rotation", () =>
-  Effect.runPromise(
+it.each([1, 2])("recovers an old-key first write at %i", (seq) =>
+  runWithRepository(
     Effect.gen(function* () {
       const { first, next, key } = yield* writes;
 
       const initial = messages["#identity"]({ payload: { did, time, seq: 1 } });
 
       const host = yield* provider(() =>
-        live(initial, commit(first, 2), commit(next, 3)),
+        seq === 1
+          ? live(commit(first, 1), identity, commit(next, 3))
+          : live(initial, commit(first, 2), commit(next, 3)),
       );
 
       const source = { did, origin: host.origin };
@@ -1016,15 +982,12 @@ it("rebuilds an empty index when the first commit predates key rotation", () =>
         expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
       }).pipe(Effect.scoped, Effect.provide(database(source)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
-  ));
+    }),
+  ),
+);
 
 it("replays the incoming account's only write before a destination peer can pass it", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { first, oldKey, next, key } = yield* writes;
       const { signer, resident, other } = yield* peerWrite;
@@ -1086,15 +1049,11 @@ it("replays the incoming account's only write before a destination peer can pass
         expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
         expect(yield* store.activeOrigin(did)).toBe(target.origin);
       }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it("retries an inactive migration and skips former-host events before a remaining account's commit", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { oldKey, key, first, stale, next } = yield* writes;
       const { signer, resident: remaining, other } = yield* peerWrite;
@@ -1165,11 +1124,7 @@ it("retries an inactive migration and skips former-host events before a remainin
         expect((yield* store.checkpoint(old.origin)).cursor).toBe(4);
         expect((yield* store.head(did)).snapshot).toEqual(next.snapshot);
       }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it.each([
@@ -1179,7 +1134,7 @@ it.each([
 ] as const)(
   "recovers a pre-rotation write from the newer signed head (%s)",
   (scenario) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { first, stale, key, oldKey, rotateAfterQueuedWrite } =
           yield* writes;
@@ -1241,18 +1196,14 @@ it.each([
           expect(host.cursors).toEqual(scenario === "reconnect" ? [0, 1] : [0]);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(4);
         }).pipe(Effect.scoped, Effect.provide(database(source)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
 it.each(["missing document", "untrusted destination"] as const)(
   "skips late hints and inactive statuses on a former host (%s)",
   (scenario) =>
-    Effect.runPromise(
+    runWithRepository(
       Effect.gen(function* () {
         const { signer, resident, other } = yield* peerWrite;
 
@@ -1302,11 +1253,7 @@ it.each(["missing document", "untrusted destination"] as const)(
           expect((yield* store.head(did)).inactive).toBe(0);
           expect((yield* store.checkpoint(former.origin)).cursor).toBe(4);
         }).pipe(Effect.scoped, Effect.provide(database(source, peer)));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(SignedRepo.Repository.layer),
-        Effect.timeout("8 seconds"),
-      ),
+      }),
     ),
 );
 
@@ -1343,7 +1290,7 @@ it("keeps a current host's deletion when the DID document is gone", () =>
   ));
 
 it("replays a verified reset after an interrupted download and key rotation", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const { oldKey, key, first, stale, rotateAfterQueuedWrite } =
         yield* writes;
@@ -1393,15 +1340,11 @@ it("replays a verified reset after an interrupted download and key rotation", ()
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
         expect((yield* store.head(did)).snapshot).toEqual(tip.snapshot);
       }).pipe(Effect.scoped, Effect.provide(database(source)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));
 
 it("rejects a signed block for a different DID without fetching a rotation snapshot", () =>
-  Effect.runPromise(
+  runWithRepository(
     Effect.gen(function* () {
       const repositories = yield* SignedRepo.Repository;
       const signer = yield* signingKeypair;
@@ -1454,9 +1397,5 @@ it("rejects a signed block for a different DID without fetching a rotation snaps
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(0);
         expect((yield* store.head(did)).snapshot).toBeNull();
       }).pipe(Effect.scoped, Effect.provide(database(source)));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SignedRepo.Repository.layer),
-      Effect.timeout("8 seconds"),
-    ),
+    }),
   ));

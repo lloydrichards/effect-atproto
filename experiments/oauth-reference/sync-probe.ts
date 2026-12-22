@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { Client, getBlobCidString } from "@atproto/lex";
 import {
   Array as Arr,
+  Data,
   DateTime,
   Effect,
   Layer,
@@ -52,7 +53,7 @@ const posts = Collection.make(collection, {
 const { getRecord, listRecords, createRecord, putRecord, deleteRecord } =
   Repo.collection(posts);
 
-const seed = Effect.fn("ReferencePds.seed")(function* ({
+const login = Effect.fn("ReferencePds.login")(function* ({
   account,
   origin,
   password,
@@ -65,6 +66,15 @@ const seed = Effect.fn("ReferencePds.seed")(function* ({
   const { accessJwt } = yield* http
     .execute(signIn)
     .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Session)));
+
+  return { did, accessJwt };
+});
+
+const seed = Effect.fn("ReferencePds.seed")(function* (
+  fixture: Awaited<ReturnType<typeof startReferencePds>>,
+) {
+  const { origin } = fixture;
+  const { did, accessJwt } = yield* login(fixture);
 
   const record = {
     $type: collection,
@@ -205,11 +215,63 @@ const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
   return cid;
 });
 
+// Node owns the stock PDS and its native SQLite driver. The demo uses Bun.
+class MixedReplayError extends Data.TaggedError("MixedReplayError")<{
+  readonly cause: unknown;
+}> {}
+
+const mixedReplay = Effect.fn("ReferencePds.mixedReplay")(function* (
+  fixture: Awaited<ReturnType<typeof startReferencePds>>,
+) {
+  const { origin, plcUrl } = fixture;
+  const { did, accessJwt } = yield* login(fixture);
+  const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+  const document = yield* http
+    .get(plcUrl + "/" + did)
+    .pipe(
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Identity.DidDocument)),
+    );
+
+  assert.equal(document.id, did);
+  const [signingKey] = Identity.signingKeys(document);
+  assert.ok(signingKey);
+
+  const input = yield* Schema.encodeEffect(
+    Schema.fromJsonString(Schema.Unknown),
+  )({
+    origin,
+    did,
+    signingKey,
+    accessJwt,
+  });
+
+  const { stdout } = yield* Effect.tryPromise({
+    try: (signal) => {
+      const child = promisify(execFile)(
+        "bun",
+        ["--no-env-file", "run", "test/mixed-replay.ts"],
+        { cwd: new URL("../../apps/appview/", import.meta.url), signal },
+      );
+
+      child.child.stdin?.end(input);
+
+      return child;
+    },
+    catch: (cause) => new MixedReplayError({ cause }),
+  });
+
+  yield* Effect.log(stdout);
+});
+
+const mixed = process.argv[2] === "--mixed";
+
 const program = Effect.gen(function* () {
   const fixture = yield* Effect.acquireRelease(
     Effect.promise(startReferencePds),
     ({ close }) => Effect.promise(close),
   );
+  if (mixed) return yield* mixedReplay(fixture);
+
   const { origin } = fixture;
   const { did, created, record, accessJwt } = yield* seed(fixture);
   const xrpc = yield* XrpcClient;
@@ -466,7 +528,7 @@ const layer = Layer.mergeAll(
 
 await Effect.runPromise(
   program.pipe(
-    Effect.timeout("15 seconds"),
+    Effect.timeout(mixed ? "60 seconds" : "15 seconds"),
     Effect.scoped,
     Effect.provide(layer),
   ),
