@@ -218,10 +218,10 @@ const initializeStore = Effect.fn("RelayStore.initialize")(function* (
 
     if (mismatch) return yield* new StoreError({ reason: "BindingMismatch" });
 
-    return;
+    return undefined;
   }
 
-  yield* Effect.forEach(
+  return yield* Effect.forEach(
     sources,
     (source) =>
       Effect.gen(function* () {
@@ -448,6 +448,8 @@ export class RelayStore extends Context.Service<
 
       yield* sql`DELETE FROM relay_reset
             WHERE origin = ${origin} AND endpoint = ${endpoint} AND seq <= ${cursor}`;
+
+      return undefined;
     });
 
     const activeOrigin = Effect.fn("RelayStore.activeOrigin")(function* (
@@ -498,6 +500,8 @@ export class RelayStore extends Context.Service<
                 VALUES (${origin}, ${endpoint}, ${boundary.cursor}, ${boundary.body})
                 ON CONFLICT (origin, endpoint) DO UPDATE SET seq = excluded.seq, body = excluded.body`;
         }
+
+        return undefined;
       },
       sql.withTransaction,
       Effect.mapError(toStoreError),
@@ -516,7 +520,7 @@ export class RelayStore extends Context.Service<
                 (SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin})
                 RETURNING did`;
 
-          if (!claimed.length) return;
+          if (!claimed.length) return undefined;
 
           const saved = yield* head(did);
 
@@ -524,7 +528,7 @@ export class RelayStore extends Context.Service<
             if (!active)
               yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
 
-            return;
+            return undefined;
           }
         } else {
           yield* advance(origin, boundary.expected, boundary.cursor);
@@ -551,6 +555,8 @@ export class RelayStore extends Context.Service<
         yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
               VALUES (${origin}, ${endpoint}, ${boundary.cursor}, ${boundary.body},
                 ${boundary.cursor === null ? null : (boundary.upstreamBody ?? null)})`;
+
+        return undefined;
       },
       sql.withTransaction,
       Effect.mapError(toStoreError),
@@ -584,6 +590,8 @@ export class RelayStore extends Context.Service<
         yield* sql`DELETE FROM relay_inactive WHERE did = ${did}`;
         yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
               VALUES (${origin}, ${endpoint}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})`;
+
+        return undefined;
       },
       sql.withTransaction,
       Effect.mapError(toStoreError),

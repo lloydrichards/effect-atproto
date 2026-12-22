@@ -4,7 +4,7 @@ export const runtimeAdapters = [
     file: "apps/client/test/support/fixture.ts",
     reason:
       "Vitest owns cancellation and teardown. The adapter starts and joins a fiber, closes its scope, and translates rejected Playwright, Vite and Bun operations.",
-    bridges: ["tryPromise"],
+    bridges: ["fixture: tryPromise(run)"],
     operations: [
       "runFork(program.pipe(Effect.provide(BunFileSystem.layer)), { signal: context.signal })",
       "runPromise(Fiber.interrupt(fiber))",
@@ -26,35 +26,52 @@ export const runtimeAdapters = [
     file: "apps/client/previewGateway.ts",
     reason:
       "Vite middleware starts one fiber per request. Buffering the upstream Node response can reject and interruption must destroy the response.",
-    bridges: ["tryPromise"],
+    bridges: ["forward.payload: tryPromise(buffer())"],
     operations: ["runFork(forwardRequest)"],
   },
   {
     file: "apps/client/src/BrowserLogin.ts",
     reason:
       "OAuth invokes handle resolution and tracing outside Effect. Client construction and callback parsing can throw, while loading, session operations and disposal return promises.",
-    bridges: ["try", "tryPromise"],
+    bridges: [
+      "tracedResourceFetch.send.attempt: tryPromise(sendAttempt)",
+      'make.oauth: tryPromise(import("@atproto/oauth-client-browser"))',
+      "make.oauth: try(new BrowserOAuthClient)",
+      "make.oauth: tryPromise(client.dispose())",
+      "make.restore.result: tryPromise(client.init())",
+      "make.restore.params: try(client.readCallbackParams())",
+      "make.restore.result: tryPromise(client.initCallback())",
+      "make.restore.session: tryPromise(client.restore())",
+      "make.select.session: tryPromise(client.restore())",
+      "make.begin.url: tryPromise(client.authorize())",
+      "make.boundClient: tryPromise(session.getTokenInfo())",
+      "make.boundClient.send: tryPromise(resource.fetchHandler())",
+    ],
     operations: ["runPromise(attempt)", "runPromise(lookup, cancellation)"],
   },
   {
     file: "apps/client/src/PreviewTransport.ts",
     reason:
       "The Fetch callback must reject blocked destinations. Browser storage access and location assignment can throw synchronously.",
-    bridges: ["try"],
+    bridges: [
+      "browser.readAccount: try(host.localStorage.getItem())",
+      "browser.saveAccount: try(host.localStorage.setItem())",
+      "browser.authorize: try(host.location.assign())",
+    ],
     operations: ["runPromise(blocked)"],
   },
   {
     file: "packages/atproto/scripts/example.mjs",
     reason:
       "Node starts the example without a platform package and must await Web handler disposal before exiting.",
-    bridges: ["tryPromise"],
+    bridges: ["queryStatus.app: tryPromise(handler.dispose())"],
     operations: ["runPromise(queryStatus.pipe(Effect.provide(client)))"],
   },
   {
     file: "packages/atproto/test/support/http.ts",
     reason:
       "The fake Fetch must return a native promise and reject unscripted requests. Web handler disposal and body reads can reject.",
-    bridges: ["tryPromise"],
+    bridges: ["web: tryPromise(run)"],
     operations: [
       "runPromise(Effect.succeed(response))",
       "runPromise(unexpected)",

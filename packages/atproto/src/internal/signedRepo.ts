@@ -488,14 +488,13 @@ const describeWrite = (
 ): RecordOperation => {
   const path = `${write.collection}/${write.rkey}`;
 
-  switch (write.action) {
-    case WriteOpAction.Create:
-      return { action: "create", path, cid: write.cid };
-    case WriteOpAction.Update:
-      return { action: "update", path, cid: write.cid, prev: write.prev };
-    case WriteOpAction.Delete:
-      return { action: "delete", path, cid: null, prev: write.cid };
-  }
+  if (write.action === WriteOpAction.Create)
+    return { action: "create", path, cid: write.cid };
+
+  if (write.action === WriteOpAction.Update)
+    return { action: "update", path, cid: write.cid, prev: write.prev };
+
+  return { action: "delete", path, cid: null, prev: write.cid };
 };
 
 function matchesCid(actual: LexCbor.CidLink, expected: LexCbor.CidLink) {
@@ -642,7 +641,7 @@ export const recover = Effect.fn("SignedRepo.recover")(function* (
     ops,
     (op) =>
       Effect.gen(function* () {
-        if (op.cid === null) return;
+        if (op.cid === null) return undefined;
         const bytes = blocks.get(op.cid);
 
         if (bytes === undefined)
@@ -652,6 +651,8 @@ export const recover = Effect.fn("SignedRepo.recover")(function* (
           });
 
         update.commit.relevantBlocks.set(op.cid, bytes);
+
+        return undefined;
       }),
     { discard: true },
   );

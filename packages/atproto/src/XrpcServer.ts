@@ -521,7 +521,10 @@ type UnaryRegistration<
   | Download<P, I, O, R>
   | [
       endpoint: UnaryEndpoint<P, I, O> & { readonly output?: XrpcBody.Json<O> },
-      fn: UnaryBinding<O["Type"] | void, R>,
+      fn: UnaryBinding<
+        HandlerOutput<{ readonly output?: XrpcBody.Json<O> }, never>,
+        R
+      >,
       options?: ErrorStatuses,
     ];
 

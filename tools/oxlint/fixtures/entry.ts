@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+﻿import { Effect, Layer } from "effect";
 import { runPromise as run } from "effect/Effect"; // expect boundary(interop)
 
 const program = Effect.void;
@@ -100,3 +100,7 @@ export const bound = Effect.runPromiseWith(context); // expect boundary(interop)
 export const approved = Effect.runPromiseWith(context)(program);
 export const changed = Effect.runPromiseWith(context)(Effect.void); // expect boundary(interop)
 export const repeated = Effect.runPromiseWith(context)(program); // expect boundary(interop)
+
+// Preserve the UTF-8 BOM and literal Unicode line separator in this fixture.
+export const separator = " ";
+export const unicode = /* 日本語 🔍 */ Bun;

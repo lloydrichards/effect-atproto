@@ -1,5 +1,5 @@
 export const args = process.argv; // expect eslint(no-restricted-globals)
-export const runtime = Bun.argv;
+export const runtime = Bun.argv; // expect eslint(no-restricted-globals)
 export const browser = window.name; // expect eslint(no-restricted-globals)
 export const page = location.href; // expect eslint(no-restricted-globals)
 export const dom = document.title; // expect eslint(no-restricted-globals)

@@ -2,7 +2,7 @@
 
 ## Policy
 
-Run `bun run check` before considering a change complete. It runs type-aware Oxlint through `effect-tsgo vp lint`, then TypeScript checks across the source workspaces. `bun run lint:fix` uses the same Effect-aware runner.
+Run `bun run check` before considering a change complete. It runs the adapter fixtures, type-aware Oxlint through `effect-tsgo vp lint`, a strict pass over all permitted operations and TypeScript checks across the source workspaces. `bun run lint:fix` uses the same Effect-aware runner.
 
 - `@effect/tsgo` 0.74.1, TypeScript 7.0.2, and Oxlint 1.93.0 match the workshop's pins. oxlint-tsgolint 7.0.2006 is a supported backend for this TS-Go release.
 - Extend the `recommended`, `effectNative`, and `strict` presets; retain correctness, suspicious, and performance categories.
@@ -16,7 +16,7 @@ Run `bun run check` before considering a change complete. It runs type-aware Oxl
 
 ## Inspect the full enforcement list
 
-Run `bun run lint:enforcement` from the root after installing the [reference PDS dependencies](../../test/reference-pds/README.md). CI runs it after `bun run check`. The command writes `.cache/reports/oxlint-enforcement.json` from the installed linter and the workspace configuration.
+Run `bun run lint:enforcement` from the root after installing the [reference PDS dependencies](../../test/reference-pds/README.md). Both `bun run lint` and `bun run lint:fix` run this pass, so CI also checks permissions during `bun run check`. The command writes `.cache/reports/oxlint-enforcement.json` from the installed linter and the workspace configuration.
 
 | Report section                                                | What to inspect                                                                                                      |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -26,20 +26,26 @@ Run `bun run lint:enforcement` from the root after installing the [reference PDS
 | `main.checks`                                                 | Additional internal-export and unsafe-type rules by path.                                                            |
 | `main.operations`, `boundary.operations`                      | Individual runtime calls. The boundary pass checks the app and package subset again.                                 |
 | `boundary.providers`                                          | Named test providers and their exact layer expressions.                                                              |
-| `main.exemptions`, `main.inline`                              | Each file and rule exception with its reason and matching lines, plus the two exact line directives.                 |
-| `boundary.rules`, `boundary.adapters`, `boundary.permissions` | Default restrictions, adapter declarations and evidence for each allowed method, global or failure contract.         |
+| `main.exemptions`, `main.nativeOperations`, `main.inline`     | Native overrides, allowed operations with source locations, and the two exact line directives.                       |
+| `boundary.rules`, `boundary.adapters`, `boundary.permissions` | Default restrictions and each allowed bridge, host operation, type or thrown exception.                              |
 | `main.ignores`, `boundary.ignores`, `boundary.targets`        | Files outside each pass. Plugin sources and deliberately invalid fixtures have separate checks.                      |
+
+### How native permissions work
+
+Some native rules accept only a file-level setting. The [workspace preset](../../tools/oxlint.rules.ts) derives those settings from [specific permissions](../../tools/oxlint/permissions.ts). The [strict pass](../../tools/oxlint/enforcement.mjs) withdraws every setting, locates each native diagnostic in the TypeScript syntax tree and matches one permission by file, rule and operation. It checks imported bindings, host methods, callback names, loop operations and type assertions. Names and expressions are part of the policy. Moving a call to another line is safe. Renaming a fixture or changing a permitted expression can require a policy edit.
+
+A standalone editor or `vp lint` run sees only the first pass. Use `bun run lint` to catch an additional call inside those files. Likewise, raw `oxlint.policy.ts` reports all restricted globals and Promise types. `bun run lint:policy` verifies those diagnostics against the named host operations and rejects the rest. Neither pass traces the implementation of a named callback.
 
 ### Review an exception
 
-1. Run the ordinary checks first. Inspect the reported lines and try a typed API, a narrower rule option or a discoverable TypeScript project. For example, the [client tests](../../apps/client/test/tsconfig.json) need Bun types, and the [sync probe](../../test/reference-pds/tsconfig.json) names the unstable exports it consumes.
-2. For a genuine conflict, give the exact file, rule and contract in [the workspace policy](../../tools/oxlint.rules.ts) or [the adapter policy](../../oxlint.policy.ts). Explain what would break, including any independent check. Prefer an option such as permitting the Effect discriminator `_tag` over disabling a rule.
+1. Run the ordinary checks first. Inspect the reported lines and try a typed API, a narrower rule option or a discoverable TypeScript project. For example, the [client tests](../../apps/client/test/tsconfig.json) need Bun types, and the [sync probe](../../test/reference-pds/tsconfig.json) uses `rootDirs` to resolve SDK types from source before a build. At runtime Node loads the compiled SDK.
+2. For a genuine conflict, give the exact file, rule and contract in [the native permissions](../../tools/oxlint/permissions.ts), [runtime operations](../../tools/oxlint/runtime.ts) or [the adapter policy](../../oxlint.policy.ts). Explain what would break, including any independent check. Prefer an option such as permitting the Effect discriminator `_tag` over disabling a rule.
 3. Rerun `bun run lint:enforcement`. It withdraws file exceptions and operation permissions while preserving positive checks, then measures the adapter pass with every permission withdrawn. Missing reasons, unused permissions and repeated uses of a single operation fail the audit. Deliberate policy fixtures have their own expected diagnostics in `lint:policy`.
-4. Inspect **all** matching lines. An exception applies to a rule throughout the named file. A new use in that file can still pass if the original use remains. The report is evidence for review and is regenerated locally. It is never an accepted count of outstanding violations.
+4. Inspect each operation and its caller. Add a failing fixture for new matchers. An unused, changed or duplicate operation should fail even if the overall count stays the same.
 
 ### When an exception is still needed
 
-Compare the report before and after a change by file, rule and permission. A lower count can hide a new exception on a different file. Compare the affected operations too. An existing file exception can cover new code without changing the count.
+Compare the report before and after a change by file, rule and permission. A lower count can hide a new exception on a different file. Compare the affected operations too. For a bridge, inspect the arguments and error mapping as well as the foreign method.
 
 - For a runtime call, identify who invokes the callback and who owns cleanup. Prefer the platform runner for a Bun command. Property helpers return effects so the test supplies its layer once. Synchronous schema checks can use `Schema.decodeResult` or `Schema.encodeResult`.
 - For a host API, name the required behavior. Examples include forwarding an HTTP body, supplying Fetch with preconnect to the OAuth issuer and reading the clock in Chromium. Keep browser access in the hydration layer and loopback test servers in the scoped fixture.
@@ -50,13 +56,13 @@ The SDK checks the [Bun generator commands](../../packages/atproto/scripts/tscon
 
 ## Effect boundaries
 
-Both lint commands run `bun run lint:policy` before the type-aware pass. Every [boundary rule](../../oxlint.policy.ts) diagnostic in apps and packages fails the check, including those in tests and helpers. The migration baseline has been removed.
+Both lint commands run `bun run lint:policy` before the type-aware pass. The [boundary rules](../../oxlint.policy.ts) also cover tests and helpers. Each approved bridge must use the direct object form of `Effect.try` or `Effect.tryPromise` with a known callback or callee and its own error mapper. Extracting the bridge itself or importing a runner under an alias cannot consume a direct-call permission.
 
 Use tagged failures for expected errors. Use a Latch for a readiness or release signal, Deferred to carry a result, Clock for time and injected clients for I/O. The browser bootstrap supplies the [browser layer](../../apps/client/src/PreviewTransport.ts) during hydration. Importing the client modules during prerendering requires no browser globals.
 
 The [boundary plugin](../../tools/oxlint/boundaries.ts) resolves Effect imports, including aliases. Keep `Effect.try` and `Effect.tryPromise` at the adapter for a throwing or rejecting API. Map the cause to a failure the caller can handle. A rejected `Effect.promise` defects. Outer tests, entry points and callbacks invoked by foreign runtimes may start an Effect. Keep nested runners out of workflows.
 
-Declare each adapter by exact file and list only its required methods and host names. Three contracts deserve particular care.
+Declare each adapter by exact file, enclosing binding and operation. Review changes to the callback body separately. Three contracts deserve particular care.
 
 - The OAuth provider and store callbacks throw only the provider exceptions specified for each adapter.
 - Synchronous SDK constructors reject invalid definitions with `TypeError` through [one definition helper](../../packages/atproto/src/internal/definition.ts). Invalid handler bindings and duplicate mounts are `XrpcBindingError` defects during layer construction. Malformed wire data belongs in the typed failure channel.
@@ -126,7 +132,7 @@ Fix one cause at a time. At zero, add the area to the rule in [ratchet.ts](../..
 
 The [upstream recommendations](https://github.com/K-Mistele/anti-slop#configure) overlap with the workspace checks for non-null assertions, explicit `any`, unsafe assertions and preservation of caught errors. The five type-aware unsafe argument, assignment, call, member access and return checks cover `.ts`, `.tsx`, `.cts` and app or package source `.mts`. The standalone `check.mts` consumer imports generated modules that exist only during `pack:check`. JavaScript tooling still receives the main rules. The additional five checks need TypeScript project information to resolve their inputs.
 
-TypeScript checks `noImplicitReturns` and switch fallthrough. Oxlint's return check can miss exhaustive switches and flag generators that return a yielded failure but have no success value. Keep `return yield*` on paths that cannot succeed. Effect TS-Go checks those exits. Return the final operation where it already produces the intended result. The remaining void-type exceptions cover the XRPC no-content contract and its client type assertions.
+TypeScript checks `noImplicitReturns` and switch fallthrough. Oxlint's return check can miss exhaustive switches and flag generators that return a yielded failure but have no success value. Keep `return yield*` on paths that cannot succeed. Effect TS-Go checks those exits. Return the final operation where it already produces the intended result. For a mixed generator that only needs to signal success, return `undefined` explicitly. XRPC models an absent response body with a `void` generic default. The client tests check the bodyless result and use it in union assertions.
 
 ## Evaluation baseline
 

@@ -288,24 +288,26 @@ export const write = Effect.fn("Car.write")(function* (
       message: "The CAR is missing a declared root.",
     });
 
+  const allocate = () => {
+    const length = Arr.reduce(
+      chunks,
+      0,
+      (total, chunk) => total + chunk.byteLength,
+    );
+
+    const output = new Uint8Array(length);
+    let offset = 0;
+
+    for (const chunk of chunks) {
+      output.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+
+    return output;
+  };
+
   return yield* Effect.try({
-    try: () => {
-      const length = Arr.reduce(
-        chunks,
-        0,
-        (total, chunk) => total + chunk.byteLength,
-      );
-
-      const output = new Uint8Array(length);
-      let offset = 0;
-
-      for (const chunk of chunks) {
-        output.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-
-      return output;
-    },
+    try: allocate,
     catch: (cause) =>
       new EncodeError({ message: "Could not allocate the CAR buffer.", cause }),
   });

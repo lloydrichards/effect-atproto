@@ -648,14 +648,14 @@ const emitOperation = Effect.fnUntraced(function* (
       ] as const,
       ([role, body]) =>
         Effect.gen(function* () {
-          if (body === undefined) return;
+          if (body === undefined) return undefined;
 
           ctx.imports.add("XrpcBody");
 
           if (!("schema" in body)) {
             fields.push(`${role}: XrpcBody.bytes(${literal(body.encoding)})`);
 
-            return;
+            return undefined;
           }
 
           const position = child(at, role);
@@ -674,6 +674,8 @@ const emitOperation = Effect.fnUntraced(function* (
           const schema = yield* emit(ctx, position, node, "json");
 
           fields.push(`${role}: XrpcBody.json(${schema})`);
+
+          return undefined;
         }),
       { discard: true },
     );
@@ -774,6 +776,8 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
           });
 
         documents.set(document.id, document);
+
+        return undefined;
       }),
     { discard: true },
   );

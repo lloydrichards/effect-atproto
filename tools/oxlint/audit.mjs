@@ -83,7 +83,9 @@ const counts = Rec.fromEntries(
   ]),
 );
 
-const findings = Arr.filter(scan(targets), (row) => rules.includes(row.rule));
+const findings = Arr.filter(scan(targets).findings, (row) =>
+  rules.includes(row.rule),
+);
 
 for (const row of findings) {
   const area = owner(row.filename);

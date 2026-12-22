@@ -168,7 +168,7 @@ export class AppViewStore extends Context.Service<
             yield* sql`INSERT INTO appview_hidden (did, pending) VALUES (${did}, 0)
                   ON CONFLICT (did) DO UPDATE SET pending = 0`;
 
-          return;
+          return undefined;
         }
 
         yield* sql`DELETE FROM appview_hidden WHERE did = ${did} AND pending = 1`;
@@ -179,7 +179,7 @@ export class AppViewStore extends Context.Service<
           { discard: true },
         );
 
-        yield* Effect.forEach(
+        return yield* Effect.forEach(
           projection.posts,
           (post) => sql`
                 INSERT INTO appview_post (uri, cid, author, text, created_at, created_at_ms)

@@ -1,4 +1,6 @@
 import { Array as Arr, Effect, Option, Schema, String as Text } from "effect";
+import { verifyNative } from "./native.ts";
+import { hostSites } from "./permissions.ts";
 
 const fixtures = "tools/oxlint/fixtures";
 
@@ -32,7 +34,11 @@ const report = Schema.fromJsonString(
         message: Schema.String,
         labels: Schema.NonEmptyArray(
           Schema.Struct({
-            span: Schema.Struct({ line: Schema.Int, column: Schema.Int }),
+            span: Schema.Struct({
+              line: Schema.Int,
+              column: Schema.Int,
+              offset: Schema.Int,
+            }),
           }),
         ),
       }),
@@ -101,7 +107,23 @@ const readExpectations = Effect.forEach(
 
 await Effect.runPromise(readExpectations);
 
-for (const { filename, code, labels, message } of decoded.value.diagnostics) {
+const diagnostics = decoded.value.diagnostics;
+
+const hosts = verifyNative(
+  [
+    ...hostSites,
+    {
+      file: fixtures + "/entry.ts",
+      rule: "eslint/no-restricted-globals",
+      reason:
+        "Check byte offsets with a UTF-8 BOM, line separator and multibyte text.",
+      operations: ["unicode: Bun"],
+    },
+  ],
+  diagnostics,
+);
+
+for (const { filename, code, labels, message } of diagnostics) {
   const { line, column } = labels[0].span;
 
   if (!code) {
@@ -109,6 +131,20 @@ for (const { filename, code, labels, message } of decoded.value.diagnostics) {
     process.exitCode = 1;
     continue;
   }
+
+  const rule = Text.replace(code, /^([^()]+)\(([^()]+)\)$/u, "$1/$2");
+
+  if (
+    Arr.some(
+      hosts,
+      (hit) =>
+        hit.file === filename &&
+        hit.rule === rule &&
+        hit.lines[0] === line &&
+        hit.column === column,
+    )
+  )
+    continue;
 
   const key = `${code} ${line}`;
   const allowed = remaining.get(filename);

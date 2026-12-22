@@ -20,13 +20,7 @@ import {
   HttpClientResponse,
 } from "effect/http";
 import { Socket } from "effect/socket";
-import type * as Atproto from "../../packages/atproto/src/index.js";
-import { startReferencePds } from "./reference-pds.ts";
-
-// Read types from source so lint can run before the package build.
-const entry = new URL("../../packages/atproto/dist/index.js", import.meta.url);
-
-const {
+import {
   Car,
   Collection,
   Identity,
@@ -37,7 +31,8 @@ const {
   Syntax,
   Tid,
   XrpcClient,
-}: typeof Atproto = await import(entry.href);
+} from "../../packages/atproto/dist/index.js";
+import { startReferencePds } from "./reference-pds.ts";
 
 class FixtureFailure extends Data.TaggedError("ReferencePdsFailure")<{
   readonly cause: unknown;
@@ -119,8 +114,8 @@ const seed = Effect.fn("ReferencePds.seed")(function* (
 
 const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
   fixture: Awaited<ReturnType<typeof startReferencePds>>,
-  did: Atproto.Syntax.Did,
-  head: Atproto.SignedRepo.Head,
+  did: Syntax.Did,
+  head: SignedRepo.Head,
 ) {
   const { origin } = fixture;
   const xrpc = yield* XrpcClient;
@@ -203,7 +198,7 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
 
 const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
   origin: string,
-  did: Atproto.Syntax.Did,
+  did: Syntax.Did,
   accessJwt: string,
 ) {
   const writer = new Client(origin);

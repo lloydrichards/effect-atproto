@@ -8,7 +8,11 @@ import { Array as Arr } from "effect";
 import { effectMethod } from "./anti-slop/effect/shared/effect-method.ts";
 import { isStringLiteral } from "./anti-slop/effect/shared/tagged-values.ts";
 import { resolveVariable } from "./anti-slop/shared/scope.ts";
-import { interopRule, nested } from "./anti-slop/effect/shared/interop.ts";
+import {
+  interopRule,
+  nested,
+  owner as operationOwner,
+} from "./anti-slop/effect/shared/interop.ts";
 
 const interop = interopRule("boundary");
 
@@ -101,39 +105,53 @@ const typedFailure = defineRule({
     type: "problem",
     schema: [
       { type: "string", enum: ["oauth-store", "oauth-provider", "definition"] },
+      { type: "array", items: { type: "string" }, uniqueItems: true },
     ],
     messages: {
       failure:
         "Model the failure with a typed reason and preserve the original cause.",
+      exception:
+        "Throw only the contracted error at the adapter. Unapproved operation: {{operation}}",
     },
   },
   create(context) {
+    const [adapter, operations] = context.options;
+    const remaining = new Set(Arr.isArray(operations) ? operations : []);
+
     return {
       ThrowStatement(node) {
         const value = node.argument;
 
         if (
-          context.options[0] === "definition" &&
-          value.type === "NewExpression" &&
-          value.callee.type === "Identifier" &&
-          value.callee.name === "TypeError" &&
-          !nested(context.sourceCode, node)
-        )
-          return;
+          value.type !== "NewExpression" ||
+          value.callee.type !== "Identifier" ||
+          nested(context.sourceCode, node)
+        ) {
+          context.report({ node, messageId: "failure" });
 
-        if (
-          (context.options[0] === "oauth-store" ||
-            context.options[0] === "oauth-provider") &&
-          oauthException(
-            context.sourceCode,
-            node.argument,
-            context.options[0],
-          ) &&
-          !nested(context.sourceCode, node)
-        )
           return;
+        }
 
-        context.report({ node, messageId: "failure" });
+        const operation =
+          operationOwner(node) +
+          ": " +
+          value.callee.name +
+          "(" +
+          Arr.join(
+            Arr.map(value.arguments, (arg) => context.sourceCode.getText(arg)),
+            ", ",
+          ) +
+          ")";
+
+        const allowed =
+          adapter === "definition"
+            ? value.callee.name === "TypeError" &&
+              !resolveVariable(context.sourceCode, value.callee)?.defs.length
+            : (adapter === "oauth-store" || adapter === "oauth-provider") &&
+              oauthException(context.sourceCode, value, adapter);
+
+        if (!allowed || !remaining.delete(operation))
+          context.report({ node, messageId: "exception", data: { operation } });
       },
       CallExpression(node) {
         const value = node.arguments.at(0);

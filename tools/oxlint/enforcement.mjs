@@ -1,5 +1,6 @@
 import {
   Array as Arr,
+  Filter,
   Result,
   Record as Rec,
   Schema,
@@ -7,10 +8,12 @@ import {
 } from "effect";
 import main from "../../oxlint.config.ts";
 import policy, { adapters } from "../../oxlint.policy.ts";
-import local, { checks, exceptions } from "../oxlint.rules.ts";
+import local, { checks } from "../oxlint.rules.ts";
 import antiSlop from "./anti-slop.ts";
+import { verifyNative } from "./native.ts";
+import { nativeSites, hostSites } from "./permissions.ts";
 import { areas, coverage } from "./ratchet.ts";
-import { providers, runtime, runtimeAdapters } from "./runtime.ts";
+import { providers, runtime } from "./runtime.ts";
 import { fail, readReport } from "./scan.mjs";
 import inline from "./inline-directive-baseline.json" with { type: "json" };
 
@@ -60,26 +63,11 @@ if (Result.isFailure(parsed)) fail(parsed.failure.message);
 
 const { rules: native } = parsed.success;
 
-function capabilities(rule, setting) {
-  if (rule === "boundary/interop") return setting[1];
-
-  if (rule === "eslint/no-restricted-globals")
-    return Arr.difference(policy.rules[rule][1].globals, setting[1].globals);
-
-  return [rule];
-}
-
 function findingKey({ filename, code, message }) {
   const rule = code.replace(/^([^()]+)\(([^()]+)\)$/u, "$1/$2");
+  const name = /Unapproved operation: (.+)$/su.exec(message)?.[1];
 
-  // The boundary plugins report individual methods and globals under one rule each.
-  const name =
-    /^Unexpected use of '([^']+)'/u.exec(message)?.[1] ??
-    /^Keep Effect\.(\w+) at/u.exec(message)?.[1] ??
-    /Unapproved operation: (.+)$/su.exec(message)?.[1] ??
-    rule;
-
-  return `${filename} ${rule} ${name}`;
+  return `${filename} ${rule} ${name ?? rule}`;
 }
 
 function evidence(entries, report) {
@@ -92,7 +80,9 @@ function evidence(entries, report) {
 
     const lines = Arr.map(findings[key], (hit) => hit.labels[0].span.line);
 
-    return { file, rule, name, reason, lines };
+    const { column } = findings[key][0].labels[0].span;
+
+    return { file, rule, name, reason, lines, column };
   }
 
   /**
@@ -126,11 +116,12 @@ function evidence(entries, report) {
       // Deliberate failures and allowed counterexamples have their own fixture check.
       if (Text.startsWith(file, "tools/oxlint/fixtures/")) return [];
 
-      return Arr.flatMap(Rec.toEntries(rules), ([rule, setting]) =>
-        Arr.map(capabilities(rule, setting), (name) =>
-          verify(file, rule, name, reason),
-        ),
-      );
+      return Arr.flatMap(Rec.toEntries(rules), ([rule, setting]) => {
+        const operations =
+          rule === "boundary/interop" ? setting[1].operations : setting[2];
+
+        return matchOperations([{ file, reason, operations }], rule);
+      });
     });
   });
 
@@ -139,9 +130,10 @@ function evidence(entries, report) {
 
 const workspace = lint("oxlint.audit.ts", ["."]);
 const boundaries = lint("oxlint.policy-audit.ts", ["apps", "packages"]);
-const primary = evidence(exceptions, workspace);
+const primary = evidence([], workspace);
 const boundary = evidence(adapters, boundaries);
-const exemptions = primary.permissions;
+const nativeOperations = verifyNative(nativeSites, workspace.diagnostics);
+const hosts = verifyNative(hostSites, boundaries.diagnostics);
 
 const operations = primary.matchOperations(
   runtime,
@@ -152,6 +144,48 @@ const fixtures = boundary.matchOperations(
   providers,
   "boundary/fixture-provider",
 );
+
+const [runners, permissions] = Arr.partition(
+  boundary.permissions,
+  Filter.fromPredicate(
+    (hit) =>
+      hit.rule === "boundary/interop" && Text.startsWith(hit.name, "run"),
+  ),
+);
+
+const exemptions = Arr.map(nativeSites, (site) => ({
+  ...site,
+  name: site.rule,
+  lines: Arr.flatMap(nativeOperations, (hit) =>
+    hit.file === site.file && hit.rule === site.rule ? hit.lines : [],
+  ),
+}));
+
+// Every diagnostic from the unmasked pass must have one explanation.
+function verifyCoverage(report, entries) {
+  const remaining = new Set(
+    Arr.map(
+      entries,
+      ({ file, rule, lines, column }) =>
+        `${file}:${lines[0]}:${column} ${rule}`,
+    ),
+  );
+
+  for (const diagnostic of report.diagnostics) {
+    const { line, column } = diagnostic.labels[0].span;
+    const rule = diagnostic.code.replace(/^([^()]+)\(([^()]+)\)$/u, "$1/$2");
+    const key = `${diagnostic.filename}:${line}:${column} ${rule}`;
+
+    if (!remaining.delete(key)) fail(`${key} ${diagnostic.message}`);
+  }
+
+  if (remaining.size || report.diagnostics.length !== entries.length)
+    fail("Incomplete or duplicate Oxlint permission evidence.");
+}
+
+verifyCoverage(workspace, [...nativeOperations, ...operations]);
+
+verifyCoverage(boundaries, [...runners, ...permissions, ...hosts, ...fixtures]);
 
 const path = ".cache/reports/oxlint-enforcement.json";
 
@@ -177,6 +211,7 @@ const contents = encode({
     coverage,
     checks,
     exemptions,
+    nativeOperations,
     operations,
     inline,
   },
@@ -186,8 +221,8 @@ const contents = encode({
     ignores: policy.ignorePatterns,
     rules: policy.rules,
     adapters,
-    permissions: boundary.permissions,
-    operations: boundary.matchOperations(runtimeAdapters, "boundary/interop"),
+    permissions: [...permissions, ...hosts],
+    operations: runners,
     providers: fixtures,
   },
 });
@@ -197,5 +232,5 @@ if (Result.isFailure(contents)) fail(contents.failure.message);
 await Bun.write(path, contents.success + "\n");
 
 process.stdout.write(
-  `${Rec.keys(native).length} native rules, ${exemptions.length} file exceptions, ${operations.length} runtime operations, ${fixtures.length} fixture providers and ${boundary.permissions.length} adapter permissions verified. See ${path}\n`,
+  `${Rec.keys(native).length} native rules, ${exemptions.length} scoped exceptions (${nativeOperations.length} operations), ${operations.length} runner calls, ${fixtures.length} fixture providers, ${hosts.length} host operations and ${permissions.length} bridge or throw operations verified. See ${path}\n`,
 );
