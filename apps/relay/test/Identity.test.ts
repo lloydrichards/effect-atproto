@@ -12,6 +12,7 @@ import {
   Effect,
   Layer,
   Logger,
+  References,
   Option,
   Stream,
   String as Text,
@@ -1190,8 +1191,14 @@ it.each([
     ),
 );
 
-it.each(["missing document", "untrusted destination"] as const)(
-  "skips late hints and inactive statuses on a former host (%s)",
+it.each([
+  "missing document",
+  "untrusted destination",
+  "unusable signing key",
+  "missing key before move",
+  "provider unavailable",
+] as const)(
+  "keeps peers moving past hints and inactive statuses during migration (%s)",
   (scenario) =>
     runWithRepository(
       Effect.gen(function* () {
@@ -1219,19 +1226,40 @@ it.each(["missing document", "untrusted destination"] as const)(
           signingKey: signer.did(),
         };
 
+        const lookup = () => {
+          if (scenario === "untrusted destination")
+            return Effect.succeed(
+              document("https://untrusted.example", signer.did()),
+            );
+
+          if (
+            scenario === "unusable signing key" ||
+            scenario === "missing key before move"
+          )
+            return Effect.succeed(document(target.origin, "did:key:invalid"));
+
+          return Effect.succeed(
+            new Response(null, {
+              status: scenario === "missing document" ? 404 : 503,
+            }),
+          );
+        };
+
+        const warnings: Array<unknown> = [];
+
+        const logger = Logger.make(({ message, fiber }) => {
+          if (Arr.ensure(message).includes("Relay migration lookup failed"))
+            warnings.push(fiber.getRef(References.CurrentLogAnnotations));
+        });
+
+        const moved = scenario !== "missing key before move";
+
         yield* Effect.gen(function* () {
           const store = yield* RelayStore;
-          yield* store.refresh(former.origin, { did, origin: target.origin });
-          yield* follow(
-            source,
-            () =>
-              Effect.succeed(
-                scenario === "missing document"
-                  ? new Response(null, { status: 404 })
-                  : document("https://untrusted.example", signer.did()),
-              ),
-            peer,
-          );
+
+          if (moved)
+            yield* store.refresh(former.origin, { did, origin: target.origin });
+          yield* follow(source, lookup, peer).pipe(withTestLog(logger));
 
           const events = yield* commits(store).pipe(
             Stream.take(1),
@@ -1239,7 +1267,17 @@ it.each(["missing document", "untrusted destination"] as const)(
           );
 
           expect(events[0]?.repo).toBe(resident);
-          expect(yield* store.activeOrigin(did)).toBe(target.origin);
+
+          const quiet =
+            scenario === "missing document" ||
+            scenario === "untrusted destination";
+
+          expect(warnings).toMatchObject(
+            quiet ? [] : Arr.replicate({ did, origin: former.origin }, 2),
+          );
+          expect(yield* store.activeOrigin(did)).toBe(
+            moved ? target.origin : former.origin,
+          );
           expect((yield* store.head(did)).inactive).toBe(0);
           expect((yield* store.checkpoint(former.origin)).cursor).toBe(4);
         }).pipe(Effect.scoped, withRelayDatabase(source, peer));
@@ -1247,37 +1285,44 @@ it.each(["missing document", "untrusted destination"] as const)(
     ),
 );
 
-it("keeps a current host's deletion when the DID document is gone", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const deletion = messages["#account"]({
-        payload: { seq: 1, did, time, active: false, status: "deleted" },
-      });
+it.each(["missing document", "missing signing key"] as const)(
+  "keeps a current host's deletion with a %s",
+  (scenario) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const deletion = messages["#account"]({
+          payload: { seq: 1, did, time, active: false, status: "deleted" },
+        });
 
-      const host = yield* provider(() => live(deletion));
+        const host = yield* provider(() => live(deletion));
 
-      const source = {
-        origin: host.origin,
-        did,
-        migrationOrigins: ["https://new.example.com"],
-      };
+        const source = {
+          origin: host.origin,
+          did,
+          migrationOrigins: ["https://new.example.com"],
+        };
 
-      yield* Effect.gen(function* () {
-        const store = yield* RelayStore;
+        yield* Effect.gen(function* () {
+          const store = yield* RelayStore;
 
-        yield* follow(source, () =>
-          Effect.succeed(new Response(null, { status: 404 })),
-        );
+          yield* follow(source, () =>
+            Effect.succeed(
+              scenario === "missing document"
+                ? new Response(null, { status: 404 })
+                : document(host.origin, "did:key:invalid"),
+            ),
+          );
 
-        const saved = yield* store
-          .events(0)
-          .pipe(Stream.take(1), Stream.runCollect);
+          const saved = yield* store
+            .events(0)
+            .pipe(Stream.take(1), Stream.runCollect);
 
-        expect(saved).toEqual([deletion]);
-        expect((yield* store.head(did)).inactive).toBe(1);
-      }).pipe(Effect.scoped, withRelayDatabase(source));
-    }).pipe(Effect.scoped, Effect.timeout("5 seconds")),
-  ));
+          expect(saved).toEqual([deletion]);
+          expect((yield* store.head(did)).inactive).toBe(1);
+        }).pipe(Effect.scoped, withRelayDatabase(source));
+      }).pipe(Effect.scoped, Effect.timeout("5 seconds")),
+    ),
+);
 
 it("replays a verified reset after an interrupted download and key rotation", () =>
   runWithRepository(

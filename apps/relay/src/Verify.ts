@@ -70,6 +70,7 @@ export const repositoryReason = Effect.fnUntraced(function* (
 export class RejectedCommit extends Data.TaggedError("RelayRejectedCommit")<{
   readonly message: string;
   readonly reason?: VerificationReason;
+  readonly missingKeyAt?: string;
   readonly cause?: unknown;
 }> {}
 
@@ -113,6 +114,7 @@ export const resolveSource = Effect.fn("Relay.resolveSource")(function* (
   if (Option.isNone(key))
     return yield* new RejectedCommit({
       message: "The DID document has no usable repository signing key.",
+      missingKeyAt: origin.value,
     });
 
   return { ...source, origin: origin.value, signingKey: key.value };
