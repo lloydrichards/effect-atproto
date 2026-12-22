@@ -23,7 +23,13 @@ import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
 import { assert, expect, it } from "vitest";
-import { createRecord, PostCollection } from "../src/pds/Contract.js";
+import {
+  createRecord,
+  CreatePostScope,
+  putRecord,
+  deleteRecord,
+  PostCollection,
+} from "../src/pds/Contract.js";
 import { localSession } from "../src/pds/LocalSession.js";
 import { PdsRepository } from "../src/pds/Repository.js";
 import { PdsRoutes } from "../src/pds/Routes.js";
@@ -403,6 +409,65 @@ it("accepts only the correct account and emits signed public commits on two inde
         expect(String(second.prevData)).toBe(String(aliceRepo.commit.data));
         yield* verify(second, alice, "3jui7kd2z2y2f", "Alice again", aliceRepo);
       }),
+    ),
+  ));
+
+it("limits create-only authorization to creating posts", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const config = {
+          database: ":memory:",
+          did: aliceDid,
+          key: yield* signingKey,
+          token: aliceToken,
+        };
+
+        const verifier = Layer.succeed(AccountVerifier, {
+          verify: Effect.fn("AccountVerifier.verify")(() =>
+            Effect.succeed({
+              account: { did: aliceDid, scopes: [CreatePostScope] },
+              nonce: "fixture",
+            }),
+          ),
+        });
+
+        const origin = yield* start(config, verifier);
+        const client = yield* XrpcClient;
+
+        const target = {
+          repo: aliceDid,
+          collection: PostCollection,
+          rkey: "3jui7kd2z2y2e",
+        } as const;
+
+        const created = yield* create(origin, config, "Original", target.rkey);
+        expect(created.uri).toContain(target.rkey);
+
+        const put = yield* Effect.flip(
+          client.procedure(putRecord, {
+            origin,
+            input: { ...target, record: post("Edited") },
+          }),
+        );
+
+        const remove = yield* Effect.flip(
+          client.procedure(deleteRecord, { origin, input: target }),
+        );
+
+        expect(put).toMatchObject({
+          status: 403,
+          reason: { code: "Forbidden" },
+        });
+        expect(remove).toMatchObject({
+          status: 403,
+          reason: { code: "Forbidden" },
+        });
+      }).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, {
+          headers: { authorization: `Bearer ${aliceToken}` },
+        }),
+      ),
     ),
   ));
 
