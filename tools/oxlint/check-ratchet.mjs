@@ -1,6 +1,7 @@
 import { Array as Arr, Effect, Record as Rec, String as Text } from "effect";
 import { overlaps, parseDiff } from "./anti-slop/modes/changed.ts";
 import { coverage } from "./ratchet.ts";
+import { verifyNative } from "./native.ts";
 import { fail, scan } from "./scan.mjs";
 
 const service = `import { Context, Effect, Layer } from "effect";
@@ -411,8 +412,19 @@ files.push(
   },
 );
 
+const typed = `.cache/ratchet-${process.pid}/src/byte-offsets.ts`;
+
+const fixtures = [
+  ...files,
+  {
+    filename: typed,
+    source:
+      '\uFEFFexport const separator = "\u2028🔍";\nexport const run = async () => fetch("/");\nexport const read = (value: unknown) => value as number;',
+  },
+];
+
 const writeFixtures = Effect.forEach(
-  files,
+  fixtures,
   (file) =>
     Effect.tryPromise({
       try: () => Bun.write(file.filename, file.source),
@@ -423,10 +435,38 @@ const writeFixtures = Effect.forEach(
 
 await Effect.runPromise(writeFixtures);
 
-const findings = scan(Arr.map(files, (file) => file.filename));
+const { findings, diagnostics } = scan(
+  Arr.map(fixtures, (file) => file.filename),
+);
+
+const reason = "Type-aware diagnostics count offsets after the UTF-8 BOM.";
+
+verifyNative(
+  [
+    {
+      file: typed,
+      reason,
+      rule: "effecttsgo/async-function",
+      operations: ["run"],
+    },
+    {
+      file: typed,
+      reason,
+      rule: "effecttsgo/global-fetch",
+      operations: ['run: fetch("/")'],
+    },
+    {
+      file: typed,
+      reason,
+      rule: "typescript/no-unsafe-type-assertion",
+      operations: ["value as number"],
+    },
+  ],
+  diagnostics,
+);
 
 const removeFixtures = Effect.forEach(
-  files,
+  fixtures,
   (file) =>
     Effect.tryPromise({
       try: () => Bun.file(file.filename).delete(),

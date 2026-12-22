@@ -3,6 +3,7 @@
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "noEmit": true,
+    "rootDirs": ["../../packages/atproto/dist", "../../packages/atproto/src"],
     "types": ["node"],
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "plugins": [

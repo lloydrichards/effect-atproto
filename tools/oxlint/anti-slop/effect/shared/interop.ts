@@ -215,20 +215,71 @@ function operationName(
   );
 }
 
+// Only grant a bridge to a direct object-form call with a known foreign operation.
+function bridgeOperation(
+  source: SourceCode,
+  node: ESTree.Node,
+  method: string,
+) {
+  const call = node.parent;
+  if (
+    node.type !== "MemberExpression" ||
+    call?.type !== "CallExpression" ||
+    call.callee !== node ||
+    call.arguments.length !== 1
+  )
+    return method;
+  const options = call.arguments[0];
+  if (options.type !== "ObjectExpression" || options.properties.length !== 2)
+    return method;
+  const [attempt, handler] = options.properties;
+  if (
+    attempt.type !== "Property" ||
+    attempt.computed ||
+    attempt.key.type !== "Identifier" ||
+    attempt.key.name !== "try" ||
+    handler.type !== "Property" ||
+    handler.computed ||
+    handler.key.type !== "Identifier" ||
+    handler.key.name !== "catch"
+  )
+    return method;
+
+  const value = attempt.value;
+  const body = value.type === "ArrowFunctionExpression" ? value.body : value;
+  const target =
+    body.type === "NewExpression"
+      ? "new " + source.getText(body.callee)
+      : body.type === "CallExpression"
+        ? source.getText(body.callee) + "()"
+        : source.getText(body);
+  return owner(node) + ": " + method + "(" + target + ")";
+}
+
+export function owner(node: ESTree.Node) {
+  const names: string[] = [];
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (parent.type === "VariableDeclarator" && parent.id.type === "Identifier")
+      names.push(parent.id.name);
+    if (parent.type === "FunctionDeclaration" && parent.id)
+      names.push(parent.id.name);
+    if (
+      (parent.type === "PropertyDefinition" || parent.type === "Property") &&
+      parent.key.type === "Identifier"
+    )
+      names.push(parent.key.name);
+  }
+  return names.reverse().join(".");
+}
+
 export function interopRule(mode: "boundary" | "runners" | "providers") {
   return defineRule({
     meta: {
       type: "problem",
-      schema:
-        mode !== "boundary"
-          ? [operationsSchema]
-          : [
-              { type: "array", items: { type: "string", enum: [...bridges] } },
-              operationsSchema,
-            ],
+      schema: [operationsSchema],
       messages: {
         bridge:
-          "Keep Effect.{{method}} at a foreign adapter. Use Schema or a typed Effect service here.",
+          "Keep Effect.{{method}} at a foreign adapter. Unapproved operation: {{operation}}",
         provider:
           "Keep layer provision at the runner or in a named fixture. Unapproved operation: {{operation}}",
         runner:
@@ -240,8 +291,7 @@ export function interopRule(mode: "boundary" | "runners" | "providers") {
       const test = /\.test\.[cm]?[jt]sx?$/u.test(context.filename);
       if (test && mode === "runners") return {};
 
-      const allowed = options[0];
-      const policy = options[mode === "boundary" ? 1 : 0];
+      const policy = options[0];
       const remaining = new Set(
         policy &&
           typeof policy === "object" &&
@@ -265,11 +315,14 @@ export function interopRule(mode: "boundary" | "runners" | "providers") {
           return;
         }
         if (bridges.has(method)) {
-          if (
-            mode === "boundary" &&
-            !(Array.isArray(allowed) && allowed.includes(method))
-          )
-            context.report({ node, messageId: "bridge", data: { method } });
+          if (mode !== "boundary") return;
+          const operation = bridgeOperation(sourceCode, node, method);
+          if (operation === method || !remaining.delete(operation))
+            context.report({
+              node,
+              messageId: "bridge",
+              data: { method, operation },
+            });
           return;
         }
         if (!method.startsWith("run")) return;

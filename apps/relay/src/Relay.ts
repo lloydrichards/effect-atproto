@@ -368,6 +368,8 @@ const follow = Effect.fn("Relay.follow")(function* (
       accounts.delete(source.did);
       recoveries.delete(source.did);
       cursor = boundary.cursor;
+
+      return undefined;
     });
 
     const applyAccount = Effect.fnUntraced(function* (
@@ -593,7 +595,7 @@ const follow = Effect.fn("Relay.follow")(function* (
         if ((yield* store.activeOrigin(did)) !== origin) {
           bindings.delete(did);
 
-          return;
+          return undefined;
         }
 
         head = yield* store.head(did);
@@ -603,7 +605,7 @@ const follow = Effect.fn("Relay.follow")(function* (
         yield* store.refresh(origin, binding, boundary);
         cursor = boundary.cursor;
 
-        return;
+        return undefined;
       }
 
       // Hints invalidate the cached key. The handle in the frame is untrusted.
@@ -620,7 +622,7 @@ const follow = Effect.fn("Relay.follow")(function* (
         if (hint) cursor = boundary.cursor;
         bindings.delete(did);
 
-        return;
+        return undefined;
       }
 
       accounts.set(did, source);
@@ -630,10 +632,10 @@ const follow = Effect.fn("Relay.follow")(function* (
         recoveries.delete(did);
         cursor = boundary.cursor;
 
-        return;
+        return undefined;
       }
 
-      yield* applyWrite(
+      return yield* applyWrite(
         message,
         { source, binding, cached: cached !== undefined, head },
         boundary,
@@ -672,14 +674,14 @@ const follow = Effect.fn("Relay.follow")(function* (
           ),
         );
 
-        if (resolved?.origin !== origin) return;
+        if (resolved?.origin !== origin) return undefined;
 
         if (hint || inactive) {
           yield* move(routes, entry.origin, resolved).pipe(
             Effect.catchTag("RelayPendingActivation", () => Effect.void),
           );
 
-          return;
+          return undefined;
         }
 
         yield* move(routes, entry.origin, resolved);
@@ -689,7 +691,7 @@ const follow = Effect.fn("Relay.follow")(function* (
         return yield* Effect.never;
       }
 
-      if (hint || Predicate.isTagged(message, "#account")) return;
+      if (hint || Predicate.isTagged(message, "#account")) return undefined;
 
       return yield* new RejectedCommit({
         message: "The update belongs to an unconfigured upstream account.",
@@ -717,7 +719,7 @@ const follow = Effect.fn("Relay.follow")(function* (
                   recoveries.clear();
                 }
 
-                return;
+                return undefined;
               }
 
               const { seq } = message.payload;
@@ -733,7 +735,7 @@ const follow = Effect.fn("Relay.follow")(function* (
                 checkpoint.body &&
                 Equal.equals(checkpoint.body, upstreamBody)
               )
-                return;
+                return undefined;
 
               if (seq <= lastSeen)
                 return yield* new RejectedCommit({
@@ -756,7 +758,7 @@ const follow = Effect.fn("Relay.follow")(function* (
                 body: upstreamBody,
               };
 
-              yield* applyFrame(message, binding, boundary).pipe(
+              return yield* applyFrame(message, binding, boundary).pipe(
                 Effect.catchTags({
                   IdentityResolutionError: (error) =>
                     missingDocument(error)

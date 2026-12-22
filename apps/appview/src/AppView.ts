@@ -30,7 +30,7 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
           "The saved Relay checkpoint has no replay boundary. Start with a fresh index database.",
       });
 
-    yield* client
+    return yield* client
       .subscribe(subscribeRepos, {
         origin,
         params: { cursor },
@@ -45,7 +45,7 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
                   message: "The Relay no longer retains the requested cursor.",
                 });
 
-              return;
+              return undefined;
             }
 
             const { seq } = message.payload;
@@ -73,7 +73,7 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
 
               needsBoundary = false;
 
-              return;
+              return undefined;
             }
 
             if (seq <= cursor)
@@ -98,6 +98,8 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
             }
 
             cursor = seq;
+
+            return undefined;
           });
 
           return !Predicate.isTagged(message, "#commit")

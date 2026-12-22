@@ -166,12 +166,12 @@ export type HandlerRequest<D> = WhenDefined<
     ? WhenDefined<JsonBody<D, "input">, "input", JsonBody<D, "input">["Type"]>
     : { readonly input: XrpcBody.ByteBody<RequestReadError> });
 
-type BodyValue<Body, Bytes> =
+type BodyValue<Body, Bytes, Empty = void> =
   Body extends XrpcBody.Json<infer S>
     ? S["Type"]
     : Body extends XrpcBody.Bytes<string>
       ? Bytes
-      : void;
+      : Empty;
 
 /**
  * The result a unary client call returns, including any streaming body.

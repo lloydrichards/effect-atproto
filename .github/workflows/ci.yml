@@ -31,7 +31,6 @@ jobs:
       - run: bun run check
         env:
           ANTI_SLOP_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      - run: bun run lint:enforcement
       - run: bun run format:check
       - run: bun run test:fixtures
       - run: bun run --cwd apps/client playwright install --with-deps chromium

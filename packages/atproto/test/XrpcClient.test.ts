@@ -461,16 +461,21 @@ it("retains results and services when choosing a query at runtime", () =>
           client.query(endpoint, { origin });
 
         const call = read(true);
+        const noBody = client.query(empty, { origin });
+
+        type NoBody = Effect.Success<typeof noBody>;
+
+        expectTypeOf<NoBody>().toBeVoid();
 
         expectTypeOf<Effect.Success<typeof call>>().toEqualTypeOf<
-          string | void
+          string | NoBody
         >();
         expectTypeOf<Effect.Services<typeof call>>().toEqualTypeOf<
           DisplayPrefix | Scope
         >();
         expectTypeOf<
           Effect.Success<ReturnType<typeof download>>
-        >().toEqualTypeOf<XrpcBody.ByteBody<XrpcResponseError> | void>();
+        >().toEqualTypeOf<XrpcBody.ByteBody<XrpcResponseError> | NoBody>();
         expectTypeOf<
           Effect.Services<ReturnType<typeof download>>
         >().toEqualTypeOf<Scope>();

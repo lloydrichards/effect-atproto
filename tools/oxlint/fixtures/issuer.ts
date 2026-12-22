@@ -12,3 +12,7 @@ export function wrongAdapter() {
 export const task = Effect.sync(() => {
   throw new OAuthError("invalid_client"); // expect boundary(typed-failure)
 });
+
+export function elsewhere() {
+  throw new OAuthError("invalid_client"); // expect boundary(typed-failure)
+}

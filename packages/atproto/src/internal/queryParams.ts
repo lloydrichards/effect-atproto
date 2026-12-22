@@ -102,24 +102,22 @@ function fromString(
   kind: Scalar,
   value: string,
 ): Option.Option<string | number | boolean> {
-  switch (kind) {
-    case "string":
-      return Option.some(value);
-    case "boolean":
-      if (value === "true") return Option.some(true);
+  if (kind === "string") return Option.some(value);
 
-      if (value === "false") return Option.some(false);
+  if (kind === "boolean") {
+    if (value === "true") return Option.some(true);
 
-      return Option.none();
-    case "number": {
-      if (!decimalInteger.test(value)) return Option.none();
-      const number = Number(value);
+    if (value === "false") return Option.some(false);
 
-      if (!Number.isSafeInteger(number)) return Option.none();
-
-      return Option.some(number === 0 ? 0 : number);
-    }
+    return Option.none();
   }
+
+  if (!decimalInteger.test(value)) return Option.none();
+  const number = Number(value);
+
+  if (!Number.isSafeInteger(number)) return Option.none();
+
+  return Option.some(number === 0 ? 0 : number);
 }
 
 function readField(
@@ -188,15 +186,17 @@ export const decodeParams = Effect.fnUntraced(function* <S extends Schema.Top>(
         if (Option.isNone(queryField))
           return yield* new InvalidQueryParams({ field: property.name });
 
-        if (!Rec.has(raw, property.name)) return;
+        if (!Rec.has(raw, property.name)) return undefined;
         const rawValue = raw[property.name];
 
-        if (rawValue === undefined) return;
+        if (rawValue === undefined) return undefined;
         const decoded = readField(queryField.value, rawValue);
 
         if (Option.isNone(decoded))
           return yield* new InvalidQueryParams({ field: property.name });
         values.push([property.name, decoded.value]);
+
+        return undefined;
       }),
     { discard: true },
   );

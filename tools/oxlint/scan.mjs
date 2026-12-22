@@ -1,4 +1,10 @@
-import { Array as Arr, Option, Record as Rec, Schema } from "effect";
+import {
+  Array as Arr,
+  Option,
+  Record as Rec,
+  Schema,
+  String as Text,
+} from "effect";
 import { coverage } from "./ratchet.ts";
 
 const report = Schema.fromJsonString(
@@ -11,7 +17,11 @@ const report = Schema.fromJsonString(
         message: Schema.String,
         labels: Schema.NonEmptyArray(
           Schema.Struct({
-            span: Schema.Struct({ line: Schema.Int, column: Schema.Int }),
+            span: Schema.Struct({
+              line: Schema.Int,
+              column: Schema.Int,
+              offset: Schema.Int,
+            }),
           }),
         ),
       }),
@@ -19,6 +29,7 @@ const report = Schema.fromJsonString(
   }),
 );
 
+/** @returns {never} */
 export function fail(message) {
   process.stderr.write(message + "\n");
   process.exit(1);
@@ -48,14 +59,19 @@ export function scan(files) {
   if (checked !== files.length)
     fail(`Incomplete Oxlint run. Checked ${checked} of ${files.length} files.`);
 
-  return Arr.flatMap(diagnostics, ({ code, filename, labels, message }) => {
-    const rule = code.replace(/^([^()]+)\(([^()]+)\)$/u, "$1/$2");
-    const { line, column } = labels[0].span;
+  const findings = Arr.flatMap(
+    diagnostics,
+    ({ code, filename, labels, message }) => {
+      const rule = Text.replace(code, /^([^()]+)\(([^()]+)\)$/u, "$1/$2");
+      const { line, column } = labels[0].span;
 
-    return Rec.has(coverage, rule)
-      ? [{ rule, filename, line, column, message }]
-      : [];
-  });
+      return Rec.has(coverage, rule)
+        ? [{ rule, filename, line, column, message }]
+        : [];
+    },
+  );
+
+  return { diagnostics, findings };
 }
 
 export function readReport(result) {

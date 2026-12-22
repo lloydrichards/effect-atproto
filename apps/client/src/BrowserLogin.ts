@@ -102,22 +102,21 @@ function tracedResourceFetch(previewFetch: Fetch, provide: ProvideBrowser) {
             "xrpc.nsid": createRecord.nsid,
           },
         },
-        (span) =>
-          Effect.tryPromise({
-            try: () => {
-              const headers = new Headers(input.headers);
+        (span) => {
+          const sendAttempt = () => {
+            const headers = new Headers(input.headers);
 
-              headers.set(
-                "traceparent",
-                `00-${span.traceId}-${span.spanId}-01`,
-              );
-              headers.set(
-                "b3",
-                `${span.traceId}-${span.spanId}-1-${parent.spanId}`,
-              );
+            headers.set("traceparent", `00-${span.traceId}-${span.spanId}-01`);
+            headers.set(
+              "b3",
+              `${span.traceId}-${span.spanId}-1-${parent.spanId}`,
+            );
 
-              return previewFetch(input, { headers });
-            },
+            return previewFetch(input, { headers });
+          };
+
+          return Effect.tryPromise({
+            try: sendAttempt,
             catch: (cause) => new AuthenticatedRequestFailed({ cause }),
           }).pipe(
             Effect.tap((response) =>
@@ -132,7 +131,8 @@ function tracedResourceFetch(previewFetch: Fetch, provide: ProvideBrowser) {
                   span.attribute("atproto.auth.challenge", "nonce_required");
               }),
             ),
-          ),
+          );
+        },
       ),
     );
 
