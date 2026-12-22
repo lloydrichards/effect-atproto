@@ -24,6 +24,7 @@ export default defineConfig({
     "**/build/**",
     "**/coverage/**",
     "tools/oxlint/anti-slop/**",
+    "tools/oxlint/fixtures/**",
     "tools/oxlint/effect/no-unused-internal.ts",
   ],
 });

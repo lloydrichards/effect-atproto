@@ -401,7 +401,7 @@ export function previewGateway(env: Readonly<Record<string, string>>): Plugin {
           return;
         }
 
-        void forward(req, res, route, callback).catch((error) => {
+        void forward(req, res, route, callback).catch((error: unknown) => {
           if (res.headersSent) {
             res.destroy();
 
