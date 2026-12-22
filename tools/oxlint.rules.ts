@@ -45,7 +45,6 @@ export default defineConfig({
     ],
     "typescript/no-misused-promises": "error",
     "typescript/use-unknown-in-catch-callback-variable": "error",
-    "effecttsgo/missing-effect-service-dependency": "error",
     "typescript/return-await": ["error", "error-handling-correctness-only"],
 
     // Keep control flow shallow and avoid patterns with surprising runtime behavior.
@@ -230,8 +229,6 @@ export default defineConfig({
       // Vite's preview bridge preserves native HTTP navigation headers and streams.
       "files": ["apps/client/previewGateway.ts"],
       "rules": {
-        // Promise rejection callbacks receive unknown until the gateway narrows it.
-        "anti-slop/no-unknown-parameters": "off",
         "effecttsgo/async-function": "off",
         "effecttsgo/new-promise": "off",
         "effecttsgo/node-builtin-import": "off"

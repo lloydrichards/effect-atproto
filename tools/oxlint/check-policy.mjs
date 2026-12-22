@@ -52,10 +52,25 @@ if (Option.isNone(decoded)) {
 const remaining = new Map(Rec.toEntries(baseline));
 const lines = new Map();
 
-for (const file of new Bun.Glob("*.ts").scanSync(fixtures)) {
+const required = [
+  "boundaries.test.ts",
+  "browser.ts",
+  "cli.ts",
+  "support.ts",
+  "transport.ts",
+];
+
+for (const file of required) {
   const path = `${fixtures}/${file}`;
+  const fixture = Bun.file(path);
+
+  if (!(await fixture.exists())) {
+    process.stderr.write(`Missing required policy fixture: ${path}\n`);
+    process.exit(1);
+  }
+
   const expected = [];
-  const source = await Bun.file(path).text();
+  const source = await fixture.text();
 
   for (const [index, line] of source.split("\n").entries()) {
     const rules = line.split("// expect ")[1];

@@ -20,7 +20,7 @@ Both lint commands run `bun run lint:policy` before the type-aware pass. It appl
 
 [The migration baseline](../../tools/oxlint/policy-baseline.json) records each existing diagnostic by path, rule and trimmed source line. Each entry matches once. Remove entries when cleaning code. Moving a use to another file or adding a second copy requires fixing the use. Do not regenerate the baseline to accept new violations.
 
-[The policy fixtures](../../tools/oxlint/fixtures) run in the same Oxlint invocation. Put the expected diagnostic codes on the offending line after `// expect `. Passing lines need no marker. An unexpected diagnostic or missing expected code fails the check.
+[The policy fixtures](../../tools/oxlint/fixtures) run in the same Oxlint invocation. Register each fixture in [the check script](../../tools/oxlint/check-policy.mjs). Put the expected diagnostic codes on the offending line after `// expect `. Passing lines need no marker. An unexpected diagnostic or missing expected code fails the check.
 
 ## Lint suppressions
 

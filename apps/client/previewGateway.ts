@@ -401,7 +401,7 @@ export function previewGateway(env: Readonly<Record<string, string>>): Plugin {
           return;
         }
 
-        void forward(req, res, route, callback).catch((error: unknown) => {
+        void forward(req, res, route, callback).catch((cause: unknown) => {
           if (res.headersSent) {
             res.destroy();
 
@@ -409,7 +409,7 @@ export function previewGateway(env: Readonly<Record<string, string>>): Plugin {
           }
 
           res
-            .writeHead(error instanceof RequestBodyTooLarge ? 413 : 502, {
+            .writeHead(cause instanceof RequestBodyTooLarge ? 413 : 502, {
               "content-type": "text/plain",
               "cache-control": "no-store",
             })
