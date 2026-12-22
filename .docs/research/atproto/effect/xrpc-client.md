@@ -38,10 +38,10 @@ sources:
     resource: https://github.com/bluesky-social/atproto/blob/941254a16eff3521541b00235d0fce711bdf7b22/lexicons/com/atproto/sync/getRepo.json
     title: getRepo Lexicon
   - id: probe
-    resource: ../../../../experiments/xrpc/compare.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/xrpc/compare.ts
     title: Side-by-side XRPC fixture runner
   - id: clients
-    resource: ../../../../experiments/xrpc/clients.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/xrpc/clients.ts
     title: Direct and generated prototype clients
 ---
 
@@ -53,11 +53,7 @@ The direct prototype owns request serialization, status and media-type checks, a
 
 ## Side-by-side replay
 
-Run the fixture harness from the workspace root with Bun 1.4.2 and Effect 4.2.0.[^probe]
-
-```sh
-bun run experiments/xrpc/compare.ts
-```
+The archived `compare.ts` harness ran on Bun 1.4.2 with Effect 4.2.0.[^probe]
 
 The three input contracts are transport-focused projections of pinned Lexicons. The harness uses in-memory responses at a reserved test origin. The repository payload is a synthetic byte sequence. Error statuses are selected by the fixture because the Lexicon lists error names without assigning HTTP statuses. The experiment covers the unary transport boundary. AT-specific string formats, full record decoding, signed-in requests, and streaming bodies have separate contracts.[^query-labels][^update-handle][^get-repo][^probe]
 
@@ -102,6 +98,6 @@ The direct client handles the replayed fallback cases in one shared response che
 
 [^get-repo]: [Pinned getRepo Lexicon](https://github.com/bluesky-social/atproto/blob/941254a16eff3521541b00235d0fce711bdf7b22/lexicons/com/atproto/sync/getRepo.json)
 
-[^probe]: Fixture runner in `experiments/xrpc/compare.ts`.
+[^probe]: Fixture runner in the archived `xrpc/compare.ts`.
 
-[^clients]: Client comparison in `experiments/xrpc/clients.ts`.
+[^clients]: Client comparison in the archived `xrpc/clients.ts`.

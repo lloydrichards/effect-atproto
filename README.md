@@ -25,7 +25,7 @@ Open the [local app](http://127.0.0.1:13000). Sign in as `alice.test` with `PDS_
 
 ## Explore the stack
 
-- [Follow a post through the interactive lessons](.docs/research/atproto/stack-walkthrough.md) or [trace a local write](apps/client/README.md#follow-a-create-post-trace).
+- [Explore the AT Protocol stack](.docs/research/atproto/getting-started.md) or [trace a local write](apps/client/README.md#follow-a-create-post-trace).
 - [Run the read-only viewer with Docker Compose](.docs/agents/compose.md) and [present a live edit](apps/client/README.md#present-a-live-edit).
 - [Find local ports and data](.docs/agents/alchemy.md), [run the checks](.docs/agents/testing.md#checks) or browse the [project guides](.docs/README.md).
 

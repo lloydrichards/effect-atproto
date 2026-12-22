@@ -21,7 +21,7 @@ sources:
     resource: ../../../../packages/atproto/scripts/lexicon/Generate.ts
     title: Effect Lexicon generation
   - id: measurement
-    resource: ../../../../experiments/sdk-coverage.mjs
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/sdk-coverage.mjs
     title: Reproducible coverage and fixture probe
   - id: browser
     resource: ../../../../apps/client/src/BrowserLogin.ts
@@ -42,7 +42,7 @@ sources:
     resource: ../../../../apps/appview/src/Projection.ts
     title: Text post decoding
   - id: interop-probes
-    resource: ../../../../experiments/oauth-reference/README.md#verify-both-directions-for-01
+    resource: ../../../../test/reference-pds/README.md#verify-both-directions-for-01
     title: Independent SDK and PDS checks for the first release
   - id: release-checks
     resource: ../../../../package.json
@@ -160,21 +160,21 @@ The collection API, nested unions and rich post ingestion (#20–22) have landed
 - **[Community walkthrough (#26)](https://github.com/lloydrichards/effect-atproto/issues/26).** The rehearsal covered stale writes and reconnects. A recorded trace is available for offline playback.
 - **Follow-up.** Discovery reads (#32), lifecycle and external replay (#27), session adapters (#28), local batch writes and media (#29), reusable tooling (#30) and durable multi-account hosting (#33) remain separate work.
 
-## Reproduce the assessment
+## Assessment revisions and current checks
 
 Use the reference instructions in the root contributor guide. The checkouts used here were [atproto c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff), [bsky 54361bc](https://github.com/bluesky-social/bsky/tree/54361bce6296160fee0f836b992013e9cdf40b75), [indigo 1d18feb](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92) and [interop fixtures 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b). The workspace pins [repo 0.12.2](https://github.com/bluesky-social/atproto/tree/5f7d2bfb9a7e1eb7f48f13e11867163a8d627498/packages/repo). The scanned branch has 0.13.0, which adds `BlobStore.deleteAll`. Keep version upgrades separate from the API port.
 
-Run from the workspace root after setup. The coverage command reads the local atproto, bsky and interop checkouts without writing generated files. It prints per-operation results, the first failure location, fixture differences and structural drift. The reference probes use disposable loopback accounts and require native SQLite bindings. The OAuth probe also needs Chromium.[^interop-probes][^release-checks]
+The original catalog measurements and browser OAuth run used archived scripts.[^measurement] The current interoperability checks use disposable loopback accounts and native SQLite bindings.[^interop-probes][^release-checks]
 
 ```sh
-bun experiments/sdk-coverage.mjs
+npm ci --prefix test/reference-pds
 bun run test
-npm ci --prefix experiments/oauth-reference
 bun run test:interop
-npm run --prefix experiments/oauth-reference probe
 ```
 
 The original workspace run and reference probes passed with the two telemetry checks skipped. The local probes leave public federation, production load, wire behavior across the full catalog and Bluesky feature parity untested.
+
+[^measurement]: The archived SDK coverage script measured catalog support and compared fixture classifications.
 
 [^interop-probes]: Reference fixture setup, operation matrix and known differences.
 

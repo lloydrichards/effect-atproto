@@ -5,22 +5,22 @@ description: Exercise the agreed Effect client and handler boundaries using the 
 tags: [atproto, effect, oauth, dpop, interoperability]
 sources:
   - id: probe
-    resource: ../../../../experiments/oauth-reference/probe.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/oauth-reference/probe.ts
     title: Browser login, protected query, refresh, cancellation, and revocation assertions
   - id: adapter
-    resource: ../../../../experiments/oauth-reference/adapter.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/oauth-reference/adapter.ts
     title: Effect login, session-bound client, and issuer adapter
   - id: fixture
-    resource: ../../../../experiments/oauth-reference/reference-pds.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/oauth-reference/reference-pds.ts
     title: Reference PDS and Effect CurrentAccount verification route
   - id: store
-    resource: ../../../../experiments/oauth-reference/store.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/oauth-reference/store.ts
     title: SQLite login claims, credential rotation, and signed-out marker
   - id: run
-    resource: ../../../../experiments/oauth-reference/README.md
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/oauth-reference/README.md
     title: Reproduction instructions
   - id: lock
-    resource: ../../../../experiments/oauth-reference/package-lock.json
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/oauth-reference/package-lock.json
     title: Exact published package versions
   - id: profile
     resource: https://atproto.com/specs/oauth
@@ -35,7 +35,7 @@ The official `OAuthServerAgent` handled the issuer exchanges behind the [agreed 
 
 The standalone experiment pins the published PDS at 0.7.2, `@atproto/oauth-client` at 0.11.1, and `@atproto/oauth-provider` at 0.30.1. It uses Effect 4.2.0, Node 26, and Chromium. The PDS serves both roles on loopback. It issues the tokens and serves the protected resource. A small PLC fixture publishes and resolves the disposable account's DID document. The published PDS handles password sign-in, consent, token issuance, refresh, and revocation.[^lock][^profile][^fixture]
 
-Run `npm ci` and `npm run probe` from `experiments/oauth-reference` with Chromium installed.[^run]
+The archived browser harness documents the original setup and commands.[^run]
 
 | Check                       | Observed result                                                                                                                                                                                                                                                                                                                                |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -153,34 +153,18 @@ export default defineConfig({
       }
     },
     {
-      // Walkthroughs and reference probes exercise existing wire and Effect APIs directly.
-      "files": ["experiments/**"],
+      // The stock PDS starts on Node HTTP sockets and owns native callbacks.
+      "files": ["test/reference-pds/reference-pds.ts"],
       "rules": {
-        "anti-slop/no-conditional-empty-object-spread": "off",
-        "anti-slop/no-known-value-widening": "off",
-        "anti-slop/no-runtime-typeof": "off",
-        "anti-slop/no-shape-in-symbol-names": "off",
-        "anti-slop/no-unknown-returns": "off",
-        "anti-slop/no-unsafe-dictionary-type": "off",
-        "anti-slop/require-readable-spacing": "off",
-        "anti-slop-effect/no-inline-schema-type-in-exports": "off",
-        "anti-slop-effect/no-manual-tag-comparison": "off",
-        "anti-slop-effect/no-manual-tagged-construction": "off",
-        "anti-slop-effect/no-manual-tagged-union": "off",
-        "anti-slop-effect/require-named-effect-fn": "off"
-      }
-    },
-    {
-      "files": ["experiments/oauth-reference/reference-pds.ts"],
-      "rules": {
-        "eslint/no-promise-executor-return": "off",
-        "typescript/no-misused-promises": "off"
+        "effecttsgo/node-builtin-import": "off",
+        "effecttsgo/async-function": "off",
+        "effecttsgo/global-fetch": "off"
       }
     },
     {
       // The sync probe uses pinned HTTP and WebSocket adapters and launches
       // a separate Node process to isolate the packed client from the PDS.
-      "files": ["experiments/oauth-reference/sync-probe.ts"],
+      "files": ["test/reference-pds/sync-probe.ts"],
       "rules": {
         "effecttsgo/node-builtin-import": "off",
         "effecttsgo/unstable-api-usage": "off"
@@ -188,7 +172,7 @@ export default defineConfig({
     },
     {
       // The reverse probe launches Bun and verifies the raw CAR with the official SDK, independently of our client.
-      "files": ["experiments/oauth-reference/lex-probe.mjs"],
+      "files": ["test/reference-pds/lex-probe.mjs"],
       "rules": {
         "effecttsgo/global-fetch": "off",
         "effecttsgo/node-builtin-import": "off"

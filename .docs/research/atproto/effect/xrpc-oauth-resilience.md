@@ -24,20 +24,16 @@ sources:
     resource: https://github.com/Effect-TS/effect/blob/effect%404.2.0/packages/effect/src/Effect.ts#L8071
     title: Effect 4.2.0 interruption masking
   - id: probe
-    resource: ../../../../experiments/xrpc/compare-oauth-resilience.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/xrpc/compare-oauth-resilience.ts
     title: Side-by-side nonce and persistence failure runner
   - id: session
-    resource: ../../../../experiments/xrpc/fake-oauth.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/xrpc/fake-oauth.ts
     title: Fake OAuth nonce and refresh state handling
 ---
 
 # XRPC nonce challenges and interrupted token rotation
 
-Run from the workspace root with Bun 1.4.2 and Effect 4.2.0.[^probe]
-
-```sh
-bun run experiments/xrpc/compare-oauth-resilience.ts
-```
+The archived `compare-oauth-resilience.ts` harness ran on Bun 1.4.2 with Effect 4.2.0.[^probe]
 
 Both XRPC clients use the shared [fake session transport](xrpc-oauth-replay.md). The harness models separate PDS and issuer origins, a single-use synthetic refresh grant, and a persistence callback backed by a fixture `Ref`. Deferred gates place interruption at the issuer and persistence boundaries without elapsed-time assumptions. Opaque fixtures stand in for nonces and proofs. The run measures behavior within one process.[^probe][^session]
 
@@ -74,6 +70,6 @@ The prototype leaves the network exchange interruptible. Once the replacement pa
 
 [^effect]: [Effect 4.2.0 interruption masking](https://github.com/Effect-TS/effect/blob/effect%404.2.0/packages/effect/src/Effect.ts#L8071)
 
-[^probe]: Side-by-side fixture runner in `experiments/xrpc/compare-oauth-resilience.ts`.
+[^probe]: Side-by-side fixture runner in the archived `xrpc/compare-oauth-resilience.ts`.
 
-[^session]: Fake OAuth session in `experiments/xrpc/fake-oauth.ts`.
+[^session]: Fake OAuth session in the archived `xrpc/fake-oauth.ts`.

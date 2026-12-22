@@ -49,7 +49,7 @@ export const describe = Effect.fnUntraced(function* (
 
 The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim.
 
-The [host support table](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#verify-discovery-and-sync) covers this example, repository status, paging and blob downloads. The stock PDS serves all six queries. The demo PDS serves only handle lookup, and only with local OAuth enabled. Its unsupported routes return an empty HTTP 404, which the SDK reports as `XrpcResponseError` with reason `error-envelope`.
+The [host support table](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#verify-discovery-and-sync) covers this example, repository status, paging and blob downloads. The stock PDS serves all six queries. The demo PDS serves only handle lookup, and only with local OAuth enabled. Its unsupported routes return an empty HTTP 404, which the SDK reports as `XrpcResponseError` with reason `error-envelope`.
 
 ## Read a repository record
 
@@ -200,7 +200,7 @@ export const readTwoPages = Effect.fnUntraced(function* (
 });
 ```
 
-Pass the cursor unchanged to the same host. It identifies a page boundary and cannot resume a repository subscription. The [reference PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) exercises these queries. The demo PDS and Relay do not serve them.
+Pass the cursor unchanged to the same host. It identifies a page boundary and cannot resume a repository subscription. The [reference PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#check-repository-sync) exercises these queries. The demo PDS and Relay do not serve them.
 
 ## Work with signed repository snapshots
 
@@ -212,7 +212,7 @@ npm install @atproto/repo@0.12.2
 
 Provide `SignedRepo.Repository.layer` to open a committed CAR by account DID. A PDS can call `snapshot.stageCreate`, `snapshot.stageUpdate`, or `snapshot.stageDelete` with its signing key and the repository path. Persist the resulting full CAR and public diff together. A Relay can call `repository.verify` with the trusted signing DID, its last committed snapshot, and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
 
-The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Both views use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository) · [Independent CAR verification probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/signed-repo/README.md)
+The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Both views use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository)
 
 ## Subscribe to repository events and fetch a snapshot
 
@@ -224,7 +224,7 @@ The socket reader requests a 16 MiB high-water mark. If the adapter supports pau
 
 Query `Sync.getRepo` with the account DID and omit `since` to fetch a full repository CAR. To recover a missed range of commits, call `SignedRepo.Repository.recover` with the previous snapshot and the fetched snapshot. The resulting diff describes the net creates, updates, and deletes between those heads. Match the recovered commit CID and revision against the upstream stream before saving its cursor. Use `Identity.signingKeys` to find account-controlled signing key candidates in the DID document. [AT Protocol sync](https://atproto.com/specs/sync) · [AT Protocol DID documents](https://atproto.com/specs/did#did-documents)
 
-The [reference PDS experiment](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md) exercises both generated endpoints against the published Bluesky PDS.
+The [reference PDS test](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md) exercises both generated endpoints against the published Bluesky PDS.
 
 ## Stream a public blob
 
@@ -264,7 +264,7 @@ The writer can fail or require services. Its error and service types appear in t
 
 The server reports the headers. If you need a hard size limit, count bytes in the writer too. The SDK checks the CID syntax and leaves verification of the downloaded bytes to the caller.
 
-The [stock PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/oauth-reference/README.md#check-repository-sync) receives `BlobNotFound` for an upload until a record references it. The demo PDS does not serve blobs.
+The [stock PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#check-repository-sync) receives `BlobNotFound` for an upload until a record references it. The demo PDS does not serve blobs.
 
 ## Stream an HTTP body
 
@@ -413,7 +413,7 @@ bun run pack:check        # compile and run generated Lexicons and check clean i
 
 Effect is the only required peer. The SDK handles AT Protocol CBOR and raw or DAG-CBOR CIDv1 links locally. Use `LexCbor.CidLinkFromString` to convert a lowercase base32 CID to a native link. CAR verification uses Web Crypto for SHA-256. Only the signed repository Layer loads the optional `@atproto/repo` peer.
 
-The Node suite checks canonical CBOR bytes and block CIDs against the [official data model fixtures](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). From the repository root, run `bun run test:fixtures` to check the syntax and JSON fixtures against the [documented differences](https://github.com/lloydrichards/effect-atproto/blob/main/experiments/interop/README.md). For example, `Syntax.Cid` accepts the [AT Protocol CID profile](https://atproto.com/specs/data-model#link-and-cid-formats). The broader interoperability suite also lists generic CID strings outside this profile.
+The Node suite checks canonical CBOR bytes and block CIDs against the [official data model fixtures](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). From the repository root, run `bun run test:fixtures` to check the syntax and JSON fixtures against the [documented differences](https://github.com/lloydrichards/effect-atproto/blob/main/test/interop/README.md). For example, `Syntax.Cid` accepts the [AT Protocol CID profile](https://atproto.com/specs/data-model#link-and-cid-formats). The broader interoperability suite also lists generic CID strings outside this profile.
 
 Build the package before importing it from another workspace. The root `bun run dev` rebuilds the package when its source changes.
 

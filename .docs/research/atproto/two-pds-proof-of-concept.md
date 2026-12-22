@@ -90,7 +90,7 @@ sources:
     resource: ../../../apps/relay/src/Relay.ts
     title: Upstream gap detection and snapshot reconciliation
   - id: mixed-probe
-    resource: ../../../experiments/oauth-reference/sync-probe.ts
+    resource: ../../../test/reference-pds/sync-probe.ts
     title: Launch a stock PDS and pass its loopback fixture to Bun
   - id: mixed-replay
     resource: ../../../apps/appview/test/mixed-replay.ts
@@ -155,7 +155,7 @@ Use two pre-provisioned test accounts, two configured Relay upstreams, one publi
 
 The [research questions](research-questions.md#research-for-the-two-pds-demo) cover public identity resolution, interoperability and recovery beyond the demo.
 
-Use the [interactive stack walkthrough](stack-walkthrough.md) to practice the publish, index, and reconnect flow with simulated records. Run the [browser implementation slice](#browser-implementation-slice) to see those handoffs on the local stack.
+Run the [browser implementation slice](#browser-implementation-slice) to follow a post from publication through indexing on the local stack.
 
 ## First implementation slice
 

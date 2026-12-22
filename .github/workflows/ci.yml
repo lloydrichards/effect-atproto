@@ -26,7 +26,7 @@ jobs:
       - &install
         run: bun install --frozen-lockfile
       - run: bun run changeset status --since=origin/main --allow-no-changes
-      - run: npm ci --prefix experiments/oauth-reference --ignore-scripts
+      - run: npm ci --prefix test/reference-pds --ignore-scripts
       - run: bash tools/demo/check-coolify.sh
       - run: bun run check
       - run: bun run format:check
@@ -47,5 +47,5 @@ jobs:
       - *bun
       - *install
       - name: Install the reference PDS with native SQLite bindings
-        run: npm ci --prefix experiments/oauth-reference
+        run: npm ci --prefix test/reference-pds
       - run: bun run test:interop

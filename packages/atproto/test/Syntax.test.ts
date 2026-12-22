@@ -1,5 +1,5 @@
 // https://atproto.com/specs/nsid and https://atproto.com/specs/at-uri-scheme
-// The official syntax cases and documented exceptions run in experiments/interop.
+// The official syntax cases and documented exceptions run in test/interop.
 import { Effect, Schema, String as Text } from "effect";
 import { expect, it } from "vitest";
 import { LexCbor, Syntax } from "../src/index.js";

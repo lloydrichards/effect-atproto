@@ -9,6 +9,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Schema,
   Stream,
 } from "effect";
@@ -24,6 +25,7 @@ import { startReferencePds } from "./reference-pds.ts";
 
 // Read types from source so lint can run before the package build.
 const entry = new URL("../../packages/atproto/dist/index.js", import.meta.url);
+
 const {
   Car,
   Collection,
@@ -37,14 +39,26 @@ const {
   XrpcClient,
 }: typeof Atproto = await import(entry.href);
 
+class FixtureFailure extends Data.TaggedError("ReferencePdsFailure")<{
+  readonly cause: unknown;
+}> {}
+
+const fixtureCall = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new FixtureFailure({ cause }),
+  });
+
 const collection = "app.bsky.feed.post";
 const rkey = "3lt72uct3d22a";
 
 const Session = Schema.Struct({ accessJwt: Schema.String });
+
 const Created = Schema.Struct({
   cid: Syntax.Cid,
   commit: Schema.Struct({ cid: Syntax.Cid, rev: Tid.Tid }),
 });
+
 const posts = Collection.make(collection, {
   key: Tid.Tid,
   fields: { text: Schema.String, createdAt: Syntax.Datetime },
@@ -60,9 +74,11 @@ const login = Effect.fn("ReferencePds.login")(function* ({
 }: Awaited<ReturnType<typeof startReferencePds>>) {
   const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(account.did);
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+
   const signIn = yield* HttpClientRequest.post(
     `${origin}/xrpc/com.atproto.server.createSession`,
   ).pipe(HttpClientRequest.bodyJson({ identifier: account.handle, password }));
+
   const { accessJwt } = yield* http
     .execute(signIn)
     .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Session)));
@@ -83,7 +99,9 @@ const seed = Effect.fn("ReferencePds.seed")(function* (
     futureField: { version: 1 },
     createdAt: DateTime.formatIso(yield* DateTime.now),
   } as const;
+
   const xrpc = yield* XrpcClient;
+
   const created = yield* xrpc
     .procedure(createRecord, {
       origin,
@@ -106,32 +124,40 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
 ) {
   const { origin } = fixture;
   const xrpc = yield* XrpcClient;
+
   const latest = yield* xrpc.query(Sync.getLatestCommit, {
     origin,
     params: { did },
   });
+
   assert.deepEqual(latest, {
     cid: head.cid.toString(),
     rev: head.rev,
   });
+
   const status = yield* xrpc.query(Sync.getRepoStatus, {
     origin,
     params: { did },
   });
+
   assert.deepEqual(status, { did, active: true, rev: latest.rev });
 
-  const bob = yield* Effect.promise(() => fixture.createAccount("bob"));
+  const bob = yield* fixtureCall(() => fixture.createAccount("bob"));
+
   const inactiveDid = yield* Schema.decodeUnknownEffect(Syntax.Did)(
     bob.account.did,
   );
-  yield* Effect.promise(() =>
+
+  yield* fixtureCall(() =>
     fixture.pds.ctx.accountManager.deactivateAccount(inactiveDid),
   );
   const inactive = { origin, params: { did: inactiveDid } };
+
   const description = yield* Effect.flip(
     xrpc.query(Repo.describeRepo, { origin, params: { repo: inactiveDid } }),
   );
-  assert.ok(description._tag === "XrpcRemoteError");
+
+  assert.ok(Predicate.isTagged(description, "XrpcRemoteError"));
   assert.equal(description.status, 400);
   assert.equal(description.reason._tag, "Undeclared");
   assert.equal(description.reason.code, "RepoDeactivated");
@@ -142,10 +168,12 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
     active: false,
     status: "deactivated",
   });
+
   const unavailable = yield* Effect.flip(
     xrpc.query(Sync.getLatestCommit, inactive),
   );
-  assert.ok(unavailable._tag === "XrpcRemoteError");
+
+  assert.ok(Predicate.isTagged(unavailable, "XrpcRemoteError"));
   assert.equal(unavailable.status, 400);
   assert.equal(unavailable.reason._tag, "Declared");
   assert.equal(unavailable.reason.code, "RepoDeactivated");
@@ -154,18 +182,22 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
     origin,
     params: { limit: 1 },
   });
+
   assert.ok(firstPage.cursor);
+
   const secondPage = yield* xrpc.query(Sync.listRepos, {
     origin,
     params: { limit: 1, cursor: firstPage.cursor },
   });
+
   assert.deepEqual(firstPage.repos, [
     { did, head: latest.cid, rev: latest.rev, active: true },
   ]);
   assert.equal(secondPage.repos.length, 1);
   assert.equal(secondPage.repos[0]?.did, inactiveDid);
-  assert.equal(secondPage.repos[0]?.active, false);
-  assert.equal(secondPage.repos[0]?.status, "deactivated");
+  assert.equal(secondPage.repos[0].active, false);
+  assert.equal(secondPage.repos[0].status, "deactivated");
+
   return inactiveDid;
 });
 
@@ -178,11 +210,13 @@ const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
   const headers = { authorization: `Bearer ${accessJwt}` };
   const bytes = Uint8Array.of(1, 2, 3);
   const encoding = "application/octet-stream";
+
   const {
     body: { blob },
-  } = yield* Effect.promise((signal) =>
+  } = yield* fixtureCall((signal) =>
     writer.uploadBlob(bytes, { encoding, headers, signal }),
   );
+
   const cid = getBlobCidString(blob);
   assert.equal(
     cid,
@@ -193,11 +227,11 @@ const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
   const read = xrpc.query(Sync.getBlob, { origin, params: { did, cid } });
   // The stock PDS only serves a blob once a repository record references it.
   const missing = yield* Effect.flip(read);
-  assert.ok(missing._tag === "XrpcRemoteError");
+  assert.ok(Predicate.isTagged(missing, "XrpcRemoteError"));
   assert.equal(missing.reason._tag, "Declared");
   assert.equal(missing.reason.code, "BlobNotFound");
 
-  yield* Effect.promise((signal) =>
+  yield* fixtureCall((signal) =>
     writer.createRecord({ $type: "com.example.file", file: blob }, "self", {
       repo: did,
       headers,
@@ -212,20 +246,18 @@ const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
     Buffer.concat(yield* Stream.runCollect(download.body)),
     Buffer.from(bytes),
   );
+
   return cid;
 });
 
 // Node owns the stock PDS and its native SQLite driver. The demo uses Bun.
-class MixedReplayError extends Data.TaggedError("MixedReplayError")<{
-  readonly cause: unknown;
-}> {}
-
 const mixedReplay = Effect.fn("ReferencePds.mixedReplay")(function* (
   fixture: Awaited<ReturnType<typeof startReferencePds>>,
 ) {
   const { origin, plcUrl } = fixture;
   const { did, accessJwt } = yield* login(fixture);
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+
   const document = yield* http
     .get(plcUrl + "/" + did)
     .pipe(
@@ -245,19 +277,16 @@ const mixedReplay = Effect.fn("ReferencePds.mixedReplay")(function* (
     accessJwt,
   });
 
-  const { stdout } = yield* Effect.tryPromise({
-    try: (signal) => {
-      const child = promisify(execFile)(
-        "bun",
-        ["--no-env-file", "run", "test/mixed-replay.ts"],
-        { cwd: new URL("../../apps/appview/", import.meta.url), signal },
-      );
+  const { stdout } = yield* fixtureCall((signal) => {
+    const child = promisify(execFile)(
+      "bun",
+      ["--no-env-file", "run", "test/mixed-replay.ts"],
+      { cwd: new URL("../../apps/appview/", import.meta.url), signal },
+    );
 
-      child.child.stdin?.end(input);
+    child.child.stdin?.end(input);
 
-      return child;
-    },
-    catch: (cause) => new MixedReplayError({ cause }),
+    return child;
   });
 
   yield* Effect.log(stdout);
@@ -267,26 +296,32 @@ const mixed = process.argv[2] === "--mixed";
 
 const program = Effect.gen(function* () {
   const fixture = yield* Effect.acquireRelease(
-    Effect.promise(startReferencePds),
-    ({ close }) => Effect.promise(close),
+    fixtureCall(startReferencePds),
+    ({ close }) => fixtureCall(close).pipe(Effect.orDie),
   );
+
   if (mixed) return yield* mixedReplay(fixture);
 
   const { origin } = fixture;
   const { did, created, record, accessJwt } = yield* seed(fixture);
   const xrpc = yield* XrpcClient;
+
   const handle = yield* Schema.decodeUnknownEffect(Syntax.Handle)(
     fixture.account.handle,
   );
+
   const resolved = yield* xrpc.query(Identity.resolveHandle, {
     origin,
     params: { handle },
   });
+
   assert.equal(resolved.did, did);
+
   const description = yield* xrpc.query(Repo.describeRepo, {
     origin,
     params: { repo: resolved.did },
   });
+
   assert.equal(description.did, did);
   assert.equal(description.handle, handle);
   assert.equal(description.handleIsCorrect, true);
@@ -299,7 +334,8 @@ const program = Effect.gen(function* () {
       params: { handle: "missing.test" },
     }),
   );
-  assert.ok(missingHandle._tag === "XrpcRemoteError");
+
+  assert.ok(Predicate.isTagged(missingHandle, "XrpcRemoteError"));
   assert.equal(missingHandle.status, 400);
   assert.equal(missingHandle.reason._tag, "Declared");
   assert.equal(missingHandle.reason.code, "HandleNotFound");
@@ -307,7 +343,8 @@ const program = Effect.gen(function* () {
   const missingRepo = yield* Effect.flip(
     xrpc.query(Repo.describeRepo, { origin, params: { repo: "missing.test" } }),
   );
-  assert.ok(missingRepo._tag === "XrpcRemoteError");
+
+  assert.ok(Predicate.isTagged(missingRepo, "XrpcRemoteError"));
   assert.equal(missingRepo.status, 400);
   assert.equal(missingRepo.reason._tag, "Undeclared");
   assert.equal(missingRepo.reason.code, "RepoNotFound");
@@ -317,7 +354,7 @@ const program = Effect.gen(function* () {
     .pipe(
       Stream.takeUntil(
         (event) =>
-          event._tag === "#commit" &&
+          Predicate.isTagged(event, "#commit") &&
           event.payload.commit.toString() === created.commit.cid,
       ),
       Stream.runCollect,
@@ -326,14 +363,15 @@ const program = Effect.gen(function* () {
   assert.ok(
     Arr.some(
       events,
-      (event) => event._tag === "#identity" && event.payload.did === did,
+      (event) =>
+        Predicate.isTagged(event, "#identity") && event.payload.did === did,
     ),
   );
   assert.ok(
     Arr.some(
       events,
       (event) =>
-        event._tag === "#account" &&
+        Predicate.isTagged(event, "#account") &&
         event.payload.did === did &&
         event.payload.active,
     ),
@@ -341,13 +379,17 @@ const program = Effect.gen(function* () {
   assert.ok(
     Arr.some(
       events,
-      (event) => event._tag === "#sync" && event.payload.did === did,
+      (event) =>
+        Predicate.isTagged(event, "#sync") && event.payload.did === did,
     ),
   );
 
   const event = Option.getOrUndefined(Arr.last(events));
 
-  assert.ok(event?._tag === "#commit", "Expected the test record's commit");
+  assert.ok(
+    Predicate.isTagged(event, "#commit"),
+    "Expected the test record's commit",
+  );
   const { payload: commit } = event;
 
   assert.equal(commit.repo, did);
@@ -370,11 +412,13 @@ const program = Effect.gen(function* () {
 
   const chunks = yield* Stream.runCollect(download.body);
   const repo = yield* SignedRepo.Repository;
+
   const snapshot = yield* repo.open(
     did,
     Buffer.concat(chunks),
     created.commit.cid,
   );
+
   const stored = yield* snapshot.getRecord(collection, rkey);
 
   assert.ok(snapshot.head);
@@ -393,6 +437,7 @@ const program = Effect.gen(function* () {
   assert.deepEqual(read.value, record);
 
   const next = "3lt72uct3d22b";
+
   const batch = xrpc
     .procedure(Repo.applyWrites, {
       origin,
@@ -424,29 +469,36 @@ const program = Effect.gen(function* () {
       "com.atproto.repo.applyWrites#createResult",
     ],
   );
+
   const movedPost = yield* xrpc.query(getRecord, {
     origin,
     params: { ...target, rkey: next },
   });
+
   assert.deepEqual(movedPost.value, record);
 
   const other = { ...record, text: "A second record" };
+
   const auth = Effect.provideService(FetchHttpClient.RequestInit, {
     headers: { authorization: `Bearer ${accessJwt}` },
   });
+
   const second = yield* xrpc
     .procedure(createRecord, {
       origin,
       input: { ...target, record: other },
     })
     .pipe(auth);
+
   const page = { repo: did, collection, limit: 1 } as const;
   const first = yield* xrpc.query(listRecords, { origin, params: page });
   assert.ok(first.cursor);
+
   const last = yield* xrpc.query(listRecords, {
     origin,
     params: { ...page, cursor: first.cursor },
   });
+
   assert.deepEqual(
     Arr.map(first.records, (item) => item.uri),
     [movedPost.uri],
@@ -458,13 +510,16 @@ const program = Effect.gen(function* () {
 
   const edit = { ...movedPost.value, text: "Edited through the Effect client" };
   const atNext = { ...target, rkey: next };
+
   const update = xrpc
     .procedure(putRecord, {
       origin,
       input: { ...atNext, record: edit, swapRecord: created.cid },
     })
     .pipe(auth);
+
   const updated = yield* update;
+
   const stale = yield* Effect.flip(
     xrpc
       .procedure(putRecord, {
@@ -473,7 +528,8 @@ const program = Effect.gen(function* () {
       })
       .pipe(auth),
   );
-  assert.ok(stale._tag === "XrpcRemoteError");
+
+  assert.ok(Predicate.isTagged(stale, "XrpcRemoteError"));
   assert.equal(stale.status, 400);
   assert.equal(stale.reason._tag, "Declared");
   assert.equal(stale.reason.code, "InvalidSwap");
@@ -487,10 +543,12 @@ const program = Effect.gen(function* () {
       input: { ...atNext, swapRecord: updated.cid },
     })
     .pipe(auth);
+
   const missing = yield* Effect.flip(
     xrpc.query(getRecord, { origin, params: atNext }),
   );
-  assert.ok(missing._tag === "XrpcRemoteError");
+
+  assert.ok(Predicate.isTagged(missing, "XrpcRemoteError"));
   assert.equal(missing.reason._tag, "Declared");
   assert.equal(missing.reason.code, "RecordNotFound");
 
@@ -498,8 +556,9 @@ const program = Effect.gen(function* () {
 
   // Only the public fixture identifiers cross into the isolated npm install.
   const consumerDir = process.argv[2];
+
   if (consumerDir) {
-    yield* Effect.promise((signal) =>
+    yield* fixtureCall((signal) =>
       promisify(execFile)(
         process.execPath,
         ["discovery.mjs", origin, handle, did, inactiveDid, cid],

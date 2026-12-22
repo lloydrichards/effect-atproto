@@ -14,13 +14,13 @@ sources:
     resource: https://docs.rs/crate/atproto-repo/0.15.0
     title: Rust atproto-repo 0.15.0
   - id: run
-    resource: ../../../../experiments/signed-repo/README.md
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/README.md
     title: Signed repository export experiment instructions
   - id: writer
-    resource: ../../../../experiments/signed-repo/write.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/write.ts
     title: TypeScript repository writer and CAR fixtures
   - id: verifier
-    resource: ../../../../experiments/signed-repo/verify/src/main.rs
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/verify/src/main.rs
     title: Independent Rust verifier
 ---
 
@@ -28,16 +28,9 @@ sources:
 
 The TypeScript writer stored one `app.bsky.feed.post` record, signed the repository commit, and exported it as a CAR. The independent Rust verifier accepted the signature and recovered the exact post at its expected AT URI. The probe ran locally with a test DID and an ephemeral secp256k1 key.[^writer][^verifier]
 
-## Run the probe
+## Original setup
 
-From the workspace root, use Bun 1.4.2 and Rust 1.97 or later. The run used Rust 1.100.0. The writer uses Effect 4.2.0 to run the steps, `@atproto/repo` 0.12.2 for the repository, `@atproto/crypto` 0.5.9 for signing, and `@atproto/car` 0.1.1 through the repo package. The verifier uses the Rust `atproto-repo` and `atproto-identity` crates at 0.15.0.[^run][^ts][^rust]
-
-```sh
-bun install --frozen-lockfile
-cd experiments/signed-repo
-bun install --frozen-lockfile
-bun run probe
-```
+The archived writer and verifier ran on Bun 1.4.2 and Rust 1.100.0. The writer uses Effect 4.2.0 to run the steps, `@atproto/repo` 0.12.2 for the repository, `@atproto/crypto` 0.5.9 for signing, and `@atproto/car` 0.1.1 through the repo package. The verifier uses the Rust `atproto-repo` and `atproto-identity` crates at 0.15.0.[^run][^ts][^rust]
 
 ## What the archive contains
 
@@ -71,8 +64,8 @@ For the [two-PDS demo](../two-pds-proof-of-concept.md), this gives us a writer c
 
 [^rust]: [Rust atproto-repo 0.15.0](https://docs.rs/crate/atproto-repo/0.15.0).
 
-[^run]: Standalone commands in `experiments/signed-repo/README.md`.
+[^run]: Standalone commands in the archived `signed-repo/README.md`.
 
-[^writer]: TypeScript writer and CAR variants in `experiments/signed-repo/write.ts`.
+[^writer]: TypeScript writer and CAR variants in the archived `signed-repo/write.ts`.
 
-[^verifier]: Rust acceptance and failure checks in `experiments/signed-repo/verify/src/main.rs`.
+[^verifier]: Rust acceptance and failure checks in the archived `signed-repo/verify/src/main.rs`.

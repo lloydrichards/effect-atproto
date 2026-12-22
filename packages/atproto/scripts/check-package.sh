@@ -128,7 +128,7 @@ const discovery = Effect.gen(function* () {
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 await Effect.runPromise(discovery.pipe(Effect.provide(layer)));
 EOF
-  bun run --cwd "$package_dir/../../experiments/oauth-reference" probe:sync "$PWD"
+  bun run --cwd "$package_dir/../../test/reference-pds" probe:sync "$PWD"
   exit 0
 fi
 

@@ -107,7 +107,7 @@ A public profile read can go directly to the Bluesky AppView. The example below 
 GET https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=bsky.app
 ```
 
-The [interactive profile walkthrough](profile-walkthrough.md) lets you run this request with `fetch` and Effect and compare how each version handles a bad response. The [PDS post walkthrough](pds-walkthrough.md) resolves an account’s host and reads a record from its repository.
+To read a post from its author’s PDS, resolve the handle to a DID and find the repository host in the [DID document](protocol/identity.md). Use `com.atproto.repo.listRecords` to find a post key and `com.atproto.repo.getRecord` to fetch that record.
 
 For signed-in actions, **OAuth** lets Ana grant the app access to selected parts of her account. The app uses a token at her PDS. AT Protocol also requires a fresh **DPoP proof**, a signed value that shows the caller holds the key linked to the token. The PDS can forward signed-in requests to other services, such as an AppView. The [OAuth](protocol/oauth.md) and [network services](protocol/network-services.md) notes explain which server receives each request.[^oauth][^xrpc]
 
@@ -129,7 +129,7 @@ An upload can use Effect's `Stream` to send bytes as they become available. The 
 
 If you build your own feed index, your code listens to a stream of updates and tracks a **cursor**, the position where it can resume after a disconnect. **Jetstream** offers filtered JSON events for consumers that trust the service providing them. A mirror that verifies its own copy uses repository exports and the original **firehose**, the stream of repository changes. That work needs binary decoding, content checks, and signature verification. See [synchronization](protocol/synchronization.md).[^sync][^jetstream]
 
-Use the [interactive lessons](stack-walkthrough.md) to simulate a disconnect and replay. To try the running stack, [publish from the local composer](two-pds-proof-of-concept.md#browser-implementation-slice) or [inspect a record in the read-only viewer](two-pds-proof-of-concept.md#read-only-showcase). The [Effect SDK design map](effect-sdk-map.md) describes shared client, identity, session, and sync code.
+To try the running stack, [publish from the local composer](two-pds-proof-of-concept.md#browser-implementation-slice) or [inspect a record in the read-only viewer](two-pds-proof-of-concept.md#read-only-showcase). The [Effect SDK design map](effect-sdk-map.md) describes shared client, identity, session, and sync code.
 
 [^overview]: [AT Protocol overview](https://atproto.com/guides/overview)
 

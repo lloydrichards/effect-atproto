@@ -6,7 +6,7 @@ Run `bun run check` from the workspace root. Before changing a feature, read its
 
 For UI work, use the [Impeccable skill](.agents/skills/impeccable/SKILL.md). Check both the local composer and the [read-only viewer](apps/client/README.md#production-viewer) when changing shared components. See [Impeccable setup](.docs/agents/impeccable/README.md) for the Codex hooks and local artifacts.
 
-For research updates, start at the [OKF index](.docs/research/atproto/index.md). Use [okf](.agents/skills/okf/SKILL.md) to record decisions, [okf-dream](.agents/skills/okf-dream/SKILL.md) to consolidate findings, and [okf-validate](.agents/skills/okf-validate/SKILL.md) to check the bundle. Check the [experiment guide](experiments/README.md) before retiring a probe or lesson.
+For research updates, start at the [OKF index](.docs/research/atproto/index.md). Use [okf](.agents/skills/okf/SKILL.md) to record decisions, [okf-dream](.agents/skills/okf-dream/SKILL.md) to consolidate findings, and [okf-validate](.agents/skills/okf-validate/SKILL.md) to check the bundle.
 
 ## Package conventions
 
@@ -40,7 +40,7 @@ Fetching leaves the working files at `HEAD`. For a current comparison, inspect `
 | `indigo`                | Go Relay in `cmd/relay`, Tap in `cmd/tap`, and verification in `atproto/repo`                         |
 | `atproto-interop-tests` | Syntax, data model, Lexicon, firehose and repository fixtures                                         |
 
-With `atproto`, `bsky` and `atproto-interop-tests` checked out, run `bun experiments/sdk-coverage.mjs` to compare the bundled Lexicons, test generator coverage and inspect fixture differences offline.
+Run `bun run test:fixtures` for pinned syntax and data-model cases. With `atproto-interop-tests` checked out, add `--reference` to compare its fixtures. See the [interop guide](test/interop/README.md) for the update procedure.
 
 For installed behavior, check the lockfile and read the matching release. For example, to inspect the optional repository peer without changing the checkout, run the following commands with the version from `packages/atproto/package.json`.
 
