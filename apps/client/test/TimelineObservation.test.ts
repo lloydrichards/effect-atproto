@@ -1,4 +1,10 @@
-import { expectSpan, fixture, release, runFixture } from "./support/fixture";
+import {
+  expectSpan,
+  fixture,
+  openFixture,
+  release,
+  runFixture,
+} from "./support/fixture";
 import {
   PostTimelineReadLimit,
   type PostTrace,
@@ -14,7 +20,7 @@ import {
   Schema,
 } from "effect";
 import { chromium, type Page, type Route } from "playwright";
-import { expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { serverPostTelemetry } from "../../../infra/PostTelemetry";
 import { browserTimestamp } from "./support/page";
 import { startStack } from "./support/stack";
@@ -213,6 +219,7 @@ const expectLatePdsSpan = Effect.fnUntraced(function* (
   yield* fixture(() =>
     activity.getByText("Inspect spans", { exact: true }).click(),
   );
+  yield* fixture(() => page.clock.fastForward(1000));
   yield* fixture(() =>
     activity.getByText(root.name, { exact: true }).waitFor(),
   );
@@ -221,33 +228,72 @@ const expectLatePdsSpan = Effect.fnUntraced(function* (
     yield* fixture(() => activity.getByText(pds.name, { exact: true }).count()),
   ).toBe(0);
   includePds = true;
+  yield* fixture(() => page.clock.fastForward(1000));
 
   yield* fixture(() => activity.getByText(pds.name, { exact: true }).waitFor());
 });
 
-it(
-  "links the first visible read before the receipt and collects late spans for a failed Create",
-  (context) =>
+const rejectWrites = Effect.fnUntraced(function* (
+  page: Page,
+  headers: Record<string, string>,
+) {
+  yield* fixture(() => page.unroute(createRecord));
+  yield* fixture(() =>
+    page.route(createRecord, (route) =>
+      route.fulfill({
+        status: 400,
+        headers,
+        json: { error: "InvalidRequest" },
+      }),
+    ),
+  );
+});
+
+const startObservation = Effect.gen(function* () {
+  const spans: Array<ExportedSpan> = [];
+
+  const collector = yield* collectorFor(spans);
+
+  const stack = yield* startStack("direct", {
+    otlp: collector.url.origin,
+    tempo: collector.url.origin,
+  });
+
+  const browser = yield* Effect.acquireRelease(
+    fixture(() => chromium.launch()),
+    (instance) => release(() => instance.close()),
+  );
+
+  const receipt = yield* Deferred.make<void>();
+  yield* Effect.addFinalizer(() => Deferred.succeed(receipt, undefined));
+
+  const page = yield* fixture(() => browser.newPage());
+  yield* Effect.addFinalizer(() =>
+    release(() => page.unrouteAll({ behavior: "ignoreErrors" })),
+  );
+
+  const headers = { "access-control-allow-origin": stack.client };
+
+  return { page, receipt, stack, headers, spans };
+});
+
+describe("timeline observation", () => {
+  let session: Effect.Success<typeof startObservation>;
+
+  beforeEach((context) =>
+    openFixture(
+      context,
+      Effect.map(startObservation, (value) => {
+        session = value;
+      }),
+    ),
+  );
+
+  // Start OAuth only once the fixture owns a live stack and browser.
+  beforeEach((context) =>
     Effect.gen(function* () {
-      const spans: Array<ExportedSpan> = [];
-
-      const collector = yield* collectorFor(spans);
-
-      const stack = yield* startStack("direct", {
-        otlp: collector.url.origin,
-        tempo: collector.url.origin,
-      });
-
-      const browser = yield* Effect.acquireRelease(
-        fixture(() => chromium.launch()),
-        (instance) => release(() => instance.close()),
-      );
-
-      const receipt = yield* Deferred.make<void>();
-      yield* Effect.addFinalizer(() => Deferred.succeed(receipt, undefined));
-
-      const page = yield* fixture(() => browser.newPage());
-      page.setDefaultTimeout(10_000);
+      const { page, receipt, stack, headers } = session;
+      yield* fixture(() => page.clock.install());
       yield* fixture(() => page.goto(stack.client));
       yield* fixture(() =>
         page.getByRole("button", { name: "Sign in as alice.test" }).click(),
@@ -272,9 +318,13 @@ it(
         page.getByText("No indexed posts yet.", { exact: true }).waitFor(),
       );
 
-      const headers = { "access-control-allow-origin": stack.client };
       yield* mockTimelineReads(page, headers, receipt);
+    }).pipe(runFixture(context)),
+  );
 
+  it("links the first visible read before the receipt and collects late spans for a failed Create", (context) =>
+    Effect.gen(function* () {
+      const { page, receipt, stack, headers, spans } = session;
       const text = "Visible in the timeline before the write receipt";
       yield* fixture(() => page.getByLabel("Post text").fill(text));
       yield* fixture(() =>
@@ -290,7 +340,7 @@ it(
         ),
       ).toBe(true);
 
-      yield* Effect.sleep("200 millis");
+      yield* fixture(() => page.clock.fastForward(200));
 
       const receiptReleasedAt = yield* fixture(() =>
         page.evaluate(browserTimestamp),
@@ -308,9 +358,7 @@ it(
           Arr.findFirst(spans, ({ name }) => name === PostTraceSpan.observed),
         );
 
-      yield* fixture(() =>
-        expect.poll(observed, { timeout: 8_000 }).toBeDefined(),
-      );
+      yield* fixture(() => expect.poll(observed).toBeDefined());
 
       const observation = observed();
 
@@ -333,16 +381,7 @@ it(
       expect(earlier).toContainEqual({ trigger: "poll", outcome: "miss" });
       expect(earlier.length).toBeLessThanOrEqual(PostTimelineReadLimit);
 
-      yield* fixture(() => page.unroute(createRecord));
-      yield* fixture(() =>
-        page.route(createRecord, (route) =>
-          route.fulfill({
-            status: 400,
-            headers,
-            json: { error: "InvalidRequest" },
-          }),
-        ),
-      );
+      yield* rejectWrites(page, headers);
       yield* fixture(() =>
         page.getByLabel("Post text").fill("Write rejected by the PDS"),
       );
@@ -367,13 +406,12 @@ it(
             span.name === PostTraceSpan.browser && span.status.code === 2,
         );
 
-      yield* fixture(() => expect.poll(failed, { timeout: 8_000 }).toBe(true));
+      yield* fixture(() => expect.poll(failed).toBe(true));
 
       yield* expectLatePdsSpan(page, stack.client);
 
       expect(
         Arr.filter(spans, ({ name }) => name === PostTraceSpan.observed),
       ).toHaveLength(1);
-    }).pipe(Effect.scoped, runFixture(context)),
-  30_000,
-);
+    }).pipe(Effect.scoped, runFixture(context)));
+});

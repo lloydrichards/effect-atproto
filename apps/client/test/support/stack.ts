@@ -250,22 +250,12 @@ export const startStack = Effect.fnUntraced(function* (
 
   const callback = preview ? origin(ports.callback) : client;
 
-  const a = yield* startPds(
-    start,
-    directory,
-    "a",
-    ports.a,
-    ports.issuerA,
-    callback,
-  );
-
-  const b = yield* startPds(
-    start,
-    directory,
-    "b",
-    ports.b,
-    ports.issuerB,
-    callback,
+  const { a, b } = yield* Effect.all(
+    {
+      a: startPds(start, directory, "a", ports.a, ports.issuerA, callback),
+      b: startPds(start, directory, "b", ports.b, ports.issuerB, callback),
+    },
+    { concurrency: "unbounded" },
   );
 
   const relay = origin(ports.relay);
