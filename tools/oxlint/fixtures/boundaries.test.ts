@@ -20,3 +20,4 @@ export const start = pipe(Effect.succeed(1), run);
 export const piped = Effect.sync(() => pipe(Effect.succeed(1), run)); // expect boundary(interop)
 export const direct = Effect.sync(() => run(Effect.succeed(1))); // expect boundary(interop)
 export const shadow = (run: () => number) => Effect.sync(() => run());
+export const typed = Effect.succeed<typeof run | undefined>(undefined);
