@@ -21,7 +21,6 @@ import {
   Layer,
   Logger,
   Predicate,
-  Redacted,
   Schema,
   Stream,
   String as Text,
@@ -37,9 +36,6 @@ import {
   PostCollection,
   putRecord,
 } from "../../pds/src/pds/Contract.js";
-import { localSession } from "../../pds/src/pds/LocalSession.js";
-import { PdsRepository } from "../../pds/src/pds/Repository.js";
-import { PdsRoutes } from "../../pds/src/pds/Routes.js";
 import { ingestion, RelayRoutes } from "../src/Relay.js";
 import { decodeSources } from "../src/Sources.js";
 import { RelayStore } from "../src/Store.js";
@@ -49,33 +45,10 @@ import {
   verifyCommit,
   type RelaySource,
 } from "../src/Verify.js";
-import { launch } from "./support/server.js";
+import { authorized, launch, startPds } from "./support/server.js";
 
-const token = Text.repeat("c", 64);
 const Core = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 const Client = Layer.merge(Core, Socket.layerWebSocketConstructorGlobal);
-
-const startPds = Effect.fn("Test.startPds")(function* (
-  directory: string,
-  label: "a" | "b",
-) {
-  const did = `did:plc:${Text.repeat(label, 24)}` as const;
-  const key = yield* signingKeypair;
-
-  const repo = PdsRepository.layer({ did, key }).pipe(
-    Layer.provide(
-      SqliteClient.layer({ filename: `${directory}/pds-${label}.sqlite` }),
-    ),
-  );
-
-  const origin = yield* launch(
-    PdsRoutes.pipe(
-      Layer.provide([repo, localSession(did, Redacted.make(token))]),
-    ),
-  );
-
-  return { origin, did, signingKey: key.did() };
-});
 
 class Connections {
   private readonly blocked = new Set<string>();
@@ -183,11 +156,7 @@ const post = Effect.fn("Test.post")(function* (
         },
       },
     })
-    .pipe(
-      Effect.provideService(FetchHttpClient.RequestInit, {
-        headers: { authorization: `Bearer ${token}` },
-      }),
-    );
+    .pipe(authorized);
 });
 
 const replay = Effect.fn("Test.replay")(function* (
@@ -512,10 +481,6 @@ it("backfills edits and deletes across a pruned gap and resumes from the matched
 
         const xrpc = yield* XrpcClient;
         const prefixLength = `at://${source.did}/${PostCollection}/`.length;
-
-        const authorized = Effect.provideService(FetchHttpClient.RequestInit, {
-          headers: { authorization: `Bearer ${token}` },
-        });
 
         const edited = yield* xrpc
           .procedure(putRecord, {

@@ -89,6 +89,21 @@ sources:
   - id: relay-worker
     resource: ../../../apps/relay/src/Relay.ts
     title: Upstream gap detection and snapshot reconciliation
+  - id: mixed-probe
+    resource: ../../../experiments/oauth-reference/sync-probe.ts
+    title: Launch a stock PDS and pass its loopback fixture to Bun
+  - id: mixed-replay
+    resource: ../../../apps/appview/test/mixed-replay.ts
+    title: Compare restart and rebuild across three PDS instances
+  - id: indigo-upstream
+    resource: https://github.com/bluesky-social/indigo/blob/bc7a9acdc5daa38980336966a3ea654c24936bc7/cmd/relay/relay/slurper.go#L284-L378
+    title: Indigo upstream subscription cursor
+  - id: indigo-replay
+    resource: https://github.com/bluesky-social/indigo/blob/bc7a9acdc5daa38980336966a3ea654c24936bc7/cmd/relay/stream/eventmgr/event_manager.go#L142-L219
+    title: Indigo replay and live subscription handoff
+  - id: indigo-disk
+    resource: https://github.com/bluesky-social/indigo/blob/bc7a9acdc5daa38980336966a3ea654c24936bc7/cmd/relay/stream/persist/diskpersist/diskpersist.go#L265-L305
+    title: Indigo disk replay boundary
   - id: viewer
     resource: ../../../tools/demo/viewer.mjs
     title: Static viewer and same-origin timeline gateway
@@ -152,11 +167,13 @@ The integration tests run the actual Bun HTTP and WebSocket routes on two ports.
 
 ## Relay implementation slice
 
-The Relay follows two configured PDS origins. Each source has a DID and either a pinned public key or a key resolved from the DID document. The verifier checks the signature, commit CID, revision, previous repository state and advertised record operations against the CAR diff.[^sync][^relay-verification][^relay-guide]
+The Relay follows one stream per configured PDS origin. Each source has a DID and either a pinned public key or a key resolved from the DID document. The verifier checks the signature, commit CID, revision, previous repository state and advertised record operations against the CAR diff.[^sync][^relay-verification][^relay-guide]
 
-Each accepted event updates that origin's cursor and verified snapshot in the same SQLite transaction that appends an event with a new Relay sequence number. An identical replay at the upstream boundary leaves the combined stream unchanged.[^relay-store]
+Each accepted commit updates the provider cursor and the DID's verified snapshot in the same SQLite transaction that assigns a new Relay sequence number. An identical replay at the upstream boundary leaves the combined stream unchanged.[^relay-store]
 
 A gap in the commit chain or an `OutdatedCursor` can trigger recovery through `com.atproto.sync.getRepo`. The Relay verifies the snapshot and derives the net record changes since the saved head. If the export is ahead of the stream, it waits for a matching commit CID and revision before saving a cursor. This recovers the current records without reconstructing every intermediate edit. Invalid proofs stop that source at its last verified checkpoint.[^relay-worker][^relay-guide]
+
+When a cursor expires, the Relay checks hosting status even for inactive accounts. It can publish a recovered status or a quiet repository's verified snapshot without moving the provider cursor. For accounts that can move, the Relay checks DID authority before forwarding a provider's status. The AppView hides inactive accounts and waits for a verified commit or signed head confirmation before restoring their posts.[^relay-worker][^relay-store][^appview-store]
 
 The tests run two real PDS servers and the Relay. They disconnect each upstream in turn while the other continues, check the resume cursor sent to each origin, and restart the Relay to verify that both upstream checkpoints and the downstream log survive. They also reject the wrong signing key and a record operation that does not match the signed diff. Run `bun run --cwd apps/relay test`.[^relay-tests][^relay-guide]
 
@@ -164,11 +181,23 @@ The tests run two real PDS servers and the Relay. They disconnect each upstream 
 
 The AppView reads the Relay's verified stream. For a create or update, it loads the record block by CID and extracts the text and timestamp. Posts can carry additional fields such as languages, replies and embeds. Deletes, blank text, labeled records and edits that no longer decode as displayable posts remove any previous entry at that AT URI. The index changes and Relay checkpoint commit in one SQLite transaction.[^appview-projection][^appview-store]
 
-On restart the worker requests its saved Relay sequence. It checks the replayed sequence and commit CID before skipping that already indexed event. Missing blocks, corrupt commits and storage failures leave the checkpoint unchanged. If the Relay no longer retains the boundary or returns a different commit there, ingestion stops and readers can still query the saved index. The Relay's upstream snapshot recovery does not rebuild an AppView index.[^sync][^appview-ingestion][^appview-projection]
+On restart the worker requests its saved Relay sequence. It checks the replayed sequence and either the commit CID or the complete encoded account or sync payload before skipping the indexed event. Missing blocks, corrupt commits and storage failures leave the checkpoint unchanged. If the Relay no longer retains the boundary or returns a different commit there, ingestion stops and readers can still query the saved index. The Relay's upstream snapshot recovery does not rebuild an AppView index.[^sync][^appview-ingestion][^appview-projection]
 
 The demo query `com.example.appview.getTimeline` returns AT URI, CID, author DID, text and creation time. It orders posts newest first, breaking ties by ascending AT URI. Pass the returned `cursor` with the next request to fetch older posts. This pagination cursor is independent of the Relay sequence used for ingestion.[^appview-contract][^appview-store]
 
 The integration test writes a post to each PDS, checks both on the timeline, stops the AppView, and publishes a third post while it is down. It restarts the AppView against the same SQLite file and verifies that it requests the saved cursor and returns exactly three posts. A second test forces a database error after the first post in a batch and verifies that both the post and checkpoint roll back. Run `bun run --cwd apps/appview test`.[^appview-tests]
+
+## Mixed-server replay
+
+Run `bun run test:interop` from the workspace root to start a disposable `@atproto/pds` 0.7.2 and both demo servers. The probe pins the stock account's public signing key from the local PLC fixture. It checks that the stock PDS retained the language and link facet, then indexes four posts from the three accounts.[^mixed-probe][^mixed-replay]
+
+With the Relay and AppView stopped, the probe edits one stock post, deletes another and creates a post on demo A. It restarts both consumers with their saved databases and the same Relay address. The Relay adds exactly three events. A fresh pair of databases produces the same four timeline rows, three verified head CIDs and revisions, and provider cursors. The test also compares each head with a fresh CAR from its PDS.[^mixed-replay]
+
+An edit on demo A before shutdown gives all three providers distinct checkpoints. Reusing another provider’s cursor now fails the probe. In the loopback run, the stock PDS returned sequence 7 for cursor 6. Demo A repeated sequence 2 for cursor 2, and demo B resumed at cursor 1. The AppView independently resumed at Relay sequence 7. The probe checks the boundary behavior without assuming fixed sequence numbers.[^mixed-replay]
+
+The comparison with Indigo is from source at `bc7a9ac`. Its Relay resumes each upstream with the host's last positive sequence. Downstream, its disk reader seeks to the first sequence greater than a positive cursor. The event manager buffers live events during playback to bridge the handoff. The demo Relay includes the saved event so the AppView can detect a replaced log.[^indigo-upstream][^indigo-disk][^indigo-replay][^appview-ingestion]
+
+**Defer a public `Sync.follow`.** Both consumers use `XrpcClient.subscribe` for a scoped stream. The Relay accepts either upstream boundary, verifies each DID and reconciles gaps. The AppView requires an exact boundary and saves its checkpoint with the projection. Keep those decisions in the applications. Revisit a helper when another consumer needs the same replay rules and transaction boundary.[^relay-worker][^appview-ingestion][^appview-store]
 
 ## Browser implementation slice
 
@@ -251,3 +280,13 @@ The default Chromium suite exercises a temporary viewer build with controlled ti
 [^compose]: Presenter commands and gateway checks.
 
 [^staging]: Proxy isolation and verification on Coolify.
+
+[^mixed-probe]: Stock PDS startup, authenticated writes and local signing key lookup.
+
+[^mixed-replay]: Three-provider loopback run, boundary observations and clean rebuild assertions.
+
+[^indigo-upstream]: Host sequence used on reconnect.
+
+[^indigo-replay]: Disk playback while buffering the live subscription.
+
+[^indigo-disk]: The disk reader rewinds at the first sequence greater than the requested cursor.

@@ -1,5 +1,5 @@
 import { signingKeypair } from "../../relay/test/support/signing.js";
-import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
+import { BunFileSystem } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { LexCbor, SignedRepo, XrpcClient } from "effect-atproto";
 import {
@@ -9,10 +9,8 @@ import {
   putRecord,
 } from "@repo/domain/Post";
 import { Commit, subscribeRepos } from "@repo/domain/RepoStream";
-import { getTimeline } from "@repo/domain/Timeline";
 import {
   Array as Arr,
-  Context,
   Deferred,
   Effect,
   FileSystem,
@@ -20,19 +18,27 @@ import {
   Logger,
   Option,
   Predicate,
-  Redacted,
   Schema,
   Stream,
   String as Text,
 } from "effect";
-import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
 import { expect, it } from "vitest";
-import { createRecord } from "../../pds/src/pds/Contract.js";
-import { localSession } from "../../pds/src/pds/LocalSession.js";
-import { PdsRepository } from "../../pds/src/pds/Repository.js";
-import { PdsRoutes } from "../../pds/src/pds/Routes.js";
+import {
+  authorized,
+  launch,
+  startPds,
+} from "../../relay/test/support/server.js";
+import {
+  Core,
+  startAppView,
+  post,
+  readTimeline,
+  readCheckpoint,
+  waitForIndex,
+} from "./support/stack.js";
 import {
   ingestion as relayIngestion,
   RelayRoutes,
@@ -47,91 +53,12 @@ import {
   provider,
   reset,
 } from "../../relay/test/support/provider.js";
-import { AppViewRoutes, ingestion } from "../src/AppView.js";
+import { AppViewRoutes } from "../src/AppView.js";
 import { InvalidCommit } from "../src/Projection.js";
 import { AppViewStore } from "../src/Store.js";
 
-const token = Text.repeat("c", 64);
-const Core = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
-
-const authorized = Effect.provideService(FetchHttpClient.RequestInit, {
-  headers: { authorization: `Bearer ${token}` },
-});
-
 const timestamp = "2026-12-17T12:00:00Z";
 const later = "2026-12-17T07:30:00-05:00";
-
-function launch<A, E, R>(routes: Layer.Layer<A, E, R>) {
-  return Layer.build(
-    HttpRouter.serve(routes, {
-      disableLogger: true,
-      disableListenLog: true,
-    }).pipe(
-      Layer.provideMerge(
-        BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }),
-      ),
-    ),
-  ).pipe(
-    Effect.map((context) =>
-      HttpServer.formatAddress(
-        Context.get(context, HttpServer.HttpServer).address,
-      ),
-    ),
-  );
-}
-
-const startPds = Effect.fn("Test.startPds")(function* (
-  directory: string,
-  label: "a" | "b",
-) {
-  const did = `did:plc:${Text.repeat(label, 24)}` as const;
-  const key = yield* signingKeypair;
-
-  const repo = PdsRepository.layer({ did, key }).pipe(
-    Layer.provide(
-      SqliteClient.layer({ filename: `${directory}/pds-${label}.sqlite` }),
-    ),
-  );
-
-  const origin = yield* launch(
-    PdsRoutes.pipe(
-      Layer.provide([repo, localSession(did, Redacted.make(token))]),
-    ),
-  );
-
-  return { origin, did, signingKey: key.did() };
-});
-
-function startAppView(
-  database: string,
-  relayOrigin: string,
-  cursors: Array<string | null>,
-  sockets?: Array<ReturnType<typeof Socket.WebSocketConstructor.Service>>,
-) {
-  const store = AppViewStore.layer(relayOrigin).pipe(
-    Layer.provide(SqliteClient.layer({ filename: database })),
-  );
-
-  const workers = ingestion(relayOrigin).pipe(
-    Layer.provide(Core),
-    Layer.provide(
-      Layer.effect(
-        Socket.WebSocketConstructor,
-        Effect.map(Socket.WebSocketConstructor, (open) => (url: string) => {
-          cursors.push(new URL(url).searchParams.get("cursor"));
-          const socket = open(url);
-          sockets?.push(socket);
-
-          return socket;
-        }),
-      ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
-    ),
-  );
-
-  return launch(
-    AppViewRoutes.pipe(Layer.provide(workers), Layer.provide(store)),
-  );
-}
 
 const waitForDisconnect = Effect.fnUntraced(function* (
   sockets: Array<ReturnType<typeof Socket.WebSocketConstructor.Service>>,
@@ -178,44 +105,6 @@ const resumeReplacedLog = Effect.fnUntraced(function* (
 
   return view;
 });
-
-const post = Effect.fn("Test.post")(function* (
-  source: { readonly did: string; readonly origin: string },
-  text: string,
-  createdAt: string,
-) {
-  const xrpc = yield* XrpcClient;
-
-  const result = yield* xrpc
-    .procedure(createRecord, {
-      origin: source.origin,
-      input: {
-        repo: source.did,
-        collection: PostCollection,
-        record: { $type: PostCollection, text, createdAt },
-      },
-    })
-    .pipe(authorized);
-
-  return {
-    uri: result.uri,
-    cid: result.cid,
-    author: source.did,
-    text,
-    createdAt,
-  };
-});
-
-const readTimeline = (
-  origin: string,
-  params: { readonly limit?: number; readonly cursor?: string } = {},
-) =>
-  XrpcClient.use((client) =>
-    client.query(getTimeline, {
-      origin,
-      params,
-    }),
-  );
 
 const waitForPosts = Effect.fn("Test.waitForPosts")(function* (
   origin: string,
@@ -635,19 +524,10 @@ const firstKey = "3jui7kd2z2y2e";
 const secondKey = "3jui7kd2z2y2f";
 const basePost = { $type: PostCollection, text: "Hello", createdAt: timestamp };
 
-const commitEvent = (write: SignedRepo.StagedWrite, seq: number): Commit => ({
-  ...write.diff,
-  seq,
-  time: timestamp,
-  rebase: false,
-  tooBig: false,
-  blobs: [],
-});
-
 const append = Effect.fnUntraced(function* (
   write: SignedRepo.StagedWrite,
   seq: number,
-  event = commitEvent(write, seq),
+  event = commit(write, seq).payload,
 ) {
   const store = yield* RelayStore;
   const repositories = yield* SignedRepo.Repository;
@@ -661,15 +541,6 @@ const append = Effect.fnUntraced(function* (
 
   return yield* repositories.open(source.did, write.snapshot);
 });
-
-const readCheckpoint = (database: string, relay: string) =>
-  AppViewStore.use((store) => store.checkpoint).pipe(
-    Effect.provide(
-      AppViewStore.layer(relay).pipe(
-        Layer.provide(SqliteClient.layer({ filename: database })),
-      ),
-    ),
-  );
 
 const replayServices = Layer.mergeAll(
   Core,
@@ -927,7 +798,7 @@ it.each(["mismatched root", "missing block"])(
         const posts = yield* waitForPosts(view, 1);
         expect(posts[0]?.cid).toBe(first.recordCid.toString());
 
-        const event = commitEvent(other, 2);
+        const event = commit(other, 2).payload;
         yield* append(
           other,
           2,
@@ -967,23 +838,6 @@ const account = (seq: number, active: boolean, status?: string) => {
     payload: status === undefined ? payload : { ...payload, status },
   });
 };
-
-const waitForIndex = Effect.fnUntraced(function* (
-  database: string,
-  relay: string,
-  seq: number,
-) {
-  let checkpoint = yield* readCheckpoint(database, relay);
-
-  while (checkpoint.seq < seq) {
-    yield* Effect.sleep("25 millis");
-    checkpoint = yield* readCheckpoint(database, relay);
-  }
-
-  expect(checkpoint.seq).toBe(seq);
-
-  return checkpoint;
-});
 
 it.each(["changed", "unchanged", "quiet"] as const)(
   "hides inactive posts across restart and restores the verified %s head after reactivation",

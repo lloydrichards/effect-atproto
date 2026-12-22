@@ -5,6 +5,7 @@
   "scripts": {
     "probe": "LOG_ENABLED=false node --experimental-strip-types probe.ts",
     "probe:sync": "LOG_ENABLED=false node --experimental-strip-types sync-probe.ts",
+    "probe:mixed": "LOG_ENABLED=false node --experimental-strip-types sync-probe.ts --mixed",
     "probe:lex": "node lex-probe.mjs"
   },
   "dependencies": {

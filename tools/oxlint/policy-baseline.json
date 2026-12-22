@@ -1,7 +1,4 @@
 {
-  "apps/appview/src/index.ts": [
-    "boundary(interop) const url = yield* Effect.try({"
-  ],
   "apps/client/previewGateway.ts": [
     "boundary(interop) const encoded = await Effect.runPromise(",
     "boundary(interop) const result = await Effect.runPromise(",

@@ -13,7 +13,7 @@ okf_version: "0.3"
 
 ## Design and experiments
 
-- [Two-PDS proof of concept](two-pds-proof-of-concept.md) - Compare the local composer with the [read-only showcase](two-pds-proof-of-concept.md#read-only-showcase) and trace a post through verification and indexing.
+- [Two-PDS proof of concept](two-pds-proof-of-concept.md) - Compare the local composer with the [read-only showcase](two-pds-proof-of-concept.md#read-only-showcase) and check [mixed-server replay](two-pds-proof-of-concept.md#mixed-server-replay) against a clean rebuild.
 - [Agreed XRPC API](effect/xrpc-api-design.md) - Share descriptors across the explicit-origin client, server handlers, and streams.
 - [First end-to-end XRPC slice](effect/public-xrpc-api.md) - Run the unary client and server together through the in-process HTTP router.
 - [Agreed OAuth client API](effect/oauth-client-api-design.md) - Sign in, bind a client, recover a rotated session, and sign out.
