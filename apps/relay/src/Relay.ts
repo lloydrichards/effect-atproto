@@ -200,7 +200,10 @@ const follow = Effect.fn("Relay.follow")(function* (
                   // A failed hint lookup on a former host cannot authorize a
                   // move or hold up the other accounts on that provider.
                   const resolved = yield* resolveSource(entry).pipe(
-                    Effect.catchIf(() => hint, () => Effect.undefined),
+                    Effect.catchIf(
+                      () => hint,
+                      () => Effect.undefined,
+                    ),
                   );
 
                   if (resolved?.origin !== origin) return;
