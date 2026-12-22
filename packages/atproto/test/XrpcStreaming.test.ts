@@ -1,5 +1,11 @@
 // https://atproto.com/specs/xrpc — byte bodies. Resource lifetime follows the SDK scope contract.
 import {
+  type Fetch,
+  type WebFixtureError,
+  web,
+  respond,
+} from "./support/http.js";
+import {
   Array as Arr,
   Cause,
   Context,
@@ -13,7 +19,7 @@ import {
   Stream,
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
-import { expect, expectTypeOf, it, vi } from "vitest";
+import { assert, expect, expectTypeOf, it, vi } from "vitest";
 import {
   AccountChallenge,
   AccountVerifier,
@@ -74,10 +80,7 @@ const wait = <A>(deferred: Deferred.Deferred<A>) =>
 
 const encodeText = (value: string) => new TextEncoder().encode(value);
 
-function withFetch<A, E, R>(
-  test: Effect.Effect<A, E, R>,
-  transport: typeof fetch,
-) {
+function withFetch<A, E, R>(test: Effect.Effect<A, E, R>, transport: Fetch) {
   return test.pipe(
     Effect.provide(clientLayer),
     Effect.provideService(FetchHttpClient.Fetch, transport),
@@ -152,7 +155,9 @@ function routes(released: Deferred.Deferred<void>) {
 
 const withBlobs = <A, E, R>(
   test: (fixture: {
-    readonly send: (request: Request) => Effect.Effect<Response>;
+    readonly send: (
+      request: Request,
+    ) => Effect.Effect<Response, WebFixtureError>;
     readonly sent: ReadonlyArray<Request>;
     readonly responses: ReadonlyArray<Response>;
     readonly released: Deferred.Deferred<void>;
@@ -166,13 +171,12 @@ const withBlobs = <A, E, R>(
 
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes(released))),
-        (app) => Effect.promise(() => app.dispose()),
+        (app) => web(() => app.dispose()).pipe(Effect.orDie),
       );
 
-      const send = (request: Request) =>
-        Effect.promise(() => app.handler(request));
+      const send = (request: Request) => web(() => app.handler(request));
 
-      const transport: typeof fetch = (input, init) => {
+      const transport: Fetch = (input, init) => {
         const request = new Request(input, init);
         request.headers.set("authorization", "DPoP fixture");
         sent.push(request);
@@ -258,7 +262,7 @@ it.each([undefined, "image/*", "image/png; charset", "text/plain"])(
 
           const response = yield* send(request);
           expect(response.status).toBe(415);
-          expect(yield* Effect.promise(() => response.json())).toEqual({
+          expect(yield* web(() => response.json())).toEqual({
             error: "UnsupportedMediaType",
           });
           expect(request.bodyUsed).toBe(false);
@@ -381,7 +385,8 @@ function downloadTransport(
     (controller: ReadableStreamDefaultController<Uint8Array>) => {
       Deferred.doneUnsafe(pulled, Effect.void);
 
-      if (mode === "fail") controller.error(new Error("fixture body failure"));
+      if (mode === "fail")
+        controller.error({ message: "fixture body failure" });
 
       if (mode === "done") {
         controller.enqueue(data);
@@ -390,11 +395,11 @@ function downloadTransport(
     },
   );
 
-  const transport: typeof fetch = (_input, init) => {
+  const transport: Fetch = (_input, init) => {
     signal = init?.signal;
     const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
 
-    return Promise.resolve(
+    return respond(
       new Response(body, {
         headers:
           contentType === undefined
@@ -534,7 +539,7 @@ it.each(["0", "3"])(
             }
           }),
           () =>
-            Promise.resolve(
+            respond(
               new Response(null, {
                 headers: {
                   "content-type": png,
@@ -581,15 +586,15 @@ function uploadTransport(
 ) {
   let signal: AbortSignal | null | undefined;
 
-  const transport: typeof fetch = (input, init) => {
+  const transport: Fetch = (input, init) => {
     const request = new Request(input, init);
     signal = request.signal;
     const reader = request.body?.getReader();
 
-    if (!reader) throw new Error("Expected a streaming request body");
+    assert.isDefined(reader, "Expected a streaming request body");
 
     const exchange = Effect.gen(function* () {
-      const first = yield* Effect.promise(() => reader.read());
+      const first = yield* web(() => reader.read());
       expect(first.value).toEqual(data);
       yield* Deferred.succeed(entered, undefined);
 

@@ -1,4 +1,5 @@
 // https://atproto.com/specs/oauth — request authentication and DPoP nonce challenges.
+import { web, type WebFixtureError } from "./support/http.js";
 import {
   Cause,
   Deferred,
@@ -45,7 +46,7 @@ const Notes = XrpcGroup.make("protected-notes", read, write).middleware(
 
 const PublicNotes = XrpcGroup.make("public-notes", read);
 
-const readJson = (response: Response) => Effect.promise(() => response.json());
+const readJson = (response: Response) => web(() => response.json());
 
 const origin = "https://notes.test";
 const writePath = "/xrpc/com.example.notes.write";
@@ -125,7 +126,7 @@ function routes(
 
 function withServer<A, E, R>(
   test: (
-    send: (request: Request) => Effect.Effect<Response>,
+    send: (request: Request) => Effect.Effect<Response, WebFixtureError>,
   ) => Effect.Effect<A, E, R>,
   run = resolveAccount,
   verifyRequest: AccountVerifier["Service"]["verify"] = verify,
@@ -134,12 +135,10 @@ function withServer<A, E, R>(
     Effect.gen(function* () {
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes(run, verifyRequest))),
-        (app) => Effect.promise(() => app.dispose()),
+        (app) => web(() => app.dispose()).pipe(Effect.orDie),
       );
 
-      return yield* test((request) =>
-        Effect.promise(() => app.handler(request)),
-      );
+      return yield* test((request) => web(() => app.handler(request)));
     }),
   );
 }
@@ -213,7 +212,10 @@ it("rejects cached public bindings when a group requires authentication", () =>
         expect(
           Exit.isFailure(exit) &&
             Result.getOrUndefined(Cause.findDefect(exit.cause)),
-        ).toEqual(new TypeError(`Invalid account protection for ${read.nsid}`));
+        ).toMatchObject({
+          _tag: "XrpcBindingError",
+          message: `Invalid account protection for ${read.nsid}`,
+        });
       }),
     ),
   ));

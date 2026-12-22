@@ -1,3 +1,4 @@
+import { assert } from "vitest";
 import { Deferred, Effect, Result, Schema } from "effect";
 import type { Socket } from "effect/socket";
 import { LexCbor } from "../../src/index.js";
@@ -44,7 +45,7 @@ class TestWebSocket extends EventTarget implements Socket.WebSocketLike {
   }
 
   send() {
-    throw new Error("XRPC subscriptions should never send client messages.");
+    assert.fail("XRPC subscriptions should never send client messages.");
   }
 }
 

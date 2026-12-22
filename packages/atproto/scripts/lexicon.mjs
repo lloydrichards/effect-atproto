@@ -1,15 +1,18 @@
 import { Console, Effect } from "effect";
 import { fileURLToPath } from "node:url";
-import { generate } from "./lexicon/Generate.ts";
+import { GenerationError, generate } from "./lexicon/Generate.ts";
 
 const root = new URL("../", import.meta.url);
 const input = new URL("lexicons/", root);
 const destination = new URL("src/RepoLexicons.ts", root);
 const args = process.argv.slice(2);
 
+const failed = (message, cause) =>
+  new GenerationError({ location: fileURLToPath(destination), message, cause });
+
 const run = Effect.gen(function* () {
   if (args.length !== 0 && (args.length !== 1 || args[0] !== "--check"))
-    return yield* Effect.fail("Usage: bun run lexicon:generate [--check]");
+    return yield* failed("Usage: bun run lexicon:generate [--check]");
 
   const files = new Bun.Glob("*.json").scanSync({
     cwd: fileURLToPath(input),
@@ -19,7 +22,7 @@ const run = Effect.gen(function* () {
   const sources = yield* Effect.forEach(Array.from(files), (name) =>
     Effect.tryPromise({
       try: () => Bun.file(name).text(),
-      catch: (cause) => ({ message: `Could not read ${name}.`, cause }),
+      catch: (cause) => failed(`Could not read ${name}.`, cause),
     }).pipe(Effect.map((contents) => ({ name, contents }))),
   );
 
@@ -31,7 +34,7 @@ const run = Effect.gen(function* () {
   );
 
   if (formatted.exitCode !== 0)
-    return yield* Effect.fail(
+    return yield* failed(
       `Could not format generated code. ${formatted.stderr.toString()}`,
     );
 
@@ -40,11 +43,15 @@ const run = Effect.gen(function* () {
   if (args[0] === "--check") {
     const current = yield* Effect.tryPromise({
       try: () => Bun.file(destination).text(),
-      catch: () => "Generated module is missing. Run bun run lexicon:generate.",
+      catch: (cause) =>
+        failed(
+          "Generated module is missing. Run bun run lexicon:generate.",
+          cause,
+        ),
     });
 
     if (current !== output)
-      return yield* Effect.fail(
+      return yield* failed(
         "Generated module is stale. Run bun run lexicon:generate.",
       );
 
@@ -53,10 +60,7 @@ const run = Effect.gen(function* () {
 
   yield* Effect.tryPromise({
     try: () => Bun.write(destination, output),
-    catch: (cause) => ({
-      message: "Could not write the generated module.",
-      cause,
-    }),
+    catch: (cause) => failed("Could not write the generated module.", cause),
   });
 }).pipe(
   Effect.catch((failure) =>

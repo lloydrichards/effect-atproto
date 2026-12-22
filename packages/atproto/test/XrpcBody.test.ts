@@ -13,6 +13,8 @@ it("preserves the supplied JSON codec and literal byte media range", () => {
 it.each(["image", "*/png", "image/*; charset", "image/png\n"])(
   "rejects an invalid media range %j at definition time",
   (pattern) => {
-    expect(() => XrpcBody.bytes(pattern)).toThrow(TypeError);
+    expect(() => XrpcBody.bytes(pattern)).toThrow(
+      expect.objectContaining({ name: "TypeError" }),
+    );
   },
 );

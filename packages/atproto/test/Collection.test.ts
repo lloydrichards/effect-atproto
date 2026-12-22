@@ -1,3 +1,4 @@
+import { type Fetch, web } from "./support/http.js";
 import { Effect, Equal, Layer, Schema, SchemaGetter } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, expectTypeOf, it, vi } from "vitest";
@@ -52,13 +53,13 @@ it("preserves extensions and transforms known fields across a collection read an
 
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes)),
-        (handler) => Effect.promise(() => handler.dispose()),
+        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
       );
 
       const xrpc = yield* XrpcClient;
       const writes: Array<Request> = [];
 
-      const transport: typeof fetch = (url, init) => {
+      const transport: Fetch = (url, init) => {
         const request = new Request(url, init);
 
         if (request.method === "POST") writes.push(request.clone());
@@ -87,7 +88,7 @@ it("preserves extensions and transforms known fields across a collection read an
       const [write] = writes;
 
       if (!write) return false;
-      const sent = yield* Effect.promise(() => write.json());
+      const sent = yield* web(() => write.json());
 
       return (
         result.uri === uri &&
@@ -189,7 +190,7 @@ it("validates collection definitions and enforces record key syntax alongside th
 });
 
 it("rejects a bad TID before dispatching an authenticated create", () => {
-  const request = vi.fn<typeof fetch>();
+  const request = vi.fn<Fetch>();
 
   const posts = Collection.make("com.example.post", {
     key: Tid.Tid,
@@ -226,7 +227,7 @@ it("rejects a bad TID before dispatching an authenticated create", () => {
 });
 
 it("requires explicit singleton and NSID keys before dispatch but allows generated TIDs", () => {
-  const request = vi.fn<typeof fetch>();
+  const request = vi.fn<Fetch>();
 
   const define = (key: Schema.Codec<string>) =>
     Repo.collection(Collection.make(profile.nsid, { key, fields: {} }));
@@ -286,7 +287,7 @@ it("awaits asynchronous key validation on repository response URIs", () => {
   );
 
   const request = vi
-    .fn<typeof fetch>()
+    .fn<Fetch>()
     .mockResolvedValueOnce(Response.json({ uri, value }))
     .mockResolvedValueOnce(Response.json({ uri: uri + "2", value }));
 

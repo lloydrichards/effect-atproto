@@ -232,7 +232,9 @@ function errorMapper(
 const typedFailure = defineRule({
   meta: {
     type: "problem",
-    schema: [{ type: "string", enum: ["oauth-store", "oauth-provider"] }],
+    schema: [
+      { type: "string", enum: ["oauth-store", "oauth-provider", "definition"] },
+    ],
     messages: {
       failure:
         "Model the failure with a typed reason and preserve the original cause.",
@@ -241,6 +243,17 @@ const typedFailure = defineRule({
   create(context) {
     return {
       ThrowStatement(node) {
+        const value = node.argument;
+
+        if (
+          context.options[0] === "definition" &&
+          value.type === "NewExpression" &&
+          value.callee.type === "Identifier" &&
+          value.callee.name === "TypeError" &&
+          !nested(context.sourceCode, node)
+        )
+          return;
+
         if (
           (context.options[0] === "oauth-store" ||
             context.options[0] === "oauth-provider") &&

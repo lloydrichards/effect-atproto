@@ -2,6 +2,7 @@
  * Defines body descriptors for shared XRPC contracts. Use {@link json} for
  * schema-validated JSON and {@link bytes} for a stream of byte chunks.
  */
+import { invalidDefinition } from "./internal/definition.js";
 import { Data, type Schema, type Stream } from "effect";
 import { isMediaPattern } from "./internal/bytes.js";
 
@@ -42,7 +43,7 @@ export const bytes = <const MediaType extends string>(
   mediaType: MediaType,
 ): Bytes<MediaType> => {
   if (!isMediaPattern(mediaType))
-    throw new TypeError("Invalid XRPC byte body media type.");
+    return invalidDefinition("Invalid XRPC byte body media type.");
 
   return byteBody<MediaType>({ mediaType });
 };

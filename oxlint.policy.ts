@@ -48,6 +48,46 @@ export default defineConfig({
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
   overrides: [
     {
+      // The consumer fixture writes generated modules in a temporary project.
+      files: ["packages/atproto/test/fixtures/lexicons/generate.mjs"],
+      rules: {
+        "boundary/interop": ["error", ["run"]],
+        "eslint/no-restricted-globals": ["error", restricted("Bun")],
+      },
+    },
+    {
+      // CLI entry points read generated files and close the example Web handler.
+      files: [
+        "packages/atproto/scripts/lexicon.mjs",
+        "packages/atproto/scripts/example.mjs",
+      ],
+      rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
+    },
+    {
+      // Property runner and independent Web Crypto fixture oracle.
+      files: ["packages/atproto/test/support/properties.ts"],
+      rules: {
+        "boundary/interop": ["error", ["run", "tryPromise"]],
+        "eslint/no-restricted-globals": ["error", restricted("crypto")],
+      },
+    },
+    {
+      // Fetch fixtures implement the native callback and consume Web response bodies.
+      files: ["packages/atproto/test/support/http.ts"],
+      rules: { "boundary/interop": ["error", ["tryPromise", "run"]] },
+    },
+    {
+      // Synchronous descriptor constructors reject invalid definitions before any Effect runs.
+      files: [
+        "packages/atproto/src/internal/definition.ts",
+        "tools/oxlint/fixtures/definition.ts",
+      ],
+      rules: {
+        "boundary/typed-failure": ["error", "definition"],
+        "eslint/no-restricted-globals": ["error", restricted("TypeError")],
+      },
+    },
+    {
       // CBOR reads user getters, fatal UTF-8 and bounded DataViews, and allocates byte buffers.
       files: ["packages/atproto/src/internal/cbor.ts"],
       rules: { "boundary/interop": ["error", ["try"]] },
@@ -120,11 +160,7 @@ export default defineConfig({
       rules: { "boundary/interop": ["error", ["tryPromise"]] },
     },
     {
-      files: [
-        "apps/client/src/client.ts",
-        "packages/atproto/scripts/lexicon.mjs",
-        "tools/oxlint/fixtures/entry.ts",
-      ],
+      files: ["apps/client/src/client.ts", "tools/oxlint/fixtures/entry.ts"],
       rules: { "boundary/interop": ["error", ["run"]] },
     },
     {

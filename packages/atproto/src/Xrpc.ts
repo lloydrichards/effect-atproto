@@ -2,6 +2,7 @@
  * Defines shared XRPC contracts. Use {@link query} for GET, {@link procedure}
  * for POST, and {@link subscription} for WebSocket event streams.
  */
+import { invalidDefinition } from "./internal/definition.js";
 import { Data, Record as Rec, type Schema, type Types } from "effect";
 import type * as XrpcBody from "./XrpcBody.js";
 
@@ -163,7 +164,9 @@ export const subscription = <
 ): Subscription<Nsid, Options> => {
   for (const tag of Rec.keys(options.message)) {
     if (!/^#[^#\s]+$/u.test(tag))
-      throw new TypeError("Expected an XRPC message type such as #commit.");
+      return invalidDefinition(
+        "Expected an XRPC message type such as #commit.",
+      );
   }
 
   return { ...options, ...subscriptionIdentity({ nsid }) };

@@ -21,7 +21,9 @@ const resolveAccount = () => Effect.asVoid(CurrentAccount);
 it("rejects middleware for a different descriptor with the same NSID", () => {
   const group = XrpcGroup.make("notes", read);
   const copy = Xrpc.query(read.nsid, { output: read.output });
-  expect(() => group.middleware(copy, RequireAccount)).toThrow(TypeError);
+  expect(() => group.middleware(copy, RequireAccount)).toThrow(
+    expect.objectContaining({ name: "TypeError" }),
+  );
 });
 
 it("requires one concrete operation for each middleware and handler binding", () => {

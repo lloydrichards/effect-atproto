@@ -1,13 +1,18 @@
 // https://atproto.com/specs/lexicon — exercise the generated contracts in a clean installation.
-import { Predicate, Result, Schema } from "effect";
+import { Data, Predicate, Result, Schema } from "effect";
 import { LexCbor } from "effect-atproto";
 import { endpoints } from "./Operations.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections } from "./Collections.js";
 import { collections as follows } from "./Follow.js";
 
+class ContractFailure extends Data.TaggedError("ContractFailure")<{
+  readonly message: string;
+}> {}
+
 function check(ok: boolean, contract: string) {
-  if (!ok) throw new Error(contract);
+  if (!ok)
+    Result.getOrThrow(Result.fail(new ContractFailure({ message: contract })));
 }
 
 const query = endpoints["com.example.query"];
