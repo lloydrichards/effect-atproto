@@ -26,6 +26,7 @@
     "lint": "bun run lint:directives && bun run lint:policy && bun run lint:rules && effect-tsgo vp lint --threads=1 && bun run lint:enforcement",
     "lint:fix": "bun run lint:directives && bun run lint:policy && bun run lint:rules && effect-tsgo vp lint --threads=1 --fix && bun run lint:enforcement",
     "check:jev": "tsc -p tools/jev/tsconfig.json && vitest run tools/jev",
+    "lint:jev": "bun tools/jev/main.ts",
     "lint:audit": "bun tools/oxlint/audit.mjs",
     "lint:enforcement": "bun tools/oxlint/enforcement.mjs",
     "lint:ratchet": "bun tools/oxlint/audit.mjs --list",
