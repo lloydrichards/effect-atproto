@@ -23,36 +23,48 @@ import {
 import { Commit, subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
+  DateTime,
   Effect,
   Equal,
   Layer,
   Predicate,
   Schedule,
+  Semaphore,
   Schema,
   Stream,
   SubscriptionRef,
 } from "effect";
-import { backfill } from "./Recovery.js";
-import { type IdentityBoundary, RelayStore } from "./Store.js";
+import {
+  backfill,
+  recoverExpired,
+  SyncEvent,
+  verifyIncrement,
+  verifySync,
+} from "./Recovery.js";
+import { type UpstreamBoundary, RelayStore } from "./Store.js";
 import {
   checkDestination,
   PendingActivation,
   RejectedCommit,
   resolveSource,
-  verifyCommit,
   type RelaySource,
   type ResolvedSource,
 } from "./Verify.js";
 
-// Identity hints affect upstream routing only. AppViews still receive commits.
+// The Relay consumes identity and reset events. AppViews still receive commits.
 const IdentityEvent = Sync.subscribeRepos.message["#identity"];
 
 const upstream = {
   ...subscribeRepos,
-  message: { ...subscribeRepos.message, "#identity": IdentityEvent },
+  message: {
+    ...subscribeRepos.message,
+    "#identity": IdentityEvent,
+    "#sync": SyncEvent,
+  },
 } as const;
 
 const encodeIdentity = Schema.encodeEffect(LexCbor.from(IdentityEvent));
+const encodeSync = Schema.encodeEffect(LexCbor.from(SyncEvent));
 const trace = traceCommitFrame("pds", "Relay.receiveCommit");
 
 type Message = Xrpc.SubscriptionMessage<typeof upstream>;
@@ -70,9 +82,14 @@ const encodeEvent = (event: Commit) =>
     ),
   );
 
-const isGap = (failure: RejectedCommit) =>
-  failure.cause instanceof SignedRepo.RepositoryError &&
-  failure.cause.reason === "continuity";
+function encodeUpstream(message: Exclude<Message, { readonly _tag: "#info" }>) {
+  if (Predicate.isTagged(message, "#identity"))
+    return encodeIdentity(message.payload);
+
+  if (Predicate.isTagged(message, "#sync")) return encodeSync(message.payload);
+
+  return encodeEvent(message.payload);
+}
 
 type Routes = SubscriptionRef.SubscriptionRef<ReadonlyArray<RelaySource>>;
 
@@ -80,7 +97,7 @@ const move = Effect.fn("Relay.move")(function* (
   routes: Routes,
   origin: string,
   source: RelaySource,
-  boundary?: IdentityBoundary,
+  boundary?: UpstreamBoundary,
 ) {
   const store = yield* RelayStore;
   yield* checkDestination(source);
@@ -129,16 +146,77 @@ const follow = Effect.fn("Relay.follow")(function* (
     let cursor = checkpoint.cursor;
     let lastSeen = cursor;
     let firstEvent = true;
+    let expiry = 0;
     const recoveries = new Map<string, SignedRepo.RecoveredSnapshot>();
+
+    // Give retained frames the first chance to establish a stream boundary.
+    // A quiet DID may have no frame left. Fetch outside the publication lock
+    // so another account can still advance while its snapshot downloads.
+    const publication = yield* Semaphore.make(1);
+
+    const catchUp = Effect.fnUntraced(function* (did: string) {
+      const binding = bindings.get(did);
+
+      if (!binding || recoveries.has(did)) return;
+
+      const generation = expiry;
+      const source = yield* resolveSource(binding);
+
+      if (source.origin !== origin) return;
+
+      const head = yield* store.head(did);
+      const update = yield* recoverExpired(source, head.snapshot);
+
+      const body =
+        update &&
+        (yield* encodeEvent({
+          ...update.diff,
+          // The event reader assigns the public Relay sequence.
+          seq: 1,
+          time: DateTime.formatIso(yield* DateTime.now),
+          rebase: false,
+          tooBig: false,
+          blobs: [],
+        }));
+
+      yield* publication.withPermit(
+        Effect.suspend(() =>
+          generation !== expiry || recoveries.has(did)
+            ? Effect.void
+            : store.reconcile(
+                source,
+                head,
+                update?.snapshot ?? head.snapshot,
+                body,
+              ),
+        ),
+      );
+    });
+
+    const retryQuiet = (did: string) =>
+      catchUp(did).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Relay snapshot recovery pending", did, error),
+        ),
+      );
+
+    yield* store.expired(origin).pipe(
+      Effect.flatMap((dids) =>
+        Effect.forEach(dids, retryQuiet, { concurrency: 4, discard: true }),
+      ),
+      Effect.delay("1 second"),
+      Effect.forever,
+      Effect.forkScoped,
+    );
 
     yield* client
       .subscribe(upstream, {
         origin,
         params: { cursor: checkpoint.cursor },
         traceFrame: (message) =>
-          Predicate.isTagged(message, "#identity")
-            ? Effect.undefined
-            : trace(message),
+          Predicate.isTagged(message, "#commit")
+            ? trace(message)
+            : Effect.undefined,
       })
       .pipe(
         Stream.runForEach(
@@ -148,6 +226,7 @@ const follow = Effect.fn("Relay.follow")(function* (
                 if (message.payload.name === "OutdatedCursor") {
                   // One DID can catch up before the others on a shared stream.
                   yield* store.requireSnapshots(origin);
+                  expiry++;
                   recoveries.clear();
                 }
 
@@ -158,9 +237,7 @@ const follow = Effect.fn("Relay.follow")(function* (
               const boundary = firstEvent && seq === checkpoint.cursor;
               firstEvent = false;
 
-              const upstreamBody = Predicate.isTagged(message, "#identity")
-                ? yield* encodeIdentity(message.payload)
-                : yield* encodeEvent(message.payload);
+              const upstreamBody = yield* encodeUpstream(message);
 
               // A reconnect can replay the original upstream event at the cursor,
               // even when the Relay published a recovered transition there.
@@ -179,7 +256,11 @@ const follow = Effect.fn("Relay.follow")(function* (
               lastSeen = seq;
 
               const hint = Predicate.isTagged(message, "#identity");
-              const did = hint ? message.payload.did : message.payload.repo;
+
+              const did = Predicate.isTagged(message, "#commit")
+                ? message.payload.repo
+                : message.payload.did;
+
               const binding = bindings.get(did);
 
               if (!binding) {
@@ -237,7 +318,11 @@ const follow = Effect.fn("Relay.follow")(function* (
               }
 
               // Hints invalidate the cached key. The handle in the frame is untrusted.
-              const cached = hint ? undefined : accounts.get(did);
+              const cached =
+                hint || Predicate.isTagged(message, "#sync")
+                  ? undefined
+                  : accounts.get(did);
+
               const source = cached ?? (yield* resolveSource(binding));
 
               if (source.origin !== origin) {
@@ -270,60 +355,124 @@ const follow = Effect.fn("Relay.follow")(function* (
                 return;
               }
 
-              const event = message.payload;
               const head = yield* store.head(source.did);
+              const { rev, time } = message.payload;
               let recovery = recoveries.get(source.did);
 
-              let snapshot =
-                head.needsSnapshot || recovery !== undefined
-                  ? null
-                  : yield* verifyCommit(source, head.snapshot, event).pipe(
-                      Effect.catch(
-                        Effect.fnUntraced(function* (failure) {
-                          if (isGap(failure)) return null;
+              // Repeated expiry can request another snapshot while replay
+              // catches up. Keep that request when skipping covered frames.
+              if ((head.detached || head.needsSnapshot) && head.snapshot) {
+                const repositories = yield* SignedRepo.Repository;
+                const saved = yield* repositories.open(did, head.snapshot);
 
-                          if (!cached || binding.signingKey)
-                            return yield* failure;
-
-                          // A provider can miss the identity hint during key rotation.
-                          const refreshed = yield* resolveSource(binding);
-
-                          if (
-                            refreshed.origin !== origin ||
-                            refreshed.signingKey === cached.signingKey
-                          )
-                            return yield* failure;
-
-                          const verified = yield* verifyCommit(
-                            refreshed,
-                            head.snapshot,
-                            event,
-                          );
-
-                          accounts.set(did, refreshed);
-
-                          return verified;
-                        }),
-                      ),
+                if (
+                  saved.head &&
+                  (rev < saved.head.rev ||
+                    (Predicate.isTagged(message, "#commit") &&
+                      rev === saved.head.rev &&
+                      saved.head.cid.equals(message.payload.commit)))
+                ) {
+                  if (Predicate.isTagged(message, "#sync"))
+                    yield* verifySync(
+                      source,
+                      message.payload,
+                      null,
+                      upstreamBody,
                     );
+
+                  yield* store.refresh(origin, source, {
+                    expected: cursor,
+                    cursor: seq,
+                    body: upstreamBody,
+                  });
+                  cursor = seq;
+
+                  return;
+                }
+              }
+
+              const announced = Predicate.isTagged(message, "#sync")
+                ? yield* verifySync(
+                    source,
+                    message.payload,
+                    head.snapshot,
+                    upstreamBody,
+                  )
+                : { commit: message.payload.commit, current: false };
+
+              // A reset can name the head already in the local log. Acknowledge
+              // the upstream frame without publishing a second copy.
+              if (announced.current) {
+                yield* store.refresh(origin, source, {
+                  expected: cursor,
+                  cursor: seq,
+                  body: upstreamBody,
+                });
+                cursor = seq;
+
+                return;
+              }
+
+              let snapshot: Uint8Array | null = null;
+
+              if (
+                !head.needsSnapshot &&
+                !recovery &&
+                Predicate.isTagged(message, "#commit")
+              ) {
+                const update = yield* verifyIncrement(
+                  binding,
+                  source,
+                  head.snapshot,
+                  message.payload,
+                  cached !== undefined,
+                );
+
+                if ("recovery" in update) recovery = update.recovery;
+                else {
+                  snapshot = update.snapshot;
+                  accounts.set(did, update.source);
+                }
+              }
 
               let body = upstreamBody;
 
               if (snapshot === null) {
-                if (recovery === undefined || recovery.diff.rev < event.rev)
-                  recovery = yield* backfill(source, head.snapshot);
+                if (recovery === undefined || recovery.diff.rev < rev) {
+                  // A missed rotation hint can coincide with a gap. Check
+                  // cached authority before requesting the full repository.
+                  const current =
+                    cached && !binding.signingKey
+                      ? yield* resolveSource(binding)
+                      : source;
+
+                  if (current.origin !== origin) {
+                    yield* move(routes, origin, current);
+                    bindings.delete(did);
+
+                    return;
+                  }
+
+                  recovery = yield* backfill(current, head.snapshot, binding);
+                  accounts.set(did, current);
+                }
 
                 // The export can be ahead of a queued event. Wait for its
                 // signed head to appear on this upstream stream before saving a cursor.
-                if (recovery.diff.rev > event.rev) {
+                if (recovery.diff.rev > rev) {
+                  // Another DID may advance this provider before the matching
+                  // frame. Keep the recovery requirement across a disconnect.
+                  if (!head.needsSnapshot)
+                    yield* store.requireSnapshots(origin, source.did);
+
                   recoveries.set(source.did, recovery);
 
                   return;
                 }
 
                 if (
-                  recovery.diff.rev !== event.rev ||
-                  !recovery.diff.commit.equals(event.commit)
+                  recovery.diff.rev !== rev ||
+                  !recovery.diff.commit.equals(announced.commit)
                 )
                   return yield* new RejectedCommit({
                     message:
@@ -333,8 +482,8 @@ const follow = Effect.fn("Relay.follow")(function* (
                 snapshot = recovery.snapshot;
                 body = yield* encodeEvent({
                   ...recovery.diff,
-                  seq: event.seq,
-                  time: event.time,
+                  seq,
+                  time,
                   rebase: false,
                   tooBig: false,
                   blobs: [],
@@ -344,37 +493,40 @@ const follow = Effect.fn("Relay.follow")(function* (
               const ingestSpan = yield* Effect.option(Effect.currentSpan);
 
               yield* rememberCommitSpan(
-                event.commit.toString(),
+                announced.commit.toString(),
                 "relay",
                 ingestSpan,
               );
 
               yield* store.append(source, cursor, head, {
-                cursor: event.seq,
+                cursor: seq,
                 snapshot,
                 body,
                 upstreamBody: body === upstreamBody ? undefined : upstreamBody,
               });
 
-              cursor = event.seq;
+              cursor = seq;
               recoveries.delete(source.did);
             },
             (process, message) =>
-              !Predicate.isTagged(message, "#commit")
-                ? process
-                : process.pipe(
-                    withCommitConsumer(
-                      message.payload.commit.toString(),
-                      "pds",
-                      PostTraceSpan.relay,
+              publication.withPermit(
+                !Predicate.isTagged(message, "#commit")
+                  ? process
+                  : process.pipe(
+                      withCommitConsumer(
+                        message.payload.commit.toString(),
+                        "pds",
+                        PostTraceSpan.relay,
+                      ),
                     ),
-                  ),
+              ),
           ),
         ),
       );
   });
 
   yield* attempt.pipe(
+    Effect.scoped,
     Effect.retry({
       schedule: Schedule.spaced("250 millis"),
       while: (failure) =>
