@@ -84,7 +84,7 @@ class Compose extends Command.Service<Compose>()("client/Compose", {
                         ),
                         Effect.mapError((reason) =>
                           Message.Failed({
-                            reason,
+                            reason: reason.message,
                             trace: { ...trace, status: "failed" },
                           }),
                         ),
@@ -97,7 +97,7 @@ class Compose extends Command.Service<Compose>()("client/Compose", {
             },
           }).pipe(
             Effect.catch((reason) =>
-              Effect.succeed(Message.Failed({ reason })),
+              Effect.succeed(Message.Failed({ reason: reason.message })),
             ),
           ),
     ),

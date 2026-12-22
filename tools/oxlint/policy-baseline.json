@@ -1,95 +1,4 @@
 {
-  "apps/client/previewGateway.ts": [
-    "boundary(interop) const encoded = await Effect.runPromise(",
-    "boundary(interop) const result = await Effect.runPromise(",
-    "boundary(typed-failure) if (!value) throw new Error(\"Expected a loopback origin in \" + name);",
-    "boundary(typed-failure) if (size > maxBodyBytes) throw new RequestBodyTooLarge();",
-    "boundary(typed-failure) throw new Error(\"Expected a raw request body.\");",
-    "boundary(typed-failure) throw new Error(\"The issuer returned a redirect outside the preview.\");",
-    "eslint(no-restricted-globals) const response = await new Promise<IncomingMessage>((resolve, reject) => {",
-    "eslint(no-restricted-globals) if (!Buffer.isBuffer(chunk))",
-    "eslint(no-restricted-globals) if (!value) throw new Error(\"Expected a loopback origin in \" + name);",
-    "eslint(no-restricted-globals) return Buffer.concat(chunks);",
-    "eslint(no-restricted-globals) throw new Error(\"Expected a raw request body.\");",
-    "eslint(no-restricted-globals) throw new Error(\"The issuer returned a redirect outside the preview.\");"
-  ],
-  "apps/client/src/Activity.ts": [
-    "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(id)?.focus()),",
-    "eslint(no-restricted-globals) const waterfall = document.getElementById(\"trace-waterfall\");",
-    "eslint(no-restricted-globals) window.location.origin + \"/__telemetry/post/\" + traceId,",
-    "eslint(no-restricted-globals) window.location.origin + \"/__telemetry/post/\" + traceId,"
-  ],
-  "apps/client/src/BrowserLogin.ts": [
-    "boundary(interop) (oauth) => Effect.promise(() => oauth.dispose()),",
-    "boundary(interop) Effect.promise(() => import(\"@atproto/oauth-client-browser\")).pipe(",
-    "boundary(interop) Effect.tryPromise({",
-    "boundary(interop) Effect.tryPromise({",
-    "boundary(interop) Effect.tryPromise({",
-    "boundary(interop) const result = yield* Effect.tryPromise({",
-    "boundary(interop) const run = Effect.runPromiseWith(yield* Effect.context());",
-    "boundary(interop) const run = Effect.runPromiseWith(yield* Effect.context<XrpcClient>());",
-    "boundary(interop) const url = yield* Effect.tryPromise({",
-    "boundary(interop) const { aud } = yield* Effect.tryPromise({",
-    "boundary(typed-failure) \"Couldn’t finish sign-in. Choose an account to try again.\",",
-    "boundary(typed-failure) \"Couldn’t start sign-in. Check that the selected PDS and its issuer are running.\",",
-    "boundary(typed-failure) \"Post text must fit within 300 graphemes and 3000 UTF-8 bytes.\",",
-    "boundary(typed-failure) \"Sign in as the author to change this post.\",",
-    "boundary(typed-failure) \"Sign in to this account before publishing.\",",
-    "boundary(typed-failure) \"The signed-in account is outside this demo.\",",
-    "boundary(typed-failure) Effect.fail(\"This viewer is read-only.\"),",
-    "boundary(typed-failure) Effect.mapError(() => \"Couldn’t verify the signed-in account.\"),",
-    "boundary(typed-failure) Effect.mapError(() => \"Couldn’t verify the signed-in account.\"),",
-    "boundary(typed-failure) catch: () => \"No saved session for this account.\",",
-    "boundary(typed-failure) catch: () => \"Your session has expired. Sign in again.\",",
-    "boundary(typed-failure) return \"Sign in again to grant this account permission to write posts.\";",
-    "boundary(typed-failure) return \"The write could not be confirmed. Check the timeline before trying again.\";",
-    "boundary(typed-failure) return \"This post has changed. Cancel and reopen it to use the latest version.\";",
-    "boundary(typed-failure) return yield* Effect.fail(\"This post has an invalid repository URI.\");",
-    "eslint(no-restricted-globals) : Promise.resolve(undefined);",
-    "eslint(no-restricted-globals) const did = localStorage.getItem(previewAccountKey);",
-    "eslint(no-restricted-globals) const send: typeof fetch = (input, init) => {",
-    "eslint(no-restricted-globals) localStorage.setItem(previewAccountKey, session.did),",
-    "eslint(no-restricted-globals) new URL(previewCallback ?? window.location.origin).href,",
-    "eslint(no-restricted-globals) new URL(previewCallback ?? window.location.origin).href,",
-    "eslint(no-restricted-globals) window.location.assign(previewAuthorizationUrl(url)),",
-    "eslint(no-restricted-globals) window.location.assign(previewAuthorizationUrl(url)),",
-    "typescript(no-restricted-types) fetchHandler(url: string, init?: RequestInit): Promise<Response>;"
-  ],
-  "apps/client/src/PostFlow.ts": [
-    "eslint(no-restricted-globals) (bottom > window.innerHeight &&",
-    "eslint(no-restricted-globals) block: height > window.innerHeight ? \"start\" : \"nearest\",",
-    "eslint(no-restricted-globals) bottom - top > window.innerHeight - 32)",
-    "eslint(no-restricted-globals) const chart = document.getElementById(\"recorded-trace\");",
-    "eslint(no-restricted-globals) const diagram = document.getElementById(\"post-flow\");",
-    "eslint(no-restricted-globals) const toggle = document.activeElement;",
-    "eslint(no-restricted-globals) else if (bottom > window.innerHeight)",
-    "eslint(no-restricted-globals) if (bottom <= window.innerHeight) return;",
-    "eslint(no-restricted-globals) window.requestAnimationFrame(() => {"
-  ],
-  "apps/client/src/PreviewTransport.ts": [
-    "boundary(typed-failure) throw new Error(\"This authorization page is outside the demo.\");",
-    "eslint(no-restricted-globals) request.body === null ? Promise.resolve(null) : request.arrayBuffer();",
-    "eslint(no-restricted-globals) return Promise.reject(new Error(\"This destination is outside the demo.\"));",
-    "eslint(no-restricted-globals) return Promise.reject(new Error(\"This destination is outside the demo.\"));",
-    "eslint(no-restricted-globals) throw new Error(\"This authorization page is outside the demo.\");"
-  ],
-  "apps/client/src/Timeline.ts": [
-    "boundary(typed-failure) Effect.mapError(() => \"Couldn’t load the AppView timeline.\"),",
-    "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(\"timeline-title\")?.focus()),"
-  ],
-  "apps/client/src/app.ts": [
-    "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(\"activity-title\")?.focus()),"
-  ],
-  "apps/client/src/services.ts": [
-    "eslint(no-restricted-globals) ? window.location.origin",
-    "eslint(no-restricted-globals) ? window.location.origin",
-    "eslint(no-restricted-globals) import.meta.env.VITE_READ_ONLY === \"1\" && typeof window !== \"undefined\""
-  ],
-  "apps/client/telemetryGateway.ts": [
-    "boundary(typed-failure) throw new Error(setting + \" must be a loopback HTTP origin.\");",
-    "eslint(no-restricted-globals) const decoded = Buffer.from(id, \"base64\");",
-    "eslint(no-restricted-globals) throw new Error(setting + \" must be a loopback HTTP origin.\");"
-  ],
   "apps/client/test/TelemetryGateway.test.ts": [
     "boundary(interop) (context) => Effect.promise(() => context.dispose()),",
     "boundary(interop) (server) => Effect.promise(() => server.close()),",
@@ -200,8 +109,5 @@
     "eslint(no-restricted-globals) tls: { key: Bun.file(key), cert: Bun.file(cert) },",
     "typescript(no-restricted-types) ) => Promise<void>,",
     "typescript(no-restricted-types) let stopForwarder: (() => void | Promise<void>) | undefined;"
-  ],
-  "apps/client/vite.config.ts": [
-    "eslint(no-restricted-globals) const env = loadEnv(mode, process.cwd(), [\"VITE_\", \"POST_TRACE_\"]);"
   ]
 }

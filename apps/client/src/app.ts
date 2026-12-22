@@ -1,3 +1,4 @@
+import { Browser } from "./PreviewTransport";
 import { PostTraceId } from "@repo/domain/PostTrace";
 import { Array as Arr, Effect, Schema } from "effect";
 import { Command, Component, Route, UiSchema } from "effect/ui";
@@ -33,8 +34,13 @@ class FocusActivity extends Command.Service<FocusActivity>()(
     success: Schema.Void,
   },
 ) {
-  static readonly layer = this.toLayer(() =>
-    Effect.sync(() => document.getElementById("activity-title")?.focus()),
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Browser,
+      ({ focus }) =>
+        () =>
+          focus("activity-title"),
+    ),
   );
 }
 

@@ -1,6 +1,8 @@
 /**
  * Carries canonical OAuth requests through a single browser-facing dev port.
  */
+import { Context, Data, Effect, Layer } from "effect";
+import type { FetchHttpClient } from "effect/http";
 import { accounts, appViewOrigin } from "./services";
 
 export const previewCallback =
@@ -19,38 +21,51 @@ const origins = new Map([
   [issuers["issuer-b"], "issuer-b"],
 ]);
 
-export const previewFetch: typeof fetch = (input, init) => {
-  if (!previewCallback) return fetch(input, init);
+export class BrowserFailure extends Data.TaggedError("BrowserFailure")<{
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
 
-  const request = new Request(input, init);
-  const url = new URL(request.url);
-  const target = origins.get(url.origin);
+type Fetch = typeof FetchHttpClient.Fetch.Service;
 
-  if (target === undefined)
-    return Promise.reject(new Error("This destination is outside the demo."));
+const proxyFetch =
+  (host: Window): Fetch =>
+  (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const target = origins.get(url.origin);
 
-  const proxy = new URL(
-    "/__preview/" + target + url.pathname + url.search,
-    window.location.origin,
-  );
+    if (target === undefined)
+      return Effect.runPromise(
+        Effect.fail(
+          new BrowserFailure({
+            message: "This destination is outside the demo.",
+          }),
+        ),
+      );
 
-  const body =
-    request.body === null ? Promise.resolve(null) : request.arrayBuffer();
+    const proxy = new URL(
+      "/__preview/" + target + url.pathname + url.search,
+      host.location.origin,
+    );
 
-  return body.then((bytes) =>
-    fetch(proxy, {
-      method: request.method,
-      headers: request.headers,
-      signal: request.signal,
-      body: bytes,
-      credentials: "omit",
-      cache: "no-store",
-      redirect: "error",
-    }),
-  );
-};
+    const send = (body: ArrayBuffer | null) =>
+      host.fetch(proxy, {
+        method: request.method,
+        headers: request.headers,
+        signal: request.signal,
+        body,
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+      });
 
-export const previewAuthorizationUrl = (url: URL) => {
+    return request.body === null
+      ? send(null)
+      : request.arrayBuffer().then(send);
+  };
+
+const authorizationUrl = (url: URL, origin: string) => {
   if (!previewCallback) return url.href;
 
   const target = origins.get(url.origin);
@@ -59,10 +74,67 @@ export const previewAuthorizationUrl = (url: URL) => {
     (target !== "issuer-a" && target !== "issuer-b") ||
     url.pathname !== "/oauth/authorize"
   )
-    throw new Error("This authorization page is outside the demo.");
+    return undefined;
 
-  const proxy = new URL(url.pathname + url.search, window.location.origin);
+  const proxy = new URL(url.pathname + url.search, origin);
   proxy.searchParams.set("preview_issuer", target);
 
   return proxy.href;
 };
+
+const accountKey = "atproto-preview-account";
+
+const storageFailure = (cause: unknown) =>
+  new BrowserFailure({ message: "Couldn’t access the saved account.", cause });
+
+function browser(host: Window) {
+  const { origin } = host.location;
+
+  return {
+    origin,
+    appViewOrigin:
+      import.meta.env.VITE_READ_ONLY === "1" ? origin : appViewOrigin,
+    fetch: previewCallback ? proxyFetch(host) : host.fetch.bind(host),
+    document: host.document,
+    focus: (id: string) =>
+      Effect.sync(() => host.document.getElementById(id)?.focus()),
+    frame: (show: (page: Document, height: number) => void) =>
+      host.requestAnimationFrame(() => show(host.document, host.innerHeight)),
+    readAccount: Effect.try({
+      try: () => host.localStorage.getItem(accountKey),
+      catch: storageFailure,
+    }),
+    saveAccount: (did: string) =>
+      Effect.try({
+        try: () => host.localStorage.setItem(accountKey, did),
+        catch: storageFailure,
+      }),
+    authorize: (url: URL) => {
+      const href = authorizationUrl(url, origin);
+
+      return href === undefined
+        ? Effect.fail(
+            new BrowserFailure({
+              message: "This authorization page is outside the demo.",
+            }),
+          )
+        : Effect.try({
+            try: () => host.location.assign(href),
+            catch: (cause) =>
+              new BrowserFailure({
+                message: "Couldn’t open the sign-in page.",
+                cause,
+              }),
+          });
+    },
+  };
+}
+
+/** Capture the host only during hydration. Prerendering has no browser. */
+export class Browser extends Context.Service<
+  Browser,
+  ReturnType<typeof browser>
+>()("@repo/client/Browser") {
+  static readonly layer = (host: Window) =>
+    Layer.succeed(Browser, browser(host));
+}

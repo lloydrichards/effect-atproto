@@ -116,9 +116,14 @@ const hexId = (id: string, bytes: number) => {
   if (id.length === bytes * 2 && /^[0-9a-f]+$/iu.test(id))
     return Text.toLowerCase(id);
 
-  const decoded = Buffer.from(id, "base64");
+  const decoded = Schema.decodeOption(Schema.Uint8ArrayFromBase64)(id);
 
-  return decoded.length === bytes ? decoded.toString("hex") : id;
+  return Option.isSome(decoded) && decoded.value.length === bytes
+    ? Option.getOrElse(
+        Schema.encodeOption(Schema.Uint8ArrayFromHex)(decoded.value),
+        () => id,
+      )
+    : id;
 };
 
 const enumLabel = (
@@ -538,36 +543,41 @@ const loopback = (
   configured: string | undefined,
   fallback: string,
 ) => {
-  const url = new URL(configured ?? fallback);
-
-  if (
-    url.protocol !== "http:" ||
-    url.hostname !== "127.0.0.1" ||
-    url.href !== url.origin + "/"
-  )
-    throw new Error(setting + " must be a loopback HTTP origin.");
-
-  return url.origin;
+  return Schema.decodeEffect(
+    Schema.URLFromString.check(
+      Schema.makeFilter(
+        (url) =>
+          url.protocol === "http:" &&
+          url.hostname === "127.0.0.1" &&
+          url.href === url.origin + "/",
+        { message: setting + " must be a loopback HTTP origin." },
+      ),
+    ),
+  )(configured ?? fallback).pipe(Effect.map((url) => url.origin));
 };
 
 /**
  * Connects the dev frontend to the local Collector and exposes only post traces from Tempo.
  */
-export const telemetryGateway = (
+export const telemetryGateway = Effect.fnUntraced(function* (
   env: Readonly<Record<string, string>>,
-): Plugin => {
-  const otlp = loopback(
+) {
+  const otlp = yield* loopback(
     "POST_TRACE_OTLP_ORIGIN",
     env["POST_TRACE_OTLP_ORIGIN"],
     "http://127.0.0.1:4318",
   );
 
-  const tempo = loopback(
+  const tempo = yield* loopback(
     "POST_TRACE_TEMPO_ORIGIN",
     env["POST_TRACE_TEMPO_ORIGIN"],
     "http://127.0.0.1:3200",
   );
 
+  return plugin(otlp, tempo);
+});
+
+function plugin(otlp: string, tempo: string): Plugin {
   return {
     name: "atproto-post-telemetry",
     apply: "serve",
@@ -628,4 +638,4 @@ export const telemetryGateway = (
       });
     },
   };
-};
+}

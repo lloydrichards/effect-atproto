@@ -1,3 +1,4 @@
+import { Browser } from "./PreviewTransport";
 import { XrpcClient } from "effect-atproto";
 import {
   PostTimelineReadLimit,
@@ -25,8 +26,7 @@ import { AsyncResult } from "effect/reactivity";
 import { FetchHttpClient } from "effect/http";
 import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { appViewOrigin, browserRequest, BrowserXrpc } from "./services";
-import { previewFetch } from "./PreviewTransport";
+import { browserRequest, BrowserXrpc } from "./services";
 import { demoAuthors, portrait } from "./PostFlow";
 import { PostActions } from "./PostActions";
 import { PublishedTrace } from "./PublishedTrace";
@@ -212,8 +212,12 @@ const readTrigger = Effect.option(Effect.currentSpan).pipe(
   }),
 );
 
+const TimelineFailure = Schema.TaggedStruct("TimelineFailure", {
+  message: Schema.String,
+});
+
 const traceRead = Effect.fnUntraced(function* (
-  read: Effect.Effect<typeof TimelinePage.Type, string>,
+  read: Effect.Effect<typeof TimelinePage.Type, typeof TimelineFailure.Type>,
 ) {
   const history = yield* TimelineHistoryStore;
   const trigger = yield* readTrigger;
@@ -266,7 +270,7 @@ class ReadTimeline extends Query.InfiniteService<ReadTimeline>()(
     key: (post) => post.uri,
     cursor: Schema.String,
     next: (page) => Option.fromNullishOr(page.cursor),
-    error: Schema.String,
+    error: TimelineFailure,
     staleTime: viewer ? 0 : "1 second",
     // A refresh replaces all visible pages. Space it by the number of reads.
     refetchInterval: (result) =>
@@ -274,23 +278,31 @@ class ReadTimeline extends Query.InfiniteService<ReadTimeline>()(
   },
 ) {
   static readonly layer = this.toLayer(
-    Effect.map(XrpcClient, (xrpc) => (_args, cursor) => {
-      const tracing = import.meta.env.VITE_POST_TRACE;
+    Effect.map(
+      Effect.all([XrpcClient, Browser]),
+      ([xrpc, browser]) =>
+        (_args, cursor) => {
+          const tracing = import.meta.env.VITE_POST_TRACE;
 
-      const read = xrpc
-        .query(getTimeline, {
-          origin: appViewOrigin,
-          params: Option.isSome(cursor) ? { cursor: cursor.value } : {},
-        })
-        .pipe(
-          browserRequest({ cache: "no-store" }, tracing),
-          Effect.provideService(FetchHttpClient.Fetch, previewFetch),
-          Effect.timeout("5 seconds"),
-          Effect.mapError(() => "Couldn’t load the AppView timeline."),
-        );
+          const read = xrpc
+            .query(getTimeline, {
+              origin: browser.appViewOrigin,
+              params: Option.isSome(cursor) ? { cursor: cursor.value } : {},
+            })
+            .pipe(
+              browserRequest({ cache: "no-store" }, tracing),
+              Effect.provideService(FetchHttpClient.Fetch, browser.fetch),
+              Effect.timeout("5 seconds"),
+              Effect.mapError(() =>
+                TimelineFailure.make({
+                  message: "Couldn’t load the AppView timeline.",
+                }),
+              ),
+            );
 
-      return tracing ? traceRead(read) : read;
-    }),
+          return tracing ? traceRead(read) : read;
+        },
+    ),
   );
 }
 
@@ -310,8 +322,13 @@ class FocusTimeline extends Command.Service<FocusTimeline>()(
   "client/FocusTimeline",
   { success: Schema.Void },
 ) {
-  static readonly layer = this.toLayer(() =>
-    Effect.sync(() => document.getElementById("timeline-title")?.focus()),
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Browser,
+      ({ focus }) =>
+        () =>
+          focus("timeline-title"),
+    ),
   );
 }
 
@@ -443,7 +460,7 @@ const pagination = TimelineComponent.fragment(
 
     return h.div.children(
       Predicate.isTagged(more, "Failed") &&
-        h.p.class("error").attr("role", "status").children(more.error),
+        h.p.class("error").attr("role", "status").children(more.error.message),
       !Predicate.isTagged(more, "End") &&
         h.button
           .class("load-older")

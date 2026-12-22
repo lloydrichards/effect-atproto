@@ -1,3 +1,4 @@
+import { Browser } from "./PreviewTransport";
 import {
   PostTrace,
   PostTraceAction,
@@ -52,11 +53,12 @@ class ReadPostTrace extends Query.Service<ReadPostTrace>()(
 ) {
   static readonly layer = this.toLayer(({ traceId, startedAt, failed }) =>
     Effect.gen(function* () {
+      const { origin } = yield* Browser;
       const now = yield* DateTime.now;
       const expired = DateTime.toEpochMillis(now) - startedAt > 30_000;
 
       return yield* HttpClient.get(
-        window.location.origin + "/__telemetry/post/" + traceId,
+        origin + "/__telemetry/post/" + traceId,
       ).pipe(
         Effect.flatMap(HttpClientResponse.filterStatusOk),
         Effect.flatMap(decodeTrace),
@@ -317,8 +319,13 @@ class FocusWaterfallControl extends Command.Service<FocusWaterfallControl>()(
   "client/FocusWaterfallControl",
   { args: { id: Schema.String }, success: Schema.Void },
 ) {
-  static readonly layer = this.toLayer(({ id }) =>
-    Effect.sync(() => document.getElementById(id)?.focus()),
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Browser,
+      ({ focus }) =>
+        ({ id }) =>
+          focus(id),
+    ),
   );
 }
 
@@ -326,13 +333,18 @@ class RevealWaterfallStart extends Command.Service<RevealWaterfallStart>()(
   "client/RevealWaterfallStart",
   { success: Schema.Void },
 ) {
-  static readonly layer = this.toLayer(() =>
-    Effect.sync(() => {
-      const waterfall = document.getElementById("trace-waterfall");
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Browser,
+      ({ document }) =>
+        () =>
+          Effect.sync(() => {
+            const waterfall = document.getElementById("trace-waterfall");
 
-      if (waterfall && waterfall.getBoundingClientRect().top < 0)
-        waterfall.scrollIntoView({ block: "start" });
-    }),
+            if (waterfall && waterfall.getBoundingClientRect().top < 0)
+              waterfall.scrollIntoView({ block: "start" });
+          }),
+    ),
   );
 }
 

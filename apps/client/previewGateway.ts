@@ -1,11 +1,14 @@
 import {
   Array as Arr,
+  Cause,
+  Result,
   Data,
   Effect,
   pipe,
   Predicate,
   Record as Rec,
   Schema,
+  Stream,
   String as Text,
 } from "effect";
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
@@ -179,8 +182,23 @@ function selectWireRoute(
   return origin ? { origin, path: pathname + url.search } : undefined;
 }
 
-function authorizationLocation(value: string, route: Route, callback: string) {
-  const target = new URL(value, route.origin);
+class GatewayFailure extends Data.TaggedError("PreviewGatewayFailure")<{
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+const upstreamFailure = (cause: unknown) =>
+  new GatewayFailure({ message: "The preview request failed.", cause });
+
+const authorizationLocation = Effect.fnUntraced(function* (
+  value: string,
+  route: Route,
+  callback: string,
+) {
+  const target = URL.parse(value, route.origin);
+
+  if (!target)
+    return yield* new GatewayFailure({ message: "Invalid issuer redirect." });
 
   if (target.origin + target.pathname === callback)
     return target.pathname + target.hash;
@@ -190,12 +208,14 @@ function authorizationLocation(value: string, route: Route, callback: string) {
     !route.issuer ||
     (target.pathname !== authorizePath && target.pathname !== redirectPath)
   )
-    throw new Error("The issuer returned a redirect outside the preview.");
+    return yield* new GatewayFailure({
+      message: "The issuer returned a redirect outside the preview.",
+    });
 
   target.searchParams.set("preview_issuer", route.issuer);
 
   return target.pathname + target.search + target.hash;
-}
+});
 
 class RequestBodyTooLarge extends Data.TaggedError(
   "PreviewRequestBodyTooLarge",
@@ -217,25 +237,38 @@ function issuerCookies(value: string, issuer: Issuer) {
   );
 }
 
-async function readBody(req: IncomingMessage) {
+const readBody = Effect.fnUntraced(function* (req: IncomingMessage) {
   if (req.method !== "POST") return undefined;
 
-  const chunks: Array<Buffer> = [];
+  const bytes = new Uint8Array(maxBodyBytes);
   let size = 0;
 
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    if (!Buffer.isBuffer(chunk))
-      throw new Error("Expected a raw request body.");
-    size += chunk.length;
+  yield* Stream.fromAsyncIterable(
+    req.iterator({ destroyOnReturn: false }),
+    upstreamFailure,
+  ).pipe(
+    Stream.runForEach(
+      (chunk): Effect.Effect<void, GatewayFailure | RequestBodyTooLarge> => {
+        if (!Predicate.isUint8Array(chunk))
+          return Effect.fail(
+            new GatewayFailure({ message: "Expected a raw request body." }),
+          );
 
-    if (size > maxBodyBytes) throw new RequestBodyTooLarge();
-    chunks.push(chunk);
-  }
+        if (size + chunk.length > maxBodyBytes)
+          return Effect.fail(new RequestBodyTooLarge());
 
-  return Buffer.concat(chunks);
-}
+        bytes.set(chunk, size);
+        size += chunk.length;
 
-async function forward(
+        return Effect.void;
+      },
+    ),
+  );
+
+  return bytes.subarray(0, size);
+});
+
+const forward = Effect.fnUntraced(function* (
   req: IncomingMessage,
   res: ServerResponse,
   route: Route,
@@ -279,31 +312,43 @@ async function forward(
     if (req.headers.origin) headers.set("origin", route.origin);
   }
 
-  const body = await readBody(req);
+  const body = yield* readBody(req);
 
-  const response = await new Promise<IncomingMessage>((resolve, reject) => {
-    // The provider validates the browser's navigation mode. Node fetch replaces
-    // Sec-Fetch-Mode with its own mode, so preserve it at the HTTP boundary.
-    const upstream = request(
-      route.origin + route.path,
-      {
-        method: req.method ?? "GET",
-        headers: Rec.fromEntries(headers),
-        signal: AbortSignal.timeout(10000),
-      },
-      resolve,
-    );
+  const response = yield* Effect.callback<IncomingMessage, GatewayFailure>(
+    (resume, signal) => {
+      // The provider validates the browser's navigation mode. Node fetch replaces
+      // Sec-Fetch-Mode with its own mode, so preserve it at the HTTP boundary.
+      const upstream = request(
+        route.origin + route.path,
+        {
+          method: req.method ?? "GET",
+          headers: Rec.fromEntries(headers),
+          signal,
+        },
+        (incoming) => resume(Effect.succeed(incoming)),
+      );
 
-    upstream.once("error", reject);
-    upstream.end(body);
-  });
+      upstream.once("error", (cause) =>
+        resume(Effect.fail(upstreamFailure(cause))),
+      );
+      upstream.end(body);
+    },
+  );
+
+  const payload = yield* Effect.tryPromise({
+    try: () => buffer(response),
+    catch: upstreamFailure,
+  }).pipe(Effect.onInterrupt(() => Effect.sync(() => response.destroy())));
 
   const status = response.statusCode ?? 502;
   const location = response.headers.location;
   const output = new Map<string, string | Array<string>>();
 
   if (location)
-    output.set("location", authorizationLocation(location, route, callback));
+    output.set(
+      "location",
+      yield* authorizationLocation(location, route, callback),
+    );
 
   for (const [name, value] of Rec.toEntries(response.headers))
     if (!excludedHeaders.has(name) && value !== undefined)
@@ -321,24 +366,22 @@ async function forward(
       ),
     );
 
-  const payload = await buffer(response);
-
   if (
     route.referrer &&
     status === 200 &&
     (route.path === apiPrefix + "/consent" ||
       route.path === apiPrefix + "/reject")
   ) {
-    const result = await Effect.runPromise(
-      Schema.decodeEffect(ConsentRedirect)(payload.toString()),
+    const result = yield* Schema.decodeEffect(ConsentRedirect)(
+      payload.toString(),
     );
 
-    const redirect = authorizationLocation(result.url, route, callback);
+    const redirect = yield* authorizationLocation(result.url, route, callback);
     const url = new URL(redirect, route.referrer.origin);
 
-    const encoded = await Effect.runPromise(
-      Schema.encodeEffect(ConsentRedirect)({ url: url.href }),
-    );
+    const encoded = yield* Schema.encodeEffect(ConsentRedirect)({
+      url: url.href,
+    });
 
     res.writeHead(status, Rec.fromEntries(output)).end(encoded);
 
@@ -346,34 +389,47 @@ async function forward(
   }
 
   res.writeHead(status, Rec.fromEntries(output)).end(payload);
-}
+});
 
 /**
  * Proxy only the two demo issuers, two PDSes and AppView through Vite dev.
  */
-export function previewGateway(env: Readonly<Record<string, string>>): Plugin {
+export const previewGateway = Effect.fnUntraced(function* (
+  env: Readonly<Record<string, string>>,
+) {
   const origin = (name: string) => {
-    const value = loopbackOrigin(env[name]);
+    const schema = Schema.String.check(
+      Schema.makeFilter((value) => loopbackOrigin(value) !== undefined, {
+        message: "Expected a loopback origin in " + name,
+      }),
+    );
 
-    if (!value) throw new Error("Expected a loopback origin in " + name);
-
-    return value;
+    return Schema.decodeEffect(schema)(env[name] ?? "").pipe(
+      Effect.map((value) => new URL(value).origin),
+    );
   };
 
-  const callback = origin("VITE_PREVIEW_CALLBACK") + "/";
+  const callback = (yield* origin("VITE_PREVIEW_CALLBACK")) + "/";
 
   const issuers = {
-    "issuer-a": origin("VITE_PREVIEW_ISSUER_A"),
-    "issuer-b": origin("VITE_PREVIEW_ISSUER_B"),
+    "issuer-a": yield* origin("VITE_PREVIEW_ISSUER_A"),
+    "issuer-b": yield* origin("VITE_PREVIEW_ISSUER_B"),
   };
 
   const origins = {
     ...issuers,
-    "pds-a": origin("VITE_PDS_A_ORIGIN"),
-    "pds-b": origin("VITE_PDS_B_ORIGIN"),
-    appview: origin("VITE_APPVIEW_ORIGIN"),
+    "pds-a": yield* origin("VITE_PDS_A_ORIGIN"),
+    "pds-b": yield* origin("VITE_PDS_B_ORIGIN"),
+    appview: yield* origin("VITE_APPVIEW_ORIGIN"),
   };
 
+  return plugin(origins, callback);
+});
+
+function plugin(
+  origins: Readonly<Record<string, string>> & Record<Issuer, string>,
+  callback: string,
+): Plugin {
   return {
     name: "atproto-local-preview",
     apply: "serve",
@@ -393,7 +449,7 @@ export function previewGateway(env: Readonly<Record<string, string>>): Plugin {
 
         const route = isWire
           ? selectWireRoute(url, req.method, origins)
-          : selectUiRoute(req, url, issuers, callback);
+          : selectUiRoute(req, url, origins, callback);
 
         if (!route) {
           res.writeHead(404).end();
@@ -401,20 +457,32 @@ export function previewGateway(env: Readonly<Record<string, string>>): Plugin {
           return;
         }
 
-        void forward(req, res, route, callback).catch((cause: unknown) => {
-          if (res.headersSent) {
-            res.destroy();
+        forward(req, res, route, callback).pipe(
+          Effect.timeout("10 seconds"),
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              if (res.headersSent) {
+                res.destroy();
 
-            return;
-          }
+                return;
+              }
 
-          res
-            .writeHead(cause instanceof RequestBodyTooLarge ? 413 : 502, {
-              "content-type": "text/plain",
-              "cache-control": "no-store",
-            })
-            .end("The demo service could not complete the request.");
-        });
+              res
+                .writeHead(
+                  Result.getOrUndefined(Cause.findError(cause)) instanceof
+                    RequestBodyTooLarge
+                    ? 413
+                    : 502,
+                  {
+                    "content-type": "text/plain",
+                    "cache-control": "no-store",
+                  },
+                )
+                .end("The demo service could not complete the request.");
+            }),
+          ),
+          Effect.runFork,
+        );
       });
     },
   };

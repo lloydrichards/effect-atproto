@@ -1,3 +1,4 @@
+import { Browser } from "./PreviewTransport";
 import { Array as Arr, Effect, Schema, Stream, String as Text } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -99,56 +100,60 @@ class RevealRecording extends Command.Service<RevealRecording>()(
   "client/RevealRecording",
   { args: { replay: Schema.Boolean }, success: Schema.Void },
 ) {
-  static readonly layer = this.toLayer(({ replay }) =>
-    Effect.sync(() => {
-      // Reveal the whole waterfall when it fits on a short screen.
-      window.requestAnimationFrame(() => {
-        const chart = document.getElementById("recorded-trace");
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Browser,
+      ({ frame }) =>
+        ({ replay }) =>
+          Effect.sync(() => {
+            // Reveal the whole waterfall when it fits on a short screen.
+            frame((document, innerHeight) => {
+              const chart = document.getElementById("recorded-trace");
 
-        if (!chart) return;
+              if (!chart) return;
 
-        const { bottom, height } = chart.getBoundingClientRect();
-        const diagram = document.getElementById("post-flow");
+              const { bottom, height } = chart.getBoundingClientRect();
+              const diagram = document.getElementById("post-flow");
 
-        if (replay && diagram) {
-          const current = chart.querySelector('[aria-current="step"]');
+              if (replay && diagram) {
+                const current = chart.querySelector('[aria-current="step"]');
 
-          if (!current) return;
+                if (!current) return;
 
-          // Frame the diagram once, then move only as far as the active row needs.
-          if (!current.previousElementSibling) {
-            const top = diagram.getBoundingClientRect().top;
+                // Frame the diagram once, then move only as far as the active row needs.
+                if (!current.previousElementSibling) {
+                  const top = diagram.getBoundingClientRect().top;
 
-            if (
-              top < 0 ||
-              (bottom > window.innerHeight &&
-                bottom - top > window.innerHeight - 32)
-            )
-              diagram.scrollIntoView({ block: "start" });
-            else if (bottom > window.innerHeight)
-              chart.scrollIntoView({ block: "nearest" });
-          }
+                  if (
+                    top < 0 ||
+                    (bottom > innerHeight && bottom - top > innerHeight - 32)
+                  )
+                    diagram.scrollIntoView({ block: "start" });
+                  else if (bottom > innerHeight)
+                    chart.scrollIntoView({ block: "nearest" });
+                }
 
-          current.scrollIntoView({ block: "nearest" });
+                current.scrollIntoView({ block: "nearest" });
 
-          return;
-        }
+                return;
+              }
 
-        if (bottom <= window.innerHeight) return;
+              if (bottom <= innerHeight) return;
 
-        chart.scrollIntoView({
-          block: height > window.innerHeight ? "start" : "nearest",
-        });
+              chart.scrollIntoView({
+                block: height > innerHeight ? "start" : "nearest",
+              });
 
-        const toggle = document.activeElement;
+              const toggle = document.activeElement;
 
-        if (
-          toggle?.matches(".recording-toggle") &&
-          toggle.getBoundingClientRect().top < 0
-        )
-          chart.focus({ preventScroll: true });
-      });
-    }),
+              if (
+                toggle?.matches(".recording-toggle") &&
+                toggle.getBoundingClientRect().top < 0
+              )
+                chart.focus({ preventScroll: true });
+            });
+          }),
+    ),
   );
 }
 
