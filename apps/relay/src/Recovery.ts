@@ -3,9 +3,24 @@
  */
 import { RelayStore } from "./Store.js";
 import { decodeCommit, checkSignature, invalidSync } from "./SignedCommit.js";
-import { Car, SignedRepo, Sync, Syntax, Tid, XrpcClient } from "effect-atproto";
-import { type Commit, getRepo } from "@repo/domain/RepoStream";
-import { Effect, Equal, Result, Schema, Stream } from "effect";
+import {
+  Car,
+  LexCbor,
+  SignedRepo,
+  Syntax,
+  Tid,
+  XrpcClient,
+} from "effect-atproto";
+import { type Commit, getRepo, SyncEvent } from "@repo/domain/RepoStream";
+import {
+  Array as Arr,
+  DateTime,
+  Effect,
+  Equal,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   RejectedCommit,
@@ -15,9 +30,6 @@ import {
   type RelaySource,
   type ResolvedSource,
 } from "./Verify.js";
-
-/** The signed commit announcement sent when a provider resets a repository. */
-export const SyncEvent = Sync.subscribeRepos.message["#sync"];
 
 /** Check the single signed CAR block before trusting a reset or fetching a snapshot. */
 export const verifySync = Effect.fn("Relay.verifySync")(function* (
@@ -239,4 +251,31 @@ export const verifyIncrement = Effect.fn("Relay.verifyIncrement")(function* (
   if (recovery.diff.rev <= event.rev) return yield* failure;
 
   return { recovery };
+});
+
+/** Re-emit the verified signed block when a quiet reactivation confirms the stored root. */
+export const confirmHead = Effect.fn("Relay.confirmHead")(function* (
+  did: string,
+  snapshot: Uint8Array,
+) {
+  const account = yield* Schema.decodeUnknownEffect(Syntax.Did)(did);
+  const repositories = yield* SignedRepo.Repository;
+  const { head } = yield* repositories.open(did, snapshot);
+
+  if (!head) return yield* invalidSync();
+
+  const archive = yield* Car.read(snapshot, { cborOnly: true });
+
+  const blocks = yield* Car.write(
+    [head.cid],
+    Arr.filter(archive.blocks, (block) => block.cid.equals(head.cid)),
+  );
+
+  return yield* Schema.encodeEffect(LexCbor.from(SyncEvent))({
+    did: account,
+    seq: 1,
+    time: DateTime.formatIso(yield* DateTime.now),
+    blocks,
+    rev: head.rev,
+  });
 });

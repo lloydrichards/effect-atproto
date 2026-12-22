@@ -1,9 +1,4 @@
 {
-  "apps/appview/src/Store.ts": [
-    "eslint(no-restricted-globals) cause: new Error(",
-    "eslint(no-restricted-globals) cause: new Error(",
-    "eslint(no-restricted-globals) cause: new Error(\"The Relay checkpoint is missing.\"),"
-  ],
   "apps/appview/src/index.ts": [
     "boundary(interop) const url = yield* Effect.try({"
   ],

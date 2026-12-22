@@ -1,9 +1,9 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import {
-  type SignedRepo,
   Car,
-  Syntax,
+  type SignedRepo,
   Sync,
+  Syntax,
   type Xrpc,
   XrpcGroup,
   XrpcServer,
@@ -11,10 +11,11 @@ import {
 import { subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
-  Schema,
   Data,
   Effect,
   Layer,
+  Predicate,
+  Schema,
   Stream,
   String as Text,
 } from "effect";
@@ -31,7 +32,6 @@ const feed = {
   ...subscribeRepos,
   message: {
     ...subscribeRepos.message,
-    "#sync": Sync.subscribeRepos.message["#sync"],
     "#identity": Sync.subscribeRepos.message["#identity"],
   },
 } as const;
@@ -101,6 +101,17 @@ export const database = (...sources: ReadonlyArray<RelaySource>) =>
 
 export const live = (...events: ReadonlyArray<Message>) =>
   Stream.fromArray(events).pipe(Stream.concat(Stream.never));
+
+export const commits = (store: typeof RelayStore.Service) =>
+  store
+    .events(0)
+    .pipe(
+      Stream.mapEffect((message) =>
+        Predicate.isTagged(message, "#commit")
+          ? Effect.succeed(message.payload)
+          : Effect.die("Expected a commit"),
+      ),
+    );
 
 export const reset = Effect.fnUntraced(function* (
   write: SignedRepo.StagedWrite,

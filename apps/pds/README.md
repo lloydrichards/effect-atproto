@@ -79,7 +79,7 @@ Pass the record's `cid` to `getRecord` when you need to check that its current c
 
 ## Export a repository snapshot
 
-The Relay uses the public `com.atproto.sync.getRepo` endpoint to recover missing updates. It serves a full CAR v1 for the configured DID once the first commit is saved.
+The demo PDS reports its configured account as active via `com.atproto.sync.getRepoStatus`. Other DIDs return `RepoNotFound`. The Relay uses the public `com.atproto.sync.getRepo` endpoint to recover missing updates. It serves a full CAR v1 for the configured DID once the first commit is saved.
 
 ```sh
 curl --fail-with-body --get http://127.0.0.1:9001/xrpc/com.atproto.sync.getRepo \

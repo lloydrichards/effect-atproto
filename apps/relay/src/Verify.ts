@@ -115,6 +115,45 @@ export const resolveSource = Effect.fn("Relay.resolveSource")(function* (
   return { ...source, origin, signingKey: key.value };
 });
 
+/** Check the current provider after a gap or verify a proposed destination. */
+export const hostingStatus = Effect.fn("Relay.hostingStatus")(
+  function* (source: RelaySource, purpose: "recovery" | "migration") {
+    const client = yield* XrpcClient;
+    const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(source.did);
+
+    const status = yield* client
+      .query(Sync.getRepoStatus, {
+        origin: source.origin,
+        params: { did },
+      })
+      .pipe(
+        Effect.map(({ rev: _rev, ...account }) => account),
+        // The current host may have pruned the final #account event.
+        // Absence says nothing about why the repository is no longer hosted.
+        Effect.catchIf(
+          (error) =>
+            purpose === "recovery" &&
+            error instanceof XrpcRemoteError &&
+            (error.status === 400 || error.status === 404) &&
+            error.reason.code === "RepoNotFound",
+          () => Effect.succeed({ did, active: false }),
+        ),
+      );
+
+    if (status.did !== did)
+      return yield* new RejectedCommit({
+        message: "The provider returned status for a different DID.",
+      });
+
+    return status;
+  },
+  Effect.provideService(FetchHttpClient.RequestInit, {
+    redirect: "error",
+    credentials: "omit",
+  }),
+  Effect.timeout("8 seconds"),
+);
+
 /** Confirm that the PDS named by the DID actually hosts this active repository. */
 export const checkDestination = Effect.fn("Relay.checkDestination")(
   function* (source: RelaySource) {
@@ -137,12 +176,9 @@ export const checkDestination = Effect.fn("Relay.checkDestination")(
         ),
       );
 
-    const status = yield* client.query(Sync.getRepoStatus, {
-      origin,
-      params: { did },
-    });
+    const status = yield* hostingStatus(source, "migration");
 
-    if (repo.did !== did || status.did !== did)
+    if (repo.did !== did)
       return yield* new RejectedCommit({
         message: "The destination returned a different DID.",
       });

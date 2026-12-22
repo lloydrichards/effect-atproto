@@ -1,7 +1,7 @@
 /**
  * XRPC descriptors for text-post writes, public reads, and repository events.
  */
-import { XrpcGroup, RequireAccount } from "effect-atproto";
+import { Sync, XrpcGroup, RequireAccount } from "effect-atproto";
 import {
   createRecord,
   deleteRecord,
@@ -32,6 +32,7 @@ export const PdsApi = XrpcGroup.make(
   deleteRecord,
   getRecord,
   listRecords,
+  Sync.getRepoStatus,
   getRepo,
   subscribeRepos,
 )

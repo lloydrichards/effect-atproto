@@ -16,7 +16,7 @@ For Bun or Node projects, select **Publishable Library** to add a build that emi
 
 The PDS and browser client share `Identity.resolveHandle` from `effect-atproto`. The browser uses `Identity.Resolver` to verify the handle against the DID document.
 
-`@repo/domain/RepoStream` adapts the generated `Sync.getRepo` and `Sync.subscribeRepos` descriptors for the demo's full CAR export, repository commits, and informational messages.
+`@repo/domain/RepoStream` adapts the generated `Sync.getRepo` and `Sync.subscribeRepos` descriptors for the demo's full CAR export, repository commits, account status, signed head confirmations, and unsequenced informational messages.
 
 `@repo/domain/Post` defines the text-only record and the demo repository descriptors `createRecord`, `putRecord`, `deleteRecord`, `getRecord`, and `listRecords`. The AppView projects `FeedPost.record` with extra fields intact. The PDS validates only the declared `TextPost` fields on writes. `@repo/domain/Timeline` defines the public AppView query and its response.
 

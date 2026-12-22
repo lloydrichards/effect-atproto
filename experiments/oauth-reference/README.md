@@ -61,12 +61,12 @@ The packed client requests one repository per page and checks that the active ac
 | ------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ | ------------------------------ |
 | [describe](../../packages/atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Identity.resolveHandle` | Returns the account DID                                | Resolves its configured handle |
 | [describe](../../packages/atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Repo.describeRepo`      | Returns the DID document and collections               | 404                            |
-| [inspect](../../packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getRepoStatus`     | Reports active and deactivated accounts                | 404                            |
+| [inspect](../../packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getRepoStatus`     | Reports active and deactivated accounts                | Reports its account as active  |
 | [inspect](../../packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getLatestCommit`   | Matches the snapshot head or returns `RepoDeactivated` | 404                            |
 | [readTwoPages](../../packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status) | `Sync.listRepos`         | Lists both accounts, including the inactive one        | 404                            |
 | [downloadBlob](../../packages/atproto/GUIDE.md#stream-a-public-blob)                        | `Sync.getBlob`           | Returns the referenced bytes or `BlobNotFound`         | 404                            |
 
-The [browser suite](../../apps/client/test/TwoPds.test.ts) exercises handle lookup on the OAuth-enabled PDS. The [reverse probe](lex-probe.mjs) starts the demo with a write token and checks that all six routes return empty HTTP 404 responses. The demo [Relay](../../apps/relay/src/Relay.ts) and [AppView](../../apps/appview/src/AppView.ts) expose none of these queries.
+The [browser suite](../../apps/client/test/TwoPds.test.ts) exercises handle lookup on the OAuth-enabled PDS. The [reverse probe](lex-probe.mjs) starts the demo with a write token and checks the active account, a `RepoNotFound` error for another DID and empty HTTP 404 responses from the five unsupported routes. The demo [Relay](../../apps/relay/src/Relay.ts) and [AppView](../../apps/appview/src/AppView.ts) expose none of these queries.
 
 An empty 404 gives the SDK an `XrpcResponseError` with reason `error-envelope`. A supported route can return an `XrpcRemoteError` with a declared code such as `HandleNotFound` or `BlobNotFound`. Check the error before treating a resource as missing.
 
