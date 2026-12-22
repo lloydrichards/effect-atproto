@@ -7,7 +7,13 @@ import {
   String as Text,
 } from "effect";
 import { LexCbor } from "../../src/index.js";
-import { expect } from "vitest";
+import { assert, expect } from "vitest";
+
+export function fixtureValue<A>(result: Result.Result<A, Schema.SchemaError>) {
+  if (Result.isFailure(result)) assert.fail(result.failure.message);
+
+  return result.success;
+}
 
 export function check<S extends Schema.Constraint, E>(
   schema: S,
@@ -49,7 +55,7 @@ export const block = Schema.Struct({
 });
 
 export const parseLink = (value: string) =>
-  Result.getOrThrow(Schema.decodeResult(LexCbor.CidLinkFromString)(value));
+  fixtureValue(Schema.decodeResult(LexCbor.CidLinkFromString)(value));
 
 const decodeLink = Schema.decodeEffect(LexCbor.from(LexCbor.CidLink));
 

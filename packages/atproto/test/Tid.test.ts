@@ -88,15 +88,17 @@ describe("Tid", () => {
           { concurrency: "unbounded" },
         );
 
-        const parts = yield* Effect.forEach(concurrent, (tid) => decode(tid));
+        const decoded = yield* Effect.forEach(concurrent, (tid) => decode(tid));
 
         const timestamps = Arr.sort(
-          Arr.map(parts, ({ timestamp }) => timestamp),
+          Arr.map(decoded, ({ timestamp }) => timestamp),
           Int64.Order,
         );
 
         expect(timestamps).toEqual([1000000n, 1000001n, 1000002n]);
-        expect(new Set(Arr.map(parts, ({ clockId }) => clockId)).size).toBe(1);
+        expect(new Set(Arr.map(decoded, ({ clockId }) => clockId)).size).toBe(
+          1,
+        );
 
         yield* TestClock.setTime(0);
 

@@ -140,15 +140,17 @@ export const read = Effect.fn("Car.read")(function* (
   let offset = end;
 
   while (offset < bytes.length) {
-    const { section, end } = yield* readSection(bytes, offset);
+    const { section, end: sectionEnd } = yield* readSection(bytes, offset);
 
-    const cid = decodeCid(section.subarray(0, cidLength));
+    const decoded = decodeCid(section.subarray(0, cidLength));
 
-    if (!cid)
+    if (Option.isNone(decoded))
       return yield* new DecodeError({
         offset,
         message: "Invalid CAR block CID.",
       });
+
+    const cid = decoded.value;
 
     if (options.cborOnly && !isCborCid(cid))
       return yield* new DecodeError({
@@ -176,16 +178,19 @@ export const read = Effect.fn("Car.read")(function* (
       });
 
     blocks.set(cid.toString(), { cid, bytes: block });
-    offset = end;
+    offset = sectionEnd;
   }
 
-  for (const root of roots) {
-    if (!blocks.has(root.toString()))
-      return yield* new DecodeError({
-        offset: 0,
-        message: `The CAR is missing its declared root ${root.toString()}.`,
-      });
-  }
+  const missingRoot = Arr.findFirst(
+    roots,
+    (root) => !blocks.has(root.toString()),
+  );
+
+  if (Option.isSome(missingRoot))
+    return yield* new DecodeError({
+      offset: 0,
+      message: `The CAR is missing its declared root ${missingRoot.value.toString()}.`,
+    });
 
   return {
     roots,
@@ -230,44 +235,58 @@ export const write = Effect.fn("Car.write")(function* (
   const chunks = [lengthPrefix(header.byteLength), header];
   const present = new Set<string>();
 
-  for (const { cid, bytes } of blocks) {
-    if (!isDaslCid(cid))
-      return yield* new EncodeError({
-        message: "Expected a DASL block CID.",
-      });
+  yield* Effect.forEach(
+    blocks,
+    ({ cid, bytes }) => {
+      if (!isDaslCid(cid))
+        return Effect.fail(
+          new EncodeError({ message: "Expected a DASL block CID." }),
+        );
 
-    const id = cidString(cid);
+      const id = cidString(cid);
 
-    const valid = yield* isCidForBytes(cid, bytes).pipe(
-      Effect.mapError(
-        ({ cause }) =>
-          new EncodeError({
-            cid: id,
-            message: "Could not hash the CAR block.",
-            cause,
-          }),
-      ),
-    );
+      return isCidForBytes(cid, bytes).pipe(
+        Effect.mapError(
+          ({ cause }) =>
+            new EncodeError({
+              cid: id,
+              message: "Could not hash the CAR block.",
+              cause,
+            }),
+        ),
+        Effect.flatMap((valid) => {
+          if (!valid)
+            return Effect.fail(
+              new EncodeError({
+                cid: id,
+                message: "The CAR block bytes do not match their CID.",
+              }),
+            );
 
-    if (!valid)
-      return yield* new EncodeError({
-        cid: id,
-        message: "The CAR block bytes do not match their CID.",
-      });
+          present.add(id);
+          chunks.push(
+            lengthPrefix(cidLength + bytes.byteLength),
+            cid.bytes,
+            bytes,
+          );
 
-    present.add(id);
-    chunks.push(lengthPrefix(cidLength + bytes.byteLength), cid.bytes, bytes);
-  }
+          return Effect.void;
+        }),
+      );
+    },
+    { discard: true },
+  );
 
-  for (const root of roots) {
-    const cid = cidString(root);
+  const missingRoot = Arr.findFirst(
+    roots,
+    (root) => !present.has(cidString(root)),
+  );
 
-    if (!present.has(cid))
-      return yield* new EncodeError({
-        cid,
-        message: "The CAR is missing a declared root.",
-      });
-  }
+  if (Option.isSome(missingRoot))
+    return yield* new EncodeError({
+      cid: cidString(missingRoot.value),
+      message: "The CAR is missing a declared root.",
+    });
 
   return yield* Effect.try({
     try: () => {

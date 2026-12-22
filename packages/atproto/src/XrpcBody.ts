@@ -9,8 +9,9 @@ import { isMediaPattern } from "./internal/bytes.js";
 /**
  * A JSON body with its concrete Effect schema.
  */
-export interface Json<S extends Schema.Top> {
-  readonly _tag: "Json";
+export interface Json<S extends Schema.Top> extends Data.TaggedEnum<{
+  Json: object;
+}> {
   readonly schema: S;
 }
 
@@ -30,8 +31,9 @@ export const json = <S extends Schema.Top>(schema: S): Json<S> =>
  * A byte body with an exact media type, a type wildcard such as `image/*`,
  * or the all-types wildcard.
  */
-export interface Bytes<MediaType extends string> {
-  readonly _tag: "Bytes";
+export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
+  Bytes: object;
+}> {
   readonly mediaType: MediaType;
 }
 

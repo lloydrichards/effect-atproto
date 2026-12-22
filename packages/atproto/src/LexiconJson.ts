@@ -84,7 +84,9 @@ function isLexiconValue(value: Schema.Json) {
     visited.add(node);
 
     if (isList(node)) {
-      for (const entry of node) pending.push(entry);
+      Arr.forEach(node, (entry) => {
+        pending.push(entry);
+      });
 
       continue;
     }
@@ -107,7 +109,9 @@ function isLexiconValue(value: Schema.Json) {
       if (node["$type"] === "blob" && !isBlob(node)) return false;
     }
 
-    for (const entry of Rec.values(node)) pending.push(entry);
+    Arr.forEach(Rec.values(node), (entry) => {
+      pending.push(entry);
+    });
   }
 
   return true;

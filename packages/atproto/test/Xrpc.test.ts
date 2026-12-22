@@ -28,7 +28,7 @@ it("requires one message map per subscription", () => {
   const ready = { "#ready": Schema.Struct({}) };
 
   const ambiguous = (flag: boolean) =>
-    // @ts-expect-error The message map must be known when declaring the subscription.
+    // @ts-expect-error -- The message map must be known when declaring the subscription.
     Xrpc.subscription(nsid, { message: flag ? info : ready });
 
   expectTypeOf(ambiguous).toBeFunction();
@@ -52,36 +52,36 @@ it("requires concrete body descriptors when reusing endpoint options", () => {
     input: Pick<Xrpc.ProcedureOptions, "input">,
     output: Pick<Xrpc.ProcedureOptions, "output">,
   ) => {
-    // @ts-expect-error An optional JSON or byte output cannot determine the result.
+    // @ts-expect-error -- An optional JSON or byte output cannot determine the result.
     Xrpc.query(query.nsid, output);
-    // @ts-expect-error A POST must identify its input body kind.
+    // @ts-expect-error -- A POST must identify its input body kind.
     Xrpc.procedure("com.example.profile.save", input);
-    // @ts-expect-error A POST must identify its output body kind.
+    // @ts-expect-error -- A POST must identify its output body kind.
     Xrpc.procedure("com.example.profile.save", output);
   };
 
   expectTypeOf(ambiguous).toBeFunction();
 });
 
+const optional = (options: { readonly params?: typeof actor }) => {
+  // @ts-expect-error -- An optional schema could leave the handler without params.
+  Xrpc.query(nsid, options);
+  // @ts-expect-error -- Procedures have the same parameter contract.
+  Xrpc.procedure("com.example.profile.save", options);
+  // @ts-expect-error -- A subscription must also know whether it takes params.
+  Xrpc.subscription("com.example.profile.events", {
+    ...options,
+    message: {},
+  });
+};
+
+const conditional = (flag: boolean) =>
+  // @ts-expect-error -- Choose between whole endpoints so arguments must fit both schemas.
+  Xrpc.query(nsid, {
+    params: flag ? actor : Schema.Struct({ repo: Schema.String }),
+  });
+
 it("requires a concrete parameter schema for each kind of endpoint", () => {
-  const optional = (options: { readonly params?: typeof actor }) => {
-    // @ts-expect-error An optional schema could leave the handler without params.
-    Xrpc.query(nsid, options);
-    // @ts-expect-error Procedures have the same parameter contract.
-    Xrpc.procedure("com.example.profile.save", options);
-    // @ts-expect-error A subscription must also know whether it takes params.
-    Xrpc.subscription("com.example.profile.events", {
-      ...options,
-      message: {},
-    });
-  };
-
-  const conditional = (flag: boolean) =>
-    // @ts-expect-error Choose between whole endpoints so arguments must fit both schemas.
-    Xrpc.query(nsid, {
-      params: flag ? actor : Schema.Struct({ repo: Schema.String }),
-    });
-
   expectTypeOf(optional).toBeFunction();
   expectTypeOf(conditional).toBeFunction();
 });

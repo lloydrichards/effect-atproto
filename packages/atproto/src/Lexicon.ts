@@ -54,7 +54,7 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
   members: Members,
 ) {
   const known = new Set(
-    Arr.map(members, (member) => member.schema.fields.$type.literal),
+    Arr.map(members, ({ schema }) => schema.fields.$type.literal),
   );
 
   if (known.size !== members.length)

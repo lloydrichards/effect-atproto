@@ -2,6 +2,7 @@ import {
   Array as Arr,
   Effect,
   flow,
+  Option,
   Predicate,
   Record as Rec,
   Schema,
@@ -15,6 +16,8 @@ import {
   isClonedLink,
   hasLinkMarker,
 } from "./cid.js";
+
+const isInvalid = Schema.is(Schema.instanceOf(SchemaIssue.InvalidValue));
 
 const linkTag = 42;
 const encoder = new TextEncoder();
@@ -43,15 +46,14 @@ export const isMap = Schema.is(InputMap);
 const Text = Schema.String.check(Schema.isPattern(/^[^\uD800-\uDFFF]*$/u));
 
 type Value =
-  | bigint
-  | null
-  | boolean
-  | number
-  | string
+  | typeof Scalar.Type
   | Uint8Array
   | CidLink
   | Array<Value>
-  | { readonly [key: string]: Value | undefined };
+  | ValueMap;
+
+/** @internal Event encoding skips undefined fields. Value encoding rejects them. */
+export type ValueMap = { readonly [key in string]?: Value };
 
 /** @internal */
 export const isText = Schema.is(Text);
@@ -65,16 +67,17 @@ const Int64 = Schema.BigInt.check(
   }),
 );
 
-// Decode one level at a time. Traversing a recursive schema before checking
-// container identity would follow cycles and read getters more than once.
-const Input = Schema.Union([
+const Scalar = Schema.Union([
   Schema.Null,
   Schema.Boolean,
   Schema.Int,
   Int64,
   Text,
-  Schema.declare(Predicate.isObjectOrArray),
 ]);
+
+// Decode one level at a time. Traversing a recursive schema before checking
+// container identity would follow cycles and read getters more than once.
+const Input = Schema.Union([Scalar, Schema.declare(Predicate.isObjectOrArray)]);
 
 const isInput = Schema.is(Input);
 
@@ -95,8 +98,7 @@ const checked = Effect.fnUntraced(function* <A>(run: () => Checked<A>) {
       }),
   });
 
-  if (result instanceof SchemaIssue.InvalidValue)
-    return yield* Effect.fail(result);
+  if (isInvalid(result)) return yield* Effect.fail(result);
 
   return result;
 });
@@ -115,7 +117,7 @@ function capture(
   if (isLink(node) || isClonedLink(node)) {
     const cid = decodeCid(node.bytes);
 
-    return cid ? cid : invalid("Expected a DASL CID.");
+    return Option.isSome(cid) ? cid.value : invalid("Expected a DASL CID.");
   }
 
   // Only ancestors are cycles, since separate fields can share an array or map.
@@ -140,7 +142,7 @@ function captureArray(node: ReadonlyArray<unknown>, ancestors: Set<object>) {
     if (!isInput(item)) return invalid("Invalid CBOR array item.");
     const value = capture(item, ancestors);
 
-    if (value instanceof SchemaIssue.InvalidValue) return value;
+    if (isInvalid(value)) return value;
     values.push(value);
   }
 
@@ -149,7 +151,7 @@ function captureArray(node: ReadonlyArray<unknown>, ancestors: Set<object>) {
 
 function captureMap(node: typeof ObjectInput.Type, ancestors: Set<object>) {
   if (!isMap(node)) return invalid("Expected an AT Protocol data map.");
-  const entries = new Map<string, Value | undefined>();
+  const entries = new Map<string, ValueMap[string]>();
 
   for (const [key, item] of Rec.toEntries(node)) {
     if (!isText(key)) return invalid("Invalid CBOR map key.");
@@ -159,7 +161,7 @@ function captureMap(node: typeof ObjectInput.Type, ancestors: Set<object>) {
 
     const value = item === undefined ? undefined : capture(item, ancestors);
 
-    if (value instanceof SchemaIssue.InvalidValue) return value;
+    if (isInvalid(value)) return value;
     entries.set(key, value);
   }
 
@@ -228,7 +230,44 @@ export function encode(value: Value, mode: "value" | "event" = "value") {
         chunks.push(Uint8Array.of(prefix | 26, n >>> 24, n >>> 16, n >>> 8, n));
     }
 
-    function write(node: Value): SchemaIssue.InvalidValue | undefined {
+    function writeMap(node: ValueMap): Checked<true> {
+      const entries: Array<{ key: Uint8Array; item: Value }> = [];
+
+      for (const [key, item] of Rec.toEntries(node)) {
+        if (item === undefined && mode === "event") continue;
+
+        if (item === undefined) return invalid("Undefined CBOR map value.");
+
+        entries.push({ key: encoder.encode(key), item });
+      }
+
+      entries.sort((a, b) => compareKeys(a.key, b.key));
+      head(5, entries.length);
+
+      for (const { key, item } of entries) {
+        head(3, key.length);
+        chunks.push(key);
+        const written = write(item);
+
+        if (written !== true) return written;
+      }
+
+      return true;
+    }
+
+    function writeList(list: ReadonlyArray<Value>): Checked<true> {
+      head(4, list.length);
+
+      for (const item of list) {
+        const written = write(item);
+
+        if (written !== true) return written;
+      }
+
+      return true;
+    }
+
+    function write(node: Value): Checked<true> {
       if (node === null) chunks.push(Uint8Array.of(0xf6));
       else if (Predicate.isBigInt(node)) {
         if (mode !== "event")
@@ -252,43 +291,15 @@ export function encode(value: Value, mode: "value" | "event" = "value") {
         head(6, linkTag);
         head(2, cidLength + 1);
         chunks.push(Uint8Array.of(0), node.bytes);
-      } else if (Arr.isArray(node)) {
-        head(4, node.length);
+      } else if (Arr.isArray(node)) return writeList(node);
+      else return writeMap(node);
 
-        for (const item of node) {
-          const issue = write(item);
-
-          if (issue) return issue;
-        }
-      } else {
-        const entries: Array<{ key: Uint8Array; item: Value }> = [];
-
-        for (const [key, item] of Rec.toEntries(node)) {
-          if (item === undefined && mode === "event") continue;
-
-          if (item === undefined) return invalid("Undefined CBOR map value.");
-
-          entries.push({ key: encoder.encode(key), item });
-        }
-
-        entries.sort((a, b) => compareKeys(a.key, b.key));
-        head(5, entries.length);
-
-        for (const { key, item } of entries) {
-          head(3, key.length);
-          chunks.push(key);
-          const issue = write(item);
-
-          if (issue) return issue;
-        }
-      }
-
-      return undefined;
+      return true;
     }
 
-    const issue = write(value);
+    const written = write(value);
 
-    if (issue) return issue;
+    if (written !== true) return written;
 
     const output = new Uint8Array(
       Arr.reduce(chunks, 0, (n, chunk) => n + chunk.length),
@@ -303,6 +314,20 @@ export function encode(value: Value, mode: "value" | "event" = "value") {
 
     return output;
   });
+}
+
+function readInteger(
+  major: number,
+  n: number | bigint,
+): Checked<number | bigint> {
+  if (Predicate.isBigInt(n)) {
+    if (n >= integerLimit) return invalid("Expected a signed 64-bit integer.");
+    const integer = major === 0 ? n : -1n - n;
+
+    return Number.isSafeInteger(Number(integer)) ? Number(integer) : integer;
+  }
+
+  return major === 0 ? n : -1 - n;
 }
 
 /** @internal */
@@ -344,6 +369,56 @@ export function readFirst(bytes: Uint8Array) {
       return n;
     }
 
+    function readArray(n: number): Checked<Value> {
+      const list: Array<Value> = [];
+
+      for (let i = 0; i < n; i++) {
+        const item = read();
+
+        if (isInvalid(item)) return item;
+        list.push(item);
+      }
+
+      return list;
+    }
+
+    function readMap(n: number): Checked<Value> {
+      const map = new Map<string, Value>();
+
+      for (let i = 0; i < n; i++) {
+        const key = read();
+
+        if (isInvalid(key)) return key;
+
+        if (!Predicate.isString(key) || map.has(key))
+          return invalid("Expected unique string CBOR map keys.");
+        const value = read();
+
+        if (isInvalid(value)) return value;
+        map.set(key, value);
+      }
+
+      return Rec.fromEntries(map);
+    }
+
+    function readLink(n: number): Checked<Value> {
+      if (n !== linkTag) return invalid("Unknown CBOR tag.");
+      const data = read();
+
+      if (isInvalid(data)) return data;
+
+      if (
+        !Predicate.isUint8Array(data) ||
+        data[0] !== 0 ||
+        data.length !== cidLength + 1
+      )
+        return invalid("Expected a zero-prefixed binary CID.");
+
+      const cid = decodeCid(data.subarray(1));
+
+      return Option.isSome(cid) ? cid.value : invalid("Expected a DASL CID.");
+    }
+
     function read(): Checked<Value> {
       const head = view.getUint8(offset++);
 
@@ -359,21 +434,9 @@ export function readFirst(bytes: Uint8Array) {
 
       const n = argument(head & 31);
 
-      if (n instanceof SchemaIssue.InvalidValue) return n;
+      if (isInvalid(n)) return n;
 
-      if (major <= 1) {
-        if (Predicate.isBigInt(n)) {
-          if (n >= integerLimit)
-            return invalid("Expected a signed 64-bit integer.");
-          const integer = major === 0 ? n : -1n - n;
-
-          return Number.isSafeInteger(Number(integer))
-            ? Number(integer)
-            : integer;
-        }
-
-        return major === 0 ? n : -1 - n;
-      }
+      if (major <= 1) return readInteger(major, n);
 
       if (Predicate.isBigInt(n) || (major !== 6 && n > bytes.length - offset))
         return invalid("Truncated CBOR item.");
@@ -387,58 +450,12 @@ export function readFirst(bytes: Uint8Array) {
           return major === 2 ? new Uint8Array(data) : decoder.decode(data);
         }
 
-        case 4: {
-          const list: Array<Value> = [];
-
-          for (let i = 0; i < n; i++) {
-            const item = read();
-
-            if (item instanceof SchemaIssue.InvalidValue) return item;
-            list.push(item);
-          }
-
-          return list;
-        }
-
-        case 5: {
-          const map = new Map<string, Value>();
-
-          for (let i = 0; i < n; i++) {
-            const key = read();
-
-            if (key instanceof SchemaIssue.InvalidValue) return key;
-
-            if (!Predicate.isString(key) || map.has(key))
-              return invalid("Expected unique string CBOR map keys.");
-            const value = read();
-
-            if (value instanceof SchemaIssue.InvalidValue) return value;
-            map.set(key, value);
-          }
-
-          return Rec.fromEntries(map);
-        }
-
-        case 6: {
-          if (n !== linkTag) return invalid("Unknown CBOR tag.");
-          const data = read();
-
-          if (data instanceof SchemaIssue.InvalidValue) return data;
-
-          if (
-            !Predicate.isUint8Array(data) ||
-            data[0] !== 0 ||
-            data.length !== cidLength + 1
-          )
-            return invalid("Expected a zero-prefixed binary CID.");
-
-          const cid = decodeCid(data.subarray(1));
-
-          if (!cid) return invalid("Expected a DASL CID.");
-
-          return cid;
-        }
-
+        case 4:
+          return readArray(n);
+        case 5:
+          return readMap(n);
+        case 6:
+          return readLink(n);
         default:
           return invalid("Unknown CBOR major type.");
       }
@@ -446,7 +463,7 @@ export function readFirst(bytes: Uint8Array) {
 
     const value = read();
 
-    if (value instanceof SchemaIssue.InvalidValue) return value;
+    if (isInvalid(value)) return value;
 
     return [value, bytes.subarray(offset)] as const;
   });

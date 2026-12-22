@@ -32,7 +32,7 @@ export class CurrentAccount extends Context.Service<
 export interface AccountRequest {
   readonly method: string;
   readonly target: string;
-  readonly headers: Readonly<Record<string, string | undefined>>;
+  readonly headers: Readonly<Partial<Record<string, string>>>;
 }
 
 /**
@@ -137,47 +137,38 @@ export class RequireAccount extends Context.Service<
     >;
   }
 >()("effect-atproto/RequireAccount") {
+  private static readonly make = Effect.gen(function* () {
+    const verifier = yield* AccountVerifier;
+
+    return RequireAccount.of({
+      protect: Effect.fn("RequireAccount.protect")(
+        <R>(
+          request: AccountRequest,
+          next: Effect.Effect<HttpServerResponse.HttpServerResponse, never, R>,
+        ) =>
+          Effect.suspend(() => verifier.verify(request)).pipe(
+            Effect.matchEffect({
+              onFailure: (failure) =>
+                Effect.succeed(
+                  Predicate.isTagged(failure, "XrpcAccountChallenge")
+                    ? renderChallenge(failure)
+                    : unavailable(failure.nonce),
+                ),
+              onSuccess: ({ account, nonce }) =>
+                next.pipe(
+                  Effect.provideService(CurrentAccount, account),
+                  Effect.map(HttpServerResponse.setHeaders(authHeaders(nonce))),
+                  Effect.catchDefect(() => Effect.succeed(unavailable(nonce))),
+                ),
+            }),
+            Effect.catchDefect(() => Effect.succeed(unavailable())),
+          ),
+      ),
+    });
+  });
+
   /**
    * Provide the built-in middleware using the application's verifier.
    */
-  static readonly layer = Layer.effect(
-    RequireAccount,
-    Effect.gen(function* () {
-      const verifier = yield* AccountVerifier;
-
-      return RequireAccount.of({
-        protect: Effect.fn("RequireAccount.protect")(
-          <R>(
-            request: AccountRequest,
-            next: Effect.Effect<
-              HttpServerResponse.HttpServerResponse,
-              never,
-              R
-            >,
-          ) =>
-            Effect.suspend(() => verifier.verify(request)).pipe(
-              Effect.matchEffect({
-                onFailure: (failure) =>
-                  Effect.succeed(
-                    Predicate.isTagged(failure, "XrpcAccountChallenge")
-                      ? renderChallenge(failure)
-                      : unavailable(failure.nonce),
-                  ),
-                onSuccess: ({ account, nonce }) =>
-                  next.pipe(
-                    Effect.provideService(CurrentAccount, account),
-                    Effect.map(
-                      HttpServerResponse.setHeaders(authHeaders(nonce)),
-                    ),
-                    Effect.catchDefect(() =>
-                      Effect.succeed(unavailable(nonce)),
-                    ),
-                  ),
-              }),
-              Effect.catchDefect(() => Effect.succeed(unavailable())),
-            ),
-        ),
-      });
-    }),
-  );
+  static readonly layer = Layer.effect(this, this.make);
 }

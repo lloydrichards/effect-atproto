@@ -24,7 +24,7 @@ type LexValue =
   | Array<LexValue>
   | LexMap;
 
-type LexMap = { [key: string]: LexValue | undefined };
+type LexMap = { [key in string]?: LexValue };
 
 export {
   RecordAlreadyExists,
@@ -232,26 +232,25 @@ export class Repository extends Context.Service<
     ) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
   }
 >()("effect-atproto/SignedRepo/Repository") {
+  private static readonly make = Effect.tryPromise({
+    try: () => import("./internal/signedRepo.js"),
+    catch: (cause) =>
+      new RepositoryError({
+        operation: "open",
+        message:
+          "Could not load the signed repository backend. Install @atproto/repo to use SignedRepo.Repository.layer.",
+        cause,
+      }),
+  }).pipe(
+    Effect.map(({ open, verify, recover }) =>
+      Repository.of({ open, verify, recover }),
+    ),
+  );
+
   /**
    * Load the optional `@atproto/repo` peer for MST changes, signing and proof
    * verification. Install the peer before providing this layer. Each view uses
    * an in-memory blockstore and Effect CAR framing.
    */
-  static readonly layer = Layer.effect(
-    Repository,
-    Effect.tryPromise({
-      try: () => import("./internal/signedRepo.js"),
-      catch: (cause) =>
-        new RepositoryError({
-          operation: "open",
-          message:
-            "Could not load the signed repository backend. Install @atproto/repo to use SignedRepo.Repository.layer.",
-          cause,
-        }),
-    }).pipe(
-      Effect.map(({ open, verify, recover }) =>
-        Repository.of({ open, verify, recover }),
-      ),
-    ),
-  );
+  static readonly layer = Layer.effect(this, this.make);
 }

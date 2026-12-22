@@ -18,7 +18,7 @@ export function isMediaPattern(pattern: string) {
 }
 
 /** @internal */
-export function matchContentType(pattern: string, actual: string | undefined) {
+export function matchContentType(pattern: string, actual?: string) {
   if (actual === undefined) return false;
   const match = concreteType.exec(actual);
 
@@ -38,7 +38,7 @@ export function matchContentType(pattern: string, actual: string | undefined) {
 }
 
 /** @internal */
-export function reportedContentLength(value: string | undefined) {
+export function reportedContentLength(value?: string) {
   if (value === undefined || decimalLength.exec(value)?.[0] !== value)
     return undefined;
   const length = Number(value);

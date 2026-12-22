@@ -267,16 +267,15 @@ export class XrpcClient extends Context.Service<
     >;
   }
 >()("effect-atproto/XrpcClient") {
+  private static readonly make = Effect.map(HttpClient.HttpClient, (http) =>
+    XrpcClient.of({ ...xrpcUnaryOperations(http), subscribe }),
+  );
+
   /**
    * Provide the XRPC client with an Effect HTTP client for unary calls. The
    * HTTP transport exposes non-success responses for XRPC envelope decoding.
    */
-  static readonly layer = Layer.effect(
-    XrpcClient,
-    Effect.map(HttpClient.HttpClient, (http) =>
-      XrpcClient.of({ ...xrpcUnaryOperations(http), subscribe }),
-    ),
-  );
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 type RequestOptions<P extends Schema.Top> = {
@@ -433,8 +432,7 @@ export function xrpcUnaryOperations(
               body: downloadBody(
                 response,
                 attempt,
-                details,
-                mediaType,
+                { ...details, mediaType },
                 contentLength,
               ),
               contentType,
@@ -494,7 +492,7 @@ export function xrpcUnaryOperations(
         return yield* openDownload(endpoint, outgoing, output);
       const result = yield* read(endpoint, outgoing);
 
-      if (!output || !result) return;
+      if (!output || !result) return undefined;
 
       return yield* Schema.decodeEffect(Schema.toCodecJson(output.schema))(
         result.body,
@@ -585,7 +583,7 @@ function subscribe<P extends Schema.Top, M extends Schema.Top>(
 const decodeMessage = Effect.fnUntraced(function* <M extends Schema.Top>(
   endpoint: SubscriptionEndpoint<Schema.Top, M>,
   bytes: Uint8Array | string,
-  traceFrame: SubscriptionFrameTrace<Xrpc.Subscription> | undefined,
+  traceFrame?: SubscriptionFrameTrace<Xrpc.Subscription>,
 ) {
   const { nsid } = endpoint;
 
@@ -616,7 +614,7 @@ const decodeMessage = Effect.fnUntraced(function* <M extends Schema.Top>(
     return yield* new XrpcSubscriptionError({
       nsid,
       reason: subscriptionReasons.Remote({
-        error: remoteReason(endpoint.errors, error, message),
+        error: remoteReason(error, message, endpoint.errors),
       }),
     });
   }
@@ -731,17 +729,14 @@ function withInput<
 function downloadBody(
   response: HttpClientResponse.HttpClientResponse,
   attempt: Scope.Closeable,
-  details: ResponseDetails,
-  mediaType: string | undefined,
-  contentLength: number | undefined,
+  details: ResponseDetails & Pick<XrpcResponseError, "mediaType">,
+  contentLength?: number,
 ) {
   let opened = false;
 
   return Stream.suspend(() => {
     if (opened || Predicate.isTagged(attempt.state, "Closed")) {
-      return Stream.fail(
-        new XrpcResponseError({ ...details, reason: "body", mediaType }),
-      );
+      return Stream.fail(new XrpcResponseError({ ...details, reason: "body" }));
     }
 
     opened = true;
@@ -758,7 +753,6 @@ function downloadBody(
           new XrpcResponseError({
             ...details,
             reason: "body",
-            mediaType,
             cause,
           }),
       ),
@@ -770,8 +764,8 @@ function downloadBody(
 const remoteFailure = Effect.fnUntraced(function* (
   body: HttpClientResponse.HttpClientResponse["json"],
   details: ResponseDetails,
-  mediaType: string | undefined,
-  errors: ReadonlyArray<string> | undefined,
+  mediaType: XrpcResponseError["mediaType"],
+  errors?: ReadonlyArray<string>,
 ) {
   if (mediaType !== jsonMediaType)
     return yield* new XrpcResponseError({
@@ -795,14 +789,14 @@ const remoteFailure = Effect.fnUntraced(function* (
 
   return yield* new XrpcRemoteError({
     ...details,
-    reason: remoteReason(errors, code, message),
+    reason: remoteReason(code, message, errors),
   });
 });
 
 function remoteReason(
-  errors: ReadonlyArray<string> | undefined,
   code: string,
-  message: string | undefined,
+  message?: string,
+  errors?: ReadonlyArray<string>,
 ): RemoteReason<string> {
   const fields = { code, message };
 

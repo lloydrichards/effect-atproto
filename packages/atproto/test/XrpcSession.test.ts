@@ -59,8 +59,8 @@ it("sends schema-encoded writes and queries to the verified PDS", () =>
         body: '{"count":"5"}',
         credentials: "omit",
         redirect: "error",
-        signal: expect.any(AbortSignal),
       });
+      expect(write?.[1]?.signal).toBeInstanceOf(AbortSignal);
       expect(new Headers(write?.[1]?.headers).get("content-type")).toBe(
         "application/json",
       );

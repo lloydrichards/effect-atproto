@@ -257,16 +257,22 @@ it("rejects advertised writes that differ from the verified operations", () =>
         toString: () => op.cid.toString(),
       };
 
-      for (const ops of [[], [{ ...op, cid: misleading }]]) {
-        const advertised = yield* Effect.flip(
-          repositories.verify(did, key.did(), null, { ...diff, ops }),
-        );
+      yield* Effect.forEach(
+        [[], [{ ...op, cid: misleading }]],
+        (ops) =>
+          Effect.gen(function* () {
+            const advertised = yield* Effect.flip(
+              repositories.verify(did, key.did(), null, { ...diff, ops }),
+            );
 
-        expect(advertised).toMatchObject({
-          operation: "verify",
-          message: "The event operations do not match the verified repo diff.",
-        });
-      }
+            expect(advertised).toMatchObject({
+              operation: "verify",
+              message:
+                "The event operations do not match the verified repo diff.",
+            });
+          }),
+        { discard: true },
+      );
     }).pipe(Effect.provide(SignedRepo.Repository.layer)),
   ));
 

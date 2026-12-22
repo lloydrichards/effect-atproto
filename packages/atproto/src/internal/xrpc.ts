@@ -27,7 +27,7 @@ export const isNsid = Schema.is(Nsid);
 export const path = (nsid: string): `/xrpc/${string}` => `/xrpc/${nsid}`;
 
 /** @internal */
-export const responseMediaType = (contentType: string | undefined) =>
+export const responseMediaType = (contentType?: string) =>
   contentType === undefined
     ? undefined
     : Text.toLowerCase(Text.trim(Text.split(contentType, ";")[0]));

@@ -88,7 +88,7 @@ it("preserves extensions and transforms known fields across a collection read an
       const [write] = writes;
 
       if (!write) return false;
-      const sent = yield* web(() => write.json());
+      const sent: unknown = yield* web(() => write.json());
 
       return (
         result.uri === uri &&
@@ -167,10 +167,10 @@ it("guards the decoded response URI syntax and collection synchronously", () => 
   ).toBe(false);
 });
 
-it("validates collection definitions and enforces record key syntax alongside the key rule", () => {
-  const define = (key: Schema.Codec<string>) =>
-    Collection.make("com.example.entry", { key, fields: {} });
+const define = (key: Schema.Codec<string>) =>
+  Collection.make("com.example.entry", { key, fields: {} });
 
+it("validates collection definitions and enforces record key syntax alongside the key rule", () => {
   expect(Schema.is(define(Tid.Tid).key)("3jui7kd2z2y2e")).toBe(true);
   expect(Schema.is(define(Tid.Tid).key)("self")).toBe(false);
   expect(Schema.is(define(Syntax.Nsid).key)("com.example.entry")).toBe(true);
@@ -226,11 +226,11 @@ it("rejects a bad TID before dispatching an authenticated create", () => {
   );
 });
 
+const defineRepo = (key: Schema.Codec<string>) =>
+  Repo.collection(Collection.make(profile.nsid, { key, fields: {} }));
+
 it("requires explicit singleton and NSID keys before dispatch but allows generated TIDs", () => {
   const request = vi.fn<Fetch>();
-
-  const define = (key: Schema.Codec<string>) =>
-    Repo.collection(Collection.make(profile.nsid, { key, fields: {} }));
 
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -249,18 +249,26 @@ it("requires explicit singleton and NSID keys before dispatch but allows generat
       expect(failure._tag).toBe("XrpcRequestError");
       expect(request).not.toHaveBeenCalled();
       expect(
-        Schema.is(define(Syntax.Nsid).createRecord.input.schema)(input),
+        Schema.is(defineRepo(Syntax.Nsid).createRecord.input.schema)(input),
       ).toBe(false);
 
-      for (const rule of [Tid.Tid, Syntax.RecordKey]) {
-        request.mockResolvedValueOnce(
-          Response.json({
-            uri: `at://${repo}/${profile.nsid}/3jui7kd2z2y2e`,
-            cid,
-          }),
-        );
-        yield* xrpc.procedure(define(rule).createRecord, { origin, input });
-      }
+      yield* Effect.forEach(
+        [Tid.Tid, Syntax.RecordKey],
+        (rule) => {
+          request.mockResolvedValueOnce(
+            Response.json({
+              uri: `at://${repo}/${profile.nsid}/3jui7kd2z2y2e`,
+              cid,
+            }),
+          );
+
+          return xrpc.procedure(defineRepo(rule).createRecord, {
+            origin,
+            input,
+          });
+        },
+        { discard: true },
+      );
 
       expect(request).toHaveBeenCalledTimes(2);
     }).pipe(

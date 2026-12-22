@@ -32,11 +32,11 @@ it("requires one concrete operation for each middleware and handler binding", ()
   const choose = (endpoint: typeof read | typeof other) => {
     const group = XrpcGroup.make("dynamic", read, other);
 
-    // @ts-expect-error One runtime choice cannot protect both routes.
+    // @ts-expect-error -- One runtime choice cannot protect both routes.
     group.middleware(endpoint, RequireAccount);
 
     return XrpcServer.handlers(group, (builder) =>
-      // @ts-expect-error A single binding cannot implement both routes.
+      // @ts-expect-error -- A single binding cannot implement both routes.
       builder.handle(endpoint, readStatus),
     );
   };
@@ -44,12 +44,13 @@ it("requires one concrete operation for each middleware and handler binding", ()
   expectTypeOf(choose).toBeFunction();
 });
 
+const status = () => Effect.as(CurrentAccount, { ready: true });
+
 it("requires a concrete group protection policy when registering handlers", () => {
   const group = XrpcGroup.make("both", read, write);
   const readOnly = group.middleware(read, RequireAccount);
   const writeOnly = group.middleware(write, RequireAccount);
   const both = readOnly.middleware(write, RequireAccount);
-  const status = () => Effect.as(CurrentAccount, { ready: true });
 
   const handlers = XrpcServer.handlers(both, (builder) =>
     builder.handle(read, status).handle(write, resolveAccount),
@@ -61,12 +62,12 @@ it("requires a concrete group protection policy when registering handlers", () =
     const selected = flag ? readOnly : writeOnly;
     const optional = flag ? writeOnly : group;
 
-    // @ts-expect-error Choosing a policy at runtime does not protect both endpoints.
+    // @ts-expect-error -- Choosing a policy at runtime does not protect both endpoints.
     XrpcServer.handlers<typeof selected, never>(selected, (builder) =>
       builder.handle(read, status).handle(write, resolveAccount),
     );
 
-    // @ts-expect-error A protected group must remain distinct from its public base.
+    // @ts-expect-error -- A protected group must remain distinct from its public base.
     XrpcServer.handlers<typeof optional, never>(optional, (builder) =>
       builder.handle(read, readStatus).handle(write, resolveAccount),
     );
@@ -76,7 +77,7 @@ it("requires a concrete group protection policy when registering handlers", () =
     return XrpcServer.handlers<typeof publicGroup, never>(
       publicGroup,
       (builder) =>
-        // @ts-expect-error A group annotation cannot grant account access.
+        // @ts-expect-error -- A group annotation cannot grant account access.
         builder.handle(read, readStatus).handle(write, resolveAccount),
     );
   };

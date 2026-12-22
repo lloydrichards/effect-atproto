@@ -12,6 +12,7 @@ import { assert, expect, expectTypeOf, it, vi } from "vitest";
 import { Repo, XrpcClient } from "../src/index.js";
 import { scriptedHttp, type Fetch, respond } from "./support/http.js";
 
+const isUrl = Schema.is(Schema.instanceOf(URL));
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 const origin = "https://pds.example.com";
 const repo = "did:plc:z72i7hdynmk6r22z27h6tvur";
@@ -28,7 +29,7 @@ const record = Schema.Struct({
 const value = { $type: collection, count: "42" };
 
 const readJsonBody = Effect.fnUntraced(function* (body: RequestInit["body"]) {
-  if (!(body instanceof Uint8Array))
+  if (!Schema.is(Schema.Uint8Array)(body))
     return yield* Effect.die("Expected a JSON request body");
 
   return yield* Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject))(
@@ -73,14 +74,19 @@ it("describes a repository by DID or handle and preserves the provider's handle 
       const describe = (identifier: typeof repo | typeof handle) =>
         xrpc.query(Repo.describeRepo, { origin, params: { repo: identifier } });
 
-      for (const identifier of [repo, handle] as const) {
-        const result = yield* describe(identifier);
-        expect(result).toEqual(description);
-        expect(http.requests.at(-1)).toMatchObject({
-          url: `${origin}/xrpc/com.atproto.repo.describeRepo?repo=${encodeURIComponent(identifier)}`,
-          method: "GET",
-        });
-      }
+      yield* Effect.forEach(
+        [repo, handle] as const,
+        (identifier) =>
+          Effect.gen(function* () {
+            const result = yield* describe(identifier);
+            expect(result).toEqual(description);
+            expect(http.requests.at(-1)).toMatchObject({
+              url: `${origin}/xrpc/com.atproto.repo.describeRepo?repo=${encodeURIComponent(identifier)}`,
+              method: "GET",
+            });
+          }),
+        { discard: true },
+      );
 
       const malformed = yield* Effect.flip(describe(repo));
       expect(malformed._tag).toBe("XrpcResponseError");
@@ -108,8 +114,7 @@ it("reads a record at a CID and decodes its value with the supplied schema", () 
 
       const url = call?.[0];
 
-      if (!(url instanceof URL))
-        return yield* Effect.die("Expected a request URL.");
+      if (!isUrl(url)) return yield* Effect.die("Expected a request URL.");
 
       expect(url.origin).toBe(origin);
       expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
@@ -135,28 +140,21 @@ it("passes an opaque cursor unchanged and applies the default page size", () => 
 
     const cursor = url.searchParams.get("cursor");
 
-    if (cursor === null) {
-      expect(url.searchParams.size).toBe(3);
-      expect(Rec.fromEntries(url.searchParams)).toEqual({
-        repo,
-        collection,
-        limit: "50",
-      });
+    const firstPage = cursor === null;
+    expect(url.searchParams.size).toBe(firstPage ? 3 : 4);
+    expect(Rec.fromEntries(url.searchParams)).toEqual(
+      firstPage
+        ? { repo, collection, limit: "50" }
+        : { repo, collection, limit: "5", cursor: "next/+" },
+    );
 
-      return respond(
-        Response.json({ cursor: "next/+", records: [{ uri, cid, value }] }),
-      );
-    }
-
-    expect(url.searchParams.size).toBe(4);
-    expect(Rec.fromEntries(url.searchParams)).toEqual({
-      repo,
-      collection,
-      limit: "5",
-      cursor: "next/+",
-    });
-
-    return respond(Response.json({ records: [] }));
+    return respond(
+      Response.json(
+        firstPage
+          ? { cursor: "next/+", records: [{ uri, cid, value }] }
+          : { records: [] },
+      ),
+    );
   });
 
   const endpoint = Repo.listRecords(record);
@@ -442,29 +440,33 @@ it("encodes the record on create and reports InvalidSwap as a declared error", (
 it("enforces the generated closed unions in batch requests and responses", () => {
   const request = Schema.decodeUnknownResult(Repo.applyWrites.input.schema);
   const response = Schema.decodeUnknownResult(Repo.applyWrites.output.schema);
-  const repo = "user.example.com";
-  const collection = "com.example.entry";
+  const handle = "user.example.com";
+  const nsid = "com.example.entry";
 
   const remove = {
     $type: "com.atproto.repo.applyWrites#delete",
-    collection,
+    collection: nsid,
     rkey: "item",
   };
 
   const create = {
     $type: "com.atproto.repo.applyWrites#create",
-    collection,
-    value: { $type: collection },
+    collection: nsid,
+    value: { $type: nsid },
   };
 
-  expect(request({ repo, writes: [create, remove] })._tag).toBe("Success");
-  expect(
-    request({ repo, writes: [{ ...remove, $type: "com.example.future" }] })
-      ._tag,
-  ).toBe("Failure");
-  expect(request({ repo, writes: [{ ...remove, rkey: ".." }] })._tag).toBe(
-    "Failure",
+  expect(request({ repo: handle, writes: [create, remove] })._tag).toBe(
+    "Success",
   );
+  expect(
+    request({
+      repo: handle,
+      writes: [{ ...remove, $type: "com.example.future" }],
+    })._tag,
+  ).toBe("Failure");
+  expect(
+    request({ repo: handle, writes: [{ ...remove, rkey: ".." }] })._tag,
+  ).toBe("Failure");
   expect(
     response({
       results: [{ $type: "com.atproto.repo.applyWrites#deleteResult" }],

@@ -37,7 +37,9 @@ const recordUri = AtUri.check(
 
 const isNsid = Schema.is(Nsid);
 
-const writeRecord = create.input.schema.fields.record.check(
+const { record: recordSchema } = create.input.schema.fields;
+
+const writeRecord = recordSchema.check(
   Schema.makeFilter((value) => isNsid(value["$type"]), {
     description: "an AT Protocol record with a collection NSID as $type",
   }),
@@ -126,7 +128,7 @@ export const streamRecords = <S extends Schema.Top>(
 
     return Stream.paginate(
       params.cursor,
-      Effect.fnUntraced(function* (cursor: string | undefined) {
+      Effect.fnUntraced(function* (cursor: typeof params.cursor) {
         if (cursor !== undefined) seen.add(cursor);
 
         const client = yield* XrpcClient;
@@ -198,6 +200,22 @@ export const deleteRecord = endpoints["com.atproto.repo.deleteRecord"];
  */
 export const applyWrites = endpoints["com.atproto.repo.applyWrites"];
 
+function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
+  const decodeKey = Schema.decodeUnknownEffect(rkey);
+
+  const checkKey = SchemaGetter.checkEffect((value: string) =>
+    Effect.isSuccess(decodeKey(Text.split(value, "/")[4])),
+  );
+
+  return recordUri
+    .check(
+      Schema.makeFilter((value) => Text.split(value, "/")[3] === nsid, {
+        description: `a record URI in ${nsid}`,
+      }),
+    )
+    .pipe(Schema.decode({ decode: checkKey, encode: checkKey }));
+}
+
 /**
  * Specialize the five repository endpoints for a collection definition.
  * Pass the definition's `nsid` as `collection` in requests. Both the request
@@ -218,20 +236,8 @@ export function collection<
   readonly record: RecordSchema;
 }) {
   const { nsid, key: rkey, record } = definition;
-  const collection = Schema.Literal(nsid);
-  const decodeKey = Schema.decodeUnknownEffect(rkey);
-
-  const checkKey = SchemaGetter.checkEffect((value: string) =>
-    Effect.isSuccess(decodeKey(Text.split(value, "/")[4])),
-  );
-
-  const uri = recordUri
-    .check(
-      Schema.makeFilter((value) => Text.split(value, "/")[3] === nsid, {
-        description: `a record URI in ${nsid}`,
-      }),
-    )
-    .pipe(Schema.decode({ decode: checkKey, encode: checkKey }));
+  const collectionSchema = Schema.Literal(nsid);
+  const uri = collectionUri(nsid, rkey);
 
   const read = getRecord(record);
   const page = listRecords(record);
@@ -243,7 +249,7 @@ export function collection<
       ...read,
       params: read.params.mapFields((fields) => ({
         ...fields,
-        collection,
+        collection: collectionSchema,
         rkey,
       })),
       output: XrpcBody.json(
@@ -252,7 +258,10 @@ export function collection<
     },
     listRecords: {
       ...page,
-      params: page.params.mapFields((fields) => ({ ...fields, collection })),
+      params: page.params.mapFields((fields) => ({
+        ...fields,
+        collection: collectionSchema,
+      })),
       output: XrpcBody.json(
         page.output.schema.mapFields((fields) => ({
           ...fields,
@@ -268,7 +277,7 @@ export function collection<
         insert.input.schema
           .mapFields((fields) => ({
             ...fields,
-            collection,
+            collection: collectionSchema,
             rkey: Schema.optionalKey(rkey),
           }))
           .check(
@@ -291,7 +300,7 @@ export function collection<
       input: XrpcBody.json(
         upsert.input.schema.mapFields((fields) => ({
           ...fields,
-          collection,
+          collection: collectionSchema,
           rkey,
         })),
       ),
@@ -304,7 +313,7 @@ export function collection<
       input: XrpcBody.json(
         deleteRecord.input.schema.mapFields((fields) => ({
           ...fields,
-          collection,
+          collection: collectionSchema,
           rkey,
         })),
       ),
