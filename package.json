@@ -11,7 +11,7 @@
   },
   "packageManager": "bun@1.4.2",
   "scripts": {
-    "check": "bun run --if-present lint && bun run type-check && bun run --if-present infra:check",
+    "check": "bun run --if-present lint && bun run type-check && bun run --if-present infra:check && bun run check:jev",
     "type-check": "vp run -r type-check",
     "infra:check": "tsc -p infra/tsconfig.json",
     "dev": "bun run --cwd packages/atproto build && bun infra/Dev.ts",
@@ -25,6 +25,7 @@
     "format:check": "oxfmt --check",
     "lint": "bun run lint:directives && bun run lint:policy && bun run lint:rules && effect-tsgo vp lint --threads=1 && bun run lint:enforcement",
     "lint:fix": "bun run lint:directives && bun run lint:policy && bun run lint:rules && effect-tsgo vp lint --threads=1 --fix && bun run lint:enforcement",
+    "check:jev": "tsc -p tools/jev/tsconfig.json && vitest run tools/jev",
     "lint:audit": "bun tools/oxlint/audit.mjs",
     "lint:enforcement": "bun tools/oxlint/enforcement.mjs",
     "lint:ratchet": "bun tools/oxlint/audit.mjs --list",
@@ -41,6 +42,7 @@
   "devDependencies": {
     "@atproto/crypto": "0.5.9",
     "@changesets/cli": "3.2.0",
+    "@effect/ai-openai": "4.2.0",
     "@effect/platform-bun": "4.2.0",
     "@effect/sql-sqlite-bun": "4.2.0",
     "@effect/tsgo": "0.74.1",

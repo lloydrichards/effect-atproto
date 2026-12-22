@@ -1,0 +1,49 @@
+{
+  "extends": "../../packages/config-typescript/base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["bun"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "allowImportingTsExtensions": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "barrelImportPackages": ["effect"],
+        "effectFn": ["inferred-span", "untraced"],
+        "allowedUnstableApis": [
+          "@effect/ai-openai/OpenAiClient#layerConfig",
+          "@effect/ai-openai/OpenAiConfig#withClientTransform",
+          "@effect/ai-openai/OpenAiDecisionModel#layer",
+          "@effect/platform-bun/BunRuntime#runMain",
+          "@effect/platform-bun/BunServices#layer",
+          "effect/FileSystem#FileSystem",
+          "effect/Path#Path",
+          "effect/ai/Decision#make",
+          "effect/ai/Decision#probability",
+          "effect/ai/DecisionModel#DecisionModel",
+          "effect/ai/DecisionModel#decideSettled",
+          "effect/cli/CliError#userMessage",
+          "effect/cli/Command#make",
+          "effect/cli/Command#provide",
+          "effect/cli/Command#run",
+          "effect/cli/Flag#Boolean",
+          "effect/cli/Flag#Literals",
+          "effect/cli/Flag#String",
+          "effect/cli/Flag#atMost",
+          "effect/cli/Flag#optional",
+          "effect/cli/Flag#withDefault",
+          "effect/cli/Flag#withDescription",
+          "effect/http/FetchHttpClient#layer",
+          "effect/http/HttpClient#HttpClient",
+          "effect/http/HttpClient#make",
+          "effect/http/HttpClient#tap",
+          "effect/http/HttpClientResponse#fromWeb",
+          "effect/process/ChildProcess#make",
+          "effect/process/ChildProcessSpawner#ChildProcessSpawner"
+        ]
+      }
+    ]
+  },
+  "include": ["*.ts"]
+}

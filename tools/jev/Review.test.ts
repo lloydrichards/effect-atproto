@@ -1,0 +1,402 @@
+import {
+  Array as Arr,
+  ConfigProvider,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+  String as Text,
+} from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { expect, it } from "vitest";
+import { eligible, openAi, questions, review, reviewAll } from "./Review.ts";
+
+const path = "packages/atproto/src/Example.ts";
+const text = "function first() { return 1 }\nfunction second() { return 2 }";
+const batch = questions(path, text, new Set([2]));
+
+it("applies file questions once and scopes function questions to changed functions", () => {
+  const all = questions(path, text, "all");
+  const scopes = Arr.map(batch, (item) => item.scope);
+
+  expect(all).toHaveLength(24);
+  expect(batch).toHaveLength(21);
+  expect(new Set(Arr.map(batch, (item) => item.rule.id)).size).toBe(21);
+  expect(Arr.filter(scopes, (scope) => scope !== "file")).toEqual(
+    Arr.replicate("2:1-2:30", 3),
+  );
+  expect(questions("apps/pds/test/Pds.test.ts", text, "all")).toMatchObject([
+    { rule: { id: "anti-slop-effect-jev/test-cannot-fail" }, scope: "file" },
+  ]);
+});
+
+it("selects one rule and skips files outside that rule's scope", () => {
+  const rule = Option.some("anti-slop-effect-jev/error-as-value");
+
+  expect(questions(path, text, "all", rule)).toMatchObject([
+    { rule: { id: "anti-slop-effect-jev/error-as-value" }, scope: "file" },
+  ]);
+  expect(questions("apps/pds/test/Pds.test.ts", text, "all", rule)).toEqual([]);
+});
+
+it("excludes generated output, declaration files and unrelated paths", () => {
+  expect(eligible(path)).toBe(true);
+  expect(eligible("apps/client/src/Composer.tsx")).toBe(true);
+  expect(eligible("packages/atproto/dist/index.ts")).toBe(false);
+  expect(eligible("apps/client/src/index.d.ts")).toBe(false);
+  expect(eligible("tools/jev/main.ts")).toBe(false);
+  expect(eligible("apps/client/.env")).toBe(false);
+});
+
+const requestBody = Schema.fromJsonString(
+  Schema.Struct({
+    input: Schema.String,
+    model: Schema.String,
+    questions: Schema.Array(
+      Schema.Struct({
+        type: Schema.String,
+        name: Schema.String,
+        instructions: Schema.String,
+      }),
+    ),
+  }),
+);
+
+function provider(answers: ReadonlyArray<object>, aggregateOnly = false) {
+  const http = HttpClient.make((request, url) =>
+    Effect.gen(function* () {
+      expect(url.href).toBe("https://api.openai.com/v1/decisions");
+      expect(request.method).toBe("POST");
+      expect(request.headers["authorization"]).toBe("Bearer offline-test");
+
+      if (!Predicate.isTagged(request.body, "Uint8Array"))
+        return expect.fail("Expected a JSON request body");
+
+      const body = yield* Schema.decodeEffect(requestBody)(
+        new TextDecoder().decode(request.body.body),
+      ).pipe(Effect.orDie);
+
+      if (
+        Text.startsWith(body.input, "File: packages/atproto/src/Unavailable.ts")
+      )
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json(
+            {
+              error: {
+                message: "offline-test",
+                type: "invalid_request_error",
+                code: "invalid_request_error",
+              },
+            },
+            { status: 400 },
+          ),
+        );
+      expect(body.input).toContain("2| function second()");
+      expect(body.input).not.toContain("offline-test");
+      expect(body.model).toBe("gpt-6-luna");
+      expect(body.questions).toHaveLength(batch.length);
+      expect(body.questions.at(0)).toMatchObject({
+        name: "q0",
+        type: "predicate",
+      });
+      expect(body.questions.at(-1)?.instructions).toContain("2:1-2:30");
+
+      return HttpClientResponse.fromWeb(
+        request,
+        Response.json({
+          id: "dec_offline",
+          object: "decision",
+          model: body.model,
+          answers,
+          usage: {
+            input_tokens: 10000,
+            output_tokens: 0,
+            total_tokens: 10000,
+            input_tokens_details: {
+              cached_tokens: 1000,
+              cache_write_tokens: 3000,
+              cache_write_tokens_details: aggregateOnly
+                ? undefined
+                : {
+                    ttl_30m_tokens: 2000,
+                    ttl_12h_tokens: 1000,
+                  },
+            },
+          },
+        }),
+      );
+    }),
+  );
+
+  return openAi(true).pipe(
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({ OPENAI_API_KEY: "offline-test" }),
+      ),
+    ),
+  );
+}
+
+const input = { path, text, questions: batch };
+
+it("fails before sending a request when the API key is missing", () => {
+  const http = HttpClient.make(() => expect.fail("Unexpected request"));
+
+  const model = openAi(true).pipe(
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+  );
+
+  return Effect.runPromise(
+    Layer.build(model).pipe(
+      Effect.scoped,
+      Effect.flip,
+      Effect.map((failure) =>
+        expect(failure.message).toContain("OPENAI_API_KEY"),
+      ),
+    ),
+  );
+});
+
+it("skips empty selections without sending or counting them as unpriced requests", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const skipped = {
+        path: "apps/pds/test/Pds.test.ts",
+        text,
+        questions: [],
+      };
+
+      const audit = yield* reviewAll([skipped, input]);
+
+      expect(audit.reports).toMatchObject([{ path }]);
+      expect(audit.unpriced).toBe(0);
+      expect(audit.failures).toEqual([]);
+      expect(yield* reviewAll([skipped])).toMatchObject({
+        reports: [],
+        failures: [],
+        incomplete: 0,
+        unpriced: 0,
+        estimatedUsd: 0,
+      });
+    }).pipe(Effect.provide(provider([]))),
+  ));
+
+it("prices aggregate cache writes at the default TTL", () =>
+  Effect.runPromise(
+    reviewAll([input]).pipe(
+      Effect.map((audit) => {
+        expect(audit.unpriced).toBe(0);
+
+        return expect(audit.estimatedUsd).toBeCloseTo(0.000985, 8);
+      }),
+      Effect.provide(provider([], true)),
+    ),
+  ));
+
+it("rejects oversized batches before calling the provider", () =>
+  Effect.runPromise(
+    reviewAll([
+      { ...input, questions: Arr.flatten(Arr.replicate(batch, 401)) },
+    ]).pipe(
+      Effect.map((audit) => {
+        expect(audit.incomplete).toBe(1);
+
+        return expect(audit.failures[0]).toContain("400 questions");
+      }),
+      Effect.provide(provider([])),
+    ),
+  ));
+
+it("batches the file once and includes exact cutoff hits with the correct severity", () => {
+  const answers = Arr.map(batch, ({ rule }, index) => ({
+    type: "predicate",
+    name: `q${index}`,
+    probability:
+      index === 0 || index === batch.length - 1
+        ? rule.cutoff
+        : rule.cutoff - 0.01,
+  }));
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const result = yield* review(input);
+
+      expect(result.usage?.usd).toBeCloseTo(0.00111, 8);
+      expect(result.findings).toMatchObject([
+        {
+          rule: "anti-slop-effect-jev/single-use-abstraction",
+          severity: "error",
+          scope: "file",
+        },
+        {
+          rule: "anti-slop-martinfowler-jev/primitive-obsession",
+          severity: "warning",
+          scope: "2:1-2:30",
+        },
+      ]);
+    }).pipe(Effect.provide(provider(answers))),
+  );
+});
+
+const remaining = Arr.map(Arr.drop(batch, 1), (_, index) => ({
+  name: `q${index + 1}`,
+  type: "predicate",
+  probability: index === 0 ? 0.99 : 0.1,
+}));
+
+it.each([
+  ["Missing", []],
+  ["Refused", [{ name: "q0", type: "refusal" }]],
+  ["Invalid", [{ name: "q0", type: "predicate", probability: 2 }]],
+] as const)("retains valid findings alongside a %s answer", (kind, answers) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const audit = yield* reviewAll([input]);
+      expect(audit.incomplete).toBe(1);
+      expect(audit.errors).toBe(true);
+      expect(audit.reports[0]?.unanswered).toMatchObject([{ reason: kind }]);
+      expect(audit.reports[0]?.findings).toMatchObject([
+        { rule: "anti-slop-effect-jev/error-as-value" },
+      ]);
+    }).pipe(Effect.provide(provider([...answers, ...remaining]))),
+  ),
+);
+
+it("keeps completed files and redacts provider failures in a mixed batch", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const audit = yield* reviewAll([
+        { ...input, path: "packages/atproto/src/Unavailable.ts" },
+        input,
+      ]);
+
+      expect(audit.incomplete).toBe(1);
+      expect(audit.unpriced).toBe(1);
+      expect(audit.reports).toMatchObject([{ path, unanswered: [] }]);
+      expect(audit.failures[0]).toContain("Unavailable.ts");
+      expect(audit.failures[0]).not.toContain("offline-test");
+      expect(audit.estimatedUsd).toBeCloseTo(0.00111, 8);
+    }).pipe(
+      Effect.provide(
+        provider([
+          { name: "q0", type: "predicate", probability: 0 },
+          ...remaining,
+        ]),
+      ),
+    ),
+  ));
+
+it("distinguishes named Effect operations, untyped callbacks and commented bodies", () => {
+  const code = [
+    'const load = Effect.fn("load")(function* (value: string) { return value })',
+    "const save = Effect.fnUntraced(function* () { /* persist */ yield* write })",
+    "items.map((value) => value.id)",
+    "items.map((value: string) => value)",
+  ];
+
+  const scopes = (id: string) =>
+    Arr.map(
+      questions(
+        path,
+        Arr.join(code, "\n"),
+        "all",
+        Option.some("anti-slop-martinfowler-jev/" + id),
+      ),
+      (item) => Text.split(item.scope, ":")[0],
+    );
+
+  expect(scopes("mysterious-name")).toEqual(["1", "2"]);
+  expect(scopes("comments")).toEqual(["2"]);
+  expect(scopes("primitive-obsession")).toEqual(["1", "2", "4"]);
+  expect(scopes("feature-envy")).toEqual(["1", "2", "3", "4"]);
+});
+
+it("asks about an inner comment only once", () => {
+  const code =
+    "function outer() { return items.map(item => { /* transform */ return item.id }) }";
+
+  const comments = questions(
+    path,
+    code,
+    "all",
+    Option.some("anti-slop-martinfowler-jev/comments"),
+  );
+
+  expect(comments).toHaveLength(1);
+  expect(comments[0]?.scope).toBe("1:37-1:78");
+});
+
+it("distinguishes comment trivia from URL and template literal contents", () => {
+  const code = [
+    'function url() { return "https://example.org" }',
+    "function pattern() { return `/* text only */` }",
+    "function increment(n: number) { return n + 1 // add one",
+    "}",
+  ];
+
+  const selected = questions(
+    path,
+    Arr.join(code, "\n"),
+    "all",
+    Option.some("anti-slop-martinfowler-jev/comments"),
+  );
+
+  expect(selected).toHaveLength(1);
+  expect(selected[0]?.scope).toBe("3:1-4:1");
+});
+
+it("distinguishes callback bindings from methods and named Effect generators", () => {
+  const source = [
+    "const send = (message: Message) => queue.send(message)",
+    "const api = { close() { return queue.close() } }",
+    'const read = Effect.fn("read")(function* () { return yield* queue.take })',
+    'const ops = { verify: Effect.fn("verify")(function* () { return true }) }',
+    "class Api { write = Effect.fnUntraced(function* () { return true }) }",
+  ];
+
+  const selected = questions(
+    path,
+    Arr.join(source, "\n"),
+    "all",
+    Option.some("anti-slop-martinfowler-jev/mysterious-name"),
+  );
+
+  expect(Arr.map(selected, (item) => item.kind)).toEqual([
+    "ArrowFunction",
+    "MethodDeclaration",
+    "function",
+    "function",
+    "function",
+  ]);
+});
+
+it("selects multiline operations when just the binding or wrapper changes", () => {
+  const source = [
+    "const ops = {",
+    "  protect:",
+    '    Effect.fn("protect")(',
+    "      function* () { return true },",
+    "      (effect) => Effect.ignore(effect)",
+    "    ),",
+    "  other: () => false",
+    "}",
+  ];
+
+  const select = (line: number) =>
+    questions(
+      path,
+      Arr.join(source, "\n"),
+      new Set([line]),
+      Option.some("anti-slop-martinfowler-jev/mysterious-name"),
+    );
+
+  expect(select(4)).toHaveLength(1);
+  expect(select(2)).toEqual(select(4));
+  expect(select(3)).toEqual(select(4));
+  expect(select(5)).toEqual([]);
+  expect(select(1)).toEqual([]);
+});
