@@ -30,6 +30,10 @@ The plugins use the workspace's `@oxlint/plugins` and Node's built-ins. All four
 
 Run `bunx tsc -p tools/oxlint/anti-slop/vendor/tsconfig.json` to type-check all eight plugin entry points. The retry rule recognizes Effect 4 array arguments to `Schedule.min` and `Schedule.max`.
 
+## JEV questions
+
+[Rules.ts](../../jev/Rules.ts) adapts the eleven [Effect questions](https://github.com/K-Mistele/anti-slop/blob/82550e3682368fc31b4490c3891f6c6c8e07436c/src/jev/effect-rules.ts) and twelve [Martin Fowler questions](https://github.com/K-Mistele/anti-slop/blob/82550e3682368fc31b4490c3891f6c6c8e07436c/src/martinfowler/jev-rules.ts) from the same [MIT-licensed](LICENSE) revision. We retain the rule IDs, targets and probability cutoffs. Local questions clarify defect reporting and evidence for unused abstractions and package boundaries. The four function prompts focus on the selected body and exclude nested implementations. The selector filters anonymous callbacks and comment-free scopes before sending requests. Effect findings use local guidance. The [review engine](../../jev/Review.ts) uses TypeScript source ranges and Effect's OpenAI DecisionModel. It runs separately from the deterministic Oxlint plugins.
+
 ## Third-party plugins
 
 The [reference installation guide](https://github.com/K-Mistele/anti-slop/tree/82550e3682368fc31b4490c3891f6c6c8e07436c/skills/install-anti-slop) recommends 33 additional deterministic rules. We used its locked package versions and copied the selected TypeScript modules and their helpers. These ports use the workspace's Effect, Oxlint plugin API and Node built-ins.
