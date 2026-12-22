@@ -142,11 +142,13 @@ export const read = Effect.fn("Car.read")(function* (
   while (offset < bytes.length) {
     const { section, end } = yield* readSection(bytes, offset);
 
-    const cid = yield* Effect.try({
-      try: () => decodeCid(section.subarray(0, cidLength)),
-      catch: (cause) =>
-        new DecodeError({ offset, message: "Invalid CAR block CID.", cause }),
-    });
+    const cid = decodeCid(section.subarray(0, cidLength));
+
+    if (!cid)
+      return yield* new DecodeError({
+        offset,
+        message: "Invalid CAR block CID.",
+      });
 
     if (options.cborOnly && !isCborCid(cid))
       return yield* new DecodeError({
@@ -156,15 +158,16 @@ export const read = Effect.fn("Car.read")(function* (
 
     const block = section.subarray(cidLength);
 
-    const valid = yield* Effect.tryPromise({
-      try: () => isCidForBytes(cid, block),
-      catch: (cause) =>
-        new DecodeError({
-          offset,
-          message: "Could not hash the CAR block.",
-          cause,
-        }),
-    });
+    const valid = yield* isCidForBytes(cid, block).pipe(
+      Effect.mapError(
+        ({ cause }) =>
+          new DecodeError({
+            offset,
+            message: "Could not hash the CAR block.",
+            cause,
+          }),
+      ),
+    );
 
     if (!valid)
       return yield* new DecodeError({
@@ -235,15 +238,16 @@ export const write = Effect.fn("Car.write")(function* (
 
     const id = cidString(cid);
 
-    const valid = yield* Effect.tryPromise({
-      try: () => isCidForBytes(cid, bytes),
-      catch: (cause) =>
-        new EncodeError({
-          cid: id,
-          message: "Could not hash the CAR block.",
-          cause,
-        }),
-    });
+    const valid = yield* isCidForBytes(cid, bytes).pipe(
+      Effect.mapError(
+        ({ cause }) =>
+          new EncodeError({
+            cid: id,
+            message: "Could not hash the CAR block.",
+            cause,
+          }),
+      ),
+    );
 
     if (!valid)
       return yield* new EncodeError({

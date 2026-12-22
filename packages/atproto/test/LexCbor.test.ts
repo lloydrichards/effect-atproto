@@ -308,6 +308,17 @@ it("encodes the same values it validates in open maps and arrays", () =>
     }),
   ));
 
+it("encodes array indices even when a custom iterator changes their order", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const items = [1, 2];
+      items[Symbol.iterator] = () => [2, 1].values();
+
+      const bytes = yield* Schema.encodeEffect(Block)(items);
+      expect(bytes).toEqual(Uint8Array.of(0x82, 1, 2));
+    }),
+  ));
+
 it("preserves ordinary maps when two fields share a byte array", () =>
   Effect.runPromise(
     Effect.gen(function* () {

@@ -1,14 +1,7 @@
 /**
  * Compose AT Protocol DRISL-CBOR bytes with an Effect Schema using {@link from}.
  */
-import {
-  Effect,
-  Predicate,
-  Schema,
-  SchemaGetter,
-  SchemaIssue,
-  SchemaTransformation,
-} from "effect";
+import { Effect, Option, Schema, SchemaGetter, SchemaIssue } from "effect";
 import { decode, encode, prepareValue } from "./internal/cbor.js";
 import { Cid } from "./Syntax.js";
 import {
@@ -36,7 +29,7 @@ export interface CidLink {
 // structured clones at codec boundaries, where we can return a new value.
 const restoreLink = (issue: SchemaIssue.Issue) =>
   isClonedLink(issue.input)
-    ? Effect.succeedSome(decodeCid(issue.input.bytes))
+    ? Effect.succeed(Option.fromNullishOr(decodeCid(issue.input.bytes)))
     : Effect.fail(issue);
 
 /**
@@ -65,16 +58,19 @@ export const CidLink: Schema.Codec<CidLink> =
  * Encoding returns the canonical string derived from the link bytes.
  */
 export const CidLinkFromString = Cid.pipe(
-  Schema.decodeTo(
-    CidLink,
-    SchemaTransformation.transform({ decode: parseCid, encode: cidString }),
-  ),
-);
+  Schema.decodeTo(CidLink, {
+    decode: SchemaGetter.transformEffect((value: string) => {
+      const cid = parseCid(value);
 
-const invalidValue = (cause: unknown) =>
-  new SchemaIssue.InvalidValue({
-    message: Predicate.isError(cause) ? cause.message : String(cause),
-  });
+      return cid
+        ? Effect.succeed(cid)
+        : Effect.fail(
+            new SchemaIssue.InvalidValue({ message: "Expected a DASL CID." }),
+          );
+    }),
+    encode: SchemaGetter.transform(cidString),
+  }),
+);
 
 /**
  * Decode one DRISL-CBOR value before applying `schema`. Encoding runs the
@@ -100,18 +96,11 @@ export function from<S extends Schema.Constraint>(
 ): Schema.decodeTo<S, Schema.Uint8Array> {
   return Schema.Uint8Array.pipe(
     Schema.decodeTo(schema, {
-      decode: SchemaGetter.transformEffect((bytes: Uint8Array) =>
-        Effect.try({
-          try: () => decode(bytes),
-          catch: invalidValue,
-        }),
-      ),
+      decode: SchemaGetter.transformEffect(decode),
       encode: SchemaGetter.transformEffect((value) =>
         prepareValue(value).pipe(
           Effect.mapError((error) => error.issue),
-          Effect.flatMap((prepared) =>
-            Effect.try({ try: () => encode(prepared), catch: invalidValue }),
-          ),
+          Effect.flatMap((prepared) => encode(prepared)),
         ),
       ),
     }),

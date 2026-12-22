@@ -701,6 +701,11 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
       const reader = yield* socket.reader;
       const writer = yield* socket.writer;
 
+      const internal = writeError("InternalServerError").pipe(
+        Effect.orDie,
+        Effect.flatMap(writer.write),
+      );
+
       const send = Stream.suspend(() => fn(fields)).pipe(
         Stream.runForEach((message) => {
           const write = writeMessage(endpoint.message, message).pipe(
@@ -721,17 +726,13 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
               )
             : write;
         }),
-        Effect.catchTags({
-          XrpcDeclaredError: ({ code, message }) =>
-            endpoint.errors?.includes(code)
-              ? writer.write(writeError(code, message))
-              : writer.write(writeError("InternalServerError")),
-          XrpcFrameEncodingError: () =>
-            writer.write(writeError("InternalServerError")),
-        }),
-        Effect.catchDefect(() =>
-          writer.write(writeError("InternalServerError")),
+        Effect.catchTag("XrpcDeclaredError", ({ code, message }) =>
+          endpoint.errors?.includes(code)
+            ? writeError(code, message).pipe(Effect.flatMap(writer.write))
+            : internal,
         ),
+        Effect.catchTag("XrpcFrameEncodingError", () => internal),
+        Effect.catchDefect(() => internal),
       );
 
       // Drain and ignore incoming messages. Peer close interrupts a waiting handler.
