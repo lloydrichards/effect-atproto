@@ -10,14 +10,11 @@ import { BrowserLogin } from "./BrowserLogin";
 import { Activity } from "./Activity";
 import { RecentPostTrace } from "./PublishedTrace";
 
-export const Routes = Route.union(
-  { Home: Route.make("/") },
-  Route.redirect("/index.html", () => ({
-    _tag: "Home",
-    params: {},
-    search: {},
-  })),
+const indexRedirect: Route.Redirect = Route.redirect("/index.html", () =>
+  Routes.Home(),
 );
+
+export const Routes = Route.union({ Home: Route.make("/") }, indexRedirect);
 
 const viewer = import.meta.env.VITE_READ_ONLY === "1";
 

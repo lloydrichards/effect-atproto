@@ -16,6 +16,7 @@ import {
   Data,
   Effect,
   Layer,
+  Option,
   Schema,
   Stream,
 } from "effect";
@@ -36,10 +37,14 @@ class StoreError extends Data.TaggedError("RelayStoreError")<{
 
 class FutureCursor extends Data.TaggedError("RelayFutureCursor") {}
 
-interface Checkpoint {
-  readonly cursor: number;
-  readonly body: Uint8Array | null;
-}
+const CheckpointRow = Schema.Struct({
+  cursor: Schema.Int,
+  body: Schema.NullOr(Schema.Uint8Array),
+});
+
+type Checkpoint = typeof CheckpointRow.Type;
+
+const decodeCheckpoint = Schema.decodeUnknownEffect(CheckpointRow);
 
 /** An upstream event that advances the cursor without adding a downstream commit. */
 export interface UpstreamBoundary {
@@ -52,20 +57,24 @@ type AccountBoundary =
   | (UpstreamBoundary & { readonly upstreamBody?: Uint8Array })
   | { readonly cursor: null; readonly body: Uint8Array };
 
-interface Head {
-  readonly snapshot: Uint8Array | null;
-  readonly needsSnapshot: number;
-  readonly detached: number;
-  readonly statusPending: number;
-  readonly inactive: number;
-  readonly activation: number | null;
-}
+const Head = Schema.Struct({
+  snapshot: Schema.NullOr(Schema.Uint8Array),
+  needsSnapshot: Schema.Int,
+  detached: Schema.Int,
+  statusPending: Schema.Int,
+  inactive: Schema.Int,
+  activation: Schema.NullOr(Schema.Int),
+});
+
+export type Head = typeof Head.Type;
+
+const decodeHead = Schema.decodeUnknownEffect(Head);
 
 interface AcceptedEvent {
   readonly cursor: number;
   readonly snapshot: Uint8Array;
   readonly body: Uint8Array;
-  readonly upstreamBody?: Uint8Array | undefined;
+  readonly upstreamBody?: Uint8Array;
 }
 
 const endpoint = subscribeRepos.nsid;
@@ -74,15 +83,14 @@ const decodeEvent = Schema.decodeEffect(
   LexCbor.from(Schema.Union([Commit, Account, SyncEvent])),
 );
 
+const isStoreError = Schema.is(Schema.instanceOf(StoreError));
+
 const toStoreError = (cause: unknown) =>
-  cause instanceof StoreError
+  isStoreError(cause)
     ? cause
     : new StoreError({ reason: "StorageFailure", cause });
 
-const initialize = Effect.fn("RelayStore.initialize")(function* (
-  sql: SqlClient.SqlClient,
-  sources: ReadonlyArray<RelaySource>,
-) {
+const migrateStore = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   const [legacy] =
     yield* sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'relay_source'`;
 
@@ -152,6 +160,13 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (
       SELECT seq, origin, endpoint, upstream_seq, body, upstream_body FROM relay_event_old`;
     yield* sql`DROP TABLE relay_event_old`;
   }
+});
+
+const initializeStore = Effect.fn("RelayStore.initialize")(function* (
+  sql: SqlClient.SqlClient,
+  sources: ReadonlyArray<RelaySource>,
+) {
+  yield* migrateStore(sql);
 
   // Keep the startup binding separate from the current DID-directed route.
   yield* sql`CREATE TABLE IF NOT EXISTS relay_authority (
@@ -192,25 +207,31 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (
     if (configured.size !== sources.length || saved.length !== sources.length)
       return yield* new StoreError({ reason: "UpstreamMismatch" });
 
-    for (const row of saved) {
+    const mismatch = Arr.some(saved, (row) => {
       const source = configured.get(row.did);
 
-      if (
+      return (
         source?.origin !== row.origin ||
         (source.signingKey ?? "") !== row.signing_key
-      )
-        return yield* new StoreError({ reason: "BindingMismatch" });
-    }
+      );
+    });
+
+    if (mismatch) return yield* new StoreError({ reason: "BindingMismatch" });
 
     return;
   }
 
-  for (const source of sources) {
-    yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
+  yield* Effect.forEach(
+    sources,
+    (source) =>
+      Effect.gen(function* () {
+        yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
       ON CONFLICT (origin, endpoint) DO NOTHING`;
-    yield* sql`INSERT INTO relay_account (did, origin, signing_key)
+        yield* sql`INSERT INTO relay_account (did, origin, signing_key)
       VALUES (${source.did}, ${source.origin}, ${source.signingKey ?? ""})`;
-  }
+      }),
+    { discard: true },
+  );
 });
 
 /** Read verified heads, commit provider progress and replay the downstream log. */
@@ -228,7 +249,7 @@ export class RelayStore extends Context.Service<
     readonly pendingReset: (
       origin: string,
       seq: number,
-    ) => Effect.Effect<Uint8Array | undefined, StoreError>;
+    ) => Effect.Effect<Option.Option<Uint8Array>, StoreError>;
     readonly rememberReset: (
       origin: string,
       seq: number,
@@ -256,8 +277,8 @@ export class RelayStore extends Context.Service<
     readonly reconcile: (
       source: RelaySource,
       previous: Head,
-      snapshot: Uint8Array | null,
-      body: Uint8Array | null,
+      snapshot: Head["snapshot"],
+      body: Checkpoint["body"],
     ) => Effect.Effect<void, StoreError>;
     /** Publish the provider's status and update the reconciliation requirement atomically. */
     readonly account: (
@@ -272,27 +293,25 @@ export class RelayStore extends Context.Service<
       event: AcceptedEvent,
     ) => Effect.Effect<void, StoreError>;
     readonly events: (
-      cursor: number | undefined,
+      cursor?: number,
     ) => Stream.Stream<RelayEvent, FutureCursor | StoreError>;
   }
 >()("@repo/relay/Store") {
-  /** Open or migrate the Relay database with the same account bindings. */
-  static readonly layer = (sources: ReadonlyArray<RelaySource>) =>
-    Layer.effect(
-      RelayStore,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* initialize(sql, sources).pipe(
-          Effect.andThen(sql`INSERT OR IGNORE INTO relay_authority (did, origin)
+  private static readonly make = Effect.fnUntraced(function* (
+    sources: ReadonlyArray<RelaySource>,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* initializeStore(sql, sources).pipe(
+      Effect.andThen(sql`INSERT OR IGNORE INTO relay_authority (did, origin)
               SELECT did, origin FROM relay_account`),
-          sql.withTransaction,
-          Effect.mapError(toStoreError),
-        );
+      sql.withTransaction,
+      Effect.mapError(toStoreError),
+    );
 
-        const checkpoint = Effect.fn("RelayStore.checkpoint")(function* (
-          origin: string,
-        ) {
-          const [row] = yield* sql<Checkpoint>`
+    const checkpoint = Effect.fn("RelayStore.checkpoint")(function* (
+      origin: string,
+    ) {
+      const [row] = yield* sql`
             SELECT provider.cursor, COALESCE(hint.body, event.upstream_body, event.body) AS body
             FROM relay_provider AS provider
             LEFT JOIN relay_identity AS hint
@@ -304,13 +323,13 @@ export class RelayStore extends Context.Service<
             WHERE provider.origin = ${origin} AND provider.endpoint = ${endpoint}
           `;
 
-          if (!row) return yield* new StoreError({ reason: "MissingUpstream" });
+      if (!row) return yield* new StoreError({ reason: "MissingUpstream" });
 
-          return row;
-        }, Effect.mapError(toStoreError));
+      return yield* decodeCheckpoint(row);
+    }, Effect.mapError(toStoreError));
 
-        const head = Effect.fn("RelayStore.head")(function* (did: string) {
-          const [row] = yield* sql<Head>`
+    const head = Effect.fn("RelayStore.head")(function* (did: string) {
+      const [row] = yield* sql`
             SELECT snapshot, needs_snapshot AS needsSnapshot,
               EXISTS (SELECT 1 FROM relay_expiry WHERE did = ${did} AND pending = 2) AS statusPending,
               EXISTS (SELECT 1 FROM relay_inactive WHERE did = ${did} AND activation IS NULL) AS inactive,
@@ -319,40 +338,41 @@ export class RelayStore extends Context.Service<
             FROM relay_account WHERE did = ${did}
           `;
 
-          if (!row) return yield* new StoreError({ reason: "MissingAccount" });
+      if (!row) return yield* new StoreError({ reason: "MissingAccount" });
 
-          return row;
-        }, Effect.mapError(toStoreError));
+      return yield* decodeHead(row);
+    }, Effect.mapError(toStoreError));
 
-        const requireSnapshots = Effect.fn("RelayStore.requireSnapshots")(
-          function* (origin: string, did?: string) {
-            yield* sql`UPDATE relay_account SET needs_snapshot = 1 WHERE did IN
+    const requireSnapshots = Effect.fn("RelayStore.requireSnapshots")(
+      function* (origin: string, did?: string) {
+        yield* sql`UPDATE relay_account SET needs_snapshot = 1 WHERE did IN
               (SELECT did FROM relay_authority WHERE origin = ${origin} AND (${did ?? null} IS NULL OR did = ${did ?? null}))`;
 
-            if (did === undefined)
-              yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending)
+        if (did === undefined)
+          yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending)
                 SELECT did, 2 FROM relay_authority WHERE origin = ${origin}`;
-          },
-          sql.withTransaction,
-          Effect.mapError(toStoreError),
-        );
+      },
+      sql.withTransaction,
+      Effect.mapError(toStoreError),
+    );
 
-        const expired = (origin: string) =>
-          sql<{
-            did: string;
-          }>`SELECT did FROM relay_expiry JOIN relay_authority USING (did)
+    const expired = (origin: string) =>
+      sql<{
+        did: string;
+      }>`SELECT did FROM relay_expiry JOIN relay_authority USING (did)
             WHERE origin = ${origin} AND pending > 0`.pipe(
-            Effect.map(Arr.map((row) => row.did)),
-            Effect.mapError(toStoreError),
-          );
+        Effect.map(Arr.map((row) => row.did)),
+        Effect.mapError(toStoreError),
+        Effect.withSpan("RelayStore.expired"),
+      );
 
-        // Consume the snapshot request only if it still describes this head.
-        const transition = (
-          { origin, did }: RelaySource,
-          previous: Head,
-          pending: 0 | 2,
-        ) =>
-          sql`UPDATE relay_expiry SET pending = ${pending}
+    // Consume the snapshot request only if it still describes this head.
+    const transition = (
+      { origin, did }: RelaySource,
+      previous: Head,
+      pending: 0 | 2,
+    ) =>
+      sql`UPDATE relay_expiry SET pending = ${pending}
               WHERE did = ${did} AND pending = 1
                 AND (SELECT snapshot FROM relay_account WHERE did = ${did}) IS ${previous.snapshot}
                 AND (SELECT activation FROM relay_inactive WHERE did = ${did}) IS ${previous.activation}
@@ -361,190 +381,192 @@ export class RelayStore extends Context.Service<
                 (SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin})
               RETURNING did`;
 
-        const recheckStatus = (source: RelaySource, previous: Head) =>
-          transition(source, previous, 2).pipe(
-            Effect.asVoid,
-            Effect.mapError(toStoreError),
-          );
+    const recheckStatus = (source: RelaySource, previous: Head) =>
+      transition(source, previous, 2).pipe(
+        Effect.asVoid,
+        Effect.mapError(toStoreError),
+        Effect.withSpan("RelayStore.recheckStatus"),
+      );
 
-        const reconcile = Effect.fn("RelayStore.reconcile")(
-          function* (
-            source: RelaySource,
-            previous: Head,
-            snapshot: Uint8Array | null,
-            body: Uint8Array | null,
-          ) {
-            const { origin, did } = source;
-            const updated = yield* transition(source, previous, 0);
+    const reconcile = Effect.fn("RelayStore.reconcile")(
+      function* (
+        source: RelaySource,
+        previous: Head,
+        snapshot: Head["snapshot"],
+        body: Checkpoint["body"],
+      ) {
+        const { origin, did } = source;
+        const updated = yield* transition(source, previous, 0);
 
-            if (!updated.length) return;
+        if (!updated.length) return;
 
-            yield* sql`UPDATE relay_account SET snapshot = ${snapshot}, needs_snapshot = 0 WHERE did = ${did}`;
+        yield* sql`UPDATE relay_account SET snapshot = ${snapshot}, needs_snapshot = 0 WHERE did = ${did}`;
 
-            yield* sql`DELETE FROM relay_inactive WHERE did = ${did}`;
+        yield* sql`DELETE FROM relay_inactive WHERE did = ${did}`;
 
-            if (body)
-              yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body)
+        if (body)
+          yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body)
                 VALUES (${origin}, ${endpoint}, NULL, ${body})`;
-          },
-          sql.withTransaction,
-          Effect.mapError(toStoreError),
-        );
+      },
+      sql.withTransaction,
+      Effect.mapError(toStoreError),
+    );
 
-        const pendingReset = Effect.fn("RelayStore.pendingReset")(function* (
-          origin: string,
-          seq: number,
-        ) {
-          const [saved] = yield* sql<{
-            body: Uint8Array;
-          }>`SELECT body FROM relay_reset
+    const pendingReset = Effect.fn("RelayStore.pendingReset")(function* (
+      origin: string,
+      seq: number,
+    ) {
+      const [saved] = yield* sql<{
+        body: Uint8Array;
+      }>`SELECT body FROM relay_reset
             WHERE origin = ${origin} AND endpoint = ${endpoint} AND seq = ${seq}`;
 
-          return saved?.body;
-        }, Effect.mapError(toStoreError));
+      return Option.fromNullishOr(saved?.body);
+    }, Effect.mapError(toStoreError));
 
-        const rememberReset = (origin: string, seq: number, body: Uint8Array) =>
-          sql`INSERT INTO relay_reset (origin, endpoint, seq, body)
+    const rememberReset = (origin: string, seq: number, body: Uint8Array) =>
+      sql`INSERT INTO relay_reset (origin, endpoint, seq, body)
             VALUES (${origin}, ${endpoint}, ${seq}, ${body})`.pipe(
-            Effect.asVoid,
-            Effect.mapError(toStoreError),
-          );
+        Effect.asVoid,
+        Effect.mapError(toStoreError),
+        Effect.withSpan("RelayStore.rememberReset"),
+      );
 
-        const advance = Effect.fnUntraced(function* (
-          origin: string,
-          expected: number,
-          cursor: number,
-        ) {
-          const updated = yield* sql`
+    const advance = Effect.fnUntraced(function* (
+      origin: string,
+      expected: number,
+      cursor: number,
+    ) {
+      const updated = yield* sql`
               UPDATE relay_provider SET cursor = ${cursor}
               WHERE origin = ${origin} AND endpoint = ${endpoint} AND cursor = ${expected}
                 AND cursor < ${cursor} RETURNING cursor
             `;
 
-          if (updated.length === 0)
-            return yield* new StoreError({ reason: "CheckpointChanged" });
+      if (updated.length === 0)
+        return yield* new StoreError({ reason: "CheckpointChanged" });
 
-          yield* sql`DELETE FROM relay_reset
+      yield* sql`DELETE FROM relay_reset
             WHERE origin = ${origin} AND endpoint = ${endpoint} AND seq <= ${cursor}`;
-        });
+    });
 
-        const activeOrigin = Effect.fn("RelayStore.activeOrigin")(function* (
-          did: string,
-        ) {
-          const [row] = yield* sql<{
-            origin: string;
-          }>`SELECT origin FROM relay_authority WHERE did = ${did}`;
+    const activeOrigin = Effect.fn("RelayStore.activeOrigin")(function* (
+      did: string,
+    ) {
+      const [row] = yield* sql<{
+        origin: string;
+      }>`SELECT origin FROM relay_authority WHERE did = ${did}`;
 
-          if (!row) return yield* new StoreError({ reason: "MissingAccount" });
+      if (!row) return yield* new StoreError({ reason: "MissingAccount" });
 
-          return row.origin;
-        }, Effect.mapError(toStoreError));
+      return row.origin;
+    }, Effect.mapError(toStoreError));
 
-        const refresh = Effect.fn("RelayStore.refresh")(
-          function* (
-            origin: string,
-            source: RelaySource,
-            boundary?: UpstreamBoundary | "pendingStatus",
-          ) {
-            if (
-              boundary === "pendingStatus" &&
-              !(yield* head(source.did)).statusPending
-            )
-              return yield* new StoreError({ reason: "CheckpointChanged" });
+    const refresh = Effect.fn("RelayStore.refresh")(
+      function* (
+        origin: string,
+        source: RelaySource,
+        boundary?: UpstreamBoundary | "pendingStatus",
+      ) {
+        if (
+          boundary === "pendingStatus" &&
+          !(yield* head(source.did)).statusPending
+        )
+          return yield* new StoreError({ reason: "CheckpointChanged" });
 
-            const changed =
-              yield* sql`UPDATE relay_authority SET origin = ${source.origin}
+        const changed =
+          yield* sql`UPDATE relay_authority SET origin = ${source.origin}
               WHERE did = ${source.did} AND origin = ${origin} RETURNING did`;
 
-            if (!changed.length)
-              return yield* new StoreError({ reason: "AccountMoved" });
+        if (!changed.length)
+          return yield* new StoreError({ reason: "AccountMoved" });
 
-            if (source.origin !== origin) {
-              yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
+        if (source.origin !== origin) {
+          yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
                 ON CONFLICT (origin, endpoint) DO NOTHING`;
 
-              // A peer may have passed a write before the DID moved. Check
-              // hosting status first if the previous host deactivated it.
-              yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending)
+          // A peer may have passed a write before the DID moved. Check
+          // hosting status first if the previous host deactivated it.
+          yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending)
                 VALUES (${source.did}, CASE WHEN EXISTS
                   (SELECT 1 FROM relay_inactive WHERE did = ${source.did}) THEN 2 ELSE 1 END)`;
-            }
+        }
 
-            if (boundary && boundary !== "pendingStatus") {
-              yield* advance(origin, boundary.expected, boundary.cursor);
-              yield* sql`INSERT INTO relay_identity (origin, endpoint, seq, body)
+        if (boundary && boundary !== "pendingStatus") {
+          yield* advance(origin, boundary.expected, boundary.cursor);
+          yield* sql`INSERT INTO relay_identity (origin, endpoint, seq, body)
                 VALUES (${origin}, ${endpoint}, ${boundary.cursor}, ${boundary.body})
                 ON CONFLICT (origin, endpoint) DO UPDATE SET seq = excluded.seq, body = excluded.body`;
-            }
-          },
-          sql.withTransaction,
-          Effect.mapError(toStoreError),
-        );
+        }
+      },
+      sql.withTransaction,
+      Effect.mapError(toStoreError),
+    );
 
-        const account = Effect.fn("RelayStore.account")(
-          function* (
-            { origin, did }: RelaySource,
-            boundary: AccountBoundary,
-            active: boolean,
-          ) {
-            if (boundary.cursor === null) {
-              // Discard a lookup superseded by a live status or a move.
-              const claimed = yield* sql`UPDATE relay_expiry SET pending = 1
+    const account = Effect.fn("RelayStore.account")(
+      function* (
+        { origin, did }: RelaySource,
+        boundary: AccountBoundary,
+        active: boolean,
+      ) {
+        if (boundary.cursor === null) {
+          // Discard a lookup superseded by a live status or a move.
+          const claimed = yield* sql`UPDATE relay_expiry SET pending = 1
                 WHERE did = ${did} AND pending = 2 AND EXISTS
                 (SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin})
                 RETURNING did`;
 
-              if (!claimed.length) return;
+          if (!claimed.length) return;
 
-              const saved = yield* head(did);
+          const saved = yield* head(did);
 
-              if (active === !saved.inactive) {
-                if (!active)
-                  yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
+          if (active === !saved.inactive) {
+            if (!active)
+              yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
 
-                return;
-              }
-            } else {
-              yield* advance(origin, boundary.expected, boundary.cursor);
+            return;
+          }
+        } else {
+          yield* advance(origin, boundary.expected, boundary.cursor);
 
-              if ((yield* activeOrigin(did)) !== origin)
-                return yield* new StoreError({ reason: "AccountMoved" });
+          if ((yield* activeOrigin(did)) !== origin)
+            return yield* new StoreError({ reason: "AccountMoved" });
 
-              yield* sql`UPDATE relay_expiry SET pending = 1 WHERE did = ${did} AND pending = 2`;
-            }
+          yield* sql`UPDATE relay_expiry SET pending = 1 WHERE did = ${did} AND pending = 2`;
+        }
 
-            if (active) {
-              const changed =
-                yield* sql`UPDATE relay_inactive SET activation = ${boundary.cursor ?? 0}
+        if (active) {
+          const changed =
+            yield* sql`UPDATE relay_inactive SET activation = ${boundary.cursor ?? 0}
                 WHERE did = ${did} RETURNING did`;
 
-              if (changed.length)
-                yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending) VALUES (${did}, 1)`;
-            } else {
-              yield* sql`INSERT OR REPLACE INTO relay_inactive (did) VALUES (${did})`;
-              yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
-              yield* requireSnapshots(origin, did);
-            }
+          if (changed.length)
+            yield* sql`INSERT OR REPLACE INTO relay_expiry (did, pending) VALUES (${did}, 1)`;
+        } else {
+          yield* sql`INSERT OR REPLACE INTO relay_inactive (did) VALUES (${did})`;
+          yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
+          yield* requireSnapshots(origin, did);
+        }
 
-            yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
+        yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
               VALUES (${origin}, ${endpoint}, ${boundary.cursor}, ${boundary.body},
                 ${boundary.cursor === null ? null : (boundary.upstreamBody ?? null)})`;
-          },
-          sql.withTransaction,
-          Effect.mapError(toStoreError),
-        );
+      },
+      sql.withTransaction,
+      Effect.mapError(toStoreError),
+    );
 
-        const append = Effect.fn("RelayStore.append")(
-          function* (
-            { origin, did }: RelaySource,
-            expected: number,
-            previous: Head,
-            event: AcceptedEvent,
-          ) {
-            yield* advance(origin, expected, event.cursor);
+    const append = Effect.fn("RelayStore.append")(
+      function* (
+        { origin, did }: RelaySource,
+        expected: number,
+        previous: Head,
+        event: AcceptedEvent,
+      ) {
+        yield* advance(origin, expected, event.cursor);
 
-            // Expiry can mark the account for recovery without moving the cursor.
-            const account = yield* sql`
+        // Expiry can mark the account for recovery without moving the cursor.
+        const updated = yield* sql`
               UPDATE relay_account SET snapshot = ${event.snapshot}, needs_snapshot = 0
               WHERE did = ${did} AND snapshot IS ${previous.snapshot}
                 AND needs_snapshot = ${previous.needsSnapshot}
@@ -555,89 +577,91 @@ export class RelayStore extends Context.Service<
               RETURNING did
             `;
 
-            if (account.length === 0)
-              return yield* new StoreError({ reason: "CheckpointChanged" });
+        if (updated.length === 0)
+          return yield* new StoreError({ reason: "CheckpointChanged" });
 
-            yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
-            yield* sql`DELETE FROM relay_inactive WHERE did = ${did}`;
-            yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
+        yield* sql`DELETE FROM relay_expiry WHERE did = ${did}`;
+        yield* sql`DELETE FROM relay_inactive WHERE did = ${did}`;
+        yield* sql`INSERT INTO relay_event (origin, endpoint, upstream_seq, body, upstream_body)
               VALUES (${origin}, ${endpoint}, ${event.cursor}, ${event.body}, ${event.upstreamBody ?? null})`;
-          },
-          sql.withTransaction,
-          Effect.mapError(toStoreError),
-        );
+      },
+      sql.withTransaction,
+      Effect.mapError(toStoreError),
+    );
 
-        const next = Effect.fn("RelayStore.next")(function* (after: number) {
-          while (true) {
-            const [row] = yield* sql<{ seq: number; body: Uint8Array }>`
+    const next = Effect.fn("RelayStore.next")(function* (after: number) {
+      while (true) {
+        const [row] = yield* sql<{ seq: number; body: Uint8Array }>`
               SELECT seq, body FROM relay_event WHERE seq > ${after} ORDER BY seq LIMIT 1
             `;
 
-            if (row !== undefined) {
-              const event = yield* decodeEvent(row.body);
+        if (row !== undefined) {
+          const event = yield* decodeEvent(row.body);
 
-              if ("repo" in event)
-                return {
-                  _tag: "#commit" as const,
-                  payload: { ...event, seq: row.seq },
-                };
+          if ("repo" in event)
+            return {
+              _tag: "#commit" as const,
+              payload: { ...event, seq: row.seq },
+            };
 
-              if ("active" in event)
-                return {
-                  _tag: "#account" as const,
-                  payload: { ...event, seq: row.seq },
-                };
+          if ("active" in event)
+            return {
+              _tag: "#account" as const,
+              payload: { ...event, seq: row.seq },
+            };
 
-              return {
-                _tag: "#sync" as const,
-                payload: { ...event, seq: row.seq },
-              };
-            }
+          return {
+            _tag: "#sync" as const,
+            payload: { ...event, seq: row.seq },
+          };
+        }
 
-            yield* Effect.sleep("100 millis");
-          }
-        }, Effect.mapError(toStoreError));
+        yield* Effect.sleep("100 millis");
+      }
+    }, Effect.mapError(toStoreError));
 
-        const events = (cursor: number | undefined) =>
-          Stream.unwrap(
-            Effect.gen(function* () {
-              const [row] = yield* sql<{
-                seq: number;
-              }>`SELECT COALESCE(MAX(seq), 0) AS seq FROM relay_event`.pipe(
-                Effect.mapError(toStoreError),
-              );
-
-              const tip = row?.seq ?? 0;
-
-              if (cursor !== undefined && cursor > tip)
-                return yield* new FutureCursor();
-
-              const after =
-                cursor === undefined ? tip : Math.max(0, cursor - 1);
-
-              return Stream.unfold(after, (seq) =>
-                next(seq).pipe(
-                  Effect.map((event) => [event, event.payload.seq] as const),
-                ),
-              );
-            }),
+    const events = (cursor?: number) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const [row] = yield* sql<{
+            seq: number;
+          }>`SELECT COALESCE(MAX(seq), 0) AS seq FROM relay_event`.pipe(
+            Effect.mapError(toStoreError),
           );
 
-        return RelayStore.of({
-          activeOrigin,
-          refresh,
-          pendingReset,
-          rememberReset,
-          checkpoint,
-          head,
-          requireSnapshots,
-          expired,
-          recheckStatus,
-          reconcile,
-          account,
-          append,
-          events,
-        });
-      }),
-    );
+          const tip = row?.seq ?? 0;
+
+          if (cursor !== undefined && cursor > tip)
+            return yield* new FutureCursor();
+
+          const after = cursor === undefined ? tip : Math.max(0, cursor - 1);
+
+          return Stream.unfold(after, (seq) =>
+            next(seq).pipe(
+              Effect.map((event) => [event, event.payload.seq] as const),
+            ),
+          );
+        }),
+      );
+
+    return RelayStore.of({
+      activeOrigin,
+      refresh,
+      pendingReset,
+      rememberReset,
+      checkpoint,
+      head,
+      requireSnapshots,
+      expired,
+      recheckStatus,
+      reconcile,
+      account,
+      append,
+      events,
+    });
+  });
+
+  /** Open or migrate the Relay database with the same account bindings. */
+  static readonly layer = (sources: ReadonlyArray<RelaySource>) =>
+    Layer.effect(this, this.make(sources));
 }

@@ -23,6 +23,7 @@ import {
   Effect,
   Layer,
   Predicate,
+  Schema,
   Redacted,
   String as Text,
 } from "effect";
@@ -41,6 +42,8 @@ interface OAuthConfig {
   readonly password: Redacted.Redacted;
   readonly signingKey: string;
 }
+
+const isOAuthError = Schema.is(Schema.instanceOf(OAuthError));
 
 class LocalOAuthError extends Data.TaggedError("LocalOAuthError")<{
   readonly cause: unknown;
@@ -68,7 +71,9 @@ function issuerFetch(origin: string, issuer: string): typeof fetch {
 
   return Object.assign(
     (input: string | Request | URL, init?: RequestInit) => {
-      requireLocalEndpoint(input instanceof Request ? input.url : input);
+      requireLocalEndpoint(
+        Predicate.hasProperty(input, "url") ? input.url : input,
+      );
 
       return fetch(input, { ...init, redirect: "error" });
     },
@@ -99,55 +104,14 @@ const loopbackMetadata = (clientOrigin: string) => (id: string) => {
   return metadata;
 };
 
-/**
- * Start the issuer in the PDS scope and supply identity routes and a verifier.
- */
-export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
-  config: OAuthConfig,
+function listenForOAuth(
+  port: number,
+  middleware: ReturnType<typeof oauthMiddleware>,
 ) {
-  const { did, origin } = localIdentity(config.resourcePort);
-  const issuer = `http://localhost:${config.issuerPort}`;
-
-  const account = {
-    did,
-    pds: did,
-    handle: config.handle,
-    deactivated: false,
-  };
-
-  const failed = (cause: unknown) => new LocalOAuthError({ cause });
-
-  const [key, passwordHash] = yield* Effect.all(
-    [
-      Effect.tryPromise({
-        try: () => JoseKey.generate(["ES256"], "local-oauth"),
-        catch: failed,
-      }),
-      Effect.tryPromise({
-        try: () => Bun.password.hash(Redacted.value(config.password)),
-        catch: failed,
-      }),
-    ],
-    { concurrency: 2 },
-  );
-
-  const provider = new OAuthProvider({
-    issuer,
-    keyset: [key],
-    store: localOAuthStore(account, passwordHash),
-    allowHttp: true,
-    safeFetch: issuerFetch(origin, issuer),
-    accessTokenMode: AccessTokenMode.stateful,
-    metadata: { protected_resources: [origin] },
-    cookie: { age: null },
-    loopbackMetadata: loopbackMetadata(config.clientOrigin),
-  });
-
-  const middleware = oauthMiddleware(provider);
-  const cookiePrefix = "pds-" + config.issuerPort + "-";
+  const cookiePrefix = "pds-" + port + "-";
   const deviceCookie = /^(dev-id|ses-id)=/;
 
-  const server = yield* Effect.acquireRelease(
+  return Effect.acquireRelease(
     Effect.callback<ReturnType<typeof createServer>, LocalOAuthError>(
       (resume) => {
         const listener = createServer((req, res) => {
@@ -175,12 +139,12 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
             if (Text.toLowerCase(name) !== "set-cookie")
               return setHeader(name, value);
 
-            const cookies = Arr.isArray(value) ? value : [String(value)];
+            const setCookies = Arr.isArray(value) ? value : [String(value)];
 
             return setHeader(
               name,
-              Arr.map(cookies, (value) => {
-                const cookie = String(value);
+              Arr.map(setCookies, (headerValue) => {
+                const cookie = String(headerValue);
 
                 return deviceCookie.test(cookie)
                   ? cookiePrefix + cookie
@@ -192,11 +156,11 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
           return middleware(req, res);
         });
 
-        const onError = (cause: Error) =>
+        const onError = (cause: unknown) =>
           resume(Effect.fail(new LocalOAuthError({ cause })));
 
         listener.once("error", onError);
-        listener.listen(config.issuerPort, localHost, () => {
+        listener.listen(port, localHost, () => {
           listener.removeListener("error", onError);
           resume(Effect.succeed(listener));
         });
@@ -208,14 +172,12 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
         listener.closeAllConnections();
       }),
   );
+}
 
-  yield* Effect.logInfo("Local OAuth issuer started").pipe(
-    Effect.annotateLogs({
-      issuer,
-      port: server.address(),
-      handle: config.handle,
-    }),
-  );
+const oauthFailure = (cause: unknown) => new LocalOAuthError({ cause });
+
+function identityRoutes(config: OAuthConfig, issuer: string) {
+  const { did, origin } = localIdentity(config.resourcePort);
 
   const handlers = XrpcServer.handlers(IdentityApi, (builder) =>
     builder.handle(
@@ -228,7 +190,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
     ),
   );
 
-  const routes = Layer.mergeAll(
+  return Layer.mergeAll(
     XrpcServer.layer(IdentityApi).pipe(Layer.provide(handlers)),
     HttpRouter.add(
       "GET",
@@ -271,6 +233,64 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
       }),
     ),
   );
+}
+
+/**
+ * Start the issuer in the PDS scope and supply identity routes and a verifier.
+ */
+export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
+  config: OAuthConfig,
+) {
+  const { did, origin } = localIdentity(config.resourcePort);
+  const issuer = `http://localhost:${config.issuerPort}`;
+
+  const account = {
+    did,
+    pds: did,
+    handle: config.handle,
+    deactivated: false,
+  };
+
+  const [key, passwordHash] = yield* Effect.all(
+    [
+      Effect.tryPromise({
+        try: () => JoseKey.generate(["ES256"], "local-oauth"),
+        catch: oauthFailure,
+      }),
+      Effect.tryPromise({
+        try: () => Bun.password.hash(Redacted.value(config.password)),
+        catch: oauthFailure,
+      }),
+    ],
+    { concurrency: 2 },
+  );
+
+  const provider = new OAuthProvider({
+    issuer,
+    keyset: [key],
+    store: localOAuthStore(account, passwordHash),
+    allowHttp: true,
+    safeFetch: issuerFetch(origin, issuer),
+    accessTokenMode: AccessTokenMode.stateful,
+    metadata: { protected_resources: [origin] },
+    cookie: { age: null },
+    loopbackMetadata: loopbackMetadata(config.clientOrigin),
+  });
+
+  const server = yield* listenForOAuth(
+    config.issuerPort,
+    oauthMiddleware(provider),
+  );
+
+  yield* Effect.logInfo("Local OAuth issuer started").pipe(
+    Effect.annotateLogs({
+      issuer,
+      port: server.address(),
+      handle: config.handle,
+    }),
+  );
+
+  const routes = identityRoutes(config, issuer);
 
   const verifier = Layer.succeed(AccountVerifier, {
     verify: Effect.fn("Pds.verifyOAuth")(function* ({
@@ -310,7 +330,7 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
             },
           ),
         catch: (cause) =>
-          cause instanceof OAuthError
+          isOAuthError(cause)
             ? new AccountChallenge({
                 reason:
                   cause.error === "use_dpop_nonce"

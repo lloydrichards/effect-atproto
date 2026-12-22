@@ -49,44 +49,52 @@ export const projectPosts = Effect.fn("AppView.projectPosts")(function* (
   const posts: Array<TimelinePost> = [];
   const deleted: Array<string> = [];
 
-  for (const op of ops) {
-    const uri = `at://${event.repo}/${op.path}`;
+  yield* Effect.forEach(
+    ops,
+    (op) =>
+      Effect.gen(function* () {
+        const uri = `at://${event.repo}/${op.path}`;
 
-    if (op.action === "delete") {
-      deleted.push(uri);
-      continue;
-    }
+        if (op.action === "delete") {
+          deleted.push(uri);
 
-    const block = archive.get(op.cid);
+          return;
+        }
 
-    if (Option.isNone(block))
-      return yield* new InvalidCommit({
-        message: "The CAR is missing the written post's block.",
-      });
+        const block = yield* Option.match(archive.get(op.cid), {
+          onSome: Effect.succeed,
+          onNone: () =>
+            new InvalidCommit({
+              message: "The CAR is missing the written post's block.",
+            }),
+        });
 
-    // A broken block stops the checkpoint. A valid block that this text
-    // view cannot display must also retire any previously visible version.
-    const post = decodePost(yield* decodeBlock(block.value));
+        // A broken block stops the checkpoint. A valid block that this text
+        // view cannot display must also retire any previously visible version.
+        const post = decodePost(yield* decodeBlock(block));
 
-    if (
-      Result.isFailure(post) ||
-      "labels" in post.success ||
-      Text.trim(post.success.text) === ""
-    ) {
-      deleted.push(uri);
-      continue;
-    }
+        if (
+          Result.isFailure(post) ||
+          "labels" in post.success ||
+          Text.trim(post.success.text) === ""
+        ) {
+          deleted.push(uri);
 
-    const { text, createdAt } = post.success;
+          return;
+        }
 
-    posts.push({
-      uri,
-      cid: op.cid.toString(),
-      author: event.repo,
-      text,
-      createdAt,
-    });
-  }
+        const { text, createdAt } = post.success;
+
+        posts.push({
+          uri,
+          cid: op.cid.toString(),
+          author: event.repo,
+          text,
+          createdAt,
+        });
+      }),
+    { discard: true },
+  );
 
   return { posts, deleted };
 });

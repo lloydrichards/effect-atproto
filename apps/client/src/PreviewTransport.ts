@@ -49,20 +49,18 @@ const proxyFetch =
       host.location.origin,
     );
 
-    const send = (body: ArrayBuffer | null) =>
+    const send = (body?: ArrayBuffer) =>
       host.fetch(proxy, {
         method: request.method,
         headers: request.headers,
         signal: request.signal,
-        body,
+        body: body ?? null,
         credentials: "omit",
         cache: "no-store",
         redirect: "error",
       });
 
-    return request.body === null
-      ? send(null)
-      : request.arrayBuffer().then(send);
+    return request.body === null ? send() : request.arrayBuffer().then(send);
   };
 
 const authorizationUrl = (url: URL, origin: string) => {
@@ -135,6 +133,8 @@ export class Browser extends Context.Service<
   Browser,
   ReturnType<typeof browser>
 >()("@repo/client/Browser") {
-  static readonly layer = (host: Window) =>
-    Layer.succeed(Browser, browser(host));
+  private static readonly make = (host: Window) =>
+    Effect.sync(() => browser(host));
+
+  static readonly layer = (host: Window) => Layer.effect(this, this.make(host));
 }

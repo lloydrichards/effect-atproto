@@ -166,7 +166,7 @@ const filterSpans = (
     Arr.map(spans, (span) => [spanKey(span), span] as const),
   );
 
-  for (const match of matches) {
+  Arr.forEach(matches, (match) => {
     let key = parentKey(match);
     let parent = byKey.get(key);
 
@@ -175,7 +175,7 @@ const filterSpans = (
       key = parentKey(parent);
       parent = byKey.get(key);
     }
-  }
+  });
 
   return { matching, visible };
 };
@@ -217,18 +217,20 @@ const time = new Intl.DateTimeFormat(undefined, {
 
 const selectedTrace = (
   recent: ReadonlyArray<typeof RecentPostTrace.Type>,
-  selected: string | null,
+  selected: typeof ActivityProps.Type.selected,
 ) =>
   Option.getOrUndefined(
     Arr.findFirst(recent, (trace) => trace.traceId === selected),
   ) ?? recent[0];
 
+const ActivityProps = Schema.Struct({
+  recent: Schema.Array(RecentPostTrace),
+  selected: Schema.NullOr(PostTraceId),
+});
+
 const ActivityComponent = Html.component({
   name: "Activity",
-  props: Schema.Struct({
-    recent: Schema.Array(RecentPostTrace),
-    selected: Schema.NullOr(PostTraceId),
-  }),
+  props: ActivityProps,
   model: Schema.Null,
   message: Message,
   events: Events,
@@ -254,15 +256,16 @@ const checkpoints = ActivityComponent.fragment(
   (
     h,
     {
-      timing,
+      timing: timingOption,
       expired,
       clockConflict,
     }: {
-      timing: TraceTiming | undefined;
+      timing: Option.Option<TraceTiming>;
       expired: boolean;
       clockConflict: boolean;
     },
   ) => {
+    const timing = Option.getOrUndefined(timingOption);
     const pending = expired ? "Unavailable" : "Pending";
 
     const accepted =
@@ -348,14 +351,16 @@ class RevealWaterfallStart extends Command.Service<RevealWaterfallStart>()(
   );
 }
 
+const WaterfallModel = Schema.Struct({
+  linked: Schema.Boolean,
+  selected: Schema.NullOr(SpanSelection),
+  filters: SpanFilters,
+});
+
 const WaterfallComponent = Html.component({
   name: "TraceWaterfall",
   props: Schema.Struct({ trace: PostTrace, expired: Schema.Boolean }),
-  model: Schema.Struct({
-    linked: Schema.Boolean,
-    selected: Schema.NullOr(SpanSelection),
-    filters: SpanFilters,
-  }),
+  model: WaterfallModel,
   message: WaterfallMessage,
 });
 
@@ -452,7 +457,7 @@ const spanInspector = WaterfallComponent.fragment(
       span,
       parent,
       layout,
-    }: { span: Span; parent: Span | undefined; layout: "inline" | "side" },
+    }: { span: Span; parent: Option.Option<Span>; layout: "inline" | "side" },
   ) =>
     h.section
       .class("trace-inspector trace-inspector-" + layout)
@@ -476,15 +481,15 @@ const spanInspector = WaterfallComponent.fragment(
               " · ",
               elapsed(span.durationMs),
             ),
-          parent !== undefined &&
+          Option.isSome(parent) &&
             h.button
               .class("trace-parent-link")
               .attrs({ type: "button" })
               .on(
                 "click",
                 WaterfallMessage.InspectParent({
-                  traceId: parent.traceId,
-                  spanId: parent.id,
+                  traceId: parent.value.traceId,
+                  spanId: parent.value.id,
                 }),
               )
               .children("Inspect parent span"),
@@ -510,6 +515,251 @@ const spanInspector = WaterfallComponent.fragment(
           ),
         ),
       ),
+);
+
+function waterfallState(trace: PostTrace, model: typeof WaterfallModel.Type) {
+  const { spans, timelineTraceId, timelineReads } = trace;
+
+  const [publish, timeline] = Arr.partition(spans, (span) =>
+    span.traceId === timelineTraceId
+      ? Outcome.fail(span)
+      : Outcome.succeed(span),
+  );
+
+  const read = Arr.findFirst(
+    timeline,
+    (span) => span.name === PostTraceSpan.timeline,
+  );
+
+  const attempt = timelineReads?.[0];
+  const earlierReads = Arr.drop(timelineReads ?? [], 1);
+
+  const misses = Arr.filter(
+    earlierReads,
+    ({ outcome }) => outcome === "miss",
+  ).length;
+
+  const errors = Arr.filter(
+    earlierReads,
+    ({ outcome }) => outcome === "error",
+  ).length;
+
+  const linked = model.linked && Option.isSome(read);
+  const scoped = linked ? timeline : spans;
+  const filter = filterSpans(scoped, model.filters);
+
+  const shows = (span: Span) =>
+    filter === undefined || filter.visible.has(spanKey(span));
+
+  const selected = Option.getOrUndefined(
+    Arr.findFirst(
+      scoped,
+      (span) =>
+        shows(span) &&
+        span.traceId === model.selected?.traceId &&
+        span.id === model.selected.spanId,
+    ),
+  );
+
+  const parent =
+    selected?.parentSpanId === undefined
+      ? Option.none<Span>()
+      : Arr.findFirst(
+          scoped,
+          (span) => shows(span) && spanKey(span) === parentKey(selected),
+        );
+
+  const start = Arr.reduce(scoped, linked ? Infinity : 0, (min, span) =>
+    Math.min(min, span.startMs),
+  );
+
+  const end = Arr.reduce(scoped, start, (max, span) =>
+    Math.max(max, afterAction(span)),
+  );
+
+  const range = Math.max(end - start, 0.001);
+  const tickPrecision = Math.max(0, Math.ceil(-Math.log10(range / 2)) + 1);
+
+  const axisTime = (value: number) =>
+    linked ? value.toFixed(tickPrecision) + " ms" : elapsed(value);
+
+  return {
+    publish,
+    timeline,
+    read,
+    attempt,
+    misses,
+    errors,
+    linked,
+    scoped,
+    filter,
+    shows,
+    selected,
+    parent,
+    start,
+    range,
+    axisTime,
+  };
+}
+
+type WaterfallState = ReturnType<typeof waterfallState>;
+
+const timeRuler = WaterfallComponent.fragment(
+  (h, { linked, read, axisTime, start, range }: WaterfallState) =>
+    h.div
+      .class("trace-ruler")
+      .attr("role", "group")
+      .attr("aria-label", "Time ruler")
+      .children(
+        h.div.class("trace-ruler-toolbar").children(
+          h.span
+            .attr("role", "status")
+            .children(
+              linked
+                ? "Linked read · elapsed from publish"
+                : "Elapsed from publish",
+            ),
+          Option.isSome(read) &&
+            h.button
+              .key("timeline-zoom")
+              .attrs({ type: "button" })
+              .on("click", WaterfallMessage.Zoom({ linked: !linked }))
+              .children(linked ? "Reset zoom" : "Zoom to timeline read"),
+        ),
+        h.div
+          .class("trace-axis")
+          .children(
+            h.span(axisTime(start)),
+            h.span(axisTime(start + range / 2)),
+            h.span(axisTime(start + range)),
+          ),
+      ),
+);
+
+const waterfallRows = WaterfallComponent.fragment(
+  (
+    h,
+    { branch, state }: { branch: ReadonlyArray<Span>; state: WaterfallState },
+  ) => {
+    const { shows, selected, parent, filter, start, range, axisTime } = state;
+
+    return h.ul.class("trace-rows").children(
+      Arr.map(
+        Arr.filter(spanRows(branch), ({ span }) => shows(span)),
+        ({ span, depth }) => {
+          const reference = { traceId: span.traceId, spanId: span.id };
+          const isSelected = span === selected;
+
+          const key = spanKey(span);
+
+          const filterResult =
+            filter && (filter.matching.has(key) ? "match" : "ancestor");
+
+          return h.li
+            .key(key)
+            .attr("data-depth", String(depth))
+            .attr("data-filter-result", filterResult ?? "")
+            .children(
+              h.button
+                .class("trace-row")
+                .attrs({
+                  type: "button",
+                  id: spanButtonId(reference),
+                  "aria-pressed": isSelected ? "true" : "false",
+                })
+                .on("click", WaterfallMessage.Inspect(reference))
+                .children(
+                  h.span
+                    .class("trace-operation")
+                    .attr("style", "--span-depth:" + Math.min(depth, 5))
+                    .children(
+                      h.span
+                        .class("trace-span-service")
+                        .children(
+                          serviceLabels[span.service],
+                          filterResult === "ancestor" &&
+                            h.span.class("trace-ancestor").children("Ancestor"),
+                          isNonceChallenge(span) &&
+                            h.span
+                              .class("trace-ancestor")
+                              .children("Nonce challenge"),
+                          isSpanError(span) &&
+                            h.span.class("trace-span-error").children("Error"),
+                        ),
+                      h.code.class("trace-span-name").children(span.name),
+                    ),
+                  h.span
+                    .class("trace-track")
+                    .attr("aria-hidden", "true")
+                    .children(
+                      h.span
+                        .class("trace-bar")
+                        .attr(
+                          "style",
+                          "left:min(" +
+                            ((span.startMs - start) * 100) / range +
+                            "%, calc(100% - 2px));width:" +
+                            (Math.max(0, span.durationMs) * 100) / range +
+                            "%",
+                        ),
+                    ),
+                  h.span
+                    .class("trace-duration")
+                    .children(
+                      h.strong(elapsed(span.durationMs)),
+                      h.span("Starts at " + axisTime(span.startMs)),
+                    ),
+                ),
+              isSelected &&
+                spanInspector(h, { span, parent, layout: "inline" }),
+            );
+        },
+      ),
+    );
+  },
+);
+
+const timelineBranch = WaterfallComponent.fragment(
+  (h, state: WaterfallState) => {
+    const { trace, expired } = h.props;
+    const { timeline, filter, shows, attempt, misses, errors } = state;
+
+    return (
+      trace.timelineTraceId !== undefined &&
+      (filter === undefined || Arr.some(timeline, shows)) &&
+      h.section
+        .class("trace-branch")
+        .children(
+          h.h3("Linked timeline read"),
+          attempt?.trigger === "load-older" &&
+            h.p
+              .class("trace-read-note")
+              .children("Matched while loading older posts."),
+          attempt?.trigger === "initial" &&
+            h.p
+              .class("trace-read-note")
+              .children("Matched on the initial timeline read."),
+          (misses > 0 || errors > 0) &&
+            h.p
+              .class("trace-read-note")
+              .children(
+                "Earlier reads recorded · ",
+                misses > 0 && misses + (misses === 1 ? " miss" : " misses"),
+                misses > 0 && errors > 0 && " · ",
+                errors > 0 && errors + (errors === 1 ? " error" : " errors"),
+              ),
+          Arr.isReadonlyArrayNonEmpty(timeline)
+            ? waterfallRows(h, { branch: timeline, state })
+            : h.p
+                .class("trace-read-note")
+                .children(
+                  expired
+                    ? "Timeline read spans unavailable"
+                    : "Waiting for timeline read spans…",
+                ),
+        )
+    );
+  },
 );
 
 const TraceWaterfall = WaterfallComponent.make({
@@ -576,151 +826,9 @@ const TraceWaterfall = WaterfallComponent.make({
           ),
   },
   view: (h, model) => {
-    const { trace, expired } = h.props;
-    const { spans, timelineTraceId, timelineReads } = trace;
+    const state = waterfallState(h.props.trace, model);
 
-    const [publish, timeline] = Arr.partition(spans, (span) =>
-      span.traceId === timelineTraceId
-        ? Outcome.fail(span)
-        : Outcome.succeed(span),
-    );
-
-    const read = Option.getOrUndefined(
-      Arr.findFirst(timeline, (span) => span.name === PostTraceSpan.timeline),
-    );
-
-    const attempt = timelineReads?.[0];
-    const earlierReads = Arr.drop(timelineReads ?? [], 1);
-
-    const misses = Arr.filter(
-      earlierReads,
-      ({ outcome }) => outcome === "miss",
-    ).length;
-
-    const errors = Arr.filter(
-      earlierReads,
-      ({ outcome }) => outcome === "error",
-    ).length;
-
-    const linked = model.linked && read !== undefined;
-    const scoped = linked ? timeline : spans;
-    const filter = filterSpans(scoped, model.filters);
-
-    const shows = (span: Span) =>
-      filter === undefined || filter.visible.has(spanKey(span));
-
-    const selected = Option.getOrUndefined(
-      Arr.findFirst(
-        scoped,
-        (span) =>
-          shows(span) &&
-          span.traceId === model.selected?.traceId &&
-          span.id === model.selected.spanId,
-      ),
-    );
-
-    const parent =
-      selected?.parentSpanId === undefined
-        ? undefined
-        : Option.getOrUndefined(
-            Arr.findFirst(
-              scoped,
-              (span) => shows(span) && spanKey(span) === parentKey(selected),
-            ),
-          );
-
-    const start = Arr.reduce(scoped, linked ? Infinity : 0, (min, span) =>
-      Math.min(min, span.startMs),
-    );
-
-    const end = Arr.reduce(scoped, start, (max, span) =>
-      Math.max(max, afterAction(span)),
-    );
-
-    const range = Math.max(end - start, 0.001);
-    const tickPrecision = Math.max(0, Math.ceil(-Math.log10(range / 2)) + 1);
-
-    const axisTime = (value: number) =>
-      linked ? value.toFixed(tickPrecision) + " ms" : elapsed(value);
-
-    const rows = (branch: ReadonlyArray<Span>) =>
-      h.ul.class("trace-rows").children(
-        Arr.map(
-          Arr.filter(spanRows(branch), ({ span }) => shows(span)),
-          ({ span, depth }) => {
-            const reference = { traceId: span.traceId, spanId: span.id };
-            const isSelected = span === selected;
-
-            const key = spanKey(span);
-
-            const filterResult =
-              filter && (filter.matching.has(key) ? "match" : "ancestor");
-
-            return h.li
-              .key(key)
-              .attr("data-depth", String(depth))
-              .attr("data-filter-result", filterResult ?? "")
-              .children(
-                h.button
-                  .class("trace-row")
-                  .attrs({
-                    type: "button",
-                    id: spanButtonId(reference),
-                    "aria-pressed": isSelected ? "true" : "false",
-                  })
-                  .on("click", WaterfallMessage.Inspect(reference))
-                  .children(
-                    h.span
-                      .class("trace-operation")
-                      .attr("style", "--span-depth:" + Math.min(depth, 5))
-                      .children(
-                        h.span
-                          .class("trace-span-service")
-                          .children(
-                            serviceLabels[span.service],
-                            filterResult === "ancestor" &&
-                              h.span
-                                .class("trace-ancestor")
-                                .children("Ancestor"),
-                            isNonceChallenge(span) &&
-                              h.span
-                                .class("trace-ancestor")
-                                .children("Nonce challenge"),
-                            isSpanError(span) &&
-                              h.span
-                                .class("trace-span-error")
-                                .children("Error"),
-                          ),
-                        h.code.class("trace-span-name").children(span.name),
-                      ),
-                    h.span
-                      .class("trace-track")
-                      .attr("aria-hidden", "true")
-                      .children(
-                        h.span
-                          .class("trace-bar")
-                          .attr(
-                            "style",
-                            "left:min(" +
-                              ((span.startMs - start) * 100) / range +
-                              "%, calc(100% - 2px));width:" +
-                              (Math.max(0, span.durationMs) * 100) / range +
-                              "%",
-                          ),
-                      ),
-                    h.span
-                      .class("trace-duration")
-                      .children(
-                        h.strong(elapsed(span.durationMs)),
-                        h.span("Starts at " + axisTime(span.startMs)),
-                      ),
-                  ),
-                isSelected &&
-                  spanInspector(h, { span, parent, layout: "inline" }),
-              );
-          },
-        ),
-      );
+    const { publish, linked, scoped, filter, shows, selected, parent } = state;
 
     return h.div
       .class("trace-layout")
@@ -735,36 +843,7 @@ const TraceWaterfall = WaterfallComponent.make({
               spans: scoped,
               result: filter,
             }),
-            h.div
-              .class("trace-ruler")
-              .attr("role", "group")
-              .attr("aria-label", "Time ruler")
-              .children(
-                h.div.class("trace-ruler-toolbar").children(
-                  h.span
-                    .attr("role", "status")
-                    .children(
-                      linked
-                        ? "Linked read · elapsed from publish"
-                        : "Elapsed from publish",
-                    ),
-                  read !== undefined &&
-                    h.button
-                      .key("timeline-zoom")
-                      .attrs({ type: "button" })
-                      .on("click", WaterfallMessage.Zoom({ linked: !linked }))
-                      .children(
-                        linked ? "Reset zoom" : "Zoom to timeline read",
-                      ),
-                ),
-                h.div
-                  .class("trace-axis")
-                  .children(
-                    h.span(axisTime(start)),
-                    h.span(axisTime(start + range / 2)),
-                    h.span(axisTime(start + range)),
-                  ),
-              ),
+            timeRuler(h, state),
             filter?.matching.size === 0 &&
               h.p
                 .class("trace-filter-empty")
@@ -777,42 +856,11 @@ const TraceWaterfall = WaterfallComponent.make({
               (filter === undefined || Arr.some(publish, shows)) &&
               h.section
                 .class("trace-branch")
-                .children(h.h3("Publish trace"), rows(publish)),
-            timelineTraceId !== undefined &&
-              (filter === undefined || Arr.some(timeline, shows)) &&
-              h.section
-                .class("trace-branch")
                 .children(
-                  h.h3("Linked timeline read"),
-                  attempt?.trigger === "load-older" &&
-                    h.p
-                      .class("trace-read-note")
-                      .children("Matched while loading older posts."),
-                  attempt?.trigger === "initial" &&
-                    h.p
-                      .class("trace-read-note")
-                      .children("Matched on the initial timeline read."),
-                  (misses > 0 || errors > 0) &&
-                    h.p
-                      .class("trace-read-note")
-                      .children(
-                        "Earlier reads recorded · ",
-                        misses > 0 &&
-                          misses + (misses === 1 ? " miss" : " misses"),
-                        misses > 0 && errors > 0 && " · ",
-                        errors > 0 &&
-                          errors + (errors === 1 ? " error" : " errors"),
-                      ),
-                  Arr.isReadonlyArrayNonEmpty(timeline)
-                    ? rows(timeline)
-                    : h.p
-                        .class("trace-read-note")
-                        .children(
-                          expired
-                            ? "Timeline read spans unavailable"
-                            : "Waiting for timeline read spans…",
-                        ),
+                  h.h3("Publish trace"),
+                  waterfallRows(h, { branch: publish, state }),
                 ),
+            timelineBranch(h, state),
           ),
         selected !== undefined &&
           spanInspector(h, { span: selected, parent, layout: "side" }),
@@ -889,75 +937,108 @@ const criticalPath = ActivityComponent.fragment(
     ),
 );
 
+const traceOverview = ActivityComponent.fragment(
+  (
+    h,
+    {
+      status,
+      failed,
+      path,
+      unavailable,
+      expired,
+      alignment,
+    }: {
+      status: string;
+      failed: boolean;
+      path: TraceTiming["path"];
+      unavailable: boolean;
+      expired: boolean;
+      alignment: PostTrace["clockAlignment"];
+    },
+  ) => {
+    return h.div
+      .class("trace-overview")
+      .attr("role", "status")
+      .children(
+        h.p.class("trace-status").children(status),
+        !failed &&
+          path !== undefined &&
+          h.p
+            .class("trace-delay")
+            .children(
+              h.strong(path.largest.label),
+              h.span(
+                elapsed(path.largest.durationMs) +
+                  " · " +
+                  Math.round(
+                    (path.largest.durationMs / path.durationMs) * 100,
+                  ) +
+                  "% of time to visibility",
+              ),
+            ),
+        unavailable &&
+          h.p
+            .class("trace-timing-note")
+            .children(
+              expired
+                ? "Trace reader unavailable."
+                : "Trace reader unavailable. Retrying…",
+            ),
+        alignment === "inconsistent" &&
+          h.p
+            .class("trace-timing-note")
+            .children(
+              "Browser and server timings disagree. Cross-service timing is unavailable.",
+            ),
+        alignment === "estimated" &&
+          h.p
+            .class("trace-timing-note")
+            .children("Cross-service timings use an estimated clock offset."),
+      );
+  },
+);
+
 const traceDetail = ActivityComponent.fragment(
   (h, recent: typeof RecentPostTrace.Type) => {
     const { traceId } = recent;
     const result = h.queries.post;
-    const value = Option.getOrUndefined(AsyncResult.value(result));
+    const response = AsyncResult.value(result);
+    const value = Option.getOrUndefined(response);
     const failure = Option.getOrUndefined(AsyncResult.error(result));
     const expired = failure?.expired ?? value?.expired ?? false;
     const trace = value?.trace;
 
-    const timing =
-      trace === undefined ? undefined : postTraceTiming(trace, traceId);
+    const timing = Option.map(response, (data) =>
+      postTraceTiming(data.trace, traceId),
+    );
+
+    const summary = Option.getOrUndefined(timing);
 
     const failed = recent.status === "failed";
     const awaiting = !expired && !value?.settled;
-    const path = timing?.path;
+    const path = summary?.path;
 
     let status = "Collecting visibility timing…";
 
     if (failed) status = "Create post failed";
-    else if (timing?.visible !== undefined)
-      status = elapsed(timing.visible) + " to visibility";
+    else if (summary?.visible !== undefined)
+      status = elapsed(summary.visible) + " to visibility";
     else if (expired) status = "Time to visibility unavailable";
 
     return h.div
       .class("trace-view")
       .key(traceId)
       .children(
-        h.div
-          .class("trace-overview")
-          .attr("role", "status")
-          .children(
-            h.p.class("trace-status").children(status),
-            !failed &&
-              path !== undefined &&
-              h.p
-                .class("trace-delay")
-                .children(
-                  h.strong(path.largest.label),
-                  h.span(
-                    elapsed(path.largest.durationMs) +
-                      " · " +
-                      Math.round(
-                        (path.largest.durationMs / path.durationMs) * 100,
-                      ) +
-                      "% of time to visibility",
-                  ),
-                ),
-            failure !== undefined &&
-              h.p
-                .class("trace-timing-note")
-                .children(
-                  expired
-                    ? "Trace reader unavailable."
-                    : "Trace reader unavailable. Retrying…",
-                ),
-            trace?.clockAlignment === "inconsistent" &&
-              h.p
-                .class("trace-timing-note")
-                .children(
-                  "Browser and server timings disagree. Cross-service timing is unavailable.",
-                ),
-            (trace?.clockAlignment === "estimated" ||
-              (trace?.clockAdjusted && trace.clockAlignment === undefined)) &&
-              h.p
-                .class("trace-timing-note")
-                .children(
-                  "Cross-service timings use an estimated clock offset.",
-                ),
-          ),
+        traceOverview(h, {
+          status,
+          failed,
+          path,
+          unavailable: failure !== undefined,
+          expired,
+          alignment:
+            trace?.clockAlignment ??
+            (trace?.clockAdjusted ? "estimated" : undefined),
+        }),
         !failed &&
           checkpoints(h, {
             timing,

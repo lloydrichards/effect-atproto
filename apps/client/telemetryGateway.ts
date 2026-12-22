@@ -127,8 +127,8 @@ const hexId = (id: string, bytes: number) => {
 };
 
 const enumLabel = (
-  value: string | number | undefined,
   labels: ReadonlyArray<string>,
+  value?: typeof OtlpEnum.Type,
 ) =>
   labels[Number(value ?? 0)] ??
   Text.toLowerCase(
@@ -158,12 +158,11 @@ const readableAttributes = (attributes: ReadonlyArray<Attribute> = []) =>
   );
 
 const stringAttribute = (
-  attributes: ReadonlyArray<Attribute> | undefined,
   key: string,
+  attributes: ReadonlyArray<Attribute> = [],
 ) =>
-  Option.getOrUndefined(
-    Arr.findFirst(attributes ?? [], (entry) => entry.key === key),
-  )?.value.stringValue;
+  Option.getOrUndefined(Arr.findFirst(attributes, (entry) => entry.key === key))
+    ?.value.stringValue;
 
 const queryTempo = (url: URL) =>
   HttpClient.get(url, { headers: { accept: "application/json" } }).pipe(
@@ -185,7 +184,7 @@ const readTrace = Effect.fnUntraced(function* (tempo: string, traceId: string) {
   const batches = "batches" in trace ? trace.batches : trace.resourceSpans;
 
   return Arr.flatMap(batches, (batch) => {
-    const service = stringAttribute(batch.resource?.attributes, "service.name");
+    const service = stringAttribute("service.name", batch.resource?.attributes);
 
     if (!isService(service)) return [];
 
@@ -208,8 +207,8 @@ const endMs = (span: TraceSpan) => span.startMs + span.durationMs;
 
 const alignServerClock = (
   spans: ReadonlyArray<TraceSpan>,
-  observation: number | undefined,
-  timelineTraceId: string | undefined,
+  observation?: number,
+  timelineTraceId?: string,
 ) => {
   const windows = Arr.filterMap(spans, (server) => {
     const pds = server.service === "pds-a" || server.service === "pds-b";
@@ -345,78 +344,36 @@ const readDownstream = Effect.fnUntraced(function* (
           (missing.appview &&
             span.service === "appview" &&
             span.name === PostTraceSpan.appview)) &&
-        stringAttribute(span.attributes, PostTraceCommit) === commit,
+        stringAttribute(PostTraceCommit, span.attributes) === commit,
     );
 
-    const seen = new Set<string>();
-    const recovered = [];
+    // Walk breadth first. Multiple matching roots may lead to the same span.
+    const recovered = new Map<string, (typeof related)[number]>();
+    let frontier = related;
 
-    for (const span of related) {
-      const id = hexId(span.spanId, 8);
+    while (frontier.length > 0) {
+      frontier = Arr.flatMap(frontier, (span) => {
+        const id = hexId(span.spanId, 8);
 
-      if (seen.has(id)) continue;
-      seen.add(id);
-      recovered.push(span);
-      related.push(...(children[id] ?? []));
+        if (recovered.has(id)) return [];
+        recovered.set(id, span);
+
+        return children[id] ?? [];
+      });
     }
 
-    return recovered;
+    return Arr.fromIterable(recovered.values());
   });
 });
 
-const readPostTrace = Effect.fnUntraced(function* (
+type Spans = Effect.Success<ReturnType<typeof readTrace>>;
+
+const linkedReads = Effect.fnUntraced(function* (
   tempo: string,
   traceId: string,
+  action: Spans,
+  legacy: Spans,
 ) {
-  const action = yield* readTrace(tempo, traceId);
-
-  const root = Option.getOrUndefined(
-    Arr.findFirst(
-      action,
-      (span) =>
-        span.service === "browser" && span.name === PostTraceSpan.browser,
-    ),
-  );
-
-  if (!root) return { spans: [] } satisfies PostTrace;
-
-  const pds = Arr.findFirst(
-    action,
-    (span) =>
-      (span.service === "pds-a" || span.service === "pds-b") &&
-      span.name === PostTraceSpan.pds,
-  );
-
-  const write = Option.getOrUndefined(pds);
-  const start = BigInt(root.startTimeUnixNano);
-
-  const serverStart = BigInt(
-    write?.startTimeUnixNano ?? root.startTimeUnixNano,
-  );
-
-  const startSecond = Number(serverStart / 1_000_000_000n);
-  const commit = stringAttribute(write?.attributes, PostTraceCommit);
-
-  const hasRelay = Arr.some(
-    action,
-    (span) => span.name === PostTraceSpan.relay,
-  );
-
-  const hasAppView = Arr.some(
-    action,
-    (span) => span.name === PostTraceSpan.appview,
-  );
-
-  const downstream =
-    isCommitCid(commit) && !(hasRelay && hasAppView)
-      ? yield* readDownstream(tempo, commit, startSecond, {
-          relay: !hasRelay,
-          appview: !hasAppView,
-        })
-      : [];
-
-  const legacy = Arr.filter(downstream, (span) => span.traceId !== traceId);
-
   const observed = Option.getOrUndefined(
     Arr.findFirst(
       action,
@@ -451,6 +408,95 @@ const readPostTrace = Effect.fnUntraced(function* (
 
   const related = timelineRoot ? Arr.appendAll(legacy, timeline) : legacy;
 
+  const timelineReads = Arr.filterMap(
+    links,
+    ({ traceId: linked, attributes }, index) => {
+      const readId = hexId(linked, 16);
+      const trigger = stringAttribute("app.timeline.trigger", attributes);
+      const outcome = stringAttribute("app.timeline.outcome", attributes);
+
+      return isTraceId(readId) &&
+        readId !== traceId &&
+        isReadTrigger(trigger) &&
+        isReadOutcome(outcome) &&
+        (index === 0 ? outcome === "match" : outcome !== "match")
+        ? Result.succeed({ traceId: readId, trigger, outcome })
+        : Result.failVoid;
+    },
+  );
+
+  return { related, timelineTraceId, timelineReads };
+});
+
+const missingHandoffs = Effect.fnUntraced(function* (
+  tempo: string,
+  traceId: string,
+  action: Spans,
+  root: Spans[number],
+) {
+  const pds = Arr.findFirst(
+    action,
+    (span) =>
+      (span.service === "pds-a" || span.service === "pds-b") &&
+      span.name === PostTraceSpan.pds,
+  );
+
+  const write = Option.getOrUndefined(pds);
+
+  const serverStart = BigInt(
+    write?.startTimeUnixNano ?? root.startTimeUnixNano,
+  );
+
+  const startSecond = Number(serverStart / 1_000_000_000n);
+  const commit = stringAttribute(PostTraceCommit, write?.attributes);
+
+  const hasRelay = Arr.some(
+    action,
+    (span) => span.name === PostTraceSpan.relay,
+  );
+
+  const hasAppView = Arr.some(
+    action,
+    (span) => span.name === PostTraceSpan.appview,
+  );
+
+  const downstream =
+    isCommitCid(commit) && !(hasRelay && hasAppView)
+      ? yield* readDownstream(tempo, commit, startSecond, {
+          relay: !hasRelay,
+          appview: !hasAppView,
+        })
+      : [];
+
+  return Arr.filter(downstream, (span) => span.traceId !== traceId);
+});
+
+const readPostTrace = Effect.fnUntraced(function* (
+  tempo: string,
+  traceId: string,
+) {
+  const action = yield* readTrace(tempo, traceId);
+
+  const root = Option.getOrUndefined(
+    Arr.findFirst(
+      action,
+      (span) =>
+        span.service === "browser" && span.name === PostTraceSpan.browser,
+    ),
+  );
+
+  if (!root) return { spans: [] } satisfies PostTrace;
+
+  const start = BigInt(root.startTimeUnixNano);
+  const legacy = yield* missingHandoffs(tempo, traceId, action, root);
+
+  const { related, timelineTraceId, timelineReads } = yield* linkedReads(
+    tempo,
+    traceId,
+    action,
+    legacy,
+  );
+
   const spans = Arr.map(Arr.appendAll(action, related), (span) => {
     const begin = BigInt(span.startTimeUnixNano);
 
@@ -459,8 +505,8 @@ const readPostTrace = Effect.fnUntraced(function* (
       id: hexId(span.spanId, 8),
       traceId: span.traceId,
       name: span.name,
-      kind: enumLabel(span.kind, kinds),
-      status: enumLabel(span.status?.code, statuses),
+      kind: enumLabel(kinds, span.kind),
+      status: enumLabel(statuses, span.status?.code),
       attributes: readableAttributes(span.attributes),
       startMs: Number(begin - start) / 1_000_000,
       durationMs: Number(BigInt(span.endTimeUnixNano) - begin) / 1_000_000,
@@ -506,23 +552,6 @@ const readPostTrace = Effect.fnUntraced(function* (
 
   const sorted = Arr.sort(aligned, byOffset);
 
-  const timelineReads = Arr.filterMap(
-    links,
-    ({ traceId: linked, attributes }, index) => {
-      const readId = hexId(linked, 16);
-      const trigger = stringAttribute(attributes, "app.timeline.trigger");
-      const outcome = stringAttribute(attributes, "app.timeline.outcome");
-
-      return isTraceId(readId) &&
-        readId !== traceId &&
-        isReadTrigger(trigger) &&
-        isReadOutcome(outcome) &&
-        (index === 0 ? outcome === "match" : outcome !== "match")
-        ? Result.succeed({ traceId: readId, trigger, outcome })
-        : Result.failVoid;
-    },
-  );
-
   const response: TraceResponse = { spans: sorted };
 
   if (shift !== 0) response.clockAdjusted = true;
@@ -538,11 +567,7 @@ const readPostTrace = Effect.fnUntraced(function* (
   return response;
 });
 
-const loopback = (
-  setting: string,
-  configured: string | undefined,
-  fallback: string,
-) => {
+const loopback = (setting: string, configured: string) => {
   return Schema.decodeEffect(
     Schema.URLFromString.check(
       Schema.makeFilter(
@@ -553,7 +578,7 @@ const loopback = (
         { message: setting + " must be a loopback HTTP origin." },
       ),
     ),
-  )(configured ?? fallback).pipe(Effect.map((url) => url.origin));
+  )(configured).pipe(Effect.map((url) => url.origin));
 };
 
 /**
@@ -564,14 +589,12 @@ export const telemetryGateway = Effect.fnUntraced(function* (
 ) {
   const otlp = yield* loopback(
     "POST_TRACE_OTLP_ORIGIN",
-    env["POST_TRACE_OTLP_ORIGIN"],
-    "http://127.0.0.1:4318",
+    env["POST_TRACE_OTLP_ORIGIN"] ?? "http://127.0.0.1:4318",
   );
 
   const tempo = yield* loopback(
     "POST_TRACE_TEMPO_ORIGIN",
-    env["POST_TRACE_TEMPO_ORIGIN"],
-    "http://127.0.0.1:3200",
+    env["POST_TRACE_TEMPO_ORIGIN"] ?? "http://127.0.0.1:3200",
   );
 
   return plugin(otlp, tempo);

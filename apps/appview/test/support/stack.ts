@@ -15,7 +15,7 @@ export const Core = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 export function startAppView(
   database: string,
   relayOrigin: string,
-  cursors: Array<string | null>,
+  cursors: Array<string>,
   sockets?: Array<ReturnType<typeof Socket.WebSocketConstructor.Service>>,
 ) {
   const store = AppViewStore.layer(relayOrigin).pipe(
@@ -28,7 +28,9 @@ export function startAppView(
       Layer.effect(
         Socket.WebSocketConstructor,
         Effect.map(Socket.WebSocketConstructor, (open) => (url: string) => {
-          cursors.push(new URL(url).searchParams.get("cursor"));
+          const cursor = new URL(url).searchParams.get("cursor");
+          assert.ok(cursor !== null, "AppView must subscribe with a cursor");
+          cursors.push(cursor);
           const socket = open(url);
           sockets?.push(socket);
 

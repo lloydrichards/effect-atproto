@@ -1,5 +1,5 @@
 import { PostTraceId, PostTraceSpan } from "@repo/domain/PostTrace";
-import { Array as Arr, Effect, Schema, String as Text } from "effect";
+import { Array as Arr, Effect, Option, Schema, String as Text } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { BrowserLogin, SessionAccount } from "./BrowserLogin";
@@ -34,6 +34,9 @@ const Action = UiSchema.TaggedEnum({
   Publish: { handle: Schema.String, text: Schema.String },
 });
 
+const selectedSession = (account: Option.Option<SessionAccount>) =>
+  Message.SelectedSession({ account: Option.getOrNull(account) });
+
 class Compose extends Command.Service<Compose>()("client/Compose", {
   args: { action: Action },
   success: Message,
@@ -44,18 +47,9 @@ class Compose extends Command.Service<Compose>()("client/Compose", {
       (login) =>
         ({ action }) =>
           Action.match(action, {
-            Restore: () =>
-              login.restore.pipe(
-                Effect.map((account) => Message.SelectedSession({ account })),
-              ),
+            Restore: () => login.restore.pipe(Effect.map(selectedSession)),
             Select: ({ handle }) =>
-              login
-                .select(handle)
-                .pipe(
-                  Effect.map((selected) =>
-                    Message.SelectedSession({ account: selected }),
-                  ),
-                ),
+              login.select(handle).pipe(Effect.map(selectedSession)),
             SignIn: ({ handle }) =>
               login
                 .begin(handle)

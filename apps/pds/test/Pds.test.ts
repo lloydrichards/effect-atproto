@@ -8,6 +8,7 @@ import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
   Context,
+  Option,
   Data,
   Deferred,
   Effect,
@@ -31,9 +32,9 @@ class ReferenceRepoError extends Data.TaggedError("ReferenceRepoError")<{
   readonly cause: unknown;
 }> {}
 
-const reference = <A>(run: () => PromiseLike<A>) =>
+const reference = <A>(operation: () => PromiseLike<A>) =>
   Effect.tryPromise({
-    try: run,
+    try: operation,
     catch: (cause) => new ReferenceRepoError({ cause }),
   });
 
@@ -64,11 +65,9 @@ const start = Effect.fnUntraced(function* (
   const accountVerifier =
     verifier ?? localSession(config.did, Redacted.make(config.token));
 
-  const state = PdsRepository.layer({
-    did: config.did,
-    handle: config.handle,
-    key: config.key,
-  }).pipe(Layer.provide(SqliteClient.layer({ filename: config.database })));
+  const state = PdsRepository.layer(config).pipe(
+    Layer.provide(SqliteClient.layer({ filename: config.database })),
+  );
 
   const routes = PdsRoutes.pipe(
     Layer.provide(state),
@@ -102,8 +101,7 @@ function post(text: string) {
 
 function create(
   origin: string,
-  did: string,
-  token: string | undefined,
+  { did, token }: { readonly did: string; readonly token?: string },
   text: string,
   rkey?: string,
   swapCommit?: string,
@@ -134,12 +132,17 @@ function create(
 const verify = Effect.fnUntraced(function* (
   commit: Commit,
   config: TestPds,
-  previous: Repo | null,
   rkey: string,
   text: string,
+  previous?: Repo,
 ) {
   const diff = yield* reference(() =>
-    verifyDiffCar(previous, commit.blocks, config.did, config.key.did()),
+    verifyDiffCar(
+      previous ?? null,
+      commit.blocks,
+      config.did,
+      config.key.did(),
+    ),
   );
 
   const repo = yield* reference(() =>
@@ -200,14 +203,18 @@ it("accepts only the correct account and emits signed public commits on two inde
         const bobOrigin = yield* start(bob);
 
         const missing = yield* Effect.flip(
-          create(aliceOrigin, alice.did, undefined, "No credentials"),
+          create(aliceOrigin, { did: alice.did }, "No credentials"),
         );
 
         expect(missing).toHaveProperty("_tag", "XrpcRemoteError");
         expect(missing).toHaveProperty("status", 401);
 
         const wrongToken = yield* Effect.flip(
-          create(aliceOrigin, alice.did, bob.token, "Foreign token"),
+          create(
+            aliceOrigin,
+            { did: alice.did, token: bob.token },
+            "Foreign token",
+          ),
         );
 
         expect(wrongToken).toHaveProperty("_tag", "XrpcRemoteError");
@@ -221,54 +228,62 @@ it("accepts only the correct account and emits signed public commits on two inde
           record: post("Rejected"),
         };
 
-        for (const [input, status, code, message] of [
+        yield* Effect.forEach(
           [
-            { ...publication, repo: bob.did, record: "bad record" },
-            403,
-            "Forbidden",
-            undefined,
-          ],
-          [
-            { ...publication, collection: "not-a-collection" },
-            400,
-            "InvalidRequest",
-            "This PDS accepts text posts.",
-          ],
-          [
-            { ...publication, validate: false },
-            400,
-            "InvalidRequest",
-            "This PDS requires record validation.",
-          ],
-          [
-            {
-              ...publication,
-              record: {
-                ...publication.record,
-                createdAt: "2026-12-17T12:00:00-00:00",
+            [
+              { ...publication, repo: bob.did, record: "bad record" },
+              403,
+              "Forbidden",
+              undefined,
+            ],
+            [
+              { ...publication, collection: "not-a-collection" },
+              400,
+              "InvalidRequest",
+              "This PDS accepts text posts.",
+            ],
+            [
+              { ...publication, validate: false },
+              400,
+              "InvalidRequest",
+              "This PDS requires record validation.",
+            ],
+            [
+              {
+                ...publication,
+                record: {
+                  ...publication.record,
+                  createdAt: "2026-12-17T12:00:00-00:00",
+                },
               },
-            },
-            400,
-            "InvalidRequest",
-            "Expected a text-only post with a valid createdAt.",
-          ],
-        ] as const) {
-          const rejected = yield* Effect.flip(
-            client
-              .procedure(createRecord, {
-                origin: aliceOrigin,
-                input,
-              })
-              .pipe(
-                Effect.provideService(FetchHttpClient.RequestInit, {
-                  headers: { authorization: `Bearer ${alice.token}` },
-                }),
-              ),
-          );
+              400,
+              "InvalidRequest",
+              "Expected a text-only post with a valid createdAt.",
+            ],
+          ] as const,
+          ([input, status, code, message]) =>
+            Effect.gen(function* () {
+              const rejected = yield* Effect.flip(
+                client
+                  .procedure(createRecord, {
+                    origin: aliceOrigin,
+                    input,
+                  })
+                  .pipe(
+                    Effect.provideService(FetchHttpClient.RequestInit, {
+                      headers: { authorization: `Bearer ${alice.token}` },
+                    }),
+                  ),
+              );
 
-          expect(rejected).toMatchObject({ status, reason: { code, message } });
-          expect(rejected).toHaveProperty("reason._tag", "Declared");
-        }
+              expect(rejected).toMatchObject({
+                status,
+                reason: { code, message },
+              });
+              expect(rejected).toHaveProperty("reason._tag", "Declared");
+            }),
+          { discard: true },
+        );
 
         const future = yield* Effect.flip(
           Stream.runDrain(
@@ -285,16 +300,14 @@ it("accepts only the correct account and emits signed public commits on two inde
 
         const aliceWrite = yield* create(
           aliceOrigin,
-          alice.did,
-          alice.token,
+          alice,
           "Alice posted",
           "3jui7kd2z2y2e",
         );
 
         const bobWrite = yield* create(
           bobOrigin,
-          bob.did,
-          bob.token,
+          bob,
           "Bob posted",
           "3jui7kd2z2y2e",
         );
@@ -344,21 +357,14 @@ it("accepts only the correct account and emits signed public commits on two inde
         const aliceRepo = yield* verify(
           aliceCommit,
           alice,
-          null,
           "3jui7kd2z2y2e",
           "Alice posted",
         );
 
-        yield* verify(bobCommit, bob, null, "3jui7kd2z2y2e", "Bob posted");
+        yield* verify(bobCommit, bob, "3jui7kd2z2y2e", "Bob posted");
 
         const duplicate = yield* Effect.flip(
-          create(
-            aliceOrigin,
-            alice.did,
-            alice.token,
-            "Duplicate",
-            "3jui7kd2z2y2e",
-          ),
+          create(aliceOrigin, alice, "Duplicate", "3jui7kd2z2y2e"),
         );
 
         expect(duplicate).toMatchObject({
@@ -369,8 +375,7 @@ it("accepts only the correct account and emits signed public commits on two inde
         const stale = yield* Effect.flip(
           create(
             aliceOrigin,
-            alice.did,
-            alice.token,
+            alice,
             "Stale commit precondition",
             undefined,
             "stale-cid",
@@ -382,13 +387,7 @@ it("accepts only the correct account and emits signed public commits on two inde
           reason: { code: "InvalidSwap" },
         });
         expect(stale).toHaveProperty("reason._tag", "Declared");
-        yield* create(
-          aliceOrigin,
-          alice.did,
-          alice.token,
-          "Alice again",
-          "3jui7kd2z2y2f",
-        );
+        yield* create(aliceOrigin, alice, "Alice again", "3jui7kd2z2y2f");
         const messages = yield* Fiber.join(reader);
         expect(Arr.map(messages, ({ payload }) => payload.seq)).toEqual([1, 2]);
         const second = messages[1]?.payload;
@@ -399,7 +398,7 @@ it("accepts only the correct account and emits signed public commits on two inde
         );
         expect(second.since).toBe(aliceCommit.rev);
         expect(String(second.prevData)).toBe(String(aliceRepo.commit.data));
-        yield* verify(second, alice, aliceRepo, "3jui7kd2z2y2f", "Alice again");
+        yield* verify(second, alice, "3jui7kd2z2y2f", "Alice again", aliceRepo);
       }),
     ),
   ));
@@ -420,12 +419,12 @@ it("keeps the head and replay intact across restart and checks the granted write
         };
 
         const unprivileged = Layer.succeed(AccountVerifier, {
-          verify: Effect.fnUntraced(function* () {
-            return {
+          verify: Effect.fn("AccountVerifier.verify")(() =>
+            Effect.succeed({
               account: { did: config.did, scopes: [] },
               nonce: "fixture",
-            };
-          }),
+            }),
+          ),
         });
 
         yield* Effect.scoped(
@@ -433,7 +432,7 @@ it("keeps the head and replay intact across restart and checks the granted write
             const origin = yield* start(config, unprivileged);
 
             const rejected = yield* Effect.flip(
-              create(origin, config.did, config.token, "No create scope"),
+              create(origin, config, "No create scope"),
             );
 
             expect(rejected).toMatchObject({
@@ -449,8 +448,7 @@ it("keeps the head and replay intact across restart and checks the granted write
 
             return yield* create(
               origin,
-              config.did,
-              config.token,
+              config,
               "Before restart",
               "3jui7kd2z2y2e",
             );
@@ -461,8 +459,7 @@ it("keeps the head and replay intact across restart and checks the granted write
 
         const second = yield* create(
           reopened,
-          config.did,
-          config.token,
+          config,
           "After restart",
           "3jui7kd2z2y2f",
         );
@@ -511,7 +508,7 @@ it("reads records without authentication and resumes a page after reopening the 
         const middleKey = "3jui7kd2z2y2f";
 
         const publish = (origin: string, rkey: string, text: string) =>
-          create(origin, config.did, config.token, text, rkey).pipe(
+          create(origin, config, text, rkey).pipe(
             Effect.map(({ uri, cid }) => {
               expect(uri).toBe(`at://${config.did}/${PostCollection}/${rkey}`);
 
@@ -527,7 +524,7 @@ it("reads records without authentication and resumes a page after reopening the 
               yield* client.query(listRecords, { origin, params }),
             ).toEqual({ records: [] });
 
-            const { middle, oldest, newest } = yield* Effect.all({
+            const published = yield* Effect.all({
               middle: publish(origin, middleKey, "Middle post"),
               oldest: publish(origin, "3jui7kd2z2y2e", "Oldest post"),
               newest: publish(origin, "3jui7kd2z2y2g", "Newest post"),
@@ -538,19 +535,19 @@ it("reads records without authentication and resumes a page after reopening the 
                 origin,
                 params: { ...params, rkey: middleKey },
               }),
-            ).toEqual(middle);
+            ).toEqual(published.middle);
 
             const page = yield* client.query(listRecords, {
               origin,
               params: { ...params, limit: 2 },
             });
 
-            expect(page.records).toEqual([newest, middle]);
+            expect(page.records).toEqual([published.newest, published.middle]);
 
             if (page.cursor === undefined)
               return yield* Effect.die("Expected a continuation cursor.");
 
-            return { oldest, middle, newest, cursor: page.cursor };
+            return { ...published, cursor: page.cursor };
           }),
         );
 
@@ -601,17 +598,22 @@ it("reads records without authentication and resumes a page after reopening the 
           }),
         ).toEqual({ records: [] });
 
-        for (const [filters, code] of [
-          [{ ...params, rkey: middleKey, cid: oldest.cid }, "RecordNotFound"],
-          [{ ...params, rkey: "3jui7kd2z2y2h" }, "RecordNotFound"],
-          [{ ...params, repo: bobDid, rkey: middleKey }, "InvalidRequest"],
-        ] as const) {
-          const failure = yield* Effect.flip(
-            client.query(getRecord, { origin, params: filters }),
-          );
+        yield* Effect.forEach(
+          [
+            [{ ...params, rkey: middleKey, cid: oldest.cid }, "RecordNotFound"],
+            [{ ...params, rkey: "3jui7kd2z2y2h" }, "RecordNotFound"],
+            [{ ...params, repo: bobDid, rkey: middleKey }, "InvalidRequest"],
+          ] as const,
+          ([filters, code]) =>
+            Effect.gen(function* () {
+              const failure = yield* Effect.flip(
+                client.query(getRecord, { origin, params: filters }),
+              );
 
-          expect(failure).toMatchObject({ status: 400, reason: { code } });
-        }
+              expect(failure).toMatchObject({ status: 400, reason: { code } });
+            }),
+          { discard: true },
+        );
 
         const wrongRepo = yield* Effect.flip(
           client.query(listRecords, {
@@ -647,8 +649,7 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
 
         const first = yield* create(
           origin,
-          config.did,
-          config.token,
+          config,
           "First post",
           "3jui7kd2z2y2e",
         );
@@ -665,8 +666,7 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
         const rejected = yield* Effect.flip(
           create(
             origin,
-            config.did,
-            config.token,
+            config,
             "Second post",
             "3jui7kd2z2y2f",
             first.commit.cid,
@@ -699,8 +699,7 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
 
         const second = yield* create(
           origin,
-          config.did,
-          config.token,
+          config,
           "Second post",
           "3jui7kd2z2y2f",
           first.commit.cid,
@@ -735,7 +734,7 @@ it("distinguishes a mismatched database, a missing head and a database failure",
 
         const state = yield* open(aliceDid);
         const repo = Context.get(state, PdsRepository);
-        expect(yield* repo.snapshot).toBeNull();
+        expect(Option.isNone(yield* repo.snapshot)).toBe(true);
         expect(yield* Effect.flip(open(bobDid))).toMatchObject({
           _tag: "PdsRepositoryError",
           reason: "BindingMismatch",
@@ -782,7 +781,7 @@ it("refuses to initialize an empty head over retained repository events", () =>
 
         yield* Effect.scoped(
           Effect.flatMap(start(config), (origin) =>
-            create(origin, aliceDid, aliceToken, "First post"),
+            create(origin, config, "First post"),
           ),
         );
 

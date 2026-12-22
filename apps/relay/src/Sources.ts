@@ -19,13 +19,15 @@ const decode = Schema.decodeUnknownEffect(
 
 class RelayConfigError extends Data.TaggedError("RelayConfigError")<{
   readonly message: string;
+  readonly cause?: Schema.SchemaError;
 }> {}
 
 const normalizeOrigin = Effect.fnUntraced(function* (origin: string) {
   const url = yield* decodeUrl(origin).pipe(
     Effect.mapError(
-      () =>
+      (cause) =>
         new RelayConfigError({
+          cause,
           message: "Each PDS needs an absolute HTTP(S) origin.",
         }),
     ),

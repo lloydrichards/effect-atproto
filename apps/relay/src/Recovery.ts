@@ -1,7 +1,7 @@
 /**
  * Download the configured PDS's current snapshot for verified Relay catch-up.
  */
-import { RelayStore } from "./Store.js";
+import { type Head, RelayStore } from "./Store.js";
 import { decodeCommit, checkSignature, invalidSync } from "./SignedCommit.js";
 import {
   Car,
@@ -17,6 +17,7 @@ import {
   DateTime,
   Effect,
   Equal,
+  Option,
   Result,
   Schema,
   Stream,
@@ -35,7 +36,7 @@ import {
 export const verifySync = Effect.fn("Relay.verifySync")(function* (
   source: ResolvedSource,
   event: typeof SyncEvent.Type,
-  previous: Uint8Array | null,
+  previous: Head["snapshot"],
   upstreamBody: Uint8Array,
 ) {
   const archive = yield* Car.read(event.blocks, { cborOnly: true }).pipe(
@@ -73,8 +74,9 @@ export const verifySync = Effect.fn("Relay.verifySync")(function* (
   const store = yield* RelayStore;
   const verified = yield* store.pendingReset(source.origin, event.seq);
 
-  if (verified) {
-    if (!Equal.equals(verified, upstreamBody)) return yield* invalidSync();
+  if (Option.isSome(verified)) {
+    if (!Equal.equals(verified.value, upstreamBody))
+      return yield* invalidSync();
   } else {
     if (!(yield* checkSignature(obj, source.signingKey)))
       return yield* invalidSync();
@@ -153,7 +155,7 @@ const downloadSnapshot = Effect.fn("Relay.downloadSnapshot")(
 /** Recover a pruned head or confirm that its signed root is already stored. */
 export const recoverExpired = Effect.fn("Relay.recoverExpired")(function* (
   source: ResolvedSource,
-  previous: Uint8Array | null,
+  previous: Head["snapshot"],
 ) {
   const repositories = yield* SignedRepo.Repository;
   const snapshot = yield* downloadSnapshot(source);
@@ -177,7 +179,7 @@ export const recoverExpired = Effect.fn("Relay.recoverExpired")(function* (
 /** Fully verify an upstream snapshot and derive its transition from the last saved head. */
 export const backfill = Effect.fn("Relay.backfill")(function* (
   source: ResolvedSource,
-  previous: Uint8Array | null,
+  previous: Head["snapshot"],
   binding: RelaySource,
 ) {
   const repositories = yield* SignedRepo.Repository;
@@ -212,11 +214,17 @@ export const backfill = Effect.fn("Relay.backfill")(function* (
 
 /** Verify an incremental write or obtain a signed snapshot across a gap or key change. */
 export const verifyIncrement = Effect.fn("Relay.verifyIncrement")(function* (
-  binding: RelaySource,
-  source: ResolvedSource,
-  previous: Uint8Array | null,
+  {
+    binding,
+    source,
+    cached,
+  }: {
+    readonly binding: RelaySource;
+    readonly source: ResolvedSource;
+    readonly cached: boolean;
+  },
+  previous: Head["snapshot"],
   event: Commit,
-  cached: boolean,
 ) {
   const result = yield* Effect.result(verifyCommit(source, previous, event));
 

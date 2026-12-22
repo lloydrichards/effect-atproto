@@ -54,7 +54,6 @@ import {
   reset,
 } from "../../relay/test/support/provider.js";
 import { AppViewRoutes } from "../src/AppView.js";
-import { InvalidCommit } from "../src/Projection.js";
 import { AppViewStore } from "../src/Store.js";
 
 const timestamp = "2026-12-17T12:00:00Z";
@@ -83,7 +82,7 @@ const waitForDisconnect = Effect.fnUntraced(function* (
 const resumeReplacedLog = Effect.fnUntraced(function* (
   database: string,
   relay: string,
-  cursors: Array<string | null>,
+  cursors: Array<string>,
 ) {
   const stopped = yield* Deferred.make<void>();
 
@@ -91,7 +90,11 @@ const resumeReplacedLog = Effect.fnUntraced(function* (
     [];
 
   const logger = Logger.make(({ message }) => {
-    if (Arr.some(Arr.ensure(message), (part) => part instanceof InvalidCommit))
+    if (
+      Arr.some(Arr.ensure(message), (part) =>
+        Predicate.isTagged(part, "AppViewInvalidCommit"),
+      )
+    )
       Deferred.doneUnsafe(stopped, Effect.void);
   });
 
@@ -120,191 +123,183 @@ const waitForPosts = Effect.fn("Test.waitForPosts")(function* (
   return timeline.posts;
 });
 
-it(
-  "replays creates, edits, and deletes from both PDSes across restarts and a fresh index",
-  () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const directory = yield* fs.makeTempDirectoryScoped();
-        const a = yield* startPds(directory, "a");
-        const b = yield* startPds(directory, "b");
-        const sources = [a, b];
+it("replays creates, edits, and deletes from both PDSes across restarts and a fresh index", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const a = yield* startPds(directory, "a");
+      const b = yield* startPds(directory, "b");
+      const sources = [a, b];
 
-        const relayStore = RelayStore.layer(sources).pipe(
-          Layer.provide(
-            SqliteClient.layer({ filename: directory + "/relay.sqlite" }),
-          ),
-        );
+      const relayStore = RelayStore.layer(sources).pipe(
+        Layer.provide(
+          SqliteClient.layer({ filename: directory + "/relay.sqlite" }),
+        ),
+      );
 
-        const workers = relayIngestion(sources).pipe(
-          Layer.provide(FetchHttpClient.layer),
-          Layer.provide(Socket.layerWebSocketConstructorGlobal),
-        );
+      const workers = relayIngestion(sources).pipe(
+        Layer.provide(FetchHttpClient.layer),
+        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+      );
 
-        const relay = yield* launch(
-          RelayRoutes.pipe(Layer.provide(workers), Layer.provide(relayStore)),
-        );
+      const relay = yield* launch(
+        RelayRoutes.pipe(Layer.provide(workers), Layer.provide(relayStore)),
+      );
 
-        const database = directory + "/appview.sqlite";
-        const cursors: Array<string | null> = [];
+      const database = directory + "/appview.sqlite";
+      const cursors: Array<string> = [];
 
-        const { first, second } = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const appview = yield* startAppView(database, relay, cursors);
-            const first = yield* post(a, "First from A", timestamp);
-            const second = yield* post(b, "First from B", later);
-            expect(yield* waitForPosts(appview, 2)).toEqual([second, first]);
-            expect(cursors).toEqual(["0"]);
+      const { first, second } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const appview = yield* startAppView(database, relay, cursors);
+          const firstPost = yield* post(a, "First from A", timestamp);
+          const secondPost = yield* post(b, "First from B", later);
+          expect(yield* waitForPosts(appview, 2)).toEqual([
+            secondPost,
+            firstPost,
+          ]);
+          expect(cursors).toEqual(["0"]);
 
-            return { first, second };
-          }),
-        );
+          return { first: firstPost, second: secondPost };
+        }),
+      );
 
-        const third = yield* post(
-          b,
-          "Published while the AppView is down",
-          timestamp,
-        );
+      const third = yield* post(
+        b,
+        "Published while the AppView is down",
+        timestamp,
+      );
 
-        const replay = yield* XrpcClient.use((client) =>
-          client
-            .subscribe(subscribeRepos, { origin: relay, params: { cursor: 2 } })
-            .pipe(
-              Stream.take(2),
-              Stream.map((message) =>
-                Predicate.isTagged(message, "#commit")
-                  ? message.payload.seq
-                  : undefined,
-              ),
-              Stream.runCollect,
+      const replay = yield* XrpcClient.use((client) =>
+        client
+          .subscribe(subscribeRepos, { origin: relay, params: { cursor: 2 } })
+          .pipe(
+            Stream.take(2),
+            Stream.map((message) =>
+              Predicate.isTagged(message, "#commit")
+                ? message.payload.seq
+                : undefined,
             ),
-        ).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
-
-        expect(replay).toEqual([2, 3]);
-
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const restarted = yield* startAppView(database, relay, cursors);
-            expect(yield* waitForPosts(restarted, 3)).toEqual([
-              second,
-              first,
-              third,
-            ]);
-            const page = yield* readTimeline(restarted, { limit: 1 });
-
-            expect(page.posts).toEqual([second]);
-            expect(page.cursor).toEqual(expect.any(String));
-          }),
-        );
-        expect(cursors).toEqual(["0", "2"]);
-
-        const client = yield* XrpcClient;
-
-        const firstTarget = {
-          repo: a.did,
-          collection: PostCollection,
-          rkey: Text.slice(
-            first.uri,
-            `at://${a.did}/${PostCollection}/`.length,
+            Stream.runCollect,
           ),
-          swapRecord: first.cid,
-        };
+      ).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
 
-        const thirdTarget = {
-          repo: b.did,
-          collection: PostCollection,
-          rkey: Text.slice(
-            third.uri,
-            `at://${b.did}/${PostCollection}/`.length,
-          ),
-          swapRecord: third.cid,
-        };
+      expect(replay).toEqual([2, 3]);
 
-        const text = "Edited while AppView was down";
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const restarted = yield* startAppView(database, relay, cursors);
+          expect(yield* waitForPosts(restarted, 3)).toEqual([
+            second,
+            first,
+            third,
+          ]);
+          const page = yield* readTimeline(restarted, { limit: 1 });
 
-        const edit = yield* client
-          .procedure(putRecord, {
-            origin: a.origin,
-            input: {
-              ...firstTarget,
-              record: {
-                $type: PostCollection,
-                text,
-                createdAt: first.createdAt,
-              },
+          expect(page.posts).toEqual([second]);
+          expect(page.cursor).toEqual(expect.any(String));
+        }),
+      );
+      expect(cursors).toEqual(["0", "2"]);
+
+      const client = yield* XrpcClient;
+
+      const firstTarget = {
+        repo: a.did,
+        collection: PostCollection,
+        rkey: Text.slice(first.uri, `at://${a.did}/${PostCollection}/`.length),
+        swapRecord: first.cid,
+      };
+
+      const thirdTarget = {
+        repo: b.did,
+        collection: PostCollection,
+        rkey: Text.slice(third.uri, `at://${b.did}/${PostCollection}/`.length),
+        swapRecord: third.cid,
+      };
+
+      const text = "Edited while AppView was down";
+
+      const edit = yield* client
+        .procedure(putRecord, {
+          origin: a.origin,
+          input: {
+            ...firstTarget,
+            record: {
+              $type: PostCollection,
+              text,
+              createdAt: first.createdAt,
             },
-          })
-          .pipe(authorized);
+          },
+        })
+        .pipe(authorized);
 
-        const stale = yield* client
-          .procedure(deleteRecord, { origin: a.origin, input: firstTarget })
-          .pipe(authorized, Effect.flip);
+      const stale = yield* client
+        .procedure(deleteRecord, { origin: a.origin, input: firstTarget })
+        .pipe(authorized, Effect.flip);
 
-        expect(stale).toHaveProperty("reason.code", "InvalidSwap");
+      expect(stale).toHaveProperty("reason.code", "InvalidSwap");
 
-        const foreign = yield* client
-          .procedure(deleteRecord, { origin: a.origin, input: thirdTarget })
-          .pipe(authorized, Effect.flip);
+      const foreign = yield* client
+        .procedure(deleteRecord, { origin: a.origin, input: thirdTarget })
+        .pipe(authorized, Effect.flip);
 
-        expect(foreign).toHaveProperty("reason.code", "Forbidden");
+      expect(foreign).toHaveProperty("reason.code", "Forbidden");
 
-        yield* client
-          .procedure(deleteRecord, { origin: b.origin, input: thirdTarget })
-          .pipe(authorized);
+      yield* client
+        .procedure(deleteRecord, { origin: b.origin, input: thirdTarget })
+        .pipe(authorized);
 
-        const absent = yield* client
-          .query(getRecord, {
-            origin: b.origin,
-            params: {
-              repo: thirdTarget.repo,
-              collection: thirdTarget.collection,
-              rkey: thirdTarget.rkey,
-            },
-          })
-          .pipe(Effect.flip);
+      const absent = yield* client
+        .query(getRecord, {
+          origin: b.origin,
+          params: {
+            repo: thirdTarget.repo,
+            collection: thirdTarget.collection,
+            rkey: thirdTarget.rkey,
+          },
+        })
+        .pipe(Effect.flip);
 
-        expect(absent).toHaveProperty("reason.code", "RecordNotFound");
+      expect(absent).toHaveProperty("reason.code", "RecordNotFound");
 
-        const expected = [second, { ...first, cid: edit.cid, text }];
+      const expected = [second, { ...first, cid: edit.cid, text }];
 
-        for (const path of [database, directory + "/rebuilt.sqlite"]) {
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const view = yield* startAppView(path, relay, []);
-              let page = yield* readTimeline(view);
+      yield* Effect.forEach(
+        [database, directory + "/rebuilt.sqlite"],
+        Effect.fnUntraced(function* (path: string) {
+          const view = yield* startAppView(path, relay, []);
+          let page = yield* readTimeline(view);
 
-              while (
-                page.posts.length !== expected.length ||
-                !Arr.some(page.posts, (post) => post.cid === edit.cid)
-              ) {
-                yield* Effect.sleep("25 millis");
-                page = yield* readTimeline(view);
-              }
+          while (
+            page.posts.length !== expected.length ||
+            !Arr.some(page.posts, (item) => item.cid === edit.cid)
+          ) {
+            yield* Effect.sleep("25 millis");
+            page = yield* readTimeline(view);
+          }
 
-              expect(page.posts).toEqual(expected);
-            }),
-          );
-        }
+          expect(page.posts).toEqual(expected);
+        }, Effect.scoped),
+        { discard: true },
+      );
 
-        // Keep the saved sequence but give it the identity of another log's commit.
-        yield* SqlClient.SqlClient.use(
-          (sql) =>
-            sql`UPDATE appview_checkpoint SET commit_cid = 'replacement'`,
-        ).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
-        yield* post(a, "Published after the checkpoint changed", later);
+      // Keep the saved sequence but give it the identity of another log's commit.
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE appview_checkpoint SET commit_cid = 'replacement'`,
+      ).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
+      yield* post(a, "Published after the checkpoint changed", later);
 
-        const unchanged = yield* resumeReplacedLog(database, relay, cursors);
+      const unchanged = yield* resumeReplacedLog(database, relay, cursors);
 
-        expect(yield* readTimeline(unchanged)).toEqual({ posts: expected });
-      }).pipe(
-        Effect.scoped,
-        Effect.provide([Core, BunFileSystem.layer]),
-        Effect.timeout("15 seconds"),
-      ),
+      expect(yield* readTimeline(unchanged)).toEqual({ posts: expected });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([Core, BunFileSystem.layer]),
+      Effect.timeout("15 seconds"),
     ),
-  20_000,
-);
+  ));
 
 it("paginates by exact creation time and URI across concurrent inserts", () =>
   Effect.runPromise(
@@ -527,7 +522,7 @@ const basePost = { $type: PostCollection, text: "Hello", createdAt: timestamp };
 const append = Effect.fnUntraced(function* (
   write: SignedRepo.StagedWrite,
   seq: number,
-  event = commit(write, seq).payload,
+  event: Commit = commit(write, seq).payload,
 ) {
   const store = yield* RelayStore;
   const repositories = yield* SignedRepo.Repository;
@@ -572,7 +567,7 @@ it("stops if the Relay replays the saved commit at a different sequence", () =>
       );
 
       yield* append(first, 1);
-      const cursors: Array<string | null> = [];
+      const cursors: Array<string> = [];
 
       const posts = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -652,12 +647,12 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
       });
 
       const second = yield* append(reply, 2);
-      const cursors: Array<string | null> = [];
+      const cursors: Array<string> = [];
       yield* Effect.scoped(
         Effect.gen(function* () {
           const view = yield* startAppView(database, relay, cursors);
           const posts = yield* waitForPosts(view, 2);
-          expect(Arr.map(posts, (post) => post.text)).toEqual([
+          expect(Arr.map(posts, (item) => item.text)).toEqual([
             "Reply",
             "Hello",
           ]);
@@ -726,14 +721,14 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
           while (
             !Arr.some(
               page.posts,
-              (post) => post.cid === last.recordCid.toString(),
+              (item) => item.cid === last.recordCid.toString(),
             )
           ) {
             yield* Effect.sleep("25 millis");
             page = yield* readTimeline(view);
           }
 
-          expect(Arr.map(page.posts, (post) => post.text)).toEqual([
+          expect(Arr.map(page.posts, (item) => item.text)).toEqual([
             "Still indexing",
           ]);
         }),
@@ -749,7 +744,7 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
 
       yield* append(final, 8);
       expect(
-        Arr.map(yield* waitForPosts(resumed, 2), (post) => post.text),
+        Arr.map(yield* waitForPosts(resumed, 2), (item) => item.text),
       ).toEqual(["After restart", "Still indexing"]);
       expect(cursors).toEqual(["0", "2", "7"]);
     }).pipe(
@@ -895,7 +890,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
           signingKey: key.did(),
         };
 
-        const cursors: Array<string | null> = [];
+        const cursors: Array<string> = [];
         let downloads = 0;
 
         const transport = () => {
@@ -941,7 +936,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
 
           const timeline = yield* readTimeline(view);
 
-          expect(Arr.map(timeline.posts, (post) => post.text)).toEqual([
+          expect(Arr.map(timeline.posts, (item) => item.text)).toEqual([
             scenario === "changed" ? "Reconciled edit" : basePost.text,
           ]);
           expect(host.cursors).toEqual([0, 2]);
@@ -969,7 +964,7 @@ it("ignores info before a replay and rejects a replaced account boundary at the 
       );
 
       const database = directory + "/index.sqlite";
-      const cursors: Array<string | null> = [];
+      const cursors: Array<string> = [];
       const suspended = account(1, false, "deactivated");
       const info = messages["#info"]({ payload: { name: "Notice" } });
 
@@ -982,14 +977,17 @@ it("ignores info before a replay and rejects a replaced account boundary at the 
         return live(info, account(2, false, "deleted"), account(3, true));
       });
 
-      for (const seq of [1, 2]) {
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            yield* startAppView(database, relay.origin, cursors);
-            yield* waitForIndex(database, relay.origin, seq);
-          }),
-        );
-      }
+      yield* Effect.forEach(
+        [1, 2],
+        (seq) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              yield* startAppView(database, relay.origin, cursors);
+              yield* waitForIndex(database, relay.origin, seq);
+            }),
+          ),
+        { discard: true },
+      );
 
       const saved = yield* readCheckpoint(database, relay.origin);
       yield* resumeReplacedLog(database, relay.origin, cursors);
@@ -1009,7 +1007,7 @@ it("rolls back an account checkpoint when hiding posts fails and preserves other
       const sql = yield* SqlClient.SqlClient;
       const did = source.did;
 
-      const post = {
+      const record = {
         uri: `at://${did}/${PostCollection}/${firstKey}`,
         author: did,
         text: "hidden",
@@ -1033,7 +1031,7 @@ it("rolls back an account checkpoint when hiding posts fails and preserves other
       yield* store.apply(
         0,
         { seq: 1, commitCid: "one" },
-        { did, posts: [post] },
+        { did, posts: [record] },
       );
       yield* store.apply(1, before, { did: peer, posts: [visible] });
       yield* sql`CREATE TRIGGER fail_status BEFORE INSERT ON appview_hidden
@@ -1045,7 +1043,7 @@ it("rolls back an account checkpoint when hiding posts fails and preserves other
 
       expect(failure._tag).toBe("AppViewStoreError");
       expect(yield* store.checkpoint).toEqual(before);
-      expect(yield* store.timeline(30)).toEqual({ posts: [post, visible] });
+      expect(yield* store.timeline(30)).toEqual({ posts: [record, visible] });
 
       yield* sql`DROP TRIGGER fail_status`;
       yield* store.apply(2, next, { did, active: false });

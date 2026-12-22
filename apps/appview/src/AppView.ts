@@ -1,10 +1,5 @@
-import {
-  LexCbor,
-  XrpcClient,
-  XrpcGroup,
-  XrpcServer,
-  XrpcSubscriptionError,
-} from "effect-atproto";
+import { LexCbor, XrpcClient, XrpcGroup, XrpcServer } from "effect-atproto";
+import { followSubscription } from "../../../infra/Subscription.js";
 import { PostTraceSpan } from "@repo/domain/PostTrace";
 import {
   traceCommitFrame,
@@ -12,15 +7,7 @@ import {
 } from "../../../infra/PostTraceContext.js";
 import { Account, subscribeRepos, SyncEvent } from "@repo/domain/RepoStream";
 import { getTimeline } from "@repo/domain/Timeline";
-import {
-  Effect,
-  Equal,
-  Layer,
-  Predicate,
-  Schedule,
-  Schema,
-  Stream,
-} from "effect";
+import { Effect, Equal, Layer, Predicate, Schema, Stream } from "effect";
 import { InvalidCommit, projectPosts } from "./Projection.js";
 import { AppViewStore } from "./Store.js";
 
@@ -126,15 +113,15 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
       );
   });
 
+  // Keep following transient disconnects until the subscription scope closes.
+  const reconnect = (failure: Effect.Error<typeof attempt>) =>
+    Predicate.isTagged(failure, "XrpcSubscriptionError") &&
+    (Predicate.isTagged(failure.reason, "Open") ||
+      Predicate.isTagged(failure.reason, "Closed") ||
+      Predicate.isTagged(failure.reason, "Read"));
+
   yield* attempt.pipe(
-    Effect.retry({
-      schedule: Schedule.spaced("250 millis"),
-      while: (failure) =>
-        failure instanceof XrpcSubscriptionError &&
-        (Predicate.isTagged(failure.reason, "Open") ||
-          Predicate.isTagged(failure.reason, "Closed") ||
-          Predicate.isTagged(failure.reason, "Read")),
-    }),
+    followSubscription(origin, reconnect),
     Effect.catch((failure) =>
       Effect.logError(
         "AppView ingestion stopped at its last indexed cursor",

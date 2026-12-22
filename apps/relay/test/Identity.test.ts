@@ -10,6 +10,7 @@ import {
   Effect,
   Layer,
   Logger,
+  Option,
   Stream,
   String as Text,
 } from "effect";
@@ -841,11 +842,10 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
 
         const hint = messages["#identity"]({ payload: { did, time, seq: 3 } });
 
+        const beforeMove = reactivating ? [inactive] : [];
+
         const former = yield* provider(() =>
-          Stream.make(
-            commit(first, 1),
-            ...(reactivating ? [inactive] : []),
-          ).pipe(
+          Stream.make(commit(first, 1), ...beforeMove).pipe(
             Stream.concat(
               Stream.fromEffect(Deferred.await(move)).pipe(
                 Stream.flatMap(() =>
@@ -911,9 +911,11 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
           if (skipped) {
             yield* Deferred.succeed(release, undefined);
             yield* store.events(0).pipe(Stream.take(2), Stream.runDrain);
-            expect((yield* store.checkpoint(target.origin)).cursor).toBe(9);
           }
 
+          expect((yield* store.checkpoint(target.origin)).cursor).toBe(
+            skipped ? 9 : 0,
+          );
           yield* Deferred.succeed(move, undefined);
 
           while ((yield* store.activeOrigin(did)) !== target.origin)
@@ -930,14 +932,11 @@ it.each(["skipped", "inherited", "reset", "reactivation"] as const)(
               Stream.runCollect,
             );
 
-          if (reactivating)
-            expect(Arr.map(events, (event) => event._tag)).toEqual([
-              "#commit",
-              "#account",
-              "#account",
-              "#commit",
-              "#commit",
-            ]);
+          const expected = reactivating
+            ? ["#commit", "#account", "#account", "#commit", "#commit"]
+            : Arr.replicate("#commit", count);
+
+          expect(Arr.map(events, (item) => item._tag)).toEqual(expected);
 
           expect((yield* store.head(did)).snapshot).toEqual(head.snapshot);
           expect((yield* store.head(resident)).snapshot).toEqual(
@@ -1321,7 +1320,9 @@ it("replays a verified reset after an interrupted download and key rotation", ()
         ).pipe(Effect.andThen(Deferred.await(started)), Effect.scoped);
 
         yield* Deferred.await(aborted);
-        expect(yield* store.pendingReset(host.origin, 2)).toBeDefined();
+        expect(Option.isSome(yield* store.pendingReset(host.origin, 2))).toBe(
+          true,
+        );
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(1);
         expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
 
@@ -1336,7 +1337,9 @@ it("replays a verified reset after an interrupted download and key rotation", ()
         );
         yield* store.events(0).pipe(Stream.take(2), Stream.runDrain);
         expect(host.cursors).toEqual([0, 1]);
-        expect(yield* store.pendingReset(host.origin, 2)).toBeUndefined();
+        expect(Option.isNone(yield* store.pendingReset(host.origin, 2))).toBe(
+          true,
+        );
         expect((yield* store.checkpoint(host.origin)).cursor).toBe(3);
         expect((yield* store.head(did)).snapshot).toEqual(tip.snapshot);
       }).pipe(Effect.scoped, Effect.provide(database(source)));

@@ -8,8 +8,8 @@ import {
   Config,
   Effect,
   Exit,
-  Scope,
   Option,
+  Scope,
   Schema,
   String as Text,
 } from "effect";
@@ -22,6 +22,7 @@ import {
 } from "playwright";
 import {
   afterAll,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -29,9 +30,17 @@ import {
   it,
   type TestContext,
 } from "vitest";
-import { fixture, release, runFixture } from "./support/fixture";
+import { expectSpan, fixture, release, runFixture } from "./support/fixture";
 import { pageWidth, viewportFits } from "./support/page";
 import { buildViewer, startHttpsPreview, startStack } from "./support/stack";
+
+const inViewport = (element: Element) => {
+  const { top, bottom } = element.getBoundingClientRect();
+
+  return (
+    top >= 0 && bottom <= element.ownerDocument.documentElement.clientHeight
+  );
+};
 
 type Stack = Effect.Success<ReturnType<typeof startStack>>;
 
@@ -45,7 +54,7 @@ function withFixture<A, E>(
 
     const browser = yield* Effect.acquireRelease(
       fixture(() => chromium.launch()),
-      (browser) => release(() => browser.close()),
+      (instance) => release(() => instance.close()),
     );
 
     yield* fixture(() => test(value, browser));
@@ -151,12 +160,12 @@ async function publish(
       [
         fixture(() =>
           page.waitForResponse(
-            (response) =>
-              response.url() ===
+            (candidate) =>
+              candidate.url() ===
                 accountUrls(stack, account).pds +
                   "/xrpc/com.atproto.repo.createRecord" &&
-              response.request().method() === "POST" &&
-              response.status() === 200,
+              candidate.request().method() === "POST" &&
+              candidate.status() === 200,
           ),
         ),
         fixture(() =>
@@ -209,10 +218,11 @@ describe("read-only viewer", () => {
     return { scope, directory };
   });
 
-  let viewer: Effect.Success<typeof setup> | undefined;
+  let viewer = Option.none<Effect.Success<typeof setup>>();
 
   afterAll(async () => {
-    if (viewer) await Effect.runPromise(Scope.close(viewer.scope, Exit.void));
+    if (Option.isSome(viewer))
+      await Effect.runPromise(Scope.close(viewer.value.scope, Exit.void));
   });
 
   beforeAll(async () => {
@@ -223,8 +233,12 @@ describe("read-only viewer", () => {
 
   beforeEach(async (context) => {
     // Only test hooks receive the cancellation signal. Share a successful build.
-    viewer ??= await runFixture(context)(setup);
-    const { directory } = viewer;
+    const current = Option.isSome(viewer)
+      ? viewer.value
+      : await runFixture(context)(setup);
+
+    viewer = Option.some(current);
+    const { directory } = current;
     page = await browser.newPage({ viewport: { width: 375, height: 720 } });
     page.setDefaultTimeout(5000);
     await page.route(origin + "/", (route) =>
@@ -374,7 +388,7 @@ describe("read-only viewer", () => {
     expect(await trace.count()).toBe(0);
     expect(await page.getByText(post.text).isVisible()).toBe(true);
     expect(requests).toEqual([]);
-  }, 15000);
+  });
 
   it("replays the six steps in the diagram and waterfall with reduced motion", async () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -388,15 +402,6 @@ describe("read-only viewer", () => {
     const stop = page.getByRole("button", { name: "Stop", exact: true });
     const diagram = page.getByRole("group", { name: "Explore the post flow" });
     const current = page.locator('[aria-current="step"]');
-
-    const inViewport = (element: Element) => {
-      const { top, bottom } = element.getBoundingClientRect();
-
-      return (
-        top >= 0 && bottom <= element.ownerDocument.documentElement.clientHeight
-      );
-    };
-
     await replay.press("Enter");
 
     for (const [service, action] of [
@@ -472,7 +477,7 @@ describe("read-only viewer", () => {
     expect(await page.getByRole("list", { name: "Post journey" }).count()).toBe(
       0,
     );
-  }, 15000);
+  });
 
   it("holds the open record without polling until the viewer resumes", async () => {
     let current = post;
@@ -498,7 +503,7 @@ describe("read-only viewer", () => {
     await page.getByText(current.text).waitFor();
     await page.getByText(current.cid).waitFor();
     expect(await page.getByText(post.cid).count()).toBe(0);
-  }, 15000);
+  });
 
   it("announces removal of the focused post and returns focus to the timeline", async () => {
     let removed = false;
@@ -519,7 +524,7 @@ describe("read-only viewer", () => {
         .getByRole("heading", { name: "AppView timeline" })
         .evaluate((element) => element === element.ownerDocument.activeElement),
     ).toBe(true);
-  }, 15000);
+  });
 
   it("keeps the record open and focused across failed polls, recovery and edits", async () => {
     let failed = false;
@@ -628,6 +633,20 @@ it.skipIf(viewerTest !== "1")(
   20000,
 );
 
+function verifyPreviewOrigins(origins: Set<string>, stack: Stack) {
+  expect(origins).toEqual(new Set([stack.client]));
+}
+
+async function verifyDeviceCookies(page: Page, stack: Stack) {
+  const cookies = await page.context().cookies(stack.a.issuer);
+  const aliceDevice = "pds-" + new URL(stack.a.issuer).port + "-dev-id";
+  const bobDevice = "pds-" + new URL(stack.b.issuer).port + "-dev-id";
+
+  expect(Arr.map(cookies, ({ name }) => name)).toEqual(
+    expect.arrayContaining([aliceDevice, bobDevice]),
+  );
+}
+
 it.for(["direct", "forwarded", "https"] as const)(
   "uses %s browser OAuth for both PDSes and the combined timeline",
   { timeout: 100_000 },
@@ -671,10 +690,8 @@ it.for(["direct", "forwarded", "https"] as const)(
       await page.goto(stack.client, { waitUntil: "domcontentloaded" });
       await page.getByText("No indexed posts yet.").waitFor();
 
-      if (mode === "direct") {
-        expect(pending).toHaveLength(1);
-        await pending[0]?.continue();
-      }
+      expect(pending).toHaveLength(mode === "direct" ? 1 : 0);
+      await pending[0]?.continue();
 
       const alicePost = "OAuth post from Alice";
       const bobPost = "OAuth post from Bob";
@@ -702,10 +719,11 @@ it.for(["direct", "forwarded", "https"] as const)(
         name: "Load older posts",
       });
 
+      expect(await timeline.getByText(alicePost, { exact: true }).count()).toBe(
+        mode === "direct" ? 0 : 1,
+      );
+
       if (mode === "direct") {
-        expect(
-          await timeline.getByText(alicePost, { exact: true }).count(),
-        ).toBe(0);
         await older.click();
         await timeline.getByText(alicePost, { exact: true }).waitFor();
         await older.waitFor({ state: "hidden" });
@@ -713,17 +731,8 @@ it.for(["direct", "forwarded", "https"] as const)(
 
       expect(await timeline.getByRole("article").count()).toBe(2);
 
-      if (stack.preview) {
-        expect(origins).toEqual(new Set([stack.client]));
-      } else {
-        const cookies = await page.context().cookies(stack.a.issuer);
-        const aliceDevice = "pds-" + new URL(stack.a.issuer).port + "-dev-id";
-        const bobDevice = "pds-" + new URL(stack.b.issuer).port + "-dev-id";
-
-        expect(Arr.map(cookies, ({ name }) => name)).toEqual(
-          expect.arrayContaining([aliceDevice, bobDevice]),
-        );
-      }
+      if (stack.preview) verifyPreviewOrigins(origins, stack);
+      else await verifyDeviceCookies(page, stack);
 
       await page
         .getByRole("button", { name: stack.a.handle, exact: true })
@@ -848,6 +857,7 @@ async function publishedTrace(
   const parent = await request.headerValue("traceparent");
   const traceId = Text.split(parent ?? "", "-")[1];
 
+  assert.isDefined(traceId);
   expect(traceId).toMatch(/^[a-f0-9]{32}$/u);
 
   return traceId;
@@ -914,7 +924,7 @@ async function verifyTraceReceipt(
   page: Page,
   stack: Stack,
   account: Account,
-  firstId: string | undefined,
+  firstId: string,
 ) {
   const activity = page.getByRole("region", { name: "Activity" });
 
@@ -1038,7 +1048,7 @@ async function verifySpanFilters(activity: Locator) {
 
 function verifyCommitHandoffs(spans: PostTrace["spans"]) {
   const named = (name: string) =>
-    Option.getOrThrow(Arr.findFirst(spans, (span) => span.name === name));
+    expectSpan(Arr.findFirst(spans, (span) => span.name === name));
 
   const pds = named(PostTraceSpan.pds);
   const relay = named(PostTraceSpan.relay);
@@ -1066,8 +1076,8 @@ function verifyCommitHandoffs(spans: PostTrace["spans"]) {
     attributes: { [PostTraceCommit]: commit },
   });
 
-  const byId = (id: string | undefined) =>
-    Option.getOrThrow(Arr.findFirst(spans, (span) => span.id === id));
+  const byId = (id?: string) =>
+    expectSpan(Arr.findFirst(spans, (span) => span.id === id));
 
   const protect = byId(pds.parentSpanId);
   const request = byId(protect.parentSpanId);
@@ -1087,15 +1097,29 @@ function verifyCommitHandoffs(spans: PostTrace["spans"]) {
       span.attributes?.["atproto.auth.challenge"] === "nonce_required",
   );
 
-  if (challenged)
-    expect(
-      Arr.some(
-        spans,
-        (span) =>
-          span.name === "BrowserLogin.requestAttempt" &&
-          span.attributes?.["atproto.auth.challenge"] === "nonce_required",
-      ),
-    ).toBe(true);
+  const responded = Arr.some(
+    spans,
+    (span) =>
+      span.name === "BrowserLogin.requestAttempt" &&
+      span.attributes?.["atproto.auth.challenge"] === "nonce_required",
+  );
+
+  expect(challenged && !responded).toBe(false);
+}
+
+function verifyDelayedRead(
+  trace: PostTrace,
+  firstReadTraceId: PostTrace["timelineTraceId"],
+  publishDuration: number,
+) {
+  expect(firstReadTraceId).toBeDefined();
+  expect(trace.timelineTraceId).toBe(firstReadTraceId);
+  expect(trace.observedAtMs).toBeLessThan(publishDuration);
+  expect(trace.timelineReads?.[0]).toEqual({
+    traceId: firstReadTraceId,
+    trigger: "poll",
+    outcome: "match",
+  });
 }
 
 it.skipIf(telemetry.enabled !== "1").for(["direct", "https"] as const)(
@@ -1300,10 +1324,11 @@ it.skipIf(telemetry.enabled !== "1").for(["direct", "https"] as const)(
 
         const body = await response.text();
 
-        const { spans, timelineTraceId, observedAtMs, timelineReads } =
-          await Effect.runPromise(
-            Schema.decodeEffect(Schema.fromJsonString(PostTrace))(body),
-          );
+        const trace = await Effect.runPromise(
+          Schema.decodeEffect(Schema.fromJsonString(PostTrace))(body),
+        );
+
+        const { spans, timelineTraceId } = trace;
 
         expect(body).not.toContain(text);
         expect(spans).toEqual(
@@ -1330,7 +1355,7 @@ it.skipIf(telemetry.enabled !== "1").for(["direct", "https"] as const)(
         expect(Arr.every(spans, (span) => span.durationMs >= 0)).toBe(true);
 
         const spanNamed = (name: string) =>
-          Option.getOrThrow(Arr.findFirst(spans, (span) => span.name === name));
+          expectSpan(Arr.findFirst(spans, (span) => span.name === name));
 
         const relaySpan = spanNamed(PostTraceSpan.relay);
         const appviewSpan = spanNamed(PostTraceSpan.appview);
@@ -1339,7 +1364,7 @@ it.skipIf(telemetry.enabled !== "1").for(["direct", "https"] as const)(
         const readSpan = spanNamed(PostTraceSpan.timeline);
         const timelineHandler = spanNamed("AppView.getTimeline");
 
-        const readRequest = Option.getOrThrow(
+        const readRequest = expectSpan(
           Arr.findFirst(
             spans,
             (span) =>
@@ -1349,7 +1374,7 @@ it.skipIf(telemetry.enabled !== "1").for(["direct", "https"] as const)(
           ),
         );
 
-        const serverRequest = Option.getOrThrow(
+        const serverRequest = expectSpan(
           Arr.findFirst(
             spans,
             (span) =>
@@ -1361,17 +1386,12 @@ it.skipIf(telemetry.enabled !== "1").for(["direct", "https"] as const)(
 
         expect(timelineTraceId).toBe(readSpan.traceId);
 
-        if (firstReadTraceId !== undefined) {
-          expect(timelineTraceId).toBe(firstReadTraceId);
-          expect(observedAtMs).toBeLessThan(
+        if (mode === "direct")
+          verifyDelayedRead(
+            trace,
+            firstReadTraceId,
             spanNamed(PostTraceSpan.browser).durationMs,
           );
-          expect(timelineReads?.[0]).toEqual({
-            traceId: firstReadTraceId,
-            trigger: "poll",
-            outcome: "match",
-          });
-        }
 
         expect(timelineTraceId).not.toBe(traceId);
         expect(serverRequest.parentSpanId).toBe(readRequest.id);

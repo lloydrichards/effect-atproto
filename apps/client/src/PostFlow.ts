@@ -157,32 +157,23 @@ class RevealRecording extends Command.Service<RevealRecording>()(
   );
 }
 
+const PostFlowModel = Schema.Struct({
+  selected: stage,
+  recording: Schema.Boolean,
+  inspected: Schema.NullOr(Schema.String),
+  replay: Schema.NullOr(Schema.Int),
+});
+
 const PostFlowComponent = Html.component({
   name: "PostFlow",
-  model: Schema.Struct({
-    selected: stage,
-    recording: Schema.Boolean,
-    inspected: Schema.NullOr(Schema.String),
-    replay: Schema.NullOr(Schema.Int),
-  }),
+  model: PostFlowModel,
   message: Message,
 });
 
 const journey = recordedJourney(aliceCreate, publishId);
 
 const waterfall = PostFlowComponent.fragment(
-  (
-    h,
-    {
-      selected,
-      inspected,
-      replay,
-    }: {
-      selected: typeof stage.Type;
-      inspected: string | null;
-      replay: number | null;
-    },
-  ) => {
+  (h, { selected, inspected, replay }: typeof PostFlowModel.Type) => {
     if (!journey) return h.p("Recording unavailable.");
 
     const { steps, waitShare, durationMs } = journey;
@@ -288,6 +279,142 @@ const waterfall = PostFlowComponent.fragment(
   },
 );
 
+const replayStep = (replay: typeof PostFlowModel.Type.replay) =>
+  replay === null ? undefined : journey?.steps[replay];
+
+const flowDiagram = PostFlowComponent.fragment(
+  (h, { selected, replay }: typeof PostFlowModel.Type) => {
+    const current = replayStep(replay);
+
+    const node = (name: typeof stage.Type) =>
+      h.button
+        .class("flow-node")
+        .attr("data-node", name)
+        .attrs({
+          type: "button",
+          "aria-pressed": selected === name ? "true" : "false",
+        })
+        .on("click", Message.Select({ service: name }))
+        .children(
+          name === "Alice" || name === "Bob"
+            ? portrait(h, name)
+            : icon(h, services[name].icon),
+          h.span.children(
+            name,
+            name === "Alice" && h.small("PDS A"),
+            name === "Bob" && h.small("PDS B"),
+          ),
+        );
+
+    const arrow = (step: string) =>
+      h.span.class("flow-arrow " + step).attr("aria-hidden", "true");
+
+    return h.div
+      .class("flow")
+      .attrs({
+        role: "group",
+        "data-signal": current?.edge ?? "idle",
+        "aria-label": "Explore the post flow",
+        "aria-describedby": "post-route",
+      })
+      .children(
+        node("Browser"),
+        arrow("publish"),
+        h.div.class("publishers").children(node("Alice"), node("Bob")),
+        arrow("commit"),
+        node("Relay"),
+        arrow("index-post"),
+        node("AppView"),
+        h.span
+          .class("flow-return")
+          .attr("aria-hidden", "true")
+          .children(h.span("Timeline read")),
+      );
+  },
+);
+
+const flowInfo = PostFlowComponent.fragment(
+  (h, { selected, recording, replay }: typeof PostFlowModel.Type) => {
+    const current = replayStep(replay);
+    const service = services[selected];
+
+    return h.div
+      .class("flow-info")
+      .attrs({ "aria-live": "polite", "aria-atomic": "true" })
+      .children(
+        current && journey && replay !== null
+          ? [
+              h.p.children(
+                h.strong(
+                  String(replay + 1),
+                  " / ",
+                  String(journey.steps.length),
+                ),
+                "  ",
+                current.caption,
+              ),
+              h.strong(ms(current.durationMs)),
+            ]
+          : [
+              h.p(
+                recording && selected === "Bob"
+                  ? "Bob publishes independently. Only Alice’s server took part in this recording."
+                  : service.text,
+              ),
+              source(
+                h,
+                Text.split(service.file, "/").at(-1) ?? service.file,
+                repository + "/blob/main/apps/" + service.file,
+              ),
+              recording &&
+                h.a
+                  .class("flow-spans")
+                  .attrs({ href: "#recorded-trace", rel: "external" })
+                  .children("Go to spans"),
+            ],
+      );
+  },
+);
+
+const recordingControls = PostFlowComponent.fragment(
+  (h, { recording, replay }: typeof PostFlowModel.Type) => {
+    const current = replayStep(replay);
+
+    return h.div.class("recording-bar").children(
+      h.span
+        .class("recording-label")
+        .children(
+          h.strong("Recorded trace"),
+          h.span(current ? "Step by step" : "Alice via PDS A"),
+        ),
+      journey &&
+        h.button
+          .class("recording-replay")
+          .attrs({
+            type: "button",
+            "aria-controls": "post-flow recorded-trace",
+          })
+          .on("click", Message.ToggleReplay())
+          .children(
+            icon(h, current ? "M5 5h14v14H5z" : "M6 4l13 8-13 8z"),
+            current ? "Stop" : "Replay",
+          ),
+      h.button
+        .class("recording-toggle")
+        .attrs({
+          type: "button",
+          "aria-expanded": recording ? "true" : "false",
+          "aria-controls": "recorded-trace",
+        })
+        .on("click", Message.ToggleTrace())
+        .children(
+          recording ? "Hide trace" : "Inspect spans",
+          icon(h, recording ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"),
+        ),
+    );
+  },
+);
+
 /** Explore the two PDSes and connect Alice’s recorded spans to their services. */
 export const PostFlow = PostFlowComponent.make({
   init: () => ({
@@ -348,33 +475,7 @@ export const PostFlow = PostFlowComponent.make({
         ),
       ),
   ],
-  view: (h, { selected, recording, inspected, replay }) => {
-    const current = replay === null ? undefined : journey?.steps[replay];
-    const service = services[selected];
-
-    const node = (name: typeof stage.Type) =>
-      h.button
-        .class("flow-node")
-        .attr("data-node", name)
-        .attrs({
-          type: "button",
-          "aria-pressed": selected === name ? "true" : "false",
-        })
-        .on("click", Message.Select({ service: name }))
-        .children(
-          name === "Alice" || name === "Bob"
-            ? portrait(h, name)
-            : icon(h, services[name].icon),
-          h.span.children(
-            name,
-            name === "Alice" && h.small("PDS A"),
-            name === "Bob" && h.small("PDS B"),
-          ),
-        );
-
-    const arrow = (step: string) =>
-      h.span.class("flow-arrow " + step).attr("aria-hidden", "true");
-
+  view: (h, model) => {
     return h.header.class("demo-header").children(
       h.div
         .class("demo-heading")
@@ -393,99 +494,12 @@ export const PostFlow = PostFlowComponent.make({
             .children(
               "The browser publishes to Alice’s or Bob’s PDS. The Relay verifies the commit. AppView indexes the post, and the browser reads the updated timeline from AppView.",
             ),
-          h.div
-            .class("flow")
-            .attrs({
-              role: "group",
-              "data-signal": current?.edge ?? "idle",
-              "aria-label": "Explore the post flow",
-              "aria-describedby": "post-route",
-            })
-            .children(
-              node("Browser"),
-              arrow("publish"),
-              h.div.class("publishers").children(node("Alice"), node("Bob")),
-              arrow("commit"),
-              node("Relay"),
-              arrow("index-post"),
-              node("AppView"),
-              h.span
-                .class("flow-return")
-                .attr("aria-hidden", "true")
-                .children(h.span("Timeline read")),
-            ),
-          h.div
-            .class("flow-info")
-            .attrs({ "aria-live": "polite", "aria-atomic": "true" })
-            .children(
-              current && journey && replay !== null
-                ? [
-                    h.p.children(
-                      h.strong(
-                        String(replay + 1),
-                        " / ",
-                        String(journey.steps.length),
-                      ),
-                      "  ",
-                      current.caption,
-                    ),
-                    h.strong(ms(current.durationMs)),
-                  ]
-                : [
-                    h.p(
-                      recording && selected === "Bob"
-                        ? "Bob publishes independently. Only Alice’s server took part in this recording."
-                        : service.text,
-                    ),
-                    source(
-                      h,
-                      Text.split(service.file, "/").at(-1) ?? service.file,
-                      repository + "/blob/main/apps/" + service.file,
-                    ),
-                    recording &&
-                      h.a
-                        .class("flow-spans")
-                        .attrs({ href: "#recorded-trace", rel: "external" })
-                        .children("Go to spans"),
-                  ],
-            ),
-          h.div.class("recording-bar").children(
-            h.span
-              .class("recording-label")
-              .children(
-                h.strong("Recorded trace"),
-                h.span(current ? "Step by step" : "Alice via PDS A"),
-              ),
-            journey &&
-              h.button
-                .class("recording-replay")
-                .attrs({
-                  type: "button",
-                  "aria-controls": "post-flow recorded-trace",
-                })
-                .on("click", Message.ToggleReplay())
-                .children(
-                  icon(h, current ? "M5 5h14v14H5z" : "M6 4l13 8-13 8z"),
-                  current ? "Stop" : "Replay",
-                ),
-            h.button
-              .class("recording-toggle")
-              .attrs({
-                type: "button",
-                "aria-expanded": recording ? "true" : "false",
-                "aria-controls": "recorded-trace",
-              })
-              .on("click", Message.ToggleTrace())
-              .children(
-                recording ? "Hide trace" : "Inspect spans",
-                icon(h, recording ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"),
-              ),
-          ),
+          flowDiagram(h, model),
+          flowInfo(h, model),
+          recordingControls(h, model),
           h.div
             .attrs({ id: "recorded-trace", tabindex: "-1" })
-            .children(
-              recording && waterfall(h, { selected, inspected, replay }),
-            ),
+            .children(model.recording && waterfall(h, model)),
         ),
     );
   },
