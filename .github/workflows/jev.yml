@@ -1,0 +1,129 @@
+name: Advisory JEV review
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open PR number in this repository
+        required: true
+        type: string
+      manifest:
+        description: Exact JSON file list from the reviewed --head --json preview
+        required: true
+        type: string
+      base:
+        description: Full PR base SHA used in the preview
+        required: true
+        type: string
+      head:
+        description: Full PR head SHA approved for paid review of complete changed files by OpenAI
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency: jev-${{ inputs.pr }}
+
+jobs:
+  review:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Use only the default branch's tooling and dependencies. The PR is data.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Verify both previewed revisions
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const { pr, base, head } = context.payload.inputs
+            const sha = /^[a-f0-9]{40}$/
+            if (!/^[1-9]\d*$/.test(pr) || !sha.test(base) || !sha.test(head)) {
+              return core.setFailed("Provide a PR number and both full commit SHAs.")
+            }
+            const { data } = await github.rest.pulls.get({ ...context.repo, pull_number: Number(pr) })
+            if (data.state !== "open" || data.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
+              return core.setFailed("Choose an open, same-repository PR.")
+            }
+            if (data.base.sha !== base || data.head.sha !== head) {
+              return core.setFailed("The PR base or head changed. Preview both revisions again before dispatching.")
+            }
+      - name: Review changed files with OpenAI
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          BASE: ${{ inputs.base }}
+          HEAD_SHA: ${{ inputs.head }}
+          APPROVED: ${{ inputs.manifest }}
+        run: |
+          # The CLI also exits nonzero for findings and partial reports.
+          if ! bun --no-env-file tools/jev/main.ts --base "$BASE" --head "$HEAD_SHA" --approved "$APPROVED" --send --json > "$RUNNER_TEMP/jev.json" 2> "$RUNNER_TEMP/jev.log"; then
+            echo "::warning::JEV returned findings or could not complete the review."
+          fi
+      - name: Publish one advisory comment
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const { pr, base, head } = context.payload.inputs
+            const { RUNNER_TEMP } = process.env
+            const marker = "<!-- jev-advisory -->"
+            const lines = [marker, "## Advisory JEV review", "", `Head \`${head}\` · Base \`${base}\``, ""]
+            const raw = require("node:fs").readFileSync(`${RUNNER_TEMP}/jev.json`, "utf8")
+            if (!raw.trim()) {
+              // Only surface known diagnostics. Raw stderr can contain PR-controlled paths.
+              const log = require("node:fs").readFileSync(`${RUNNER_TEMP}/jev.log`, "utf8")
+              const code = log.match(/^\s*\[JEV:([a-z]+)\]/m)?.[1]
+              const reason = {
+                key: "Check the OPENAI_API_KEY secret.",
+                git: "Git could not select the review inputs.",
+                blob: "Expected a regular Git file.",
+                size: "A file exceeded 64,000 characters or 400 questions.",
+                limit: "More than 10 files selected. Split the PR and preview the new revision.",
+                manifest: "The selection differs from the approved manifest. Preview the PR again."
+              }[code]
+              lines.push("**Review incomplete.** JEV produced no report. Check the workflow run before retrying.")
+              core.setFailed(reason ? `JEV preflight failed: ${reason}` : "JEV produced no report.")
+            } else {
+              const { reports, failures, incomplete, estimatedUsd, unpriced } = JSON.parse(raw)
+              const sum = fn => reports.reduce((total, report) => total + fn(report), 0)
+              const findings = sum(r => r.findings.length)
+              lines.push(
+                `**${incomplete ? "Review incomplete" : "Review complete"}** · ${reports.length + failures.length} files · ${findings} findings`,
+                `\n${incomplete} incomplete files · ${failures.length} failed requests · ${sum(r => r.unanswered.length)} unanswered questions`,
+                `\nReported tokens: ${sum(r => r.inputTokens ?? 0)} input · ${sum(r => r.outputTokens ?? 0)} output`,
+                `\nEstimated cost: $${estimatedUsd.toFixed(6)} USD · ${unpriced} unpriced requests excluded`, ""
+              )
+              if (incomplete) core.warning("JEV review incomplete.")
+              let shown = 0
+              for (const report of reports) {
+                const path = encodeURI(report.path).replace(/@/g, "%40").slice(0, 400)
+                for (const item of report.findings.slice(0, 40 - shown)) {
+                  lines.push(`- \`${path}:${item.scope}\` · \`${item.rule}\` (${item.probability}) — ${item.message}`)
+                  shown++
+                }
+              }
+              if (shown < findings) lines.push(`\nShowing ${shown} of ${findings} findings.`)
+            }
+            const body = lines.join("\n")
+            await core.summary.addRaw(body).write()
+            const issue = { ...context.repo, issue_number: Number(pr) }
+            const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 })
+            const prior = comments.find(c => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker))
+            const { data } = await github.rest.pulls.get({ ...context.repo, pull_number: Number(pr) })
+            if (data.state !== "open" || data.head.sha !== head || data.base.sha !== base) {
+              return core.warning("PR changed during review. Skipping publication.")
+            }
+            if (prior) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: prior.id, body })
+            } else {
+              await github.rest.issues.createComment({ ...issue, body })
+            }
