@@ -10,6 +10,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { expect, it } from "vitest";
+import { accuracy, benchmark, calibration } from "./Calibration.ts";
 import { eligible, openAi, questions, review, reviewAll } from "./Review.ts";
 
 const path = "packages/atproto/src/Example.ts";
@@ -315,6 +316,22 @@ it("distinguishes named Effect operations, untyped callbacks and commented bodie
   expect(scopes("feature-envy")).toEqual(["1", "2", "3", "4"]);
 });
 
+const calibrationRules = (expected: boolean) =>
+  Arr.flatMap(calibration, (sample) =>
+    sample.expected === expected
+      ? Arr.map(sample.questions, (item) => item.rule.id)
+      : [],
+  );
+
+it("pairs every calibration rule with a violation and a counterexample", () => {
+  expect(calibration).toHaveLength(10);
+  expect(Arr.every(calibration, (sample) => sample.questions.length > 0)).toBe(
+    true,
+  );
+  expect(new Set(calibrationRules(true)).size).toBe(6);
+  expect(calibrationRules(true)).toEqual(calibrationRules(false));
+});
+
 it("asks about an inner comment only once", () => {
   const code =
     "function outer() { return items.map(item => { /* transform */ return item.id }) }";
@@ -347,6 +364,76 @@ it("distinguishes comment trivia from URL and template literal contents", () => 
 
   expect(selected).toHaveLength(1);
   expect(selected[0]?.scope).toBe("3:1-4:1");
+});
+
+it("keeps the benchmark blind and gives every rule a uniquely scoped pair", () => {
+  const batches = Arr.map(Arr.range(1, 6), benchmark);
+  const examples = Arr.flatten(batches);
+
+  const labels = (expected: boolean) =>
+    Arr.flatMap(examples, (sample) =>
+      sample.expected === expected ? sample.targets : [],
+    );
+
+  for (const group of batches) expect(group).toHaveLength(10);
+  expect(new Set(Arr.map(examples, (sample) => sample.path)).size).toBe(60);
+  expect(labels(true)).toEqual(labels(false));
+  expect(new Set(labels(true)).size).toBe(23);
+
+  for (const sample of examples) {
+    expect(sample.path).toMatch(/^Sample\d+(?:\.test)?\.ts$/u);
+    expect(
+      Arr.filter(sample.questions, (q) => q.rule.id === sample.targets[0]),
+    ).toHaveLength(1);
+    expect(sample.questions).toEqual(
+      questions(sample.path, sample.text, "all"),
+    );
+  }
+});
+
+it("scores only labeled questions and separates incomplete reviews from misses", () => {
+  const labels = [
+    { path: "one", expected: true, targets: ["caught", "miss", "refused"] },
+    { path: "two", expected: false, targets: ["clear", "noise"] },
+    { path: "missing", expected: false, targets: ["clear"] },
+  ];
+
+  const result = accuracy(labels, [
+    {
+      path: "one",
+      scores: [
+        { rule: "caught", cutoff: 0.7, probability: 0.7 },
+        { rule: "miss", cutoff: 0.75, probability: 0.74 },
+        { rule: "other", cutoff: 0.7, probability: 1 },
+        { rule: "refused", cutoff: 0.7 },
+      ],
+    },
+    {
+      path: "two",
+      scores: [
+        { rule: "clear", cutoff: 0.7, probability: 0 },
+        { rule: "noise", cutoff: 0.7, probability: 0.8 },
+      ],
+    },
+  ]);
+
+  expect(result).toMatchObject({
+    tp: 1,
+    tn: 1,
+    fp: 1,
+    fn: 1,
+    unanswered: 2,
+    accuracy: 0.5,
+    precision: 0.5,
+    recall: 0.5,
+  });
+  expect(Arr.map(result.mismatches, (row) => row.rule)).toEqual([
+    "miss",
+    "refused",
+    "noise",
+    "clear",
+  ]);
+  expect(accuracy(labels, []).accuracy).toBeUndefined();
 });
 
 it("distinguishes callback bindings from methods and named Effect generators", () => {

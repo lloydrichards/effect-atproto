@@ -14,6 +14,38 @@ Run `bun run check` before considering a change complete. It runs the adapter fi
 
 `bun install` patches the native TypeScript and Oxlint integrations for editors and tools that launch stock commands. The explicit Effect wrapper also protects the lint command from relying solely on an earlier patch. VS Code settings select the native TypeScript SDK; use Effect TS-Go as the sole TypeScript language server, not alongside another TS server.
 
+## JEV review
+
+`bun run lint:jev` previews a semantic review of tracked TypeScript changes against `HEAD`, including staged and unstaged edits. It prints the selected paths, request count and question count. The preview runs locally without a key. The edit hook and `bun run check` run only the JEV type check and offline tests.
+
+```sh
+bun run lint:jev --base origin/main
+bun run lint:jev --file apps/appview/src/Store.ts --file apps/appview/src/AppView.ts
+bun run lint:jev --calibrate
+bun run lint:jev --benchmark 1
+bun run lint:jev --file packages/atproto/src/XrpcClient.ts --rule anti-slop-effect-jev/error-as-value
+```
+
+Use `--base` to compare the working tree with the merge base of that ref and `HEAD`. Repeat `--file` to inspect up to ten distinct whole files, including non-ignored untracked files. Duplicate paths are reviewed once. Both modes cover TypeScript under `apps/`, `packages/`, `infra/` and `test/`. File rules see the entire file. Function rules target functions that overlap changed lines, or all functions with `--file`. Tests get only the `test-cannot-fail` question. See [all 23 rules](../../tools/jev/Rules.ts) for their prompts and probability thresholds.
+
+**Adding `--send` makes paid requests.** Check the preview and contents first. Each request sends the repository-relative path, **complete numbered source including comments**, and applicable questions to the [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions), even for a one-line change. Keep secrets out of reviewed files. Load `OPENAI_API_KEY` into the local environment through your secret manager, then repeat the preview command with `--send`. Never commit the key.
+
+The runner uses Effect's `DecisionModel` with `gpt-6-luna`. It limits a live run to ten files, two concurrent requests and 60 seconds per request. It rejects files over 64,000 characters or 400 questions before sending anything. Use `--file` or `--rule` to narrow the review. Each run makes fresh requests.
+
+The selector asks naming questions for named functions and bound Effect operations. Untyped anonymous callbacks skip the primitive-value question. Comment checks exclude functions that have no comments outside their nested functions. Ask about each function’s own body to avoid repeating a finding on its enclosing factory.
+
+Inspect each finding before changing code. The report includes the file or function range, rule ID, probability and suggested action. Effect findings fail the live command. Martin Fowler findings are advisory. `DecisionModel.decideSettled` keeps valid answers when an individual question is refused, missing or invalid. The runner finishes other files even if a request fails. Any incomplete review exits nonzero.
+
+Use `--send --json` to capture the full score table, unanswered reasons, failures and token usage on stdout. Check `incomplete`, `failures` and `unpriced` before comparing runs. Estimates use December 2026 [standard rates](https://developers.openai.com/api/docs/pricing), including cache reads and writes, before regional premiums or account adjustments. The total excludes requests with missing or inconsistent pricing data.
+
+When reviewing a retry, check the attempt or elapsed-time bound separately from which failures are eligible. For UI commands, follow a failure event through the update and view. Displaying the reason to the user is explicit handling. Returning a success notice after a failed write is a silent failure.
+
+Use `bun run lint:jev --calibrate --send` for ten paid synthetic requests. The [five pairs](../../tools/jev/Calibration.ts) exercise six rules in twelve decisions, each with a violation and a legitimate counterexample. The runner sends example code, synthetic paths and questions. Expected labels stay local. Calibration fails on any mismatch or incomplete result. Run it separately from repository reviews and compare the same paths and thresholds when tuning rules.
+
+Use `bun run lint:jev --benchmark 1` to preview five pairs from the [regression set](../../tools/jev/benchmark.json). Batches 1 through 6 cover 30 pairs across all 23 rules. Add `--send --json` for ten paid requests per batch. The CLI runs the full question set on each example. The synthetic path and text are sent to the provider. Labels and change descriptions remain local.
+
+The JSON `metrics` object scores the labeled rule only. A missing, refused or ambiguous target counts as unanswered. Sum the six batches’ TP, TN, FP and FN counts before calculating rates over answered targets. Report unanswered targets and incomplete files separately. Other alerts stay in the raw report. A mismatch or any incomplete review exits nonzero. These examples guide prompt changes. Evaluate new full-file pairs separately before changing enforcement.
+
 ## Codex edit checks
 
 Run `bun install --frozen-lockfile` and `npm ci --prefix test/reference-pds --ignore-scripts` before trusting the [project hooks](../../.codex/hooks.json) in `/hooks`. The reference PDS probes need their own dependencies for type-aware linting. The [edit hook](../../tools/codex/check-edit.mjs) runs `bun run check` at the repository root after each patch. For shell commands it compares the paths, sizes and modification times of tracked and non-ignored untracked files before and after the command. This skips read-only commands and ignored build output. A tool that preserves both size and modification time can escape detection.

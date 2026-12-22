@@ -30,7 +30,7 @@
           "effect/cli/Flag#Boolean",
           "effect/cli/Flag#Literals",
           "effect/cli/Flag#String",
-          "effect/cli/Flag#atMost",
+          "effect/cli/Flag#atLeast",
           "effect/cli/Flag#optional",
           "effect/cli/Flag#withDefault",
           "effect/cli/Flag#withDescription",
