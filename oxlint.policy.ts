@@ -48,6 +48,26 @@ export default defineConfig({
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
   overrides: [
     {
+      // Vite accepts asynchronous plugins and reports configuration failures.
+      files: ["apps/client/vite.config.ts"],
+      rules: { "boundary/interop": ["error", ["run"]] },
+    },
+    {
+      // Vite middleware starts a request fiber and consumes Node response streams.
+      files: ["apps/client/previewGateway.ts"],
+      rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
+    },
+    {
+      // OAuth owns native callbacks for handle resolution and request tracing and a disposable browser client.
+      files: ["apps/client/src/BrowserLogin.ts"],
+      rules: { "boundary/interop": ["error", ["run", "try", "tryPromise"]] },
+    },
+    {
+      // The browser adapter implements Fetch rejection and catches storage and navigation failures.
+      files: ["apps/client/src/PreviewTransport.ts"],
+      rules: { "boundary/interop": ["error", ["run", "try"]] },
+    },
+    {
       // The consumer fixture writes generated modules in a temporary project.
       files: ["packages/atproto/test/fixtures/lexicons/generate.mjs"],
       rules: {
@@ -182,19 +202,6 @@ export default defineConfig({
         "eslint/no-restricted-globals": [
           "error",
           restricted("document", "window", "location"),
-        ],
-      },
-    },
-    {
-      // The OAuth peer requires a native Fetch implementation.
-      files: [
-        "apps/client/src/PreviewTransport.ts",
-        "tools/oxlint/fixtures/transport.ts",
-      ],
-      rules: {
-        "eslint/no-restricted-globals": [
-          "error",
-          restricted("window", "location", "fetch"),
         ],
       },
     },

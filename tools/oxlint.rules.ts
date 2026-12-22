@@ -229,16 +229,7 @@ export default defineConfig({
       // Vite's preview bridge preserves native HTTP navigation headers and streams.
       "files": ["apps/client/previewGateway.ts"],
       "rules": {
-        "effecttsgo/async-function": "off",
-        "effecttsgo/new-promise": "off",
         "effecttsgo/node-builtin-import": "off"
-      }
-    },
-    {
-      // The browser's OAuth SDK requires a native Fetch adapter for the preview.
-      "files": ["apps/client/src/PreviewTransport.ts"],
-      "rules": {
-        "effecttsgo/global-fetch": "off"
       }
     },
     {

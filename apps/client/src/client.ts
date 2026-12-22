@@ -2,6 +2,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Router } from "effect/ui";
 import { BrowserRouter, HtmlHydrate } from "effect/ui/html";
 import { browserPostTelemetry } from "../../../infra/PostTelemetry";
+import { Browser } from "./PreviewTransport";
 import { App, Routes } from "./app";
 import "./styles.css";
 
@@ -25,6 +26,7 @@ if (root && state?.textContent) {
             ? browserPostTelemetry(window.location.origin)
             : Layer.empty,
         ),
+        Layer.provide(Browser.layer(window)),
         Layer.launch,
       ),
     ),

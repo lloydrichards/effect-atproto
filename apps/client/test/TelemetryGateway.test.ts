@@ -217,13 +217,15 @@ const readActivity = Effect.fnUntraced(
       (server) => Effect.promise(() => server.stop(true)),
     );
 
+    const gateway = yield* telemetryGateway({
+      POST_TRACE_TEMPO_ORIGIN: tempo.url.origin,
+    });
+
     const vite = yield* Effect.acquireRelease(
       Effect.promise(() =>
         createServer({
           configFile: false,
-          plugins: [
-            telemetryGateway({ POST_TRACE_TEMPO_ORIGIN: tempo.url.origin }),
-          ],
+          plugins: [gateway],
           server: { host: "127.0.0.1", port: 0, watch: null, ws: false },
         }),
       ),

@@ -1,6 +1,6 @@
-export const href = window.location.href;
-export const page = location.href;
-export const lookup = fetch("/");
+export const href = window.location.href; // expect eslint(no-restricted-globals) eslint(no-restricted-globals)
+export const page = location.href; // expect eslint(no-restricted-globals)
+export const lookup = fetch("/"); // expect eslint(no-restricted-globals)
 export const node = process.argv; // expect eslint(no-restricted-globals)
 export const runtime = Bun.argv; // expect eslint(no-restricted-globals)
 export const dom = document.title; // expect eslint(no-restricted-globals)

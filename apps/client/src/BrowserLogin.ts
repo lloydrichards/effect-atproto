@@ -26,20 +26,19 @@ import {
   Predicate,
   Ref,
   Schema,
+  Scope,
   String as Text,
   Tracer,
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import {
-  previewAuthorizationUrl,
-  previewCallback,
-  previewFetch,
-} from "./PreviewTransport";
+import { Browser, BrowserFailure, previewCallback } from "./PreviewTransport";
 import { accounts, browserRequest, BrowserXrpc } from "./services";
 
 const scope = "atproto " + PostWriteScope;
 const decodePost = Schema.decodeUnknownEffect(TextPost);
-const previewAccountKey = "atproto-preview-account";
+
+const failed = (message: string) => (cause: unknown) =>
+  new BrowserFailure({ message, cause });
 
 const findAccount = (handle: string) =>
   Arr.findFirst(accounts, (account) => account.handle === handle);
@@ -57,10 +56,15 @@ class AuthenticatedRequestFailed extends Data.TaggedError(
 const sampledTraceParent =
   /^00-((?!0{32})[a-f0-9]{32})-((?!0{16})[a-f0-9]{16})-01$/u;
 
-const tracedResourceFetch = Effect.gen(function* () {
-  const run = Effect.runPromiseWith(yield* Effect.context());
+type Fetch = typeof FetchHttpClient.Fetch.Service;
 
-  const send: typeof fetch = (input, init) => {
+function tracedResourceFetch(
+  previewFetch: Fetch,
+  context: Context.Context<never>,
+) {
+  const run = Effect.runPromiseWith(context);
+
+  const send: Fetch = (input, init) => {
     if (!(input instanceof Request) || init !== undefined)
       return previewFetch(input, init);
 
@@ -131,7 +135,7 @@ const tracedResourceFetch = Effect.gen(function* () {
   };
 
   return send;
-});
+}
 
 const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
   function* (handle: string) {
@@ -144,6 +148,7 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
       return null;
 
     const xrpc = yield* XrpcClient;
+    const { fetch: previewFetch } = yield* Browser;
     const { origin } = account.value;
 
     const response = yield* xrpc
@@ -172,13 +177,26 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
   },
 );
 
+// The browser OAuth peer calls this resolver outside the Effect runtime.
+function handleResolver(context: Context.Context<XrpcClient | Browser>) {
+  const run = Effect.runPromiseWith(context);
+
+  return {
+    resolve: (handle: string, options?: { signal?: AbortSignal | undefined }) =>
+      run(
+        resolveLocalHandle(handle),
+        options?.signal ? { signal: options.signal } : undefined,
+      ),
+  };
+}
+
 const BrowserIdentity = Layer.unwrap(
-  Effect.map(XrpcClient, (xrpc) =>
+  Effect.map(Effect.context<XrpcClient | Browser>(), (context) =>
     Identity.Resolver.layer({
       ...development,
       lookupHandle: (handle) =>
         resolveLocalHandle(handle).pipe(
-          Effect.provideService(XrpcClient, xrpc),
+          Effect.provideContext(context),
           Effect.map((did) => did ?? undefined),
           Effect.mapError(
             (cause) =>
@@ -212,20 +230,32 @@ const finishWrite = <A>(
     Effect.mapError((error) => {
       if (Predicate.isTagged(error, "XrpcRemoteError")) {
         if (error.status === 401 || error.status === 403)
-          return "Sign in again to grant this account permission to write posts.";
+          return new BrowserFailure({
+            message:
+              "Sign in again to grant this account permission to write posts.",
+            cause: error,
+          });
 
         if (error.reason.code === "InvalidSwap")
-          return "This post has changed. Cancel and reopen it to use the latest version.";
+          return new BrowserFailure({
+            message:
+              "This post has changed. Cancel and reopen it to use the latest version.",
+            cause: error,
+          });
       }
 
-      return "The write could not be confirmed. Check the timeline before trying again.";
+      return new BrowserFailure({
+        message:
+          "The write could not be confirmed. Check the timeline before trying again.",
+        cause: error,
+      });
     }),
   );
 
 const noSession = Effect.succeed(null);
 
 const denyWrite = Effect.fn("BrowserLogin.denyWrite")(() =>
-  Effect.fail("This viewer is read-only."),
+  Effect.fail(new BrowserFailure({ message: "This viewer is read-only." })),
 );
 
 /**
@@ -235,20 +265,22 @@ const denyWrite = Effect.fn("BrowserLogin.denyWrite")(() =>
 export class BrowserLogin extends Context.Service<
   BrowserLogin,
   {
-    readonly restore: Effect.Effect<SessionAccount | null, string>;
+    readonly restore: Effect.Effect<SessionAccount | null, BrowserFailure>;
     readonly select: (
       handle: string,
-    ) => Effect.Effect<SessionAccount | null, string>;
-    readonly begin: (handle: string) => Effect.Effect<void, string>;
+    ) => Effect.Effect<SessionAccount | null, BrowserFailure>;
+    readonly begin: (handle: string) => Effect.Effect<void, BrowserFailure>;
     readonly publish: (
       handle: string,
       text: string,
-    ) => Effect.Effect<PostCreated, string>;
+    ) => Effect.Effect<PostCreated, BrowserFailure>;
     readonly edit: (
       post: TimelinePost,
       text: string,
-    ) => Effect.Effect<void, string>;
-    readonly remove: (post: TimelinePost) => Effect.Effect<void, string>;
+    ) => Effect.Effect<void, BrowserFailure>;
+    readonly remove: (
+      post: TimelinePost,
+    ) => Effect.Effect<void, BrowserFailure>;
   }
 >()("@repo/client/BrowserLogin") {
   /** Avoid initializing the loopback OAuth client on the hosted viewer. */
@@ -268,10 +300,12 @@ export class BrowserLogin extends Context.Service<
     BrowserLogin,
     Effect.gen(function* () {
       const identityResolver = yield* Identity.Resolver;
-      const run = Effect.runPromiseWith(yield* Effect.context<XrpcClient>());
+      const browser = yield* Browser;
+      const previewFetch = browser.fetch;
+      const context = yield* Effect.context<XrpcClient | Browser>();
 
       const fetch = import.meta.env.VITE_POST_TRACE
-        ? yield* tracedResourceFetch
+        ? tracedResourceFetch(previewFetch, context)
         : previewFetch;
 
       const active = yield* Ref.make<{
@@ -279,30 +313,42 @@ export class BrowserLogin extends Context.Service<
         readonly session: OAuthSession;
       } | null>(null);
 
-      const client = yield* Effect.acquireRelease(
-        Effect.promise(() => import("@atproto/oauth-client-browser")).pipe(
-          Effect.map(
+      // Share one lazy client for the lifetime of this layer. A slow OAuth
+      // download must not delay hydration of the public timeline.
+      const owner = yield* Effect.scope;
+
+      const oauth = yield* Effect.cached(
+        Effect.tryPromise({
+          try: () => import("@atproto/oauth-client-browser"),
+          catch: failed("Couldn’t load browser sign-in."),
+        }).pipe(
+          Effect.flatMap(
             ({ BrowserOAuthClient, buildAtprotoLoopbackClientMetadata }) =>
-              new BrowserOAuthClient({
-                allowHttp: true,
-                clientMetadata: buildAtprotoLoopbackClientMetadata({
-                  redirect_uris: [
-                    new URL(previewCallback ?? window.location.origin).href,
-                  ],
-                  scope,
+              Effect.acquireRelease(
+                Effect.try({
+                  try: () =>
+                    new BrowserOAuthClient({
+                      allowHttp: true,
+                      clientMetadata: buildAtprotoLoopbackClientMetadata({
+                        redirect_uris: [
+                          new URL(previewCallback ?? browser.origin).href,
+                        ],
+                        scope,
+                      }),
+                      fetch,
+                      handleResolver: handleResolver(context),
+                    }),
+                  catch: failed("Couldn’t initialize browser sign-in."),
                 }),
-                fetch,
-                handleResolver: {
-                  resolve: (handle, options) =>
-                    run(
-                      resolveLocalHandle(handle),
-                      options?.signal ? { signal: options.signal } : undefined,
-                    ),
-                },
-              }),
+                (client) =>
+                  Effect.tryPromise({
+                    try: () => client.dispose(),
+                    catch: failed("Couldn’t close browser sign-in."),
+                  }).pipe(Effect.catch(Effect.logWarning)),
+              ),
           ),
+          Scope.provide(owner),
         ),
-        (oauth) => Effect.promise(() => oauth.dispose()),
       );
 
       const activate = Effect.fn("BrowserLogin.activate")(function* (
@@ -311,49 +357,67 @@ export class BrowserLogin extends Context.Service<
         const webDid = Identity.parseWebDid(session.did, development);
 
         if (!Arr.some(accounts, ({ origin }) => webDid?.url.origin === origin))
-          return yield* Effect.fail(
-            "The signed-in account is outside this demo.",
+          return yield* new BrowserFailure({
+            message: "The signed-in account is outside this demo.",
+          });
+
+        const identity = yield* identityResolver
+          .resolveDid(session.did)
+          .pipe(
+            Effect.provideService(FetchHttpClient.Fetch, previewFetch),
+            Effect.mapError(failed("Couldn’t verify the signed-in account.")),
           );
 
-        const identity = yield* identityResolver.resolveDid(session.did).pipe(
-          Effect.provideService(FetchHttpClient.Fetch, previewFetch),
-          Effect.mapError(() => "Couldn’t verify the signed-in account."),
-        );
-
+        if (previewCallback) yield* browser.saveAccount(session.did);
         yield* Ref.set(active, { handle: identity.handle, session });
-
-        if (previewCallback)
-          yield* Effect.sync(() =>
-            localStorage.setItem(previewAccountKey, session.did),
-          );
 
         return { handle: identity.handle, did: session.did };
       });
 
       const restore = Effect.gen(function* () {
-        const result = yield* Effect.tryPromise({
-          try: () => {
-            if (!previewCallback) return client.init();
+        const client = yield* oauth;
 
-            const params = client.readCallbackParams();
+        const failure = failed(
+          "Couldn’t finish sign-in. Choose an account to try again.",
+        );
 
-            if (params)
-              return client.initCallback(
-                params,
-                client.clientMetadata.redirect_uris[0],
-              );
+        if (!previewCallback) {
+          const result = yield* Effect.tryPromise({
+            try: () => client.init(),
+            catch: failure,
+          });
 
-            const did = localStorage.getItem(previewAccountKey);
+          return result ? yield* activate(result.session) : null;
+        }
 
-            return did
-              ? client.restore(did).then((session) => ({ session }))
-              : Promise.resolve(undefined);
-          },
-          catch: () =>
-            "Couldn’t finish sign-in. Choose an account to try again.",
+        const params = yield* Effect.try({
+          try: () => client.readCallbackParams(),
+          catch: failure,
         });
 
-        return result ? yield* activate(result.session) : null;
+        if (params) {
+          const result = yield* Effect.tryPromise({
+            try: () =>
+              client.initCallback(
+                params,
+                client.clientMetadata.redirect_uris[0],
+              ),
+            catch: failure,
+          });
+
+          return yield* activate(result.session);
+        }
+
+        const did = yield* browser.readAccount;
+
+        if (!did) return null;
+
+        const session = yield* Effect.tryPromise({
+          try: () => client.restore(did),
+          catch: failure,
+        });
+
+        return yield* activate(session);
       });
 
       const select = Effect.fn("BrowserLogin.select")(function* (
@@ -365,12 +429,14 @@ export class BrowserLogin extends Context.Service<
 
         yield* Ref.set(active, null);
 
+        const client = yield* oauth;
+
         const session = yield* identityResolver.resolveHandle(handle).pipe(
           Effect.provideService(FetchHttpClient.Fetch, previewFetch),
           Effect.flatMap(({ did }) =>
             Effect.tryPromise({
               try: () => client.restore(did),
-              catch: () => "No saved session for this account.",
+              catch: failed("No saved session for this account."),
             }),
           ),
           Effect.orElseSucceed(() => null),
@@ -380,16 +446,17 @@ export class BrowserLogin extends Context.Service<
       });
 
       const begin = Effect.fn("BrowserLogin.begin")(function* (handle: string) {
+        const client = yield* oauth;
+
         const url = yield* Effect.tryPromise({
           try: (signal) =>
             client.authorize(handle, { scope, prompt: "login", signal }),
-          catch: () =>
+          catch: failed(
             "Couldn’t start sign-in. Check that the selected PDS and its issuer are running.",
+          ),
         });
 
-        yield* Effect.sync(() =>
-          window.location.assign(previewAuthorizationUrl(url)),
-        );
+        yield* browser.authorize(url);
       });
 
       const boundClient = Effect.fn("BrowserLogin.boundClient")(function* (
@@ -397,12 +464,15 @@ export class BrowserLogin extends Context.Service<
       ) {
         const { aud } = yield* Effect.tryPromise({
           try: () => session.getTokenInfo(),
-          catch: () => "Your session has expired. Sign in again.",
+          catch: failed("Your session has expired. Sign in again."),
         });
 
         // Use the absolute target so a retry stays bound to the original PDS after refresh.
         const resource: {
-          fetchHandler(url: string, init?: RequestInit): Promise<Response>;
+          fetchHandler(
+            url: string,
+            init?: RequestInit,
+          ): ReturnType<OAuthSession["fetchHandler"]>;
         } = session;
 
         return yield* XrpcSession.client({
@@ -413,15 +483,16 @@ export class BrowserLogin extends Context.Service<
               catch: (cause) => new AuthenticatedRequestFailed({ cause }),
             }),
         }).pipe(
-          Effect.mapError(() => "Couldn’t verify the signed-in account."),
+          Effect.mapError(failed("Couldn’t verify the signed-in account.")),
         );
       });
 
       const textPost = (text: string, createdAt: string) =>
         decodePost({ $type: PostCollection, text, createdAt }).pipe(
           Effect.mapError(
-            () =>
+            failed(
               "Post text must fit within 300 graphemes and 3000 UTF-8 bytes.",
+            ),
           ),
         );
 
@@ -432,9 +503,9 @@ export class BrowserLogin extends Context.Service<
         const signedIn = yield* Ref.get(active);
 
         if (signedIn?.handle !== handle)
-          return yield* Effect.fail(
-            "Sign in to this account before publishing.",
-          );
+          return yield* new BrowserFailure({
+            message: "Sign in to this account before publishing.",
+          });
 
         const { session } = signedIn;
         const now = yield* DateTime.now;
@@ -453,14 +524,16 @@ export class BrowserLogin extends Context.Service<
         const signedIn = yield* Ref.get(active);
 
         if (signedIn?.session.did !== post.author)
-          return yield* Effect.fail(
-            "Sign in as the author to change this post.",
-          );
+          return yield* new BrowserFailure({
+            message: "Sign in as the author to change this post.",
+          });
 
         const prefix = `at://${post.author}/${PostCollection}/`;
 
         if (!Text.startsWith(post.uri, prefix))
-          return yield* Effect.fail("This post has an invalid repository URI.");
+          return yield* new BrowserFailure({
+            message: "This post has an invalid repository URI.",
+          });
 
         const client = yield* boundClient(signedIn.session);
 

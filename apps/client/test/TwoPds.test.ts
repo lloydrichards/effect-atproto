@@ -11,7 +11,13 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import { chromium, type Browser, type Locator, type Page } from "playwright";
+import {
+  chromium,
+  type Browser,
+  type Locator,
+  type Page,
+  type Route,
+} from "playwright";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildViewer, startHttpsPreview, startStack } from "./support/stack";
 
@@ -584,9 +590,26 @@ it.each(["direct", "forwarded", "https"] as const)(
           );
 
         page.setDefaultTimeout(10_000);
-        await page.goto(stack.client);
 
+        // Hold the OAuth module until the first public read has rendered.
+        const pending: Array<Route> = [];
+
+        if (mode === "direct")
+          await page.route(
+            /oauth-client-browser.*[.]js/u,
+            (route) => {
+              pending.push(route);
+            },
+            { times: 1 },
+          );
+
+        await page.goto(stack.client, { waitUntil: "domcontentloaded" });
         await page.getByText("No indexed posts yet.").waitFor();
+
+        if (mode === "direct") {
+          expect(pending).toHaveLength(1);
+          await pending[0]?.continue();
+        }
 
         const alicePost = "OAuth post from Alice";
         const bobPost = "OAuth post from Bob";

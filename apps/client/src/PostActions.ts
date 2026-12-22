@@ -47,7 +47,7 @@ class MutatePost extends Command.Service<MutatePost>()("client/MutatePost", {
                 ),
           }).pipe(
             Effect.catch((reason) =>
-              Effect.succeed(Message.Failed({ reason })),
+              Effect.succeed(Message.Failed({ reason: reason.message })),
             ),
           ),
     ),
