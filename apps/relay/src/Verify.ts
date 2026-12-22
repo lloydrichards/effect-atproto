@@ -2,23 +2,40 @@
  * Verifies a repo event against its configured identity and last verified head.
  */
 import { parseDidKey } from "@atproto/crypto";
-import { Identity, SignedRepo } from "effect-atproto";
+import {
+  Identity,
+  Repo,
+  SignedRepo,
+  Sync,
+  Syntax,
+  XrpcClient,
+  XrpcRemoteError,
+} from "effect-atproto";
 import type { Commit } from "@repo/domain/RepoStream";
-import { Array as Arr, Data, Effect, Option } from "effect";
+import { Array as Arr, Data, Effect, Option, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 
 /** The account trusted at one PDS, optionally pinned to a signing key. */
 export interface RelaySource {
   readonly origin: string;
   readonly did: string;
   readonly signingKey?: string;
+  /** Additional PDS origins this unpinned account may move to. */
+  readonly migrationOrigins?: ReadonlyArray<string>;
 }
 
-type ResolvedSource = RelaySource & { readonly signingKey: string };
+/** The PDS and signing key used to verify one account’s next commit. */
+export type ResolvedSource = RelaySource & { readonly signingKey: string };
 
 export class RejectedCommit extends Data.TaggedError("RelayRejectedCommit")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
+
+/** The destination hosts the DID but has not activated the account yet. */
+export class PendingActivation extends Data.TaggedError(
+  "RelayPendingActivation",
+)<{}> {}
 
 const parseKey = Option.liftThrowable(parseDidKey);
 
@@ -37,8 +54,11 @@ export const resolveSource = Effect.fn("Relay.resolveSource")(function* (
 
   const document = yield* resolver.resolveDidDocument(source.did);
 
+  const origin = Identity.pdsOrigin(document, { allowDevelopment: true });
+
   if (
-    Identity.pdsOrigin(document, { allowDevelopment: true }) !== source.origin
+    !origin ||
+    (origin !== source.origin && !source.migrationOrigins?.includes(origin))
   )
     return yield* new RejectedCommit({
       message: "The DID document points to a different PDS.",
@@ -53,8 +73,49 @@ export const resolveSource = Effect.fn("Relay.resolveSource")(function* (
       message: "The DID document has no usable repository signing key.",
     });
 
-  return { ...source, signingKey: key.value };
+  return { ...source, origin, signingKey: key.value };
 });
+
+/** Confirm that the PDS named by the DID actually hosts this active repository. */
+export const checkDestination = Effect.fn("Relay.checkDestination")(
+  function* (source: RelaySource) {
+    const client = yield* XrpcClient;
+    const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(source.did);
+    const { origin } = source;
+
+    const repo = yield* client
+      .query(Repo.describeRepo, {
+        origin,
+        params: { repo: did },
+      })
+      .pipe(
+        Effect.catchIf(
+          (error) =>
+            error instanceof XrpcRemoteError &&
+            error.status === 400 &&
+            error.reason.code === "RepoDeactivated",
+          () => Effect.fail(new PendingActivation()),
+        ),
+      );
+
+    const status = yield* client.query(Sync.getRepoStatus, {
+      origin,
+      params: { did },
+    });
+
+    if (repo.did !== did || status.did !== did)
+      return yield* new RejectedCommit({
+        message: "The destination returned a different DID.",
+      });
+
+    if (!status.active) return yield* new PendingActivation();
+  },
+  Effect.provideService(FetchHttpClient.RequestInit, {
+    redirect: "error",
+    credentials: "omit",
+  }),
+  Effect.timeout("8 seconds"),
+);
 
 /**
  * Return the new repository snapshot after verifying the event against the

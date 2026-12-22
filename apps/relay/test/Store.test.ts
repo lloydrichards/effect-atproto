@@ -46,6 +46,67 @@ it("requires at least one binding and rejects the same DID across providers", ()
     }),
   ));
 
+it("validates and normalizes migration destinations for unpinned accounts", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+      const target = "https://new.example";
+      const binding = { ...a, migrationOrigins: [target + "/"] };
+
+      expect(yield* decodeSources(yield* encode([binding]))).toEqual([
+        { ...a, migrationOrigins: [target] },
+      ]);
+
+      for (const invalid of [
+        { ...a, migrationOrigins: [target + "/path"] },
+        { ...binding, signingKey: "fixed" },
+      ]) {
+        const failure = yield* Effect.flip(
+          decodeSources(yield* encode([invalid])),
+        );
+
+        expect(failure).toMatchObject({ _tag: "RelayConfigError" });
+      }
+    }),
+  ));
+
+it("rolls back authority and provider state if an identity checkpoint fails", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* RelayStore;
+      const sql = yield* SqlClient.SqlClient;
+      const target = { ...a, origin: "https://new.example" };
+
+      yield* sql`CREATE TRIGGER fail_hint BEFORE INSERT ON relay_identity
+        BEGIN SELECT RAISE(ABORT, 'checkpoint failed'); END`;
+
+      const failure = yield* Effect.flip(
+        store.refresh(origin, target, {
+          expected: 0,
+          cursor: 12,
+          body: new Uint8Array([1]),
+        }),
+      );
+
+      expect(failure).toMatchObject({
+        _tag: "RelayStoreError",
+        reason: "StorageFailure",
+        cause: expect.anything(),
+      });
+      expect(yield* store.activeOrigin(a.did)).toBe(origin);
+      expect(yield* store.checkpoint(origin)).toEqual({
+        cursor: 0,
+        body: null,
+      });
+      expect(yield* Effect.flip(store.checkpoint(target.origin))).toMatchObject(
+        {
+          _tag: "RelayStoreError",
+          reason: "MissingUpstream",
+        },
+      );
+    }).pipe(Effect.provide(database)),
+  ));
+
 it("rolls back the provider cursor and account head if the log insert fails", () =>
   Effect.runPromise(
     Effect.gen(function* () {

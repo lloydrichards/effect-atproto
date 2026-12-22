@@ -1,5 +1,5 @@
 import { signingKeypair } from "./support/signing.js";
-import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
+import { BunFileSystem } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import {
   Identity,
@@ -26,10 +26,11 @@ import {
   Stream,
   String as Text,
 } from "effect";
-import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
-import { expect, it, vi } from "vitest";
+import { httpLayer, Offline } from "./support/http.js";
+import { expect, it } from "vitest";
 import {
   createRecord,
   deleteRecord,
@@ -48,29 +49,11 @@ import {
   verifyCommit,
   type RelaySource,
 } from "../src/Verify.js";
+import { launch } from "./support/server.js";
 
 const token = Text.repeat("c", 64);
 const Core = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 const Client = Layer.merge(Core, Socket.layerWebSocketConstructorGlobal);
-
-function launch<A, E, R>(routes: Layer.Layer<A, E, R>) {
-  return Layer.build(
-    HttpRouter.serve(routes, {
-      disableLogger: true,
-      disableListenLog: true,
-    }).pipe(
-      Layer.provideMerge(
-        BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }),
-      ),
-    ),
-  ).pipe(
-    Effect.map((context) =>
-      HttpServer.formatAddress(
-        Context.get(context, HttpServer.HttpServer).address,
-      ),
-    ),
-  );
-}
 
 const startPds = Effect.fn("Test.startPds")(function* (
   directory: string,
@@ -160,13 +143,14 @@ const startRelay = Effect.fn("Test.startRelay")(function* (
   database: string,
   sources: ReadonlyArray<RelaySource>,
   connections: Connections,
+  http: typeof FetchHttpClient.layer = FetchHttpClient.layer,
 ) {
   const store = RelayStore.layer(sources).pipe(
     Layer.provide(SqliteClient.layer({ filename: database })),
   );
 
   const workers = ingestion(sources).pipe(
-    Layer.provide(Core),
+    Layer.provide(http),
     Layer.provide(
       Layer.succeed(
         Socket.WebSocketConstructor,
@@ -625,8 +609,12 @@ it("discovers a controlled Multikey only when the DID document binds the configu
       const key = yield* signingKeypair;
       const signingKey = key.did();
 
-      const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() =>
-        Promise.resolve(
+      let attempts = 0;
+
+      const http = httpLayer(() => {
+        attempts++;
+
+        return Effect.succeed(
           Response.json({
             id: did,
             verificationMethod: [
@@ -651,12 +639,16 @@ it("discovers a controlled Multikey only when the DID document binds the configu
               },
             ],
           }),
-        ),
-      );
+        );
+      });
 
       const resolve = (configuredOrigin: string) =>
         resolveSource({ origin: configuredOrigin, did }).pipe(
-          Effect.provideService(FetchHttpClient.Fetch, fetch),
+          Effect.provide(
+            Identity.Resolver.layer({ allowDevelopment: true }).pipe(
+              Layer.provide(http),
+            ),
+          ),
         );
 
       const resolved = yield* resolve(origin);
@@ -666,14 +658,8 @@ it("discovers a controlled Multikey only when the DID document binds the configu
       const wrongOrigin = yield* Effect.flip(resolve(origin + "0"));
 
       expect(wrongOrigin.message).toContain("different PDS");
-      expect(fetch).toHaveBeenCalledTimes(2);
-    }).pipe(
-      Effect.provide(
-        Identity.Resolver.layer({ allowDevelopment: true }).pipe(
-          Layer.provide(FetchHttpClient.layer),
-        ),
-      ),
-    ),
+      expect(attempts).toBe(2);
+    }),
   ));
 
 it("resolves an unpinned signing key after transient DID lookup failures", () =>
@@ -688,48 +674,54 @@ it("resolves an unpinned signing key after transient DID lookup failures", () =>
         const origin = Text.replace(source.origin, "127.0.0.1", "localhost");
         const postResult = yield* post(source, "Waiting for identity lookup");
 
-        const fetch = vi
-          .fn<typeof globalThis.fetch>()
-          .mockRejectedValueOnce(new TypeError("Temporary network outage"))
-          .mockResolvedValueOnce(new Response(null, { status: 503 }))
-          .mockImplementation(() =>
-            Promise.resolve(
-              Response.json({
-                id: source.did,
-                verificationMethod: [
-                  {
-                    id: "#atproto",
-                    controller: source.did,
-                    type: "Multikey",
-                    publicKeyMultibase: Text.slice(
-                      source.signingKey,
-                      "did:key:".length,
-                    ),
-                  },
-                ],
-                service: [
-                  {
-                    id: "#atproto_pds",
-                    type: "AtprotoPersonalDataServer",
-                    serviceEndpoint: origin,
-                  },
-                ],
-              }),
-            ),
+        let attempts = 0;
+
+        const http = httpLayer(() => {
+          attempts++;
+
+          if (attempts === 1) return Effect.fail(new Offline());
+
+          if (attempts === 2)
+            return Effect.succeed(new Response(null, { status: 503 }));
+
+          return Effect.succeed(
+            Response.json({
+              id: source.did,
+              verificationMethod: [
+                {
+                  id: "#atproto",
+                  controller: source.did,
+                  type: "Multikey",
+                  publicKeyMultibase: Text.slice(
+                    source.signingKey,
+                    "did:key:".length,
+                  ),
+                },
+              ],
+              service: [
+                {
+                  id: "#atproto_pds",
+                  type: "AtprotoPersonalDataServer",
+                  serviceEndpoint: origin,
+                },
+              ],
+            }),
           );
+        });
 
         const relay = yield* startRelay(
           directory + "/relay.sqlite",
           [{ did: source.did, origin }],
           new Connections(),
-        ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+          http,
+        );
 
         const [event] = yield* replay(relay, 1).pipe(
           Effect.timeout("3 seconds"),
         );
 
         expect(event?.commit.toString()).toBe(postResult.commit.cid);
-        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(attempts).toBe(3);
       }),
     ),
   ));

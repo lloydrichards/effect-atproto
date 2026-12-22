@@ -18,6 +18,7 @@ import type { RelaySource } from "./Verify.js";
 
 class StoreError extends Data.TaggedError("RelayStoreError")<{
   readonly reason:
+    | "AccountMoved"
     | "BindingMismatch"
     | "CheckpointChanged"
     | "MissingAccount"
@@ -32,6 +33,13 @@ class FutureCursor extends Data.TaggedError("RelayFutureCursor") {}
 interface Checkpoint {
   readonly cursor: number;
   readonly body: Uint8Array | null;
+}
+
+/** The upstream identity event and the cursor it must replace. */
+export interface IdentityBoundary {
+  readonly expected: number;
+  readonly cursor: number;
+  readonly body: Uint8Array;
 }
 
 interface Head {
@@ -99,6 +107,19 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (
     yield* sql`DROP TABLE relay_source`;
   }
 
+  // Keep the startup binding separate from the current DID-directed route.
+  yield* sql`CREATE TABLE IF NOT EXISTS relay_authority (
+    did TEXT PRIMARY KEY,
+    origin TEXT NOT NULL
+  ) STRICT`;
+  yield* sql`CREATE TABLE IF NOT EXISTS relay_identity (
+    origin TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    body BLOB NOT NULL,
+    PRIMARY KEY (origin, endpoint)
+  ) STRICT`;
+
   const saved = yield* sql<{
     did: string;
     origin: string;
@@ -139,6 +160,14 @@ const initialize = Effect.fn("RelayStore.initialize")(function* (
 export class RelayStore extends Context.Service<
   RelayStore,
   {
+    /** Restore the current origin without changing the configured trust policy. */
+    readonly activeOrigin: (did: string) => Effect.Effect<string, StoreError>;
+    /** Move authority and checkpoint the identity hint in one transaction. */
+    readonly refresh: (
+      origin: string,
+      source: RelaySource,
+      boundary?: IdentityBoundary,
+    ) => Effect.Effect<void, StoreError>;
     readonly checkpoint: (
       origin: string,
     ) => Effect.Effect<Checkpoint, StoreError>;
@@ -165,6 +194,8 @@ export class RelayStore extends Context.Service<
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* initialize(sql, sources).pipe(
+          Effect.andThen(sql`INSERT OR IGNORE INTO relay_authority (did, origin)
+              SELECT did, origin FROM relay_account`),
           sql.withTransaction,
           Effect.mapError(toStoreError),
         );
@@ -173,8 +204,11 @@ export class RelayStore extends Context.Service<
           origin: string,
         ) {
           const [row] = yield* sql<Checkpoint>`
-            SELECT provider.cursor, COALESCE(event.upstream_body, event.body) AS body
+            SELECT provider.cursor, COALESCE(hint.body, event.upstream_body, event.body) AS body
             FROM relay_provider AS provider
+            LEFT JOIN relay_identity AS hint
+              ON hint.origin = provider.origin AND hint.endpoint = provider.endpoint
+              AND hint.seq = provider.cursor
             LEFT JOIN relay_event AS event
               ON event.origin = provider.origin AND event.endpoint = provider.endpoint
               AND event.upstream_seq = provider.cursor
@@ -197,10 +231,66 @@ export class RelayStore extends Context.Service<
         }, Effect.mapError(toStoreError));
 
         const requireSnapshots = (origin: string) =>
-          sql`UPDATE relay_account SET needs_snapshot = 1 WHERE origin = ${origin}`.pipe(
+          sql`UPDATE relay_account SET needs_snapshot = 1 WHERE did IN
+            (SELECT did FROM relay_authority WHERE origin = ${origin})`.pipe(
             Effect.asVoid,
             Effect.mapError(toStoreError),
           );
+
+        const advance = Effect.fnUntraced(function* (
+          origin: string,
+          expected: number,
+          cursor: number,
+        ) {
+          const updated = yield* sql`
+              UPDATE relay_provider SET cursor = ${cursor}
+              WHERE origin = ${origin} AND endpoint = ${endpoint} AND cursor = ${expected}
+                AND cursor < ${cursor} RETURNING cursor
+            `;
+
+          if (updated.length === 0)
+            return yield* new StoreError({ reason: "CheckpointChanged" });
+        });
+
+        const activeOrigin = Effect.fn("RelayStore.activeOrigin")(function* (
+          did: string,
+        ) {
+          const [row] = yield* sql<{
+            origin: string;
+          }>`SELECT origin FROM relay_authority WHERE did = ${did}`;
+
+          if (!row) return yield* new StoreError({ reason: "MissingAccount" });
+
+          return row.origin;
+        }, Effect.mapError(toStoreError));
+
+        const refresh = Effect.fn("RelayStore.refresh")(
+          function* (
+            origin: string,
+            source: RelaySource,
+            boundary?: IdentityBoundary,
+          ) {
+            const changed =
+              yield* sql`UPDATE relay_authority SET origin = ${source.origin}
+              WHERE did = ${source.did} AND origin = ${origin} RETURNING did`;
+
+            if (!changed.length)
+              return yield* new StoreError({ reason: "AccountMoved" });
+
+            if (source.origin !== origin)
+              yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
+                ON CONFLICT (origin, endpoint) DO NOTHING`;
+
+            if (boundary) {
+              yield* advance(origin, boundary.expected, boundary.cursor);
+              yield* sql`INSERT INTO relay_identity (origin, endpoint, seq, body)
+                VALUES (${origin}, ${endpoint}, ${boundary.cursor}, ${boundary.body})
+                ON CONFLICT (origin, endpoint) DO UPDATE SET seq = excluded.seq, body = excluded.body`;
+            }
+          },
+          sql.withTransaction,
+          Effect.mapError(toStoreError),
+        );
 
         const append = Effect.fn("RelayStore.append")(
           function* (
@@ -209,20 +299,15 @@ export class RelayStore extends Context.Service<
             previous: Head,
             event: AcceptedEvent,
           ) {
-            const updated = yield* sql`
-              UPDATE relay_provider SET cursor = ${event.cursor}
-              WHERE origin = ${origin} AND endpoint = ${endpoint} AND cursor = ${expected}
-                AND cursor < ${event.cursor} RETURNING cursor
-            `;
-
-            if (updated.length === 0)
-              return yield* new StoreError({ reason: "CheckpointChanged" });
+            yield* advance(origin, expected, event.cursor);
 
             const account = yield* sql`
               UPDATE relay_account SET snapshot = ${event.snapshot}, needs_snapshot = 0
               WHERE did = ${did} AND snapshot IS ${previous.snapshot}
                 AND needs_snapshot = ${previous.needsSnapshot}
-                AND origin = ${origin} RETURNING did
+                AND EXISTS (
+                SELECT 1 FROM relay_authority WHERE did = ${did} AND origin = ${origin}
+              ) RETURNING did
             `;
 
             if (account.length === 0)
@@ -277,6 +362,8 @@ export class RelayStore extends Context.Service<
           );
 
         return RelayStore.of({
+          activeOrigin,
+          refresh,
           checkpoint,
           head,
           requireSnapshots,

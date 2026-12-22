@@ -10,23 +10,34 @@ Run `bun run dev` here and open [http://127.0.0.1:9003/health](http://127.0.0.1:
 
 ## Enable the public repo stream
 
-For the local demo, start both [PDS instances](../pds/README.md#enable-protected-writes-and-public-repo-events) with test accounts. Set `RELAY_SOURCES` to a nonempty JSON list of `{ origin, did, signingKey? }` entries. Each DID must appear once. Accounts on the same origin share one subscription. For example, a PDS that hosts two accounts can use these bindings.
+For the local demo, start both [PDS instances](../pds/README.md#enable-protected-writes-and-public-repo-events) with test accounts. Set `RELAY_SOURCES` to a nonempty JSON list of account bindings. Each DID must appear once. Accounts on the same origin share one subscription. For example, a PDS that hosts two accounts can use these bindings.
 
 ```json
 [
   {
     "origin": "https://pds.example",
-    "did": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"
+    "did": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+    "migrationOrigins": ["https://next.example"]
   },
   { "origin": "https://pds.example", "did": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }
 ]
 ```
 
-Replace the example origin and DIDs with your own. Pin `signingKey` to the **public** signing key DID printed by the PDS, or omit it to discover the key from the account's DID document on each connection. For the OAuth demo, use the `http://localhost:<port>` origin advertised in the DID document. Set `RELAY_DB` to a writable SQLite path and keep the same origin, account, and pin configuration across restarts. [AT Protocol DID documents](https://atproto.com/specs/did#did-documents)
+Replace the example origin and DIDs with your own. Pin `signingKey` to the **public** signing key DID printed by the PDS, or omit it to discover the key from the account's DID document on first use per connection. For the OAuth demo, use the `http://localhost:<port>` origin advertised in the DID document. Set `RELAY_DB` to a writable SQLite path and keep the same origin, account, and pin configuration across restarts. [AT Protocol DID documents](https://atproto.com/specs/did#did-documents)
 
 With those variables set, run `bun run dev`. Connect to `ws://127.0.0.1:9003/xrpc/com.atproto.sync.subscribeRepos?cursor=0` to replay verified commits and follow new ones. Leave the cursor out to follow only new commits. Downstream clients save the Relay's cursor. The Relay saves a separate upstream cursor for each origin and subscription endpoint. It verifies each commit against the last signed snapshot for that DID. The new snapshot, provider cursor, and Relay event commit together.
 
 On the first restart with an existing demo database, the Relay migrates the account bindings, snapshots, and log in one transaction. It preserves upstream cursors and downstream sequence numbers, so the AppView can reuse its checkpoint. Back up the database before upgrading. The migration rebuilds the event table and requires space for a second copy during the transaction.
+
+## Identity changes and host migration
+
+An upstream `#identity` event tells the Relay to refresh an unpinned account's DID document. If a commit fails verification with a cached, unpinned key, the Relay checks for rotation and retries once with a changed key on the same PDS. The Relay ignores the event's handle and verifies subsequent commits with the current signing key. It saves the identity event as an upstream replay boundary. The downstream feed still contains only commits. A failed lookup leaves the cursor at its previous verified event, and transient failures retry from there.
+
+To follow a move, list the trusted destination origins in that account's `migrationOrigins`, as in the first binding above. The original origin remains trusted. Leave the field out to keep the account on the original host. Pinned accounts keep their configured key and host and cannot specify migration destinations.
+
+The DID document must name an allowed origin. The Relay checks that `Repo.describeRepo` and `Sync.getRepoStatus` identify the same DID and that the repository is active. While activation is pending the Relay keeps the old route and cursor and retries. For accounts with migration destinations, it also checks the DID document every 30 seconds so it can discover a move when the former PDS is silent. It carries the verified snapshot to the new host and resumes at that host's own cursor. The saved route survives a restart, and the old host can no longer update that DID. The Relay skips late events for the moved DID and continues following other accounts on the former host. Keep the original binding and the active destination in the configuration across restarts.
+
+## Replay and recovery
 
 A commit for an unconfigured DID stops that provider. Other providers keep running. Each reconnect requests the last committed upstream cursor. The PDS can start with the next event or replay the saved event once. If the replay changes any part of the event or repeats the same sequence again, the Relay stops following that source and keeps its last good checkpoint.
 

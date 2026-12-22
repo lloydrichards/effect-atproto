@@ -250,13 +250,6 @@
     "eslint(no-restricted-globals) new Error(\"Alice's stream did not tail the second commit.\"),",
     "eslint(no-restricted-globals) new Error(\"Bob's stream produced no commit.\"),"
   ],
-  "apps/relay/test/Relay.test.ts": [
-    "eslint(no-restricted-globals) .fn<typeof globalThis.fetch>()",
-    "eslint(no-restricted-globals) .mockRejectedValueOnce(new TypeError(\"Temporary network outage\"))",
-    "eslint(no-restricted-globals) Promise.resolve(",
-    "eslint(no-restricted-globals) Promise.resolve(",
-    "eslint(no-restricted-globals) const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(() =>"
-  ],
   "packages/atproto/scripts/example.mjs": [
     "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",
     "boundary(interop) await Effect.runPromise("
