@@ -1,4 +1,4 @@
-import { Effect, Record as Rec, Schema, String as Text } from "effect";
+import { Option, Record as Rec, Schema, String as Text } from "effect";
 import baseline from "./policy-baseline.json" with { type: "json" };
 
 const fixtures = "tools/oxlint/fixtures";
@@ -19,6 +19,7 @@ const result = Bun.spawnSync(
 
 // The deliberately invalid fixtures must fail, even on a clean tree.
 if (result.exitCode !== 1) {
+  process.stderr.write(result.stdout);
   process.stderr.write("Expected lint policy fixture diagnostics.\n");
   process.exit(1);
 }
@@ -40,9 +41,13 @@ const report = Schema.fromJsonString(
   }),
 );
 
-const { diagnostics } = await Effect.runPromise(
-  Schema.decodeUnknownEffect(report)(result.stdout.toString()),
-);
+const decoded = Schema.decodeUnknownOption(report)(result.stdout.toString());
+
+if (Option.isNone(decoded)) {
+  // Oxlint can report configuration and plugin failures as plain text.
+  process.stderr.write(result.stdout);
+  process.exit(1);
+}
 
 const remaining = new Map(Rec.toEntries(baseline));
 const lines = new Map();
@@ -63,8 +68,14 @@ for (const file of new Bun.Glob("*.ts").scanSync(fixtures)) {
   remaining.set(path, expected);
 }
 
-for (const { filename, code = "parse", labels, message } of diagnostics) {
+for (const { filename, code, labels, message } of decoded.value.diagnostics) {
   const { line, column } = labels[0].span;
+
+  if (!code) {
+    process.stderr.write(`${filename}:${line}:${column} ${message}\n`);
+    process.exitCode = 1;
+    continue;
+  }
 
   if (!lines.has(filename))
     lines.set(filename, (await Bun.file(filename).text()).split("\n"));
