@@ -2,6 +2,10 @@ import { Data, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { XrpcClient } from "../../src/index.js";
 
+export const withXrpcClient = Effect.provide(
+  XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+);
+
 export type Fetch = typeof FetchHttpClient.Fetch.Service;
 
 export class WebFixtureError extends Data.TaggedError("WebFixtureError")<{
@@ -28,10 +32,13 @@ export function scriptedHttp(...responses: Array<Response>) {
     const response = responses.shift();
     requests.push(request);
 
-    if (!response)
-      return Effect.runPromise(
-        Effect.fail(new WebFixtureError({ cause: request.url })),
+    if (!response) {
+      const unexpected = Effect.fail(
+        new WebFixtureError({ cause: request.url }),
       );
+
+      return Effect.runPromise(unexpected);
+    }
 
     return respond(response);
   };

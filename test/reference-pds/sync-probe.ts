@@ -585,10 +585,9 @@ const layer = Layer.mergeAll(
   Socket.layerWebSocketConstructorGlobal,
 );
 
-await Effect.runPromise(
-  program.pipe(
-    Effect.timeout(mixed ? "60 seconds" : "15 seconds"),
-    Effect.scoped,
-    Effect.provide(layer),
-  ),
+const probe = program.pipe(
+  Effect.timeout(mixed ? "60 seconds" : "15 seconds"),
+  Effect.scoped,
 );
+
+await Effect.runPromise(probe.pipe(Effect.provide(layer)));

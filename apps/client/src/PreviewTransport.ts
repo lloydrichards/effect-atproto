@@ -35,14 +35,15 @@ const proxyFetch =
     const url = new URL(request.url);
     const target = origins.get(url.origin);
 
-    if (target === undefined)
-      return Effect.runPromise(
-        Effect.fail(
-          new BrowserFailure({
-            message: "This destination is outside the demo.",
-          }),
-        ),
+    if (target === undefined) {
+      const blocked = Effect.fail(
+        new BrowserFailure({
+          message: "This destination is outside the demo.",
+        }),
       );
+
+      return Effect.runPromise(blocked);
+    }
 
     const proxy = new URL(
       "/__preview/" + target + url.pathname + url.search,

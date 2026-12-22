@@ -94,12 +94,14 @@ it("exports the Relay verification spans with both parent links", (context) =>
       OTEL_EXPORTER_OTLP_ENDPOINT: collector.url.origin,
     });
 
+    const withRelayTelemetry = Effect.provide(serverPostTelemetry("relay"));
+
     // Closing the exporter flushes the batch before the collector shuts down.
     yield* Effect.void.pipe(
       Effect.withSpan("Relay.verifyCommit"),
       Effect.withSpan("Relay.verifyIncrement"),
       Effect.withSpan(PostTraceSpan.relay),
-      Effect.provide(serverPostTelemetry("relay")),
+      withRelayTelemetry,
       Effect.provideService(ConfigProvider.ConfigProvider, config),
     );
 

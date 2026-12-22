@@ -1,61 +1,9 @@
-import { adapters } from "../oxlint.policy.ts";
-import { Array as Arr, String as Text } from "effect";
+import { runtime } from "./oxlint/runtime.ts";
+import { Array as Arr } from "effect";
 import { defineConfig, type OxlintOverride } from "oxlint";
 
 // Each file and rule pair must produce a diagnostic when checked without exceptions.
 export const exceptions = [
-  // Reuse only the exact entry points already checked by boundary/interop.
-  ...Arr.flatMap(adapters, ({ files, rules, reason }) => {
-    const bridge = rules["boundary/interop"];
-
-    if (!bridge?.[1].includes("run")) return [];
-
-    return [
-      {
-        reason,
-        files: Arr.filter(
-          files,
-          (file) => !Text.startsWith(file, "tools/oxlint/fixtures/"),
-        ),
-        rules: { "enfect/effect-run-in-body": "off" as const },
-      },
-    ];
-  }),
-  {
-    reason:
-      "Each Bun lint command waits for its own file scan or fixture I/O before checking diagnostics and setting the process exit status.",
-    files: [
-      "tools/oxlint/audit.mjs",
-      "tools/oxlint/check-directives.mjs",
-      "tools/oxlint/check-policy.mjs",
-      "tools/oxlint/check-ratchet.mjs",
-    ],
-    rules: { "enfect/effect-run-in-body": "off" },
-  },
-  {
-    reason:
-      "The container entry point awaits schema encoding of the two Relay sources and generation of credentials before publishing any files.",
-    files: ["tools/demo/setup.mjs"],
-    rules: { "enfect/effect-run-in-body": "off" },
-  },
-  {
-    reason:
-      "Only the command branch starts the fixture suite. Imports expose effects so tests can run the same checks.",
-    files: ["test/interop/fixtures.mjs"],
-    rules: { "enfect/effect-run-in-body": "off" },
-  },
-  {
-    reason:
-      "The official Node client owns the test loop. Its launcher reads PATH for the child and obtains a timestamp from the Effect clock.",
-    files: ["test/reference-pds/lex-probe.mjs"],
-    rules: { "enfect/effect-run-in-body": "off" },
-  },
-  {
-    reason:
-      "The standalone Node probe awaits its scoped SDK program so the reference server shuts down before the process exits.",
-    files: ["test/reference-pds/sync-probe.ts"],
-    rules: { "enfect/effect-run-in-body": "off" },
-  },
   {
     reason:
       "A single Playwright page must finish each viewport change and replay step in order.",
@@ -207,62 +155,6 @@ export const exceptions = [
   },
   {
     reason:
-      "Replay tests reopen stores against the same files, capture one failure with a scoped logger and substitute sockets for each connection.",
-    files: ["apps/appview/test/AppView.test.ts"],
-    rules: { "effecttsgo/strict-effect-provide": "off" },
-  },
-  {
-    reason:
-      "The exporter must close and flush its batch before the collector is inspected and shut down.",
-    files: ["apps/client/test/TimelineObservation.test.ts"],
-    rules: { "effecttsgo/strict-effect-provide": "off" },
-  },
-  {
-    reason:
-      "Each corruption test must open a private database or reopen the same on-disk database after tampering.",
-    files: ["apps/pds/test/Pds.test.ts"],
-    rules: { "effecttsgo/strict-effect-provide": "off" },
-  },
-  {
-    reason:
-      "The Relay tests bind databases to the providers created inside each scenario and capture rejection logs only for the affected subscription.",
-    files: [
-      "apps/relay/test/Identity.test.ts",
-      "apps/relay/test/Recovery.test.ts",
-      "apps/relay/test/Relay.test.ts",
-    ],
-    rules: { "effecttsgo/strict-effect-provide": "off" },
-  },
-  {
-    reason:
-      "The timeout must cover both acquisition and use of the test database, including reopening the store.",
-    files: ["apps/relay/test/Store.test.ts"],
-    rules: { "effecttsgo/strict-effect-provide": "off" },
-  },
-  {
-    reason:
-      "Each resolution scenario builds its own resolver with the scripted HTTP responses and DNS settings for that case.",
-    files: ["packages/atproto/test/Identity.test.ts"],
-    rules: { "effecttsgo/strict-effect-provide": "off" },
-  },
-  {
-    reason:
-      "The harness binds the real XRPC client to the Fetch implementation created for each exchange. The Web handler and response streams must stay within that scope.",
-    files: [
-      "packages/atproto/test/XrpcClient.test.ts",
-      "packages/atproto/test/XrpcServer.test.ts",
-      "packages/atproto/test/XrpcStreaming.test.ts",
-    ],
-    rules: { "effecttsgo/strict-effect-provide": "off" },
-  },
-  {
-    reason:
-      "Each subscription installs the client with a dedicated WebSocket constructor to observe cancellation and close codes.",
-    files: ["packages/atproto/test/XrpcSubscription.test.ts"],
-    rules: { "effecttsgo/strict-effect-provide": "off" },
-  },
-  {
-    reason:
       "npm prepack runs on Node without Bun. rmSync removes only the package-relative dist directory before TypeScript emits the package.",
     files: ["packages/atproto/scripts/clean.mjs"],
     rules: {
@@ -396,6 +288,10 @@ export default defineConfig({
   },
   "overrides": [
     ...checks,
+    ...Arr.map(runtime, ({ file, operations }): OxlintOverride => ({
+      files: [file],
+      rules: { "enfect/effect-run-in-body": ["error", { operations }] },
+    })),
     ...Arr.map(exceptions, ({ files, rules }) => ({ files, rules })),
   ],
   "plugins": ["typescript", "import", "oxc", "eslint", "unicorn", "node", "effecttsgo"],

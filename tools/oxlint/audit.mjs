@@ -52,14 +52,14 @@ const sources = Arr.filter(
     !Arr.some(ignored, (glob) => glob.match(path)),
 );
 
-const existing = await Effect.runPromise(
-  Effect.filter(sources, (path) =>
-    Effect.tryPromise({
-      try: () => Bun.file(path).exists(),
-      catch: (cause) => ({ path, cause }),
-    }),
-  ),
+const findSources = Effect.filter(sources, (path) =>
+  Effect.tryPromise({
+    try: () => Bun.file(path).exists(),
+    catch: (cause) => ({ path, cause }),
+  }),
 );
+
+const existing = await Effect.runPromise(findSources);
 
 function owner(path) {
   const matches = Arr.filter(owners, (area) =>

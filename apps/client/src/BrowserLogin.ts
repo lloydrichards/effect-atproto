@@ -91,52 +91,52 @@ function tracedResourceFetch(previewFetch: Fetch, provide: ProvideBrowser) {
 
     const parent = Tracer.externalSpan({ traceId, spanId });
 
-    return Effect.runPromise(
-      provide(
-        Effect.useSpan(
-          "BrowserLogin.requestAttempt",
-          {
-            parent,
-            kind: "client",
-            attributes: {
-              "http.request.method": input.method,
-              "xrpc.nsid": createRecord.nsid,
-            },
+    const attempt = provide(
+      Effect.useSpan(
+        "BrowserLogin.requestAttempt",
+        {
+          parent,
+          kind: "client",
+          attributes: {
+            "http.request.method": input.method,
+            "xrpc.nsid": createRecord.nsid,
           },
-          (span) =>
-            Effect.tryPromise({
-              try: () => {
-                const headers = new Headers(input.headers);
+        },
+        (span) =>
+          Effect.tryPromise({
+            try: () => {
+              const headers = new Headers(input.headers);
 
-                headers.set(
-                  "traceparent",
-                  `00-${span.traceId}-${span.spanId}-01`,
-                );
-                headers.set(
-                  "b3",
-                  `${span.traceId}-${span.spanId}-1-${parent.spanId}`,
-                );
+              headers.set(
+                "traceparent",
+                `00-${span.traceId}-${span.spanId}-01`,
+              );
+              headers.set(
+                "b3",
+                `${span.traceId}-${span.spanId}-1-${parent.spanId}`,
+              );
 
-                return previewFetch(input, { headers });
-              },
-              catch: (cause) => new AuthenticatedRequestFailed({ cause }),
-            }).pipe(
-              Effect.tap((response) =>
-                Effect.sync(() => {
-                  span.attribute("http.response.status_code", response.status);
+              return previewFetch(input, { headers });
+            },
+            catch: (cause) => new AuthenticatedRequestFailed({ cause }),
+          }).pipe(
+            Effect.tap((response) =>
+              Effect.sync(() => {
+                span.attribute("http.response.status_code", response.status);
 
-                  if (
-                    response.status === 401 &&
-                    response.headers.get("WWW-Authenticate") ===
-                      'DPoP error="use_dpop_nonce"'
-                  )
-                    span.attribute("atproto.auth.challenge", "nonce_required");
-                }),
-              ),
+                if (
+                  response.status === 401 &&
+                  response.headers.get("WWW-Authenticate") ===
+                    'DPoP error="use_dpop_nonce"'
+                )
+                  span.attribute("atproto.auth.challenge", "nonce_required");
+              }),
             ),
-        ),
+          ),
       ),
     );
+
+    return Effect.runPromise(attempt);
   };
 
   return send;
@@ -186,11 +186,17 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
 // The OAuth peer invokes these two callbacks outside the Effect runtime.
 function oauthAdapters(previewFetch: Fetch, provide: ProvideBrowser) {
   const handleResolver: HandleResolver = {
-    resolve: (handle, options) =>
-      Effect.runPromise(
-        provide(resolveLocalHandle(handle)).pipe(Effect.map(Option.getOrNull)),
-        options?.signal ? { signal: options.signal } : undefined,
-      ),
+    resolve: (handle, options) => {
+      const lookup = provide(resolveLocalHandle(handle)).pipe(
+        Effect.map(Option.getOrNull),
+      );
+
+      const cancellation = options?.signal
+        ? { signal: options.signal }
+        : undefined;
+
+      return Effect.runPromise(lookup, cancellation);
+    },
   };
 
   return {

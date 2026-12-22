@@ -87,20 +87,22 @@ if (role === "pds") {
   if (alice === bob || !valid.test(alice) || !valid.test(bob))
     throw new Error("Expected two distinct public signing keys.");
 
-  const sources = await Effect.runPromise(
-    Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([
-      {
-        origin: "http://pds-a:9001",
-        did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-        signingKey: alice,
-      },
-      {
-        origin: "http://pds-b:9001",
-        did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
-        signingKey: bob,
-      },
-    ]),
-  );
+  const encodeSources = Schema.encodeEffect(
+    Schema.fromJsonString(Schema.Unknown),
+  )([
+    {
+      origin: "http://pds-a:9001",
+      did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+      signingKey: alice,
+    },
+    {
+      origin: "http://pds-b:9001",
+      did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+      signingKey: bob,
+    },
+  ]);
+
+  const sources = await Effect.runPromise(encodeSources);
 
   const config = `RELAY_SOURCES='${sources}'\n`;
 
@@ -109,27 +111,27 @@ if (role === "pds") {
   if ((await readFile(serviceFile, "utf8")) !== config)
     throw new Error("The Relay pins changed. Restore the matching backup.");
 } else if (role === undefined) {
-  const values = await Effect.runPromise(
-    Effect.forEach(["A", "B"], (account) =>
-      Effect.gen(function* () {
-        const key = yield* Effect.tryPromise({
-          try: () => Secp256k1Keypair.create({ exportable: true }),
-          catch: (cause) => ({ account, cause }),
-        });
+  const generateCredentials = Effect.forEach(["A", "B"], (account) =>
+    Effect.gen(function* () {
+      const key = yield* Effect.tryPromise({
+        try: () => Secp256k1Keypair.create({ exportable: true }),
+        catch: (cause) => ({ account, cause }),
+      });
 
-        const bytes = yield* Effect.tryPromise({
-          try: () => key.export(),
-          catch: (cause) => ({ account, cause }),
-        });
+      const bytes = yield* Effect.tryPromise({
+        try: () => key.export(),
+        catch: (cause) => ({ account, cause }),
+      });
 
-        return [
-          `DEMO_${account}_KEY=${Buffer.from(bytes).toString("hex")}`,
-          `DEMO_${account}_PUBLIC=${key.did()}`,
-          `DEMO_${account}_TOKEN=${randomBytes(32).toString("hex")}`,
-        ];
-      }),
-    ),
+      return [
+        `DEMO_${account}_KEY=${Buffer.from(bytes).toString("hex")}`,
+        `DEMO_${account}_PUBLIC=${key.did()}`,
+        `DEMO_${account}_TOKEN=${randomBytes(32).toString("hex")}`,
+      ];
+    }),
   );
+
+  const values = await Effect.runPromise(generateCredentials);
 
   publish(".env.demo.local", Arr.join(Arr.flatten(values), "\n") + "\n");
   process.stdout.write(

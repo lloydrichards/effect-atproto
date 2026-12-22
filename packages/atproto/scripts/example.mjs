@@ -24,29 +24,29 @@ const routes = XrpcServer.layer(api).pipe(
 
 const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
-await Effect.runPromise(
-  Effect.scoped(
-    Effect.gen(function* () {
-      const app = yield* Effect.acquireRelease(
-        Effect.sync(() => HttpRouter.toWebHandler(routes)),
-        (handler) =>
-          Effect.tryPromise({
-            try: () => handler.dispose(),
-            catch: (cause) => new DisposalError({ cause }),
-          }).pipe(Effect.orDie),
-      );
+const queryStatus = Effect.scoped(
+  Effect.gen(function* () {
+    const app = yield* Effect.acquireRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(routes)),
+      (handler) =>
+        Effect.tryPromise({
+          try: () => handler.dispose(),
+          catch: (cause) => new DisposalError({ cause }),
+        }).pipe(Effect.orDie),
+    );
 
-      const ready = yield* Effect.gen(function* () {
-        const xrpc = yield* XrpcClient;
+    const ready = yield* Effect.gen(function* () {
+      const xrpc = yield* XrpcClient;
 
-        return yield* xrpc.query(status, { origin: "https://status.test" });
-      }).pipe(
-        Effect.provideService(FetchHttpClient.Fetch, (input, init) =>
-          app.handler(new Request(input, init)),
-        ),
-      );
+      return yield* xrpc.query(status, { origin: "https://status.test" });
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, (input, init) =>
+        app.handler(new Request(input, init)),
+      ),
+    );
 
-      yield* Console.log(ready);
-    }),
-  ).pipe(Effect.provide(client)),
+    yield* Console.log(ready);
+  }),
 );
+
+await Effect.runPromise(queryStatus.pipe(Effect.provide(client)));

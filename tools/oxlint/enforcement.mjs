@@ -10,6 +10,7 @@ import policy, { adapters } from "../../oxlint.policy.ts";
 import local, { checks, exceptions } from "../oxlint.rules.ts";
 import antiSlop from "./anti-slop.ts";
 import { areas, coverage } from "./ratchet.ts";
+import { providers, runtime, runtimeAdapters } from "./runtime.ts";
 import { fail, readReport } from "./scan.mjs";
 import inline from "./inline-directive-baseline.json" with { type: "json" };
 
@@ -75,7 +76,8 @@ function findingKey({ filename, code, message }) {
   const name =
     /^Unexpected use of '([^']+)'/u.exec(message)?.[1] ??
     /^Keep Effect\.(\w+) at/u.exec(message)?.[1] ??
-    (Text.startsWith(message, "Run the Effect at") ? "run" : rule);
+    /Unapproved operation: (.+)$/su.exec(message)?.[1] ??
+    rule;
 
   return `${filename} ${rule} ${name}`;
 }
@@ -93,7 +95,31 @@ function evidence(entries, report) {
     return { file, rule, name, reason, lines };
   }
 
-  return Arr.flatMap(entries, ({ files, rules, reason }) => {
+  /**
+   * @param {typeof runtime} sites
+   * @param {string} rule
+   */
+  function matchOperations(sites, rule) {
+    return Arr.flatMap(sites, ({ file, reason, operations }) => {
+      if (
+        !Text.trim(reason) ||
+        operations.length === 0 ||
+        new Set(operations).size !== operations.length
+      )
+        fail(`Invalid operation permissions for ${file}`);
+
+      return Arr.map(operations, (operation) => {
+        const hit = verify(file, rule, operation, reason);
+
+        if (hit.lines.length !== 1)
+          fail(`Repeated operation in ${file}: ${operation}`);
+
+        return hit;
+      });
+    });
+  }
+
+  const permissions = Arr.flatMap(entries, ({ files, rules, reason }) => {
     if (!reason?.trim()) fail("Missing Oxlint exception reason.");
 
     return Arr.flatMap(files, (file) => {
@@ -107,12 +133,26 @@ function evidence(entries, report) {
       );
     });
   });
+
+  return { permissions, matchOperations };
 }
 
 const workspace = lint("oxlint.audit.ts", ["."]);
 const boundaries = lint("oxlint.policy-audit.ts", ["apps", "packages"]);
-const exemptions = evidence(exceptions, workspace);
-const permissions = evidence(adapters, boundaries);
+const primary = evidence(exceptions, workspace);
+const boundary = evidence(adapters, boundaries);
+const exemptions = primary.permissions;
+
+const operations = primary.matchOperations(
+  runtime,
+  "enfect/effect-run-in-body",
+);
+
+const fixtures = boundary.matchOperations(
+  providers,
+  "boundary/fixture-provider",
+);
+
 const path = ".cache/reports/oxlint-enforcement.json";
 
 const encode = Schema.encodeResult(
@@ -137,6 +177,7 @@ const contents = encode({
     coverage,
     checks,
     exemptions,
+    operations,
     inline,
   },
   boundary: {
@@ -145,7 +186,9 @@ const contents = encode({
     ignores: policy.ignorePatterns,
     rules: policy.rules,
     adapters,
-    permissions,
+    permissions: boundary.permissions,
+    operations: boundary.matchOperations(runtimeAdapters, "boundary/interop"),
+    providers: fixtures,
   },
 });
 
@@ -154,5 +197,5 @@ if (Result.isFailure(contents)) fail(contents.failure.message);
 await Bun.write(path, contents.success + "\n");
 
 process.stdout.write(
-  `${Rec.keys(native).length} native rules, ${exemptions.length} file exceptions and ${permissions.length} adapter permissions verified. See ${path}\n`,
+  `${Rec.keys(native).length} native rules, ${exemptions.length} file exceptions, ${operations.length} runtime operations, ${fixtures.length} fixture providers and ${boundary.permissions.length} adapter permissions verified. See ${path}\n`,
 );

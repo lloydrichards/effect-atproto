@@ -30,6 +30,8 @@ import {
   authorized,
   launch,
   startPds,
+  withSqlite,
+  withTestLog,
 } from "../../relay/test/support/server.js";
 import {
   Core,
@@ -46,7 +48,7 @@ import {
 import { RelayStore } from "../../relay/src/Store.js";
 import {
   commit,
-  database as relayDatabase,
+  withRelayDatabase,
   follow,
   live,
   messages,
@@ -55,6 +57,8 @@ import {
 } from "../../relay/test/support/provider.js";
 import { AppViewRoutes } from "../src/AppView.js";
 import { AppViewStore } from "../src/Store.js";
+
+const withSockets = Effect.provide(Socket.layerWebSocketConstructorGlobal);
 
 const timestamp = "2026-12-17T12:00:00Z";
 const later = "2026-12-17T07:30:00-05:00";
@@ -99,7 +103,7 @@ const resumeReplacedLog = Effect.fnUntraced(function* (
   });
 
   const view = yield* startAppView(database, relay, cursors, sockets).pipe(
-    Effect.provide(Logger.layer([logger])),
+    withTestLog(logger),
   );
 
   yield* waitForDisconnect(sockets);
@@ -183,7 +187,7 @@ it("replays creates, edits, and deletes from both PDSes across restarts and a fr
             ),
             Stream.runCollect,
           ),
-      ).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
+      ).pipe(withSockets);
 
       expect(replay).toEqual([2, 3]);
 
@@ -288,7 +292,7 @@ it("replays creates, edits, and deletes from both PDSes across restarts and a fr
       // Keep the saved sequence but give it the identity of another log's commit.
       yield* SqlClient.SqlClient.use(
         (sql) => sql`UPDATE appview_checkpoint SET commit_cid = 'replacement'`,
-      ).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
+      ).pipe(withSqlite(database));
       yield* post(a, "Published after the checkpoint changed", later);
 
       const unchanged = yield* resumeReplacedLog(database, relay, cursors);
@@ -397,11 +401,7 @@ it("indexes posts that the Relay recovered from a pruned upstream stream", () =>
 
       yield* SqlClient.SqlClient.use(
         (sql) => sql`DELETE FROM pds_repo_event WHERE seq = 1`,
-      ).pipe(
-        Effect.provide(
-          SqliteClient.layer({ filename: directory + "/pds-a.sqlite" }),
-        ),
-      );
+      ).pipe(withSqlite(directory + "/pds-a.sqlite"));
 
       const store = RelayStore.layer([source]).pipe(
         Layer.provide(
@@ -424,7 +424,7 @@ it("indexes posts that the Relay recovered from a pruned upstream stream", () =>
         client
           .subscribe(subscribeRepos, { origin: relay, params: { cursor: 0 } })
           .pipe(Stream.take(1), Stream.runCollect),
-      ).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
+      ).pipe(withSockets);
 
       const [recovered] = events;
 
@@ -535,7 +535,7 @@ const append = Effect.fnUntraced(function* (
   return yield* repositories.open(source.did, Option.some(write.snapshot));
 });
 
-const replayServices = Layer.mergeAll(
+const replayLayer = Layer.mergeAll(
   Core,
   BunFileSystem.layer,
   SignedRepo.Repository.layer,
@@ -543,6 +543,8 @@ const replayServices = Layer.mergeAll(
     Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })),
   ),
 );
+
+const withReplay = Effect.provide(replayLayer);
 
 it("stops if the Relay replays the saved commit at a different sequence", () =>
   Effect.runPromise(
@@ -586,11 +588,7 @@ it("stops if the Relay replays the saved commit at a different sequence", () =>
         seq: 1,
         commitCid: first.diff.commit.toString(),
       });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(replayServices),
-      Effect.timeout("8 seconds"),
-    ),
+    }).pipe(Effect.scoped, withReplay, Effect.timeout("8 seconds")),
   ));
 
 it("projects rich signed posts, retires hidden edits and resumes at the next commit", () =>
@@ -745,11 +743,7 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
         Arr.map(yield* waitForPosts(resumed, 2), (item) => item.text),
       ).toEqual(["After restart", "Still indexing"]);
       expect(cursors).toEqual(["0", "2", "7"]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(replayServices),
-      Effect.timeout("8 seconds"),
-    ),
+    }).pipe(Effect.scoped, withReplay, Effect.timeout("8 seconds")),
   ));
 
 it.each(["mismatched root", "missing block"])(
@@ -818,11 +812,7 @@ it.each(["mismatched root", "missing block"])(
           seq: 1,
           commitCid: first.diff.commit.toString(),
         });
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(replayServices),
-        Effect.timeout("8 seconds"),
-      ),
+      }).pipe(Effect.scoped, withReplay, Effect.timeout("8 seconds")),
     ),
 );
 
@@ -945,7 +935,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
           expect(cursors).toEqual(["0", "2"]);
           expect(downloads).toBe(1);
           expect((yield* store.head(source.did)).needsSnapshot).toBe(0);
-        }).pipe(Effect.scoped, Effect.provide(relayDatabase(binding)));
+        }).pipe(Effect.scoped, withRelayDatabase(binding));
       }).pipe(
         Effect.scoped,
         Effect.provide([

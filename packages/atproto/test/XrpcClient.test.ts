@@ -1,10 +1,9 @@
 // https://atproto.com/specs/xrpc
-import { type Fetch, web } from "./support/http.js";
+import { type Fetch, web, withXrpcClient } from "./support/http.js";
 import {
   Context,
   Effect,
   Option,
-  Layer,
   Record as Rec,
   Result,
   Schema,
@@ -22,7 +21,6 @@ import {
 } from "../src/index.js";
 
 const isUrl = Schema.is(Schema.instanceOf(URL));
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const profile = Xrpc.query("app.bsky.actor.getProfile", {
   params: Schema.Struct({ actor: Schema.String }),
@@ -68,7 +66,7 @@ const queryProfile = Effect.gen(function* () {
 
 const run = <A, E>(program: Effect.Effect<A, E, XrpcClient>, request: Fetch) =>
   program.pipe(
-    Effect.provide(layer),
+    withXrpcClient,
     Effect.provideService(FetchHttpClient.Fetch, request),
   );
 
@@ -382,7 +380,7 @@ it("uses the caller's encoder for procedure parameters and JSON input", () =>
       expect(yield* web(() => sent.json())).toEqual({
         handle: "@bob",
       });
-    }).pipe(Effect.provide(layer)),
+    }).pipe(withXrpcClient),
   ));
 
 const scopedHandle = (onRelease: () => void) =>

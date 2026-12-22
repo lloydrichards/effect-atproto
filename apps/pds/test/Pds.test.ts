@@ -162,6 +162,9 @@ const verify = Effect.fnUntraced(function* (
   return repo;
 });
 
+const withRepoDatabase = (filename: string) =>
+  Effect.provide(SqliteClient.layer({ filename }));
+
 function run<A, E>(
   effect: Effect.Effect<
     A,
@@ -758,7 +761,7 @@ it("distinguishes a mismatched database, a missing head and a database failure",
           reason: "OperationFailed",
           cause: { _tag: "SqlError" },
         });
-      }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
+      }).pipe(withRepoDatabase(":memory:")),
     ),
   ));
 
@@ -797,9 +800,7 @@ it("refuses to initialize an empty head over retained repository events", () =>
           });
           expect(yield* sql`SELECT id FROM pds_repo`).toHaveLength(0);
           expect(yield* sql`SELECT seq FROM pds_repo_event`).toHaveLength(1);
-        }).pipe(
-          Effect.provide(SqliteClient.layer({ filename: config.database })),
-        );
+        }).pipe(withRepoDatabase(config.database));
       }),
     ),
   ));

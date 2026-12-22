@@ -1,5 +1,10 @@
 // https://atproto.com/specs/xrpc
-import { type Fetch, web, type WebFixtureError } from "./support/http.js";
+import {
+  type Fetch,
+  web,
+  type WebFixtureError,
+  withXrpcClient,
+} from "./support/http.js";
 import {
   Array as Arr,
   Cause,
@@ -67,8 +72,6 @@ const origin = "https://notes.test";
 const listPath = "/xrpc/com.example.notes.listNotes";
 const createPath = "/xrpc/com.example.notes.createNote";
 const note = { id: "note-1", text: "Hello", tags: ["effect"] };
-
-const clientLayer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const readNotes = Effect.fnUntraced(function* (
   params: typeof ListParams.Type,
@@ -152,7 +155,7 @@ const withNotes = <A, E, R>(
         web(() => app.handler(new Request(new URL(path, origin), init)));
 
       return yield* test({ raw, sent, queries }).pipe(
-        Effect.provide(clientLayer),
+        withXrpcClient,
         Effect.provideService(FetchHttpClient.Fetch, transport),
       );
     }),
@@ -408,7 +411,7 @@ it("supplies parameter and input decoders and the output encoder from the handle
 
         expect(result).toBe("saved note-1 says hello");
       }),
-    ).pipe(Effect.provide(clientLayer)),
+    ).pipe(withXrpcClient),
   ));
 
 it("reports an omitted errorStatus from untyped callers at layer construction", () =>

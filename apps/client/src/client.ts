@@ -31,9 +31,10 @@ const hydrate = Layer.unwrap(
   }),
 );
 
-hydrate.pipe(
+const launch = hydrate.pipe(
   Layer.provide(Browser.layer(window)),
   Layer.launch,
   Effect.tapError(Effect.logError),
-  Effect.runFork,
 );
+
+Effect.runFork(launch);

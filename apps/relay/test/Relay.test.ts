@@ -47,7 +47,13 @@ import {
   verifyCommit,
   type RelaySource,
 } from "../src/Verify.js";
-import { authorized, launch, startPds } from "./support/server.js";
+import {
+  authorized,
+  launch,
+  startPds,
+  withSqlite,
+  withTestLog,
+} from "./support/server.js";
 
 const Core = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 const Client = Layer.merge(Core, Socket.layerWebSocketConstructorGlobal);
@@ -413,7 +419,7 @@ it("migrates a demo database without renumbering events or losing the saved repl
           yield* sql`INSERT INTO relay_source VALUES
             (${source.origin}, ${source.did}, ${source.signingKey}, 1, ${snapshot})`;
           yield* sql`INSERT INTO relay_event VALUES (7, ${source.origin}, 1, ${published}, ${upstream})`;
-        }).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
+        }).pipe(withSqlite(database));
 
         const wrong = RelayStore.layer([
           { ...source, signingKey: "different" },
@@ -424,7 +430,7 @@ it("migrates a demo database without renumbering events or losing the saved repl
 
         const legacy = yield* SqlClient.SqlClient.use(
           (sql) => sql`SELECT cursor FROM relay_source`,
-        ).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
+        ).pipe(withSqlite(database));
 
         expect(legacy).toEqual([{ cursor: 1 }]);
 
@@ -607,14 +613,14 @@ it("discovers a controlled Multikey only when the DID document binds the configu
         );
       });
 
+      const resolverLayer = Identity.Resolver.layer({
+        allowDevelopment: true,
+      }).pipe(Layer.provide(http));
+
+      const withResolver = Effect.provide(resolverLayer);
+
       const resolve = (configuredOrigin: string) =>
-        resolveSource({ origin: configuredOrigin, did }).pipe(
-          Effect.provide(
-            Identity.Resolver.layer({ allowDevelopment: true }).pipe(
-              Layer.provide(http),
-            ),
-          ),
-        );
+        resolveSource({ origin: configuredOrigin, did }).pipe(withResolver);
 
       const resolved = yield* resolve(origin);
 
@@ -795,23 +801,21 @@ it.each(["changed", "repeated"] as const)(
           });
 
           const { relay, source, sockets, database, released, first } =
-            yield* startReplay(policy).pipe(
-              Effect.provide(Logger.layer([logger])),
-            );
+            yield* startReplay(policy).pipe(withTestLog(logger));
 
           yield* released.await;
           yield* stopped.await.pipe(Effect.timeout("2 seconds"));
           expect(sockets.attempts(source.origin)).toEqual(["0", "1"]);
 
+          const savedStore = RelayStore.layer([source]).pipe(
+            Layer.provide(SqliteClient.layer({ filename: database })),
+          );
+
+          const reopen = Effect.provide(savedStore);
+
           const checkpoint = yield* RelayStore.use((store) =>
             store.checkpoint(source.origin),
-          ).pipe(
-            Effect.provide(
-              RelayStore.layer([source]).pipe(
-                Layer.provide(SqliteClient.layer({ filename: database })),
-              ),
-            ),
-          );
+          ).pipe(reopen);
 
           expect(checkpoint.cursor).toBe(1);
           const [saved] = yield* replay(relay, 1, 1);
@@ -851,7 +855,7 @@ it("waits for the verified snapshot head after OutdatedCursor even when the next
         // The snapshot is already available at upstream 2, but only 3 matches it.
         const published = yield* SqlClient.SqlClient.use(
           (sql) => sql`SELECT upstream_seq FROM relay_event WHERE seq = 2`,
-        ).pipe(Effect.provide(SqliteClient.layer({ filename: database })));
+        ).pipe(withSqlite(database));
 
         expect(published).toEqual([{ upstream_seq: 3 }]);
       }),

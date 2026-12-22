@@ -9,9 +9,11 @@ const origin = "https://shared.example";
 const a = { origin, did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" };
 const b = { origin, did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" };
 
-const database = RelayStore.layer([a, b]).pipe(
-  Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })),
-);
+const memory = SqliteClient.layer({ filename: ":memory:" });
+const withSqlite = Effect.provide(memory);
+const database = RelayStore.layer([a, b]).pipe(Layer.provideMerge(memory));
+
+const withDatabase = Effect.provide(database);
 
 it("requires at least one binding and rejects the same DID across providers", () =>
   Effect.runPromise(
@@ -114,7 +116,7 @@ it("rolls back authority and provider state if an identity checkpoint fails", ()
           reason: "MissingUpstream",
         },
       );
-    }).pipe(Effect.provide(database)),
+    }).pipe(withDatabase),
   ));
 
 it("rolls back the provider cursor and account head if the log insert fails", () =>
@@ -189,7 +191,7 @@ it("rolls back the provider cursor and account head if the log insert fails", ()
         cursor: 12,
         body: next.body,
       });
-    }).pipe(Effect.provide(database), Effect.timeout("3 seconds")),
+    }).pipe(withDatabase, Effect.timeout("3 seconds")),
   ));
 
 it("keeps a second endpoint's cursor independent and rejects stale writes", () =>
@@ -230,7 +232,7 @@ it("keeps a second endpoint's cursor independent and rejects stale writes", () =
       expect(
         yield* sql`SELECT cursor FROM relay_provider WHERE endpoint = 'example.other.subscribe'`,
       ).toEqual([{ cursor: 0 }]);
-    }).pipe(Effect.provide(database)),
+    }).pipe(withDatabase),
   ));
 
 it("checks hosting status once for a snapshot recovery pending before the lifecycle upgrade", () =>
@@ -259,11 +261,7 @@ it("checks hosting status once for a snapshot recovery pending before the lifecy
 
       expect((yield* restarted.head(a.did)).statusPending).toBe(0);
       expect(yield* restarted.expired(origin)).toEqual([a.did]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SqliteClient.layer({ filename: ":memory:" })),
-      Effect.timeout("3 seconds"),
-    ),
+    }).pipe(Effect.scoped, withSqlite, Effect.timeout("3 seconds")),
   ));
 
 it("preserves recovery across a stale append and rejects a move superseded by a live status", () =>
@@ -288,7 +286,7 @@ it("preserves recovery across a stale append and rejects a move superseded by a 
       ).toMatchObject({ reason: "CheckpointChanged" });
       expect(yield* store.activeOrigin(a.did)).toBe(origin);
       expect((yield* store.head(a.did)).inactive).toBe(1);
-    }).pipe(Effect.provide(database)),
+    }).pipe(withDatabase),
   ));
 
 it("reports migration SQL errors through the store error channel", () =>
@@ -302,8 +300,5 @@ it("reports migration SQL errors through the store error channel", () =>
         reason: "StorageFailure",
         cause: { _tag: "SqlError" },
       });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(SqliteClient.layer({ filename: ":memory:" })),
-    ),
+    }).pipe(Effect.scoped, withSqlite),
   ));
