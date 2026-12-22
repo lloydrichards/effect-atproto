@@ -1,4 +1,4 @@
-import { Data, Effect, Fiber, Option } from "effect";
+import { Data, Effect, Exit, Fiber, Option, Scope } from "effect";
 import { assert, type TestContext } from "vitest";
 
 export function expectSpan<A>(span: Option.Option<A>) {
@@ -13,13 +13,24 @@ export const runFixture =
   (context: TestContext) =>
   <A, E>(program: Effect.Effect<A, E>) => {
     const fiber = Effect.runFork(program, { signal: context.signal });
-    context.onTestFinished(
-      () => Effect.runPromise(Fiber.interrupt(fiber)),
-      30_000,
-    );
+    context.onTestFinished(() => Effect.runPromise(Fiber.interrupt(fiber)));
 
     return Effect.runPromise(Fiber.join(fiber));
   };
+
+// Register cleanup before acquisition. Vitest drains these callbacks in reverse
+// order, joining interrupted work before closing the browser and its servers.
+export function openFixture<A, E>(
+  context: TestContext,
+  resource: Effect.Effect<A, E, Scope.Scope>,
+) {
+  const scope = Scope.makeUnsafe();
+  context.onTestFinished(() =>
+    Effect.runPromise(Scope.close(scope, Exit.void)),
+  );
+
+  return runFixture(context)(Scope.provide(scope)(resource));
+}
 
 export class FixtureFailure extends Data.TaggedError("BrowserFixtureFailure")<{
   readonly message: string;

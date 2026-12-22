@@ -23,7 +23,9 @@ export const areas = {
 
 type Area = keyof typeof areas;
 
-// Add areas as they reach zero. Promote the last one to "all".
+type Coverage = Record<string, "all" | ReadonlyArray<Area>>;
+
+// Existing rules run everywhere. New rules can list clean areas during rollout.
 // prettier-ignore
 export const coverage = {
   "effect/noAliasTestLayer": "all",
@@ -58,7 +60,7 @@ export const coverage = {
   "landmines/strict-msw": "all",
   "landmines/no-fixed-sleep": "all",
   "landmines/no-unsignaled-poll": "all",
-  "landmines/no-flake-masking": ["root", "infra", "tools", "interop", "domain", "sdk", "sdk-test", "sdk-tools", "appview", "appview-test", "client", "pds", "pds-test", "relay", "relay-test"],
+  "landmines/no-flake-masking": "all",
 
   "anti-slop/max-ternary-depth": "all",
   "anti-slop/no-conditional-spread": "all",
@@ -68,7 +70,7 @@ export const coverage = {
   "anti-slop/no-reprovide-ambient-service": "all",
   "anti-slop-effect/no-manual-tagged-type": "all",
   "anti-slop-effect/no-ordie-in-service-construction": "all",
-  "anti-slop-effect/no-service-parameters": ["root", "infra", "tools", "interop", "domain", "sdk", "sdk-test", "sdk-tools", "appview", "appview-test", "client", "client-test", "pds", "pds-test", "relay"],
+  "anti-slop-effect/no-service-parameters": "all",
   "anti-slop-effect/no-static-effect-service-forwarders": "all",
   "anti-slop-effect/no-test-code-in-src": "all",
   "anti-slop-effect/no-unbounded-retry": "all",
@@ -92,20 +94,24 @@ export const coverage = {
   "anti-slop-xstate/no-single-use-xstate-actions": "all",
   "anti-slop-xstate/no-single-use-xstate-guards": "all",
   "anti-slop-xstate/require-xstate-event-satisfies": "all",
-} satisfies Record<string, "all" | ReadonlyArray<Area>>;
+} satisfies Coverage;
 
-export default defineConfig({
-  rules: Rec.map(coverage, (scope) =>
-    scope === "all" ? "error" : ["error", { mode: "changed" }],
-  ),
-  overrides: Arr.flatMap(Rec.toEntries(coverage), ([id, scope]) =>
-    scope === "all"
-      ? []
-      : [
-          {
-            files: Arr.flatMap(scope, (area) => areas[area]),
-            rules: { [id]: "error" as const },
-          },
-        ],
-  ),
-});
+function ratchet(scopes: Coverage) {
+  return defineConfig({
+    rules: Rec.map(scopes, (scope) =>
+      scope === "all" ? "error" : ["error", { mode: "changed" }],
+    ),
+    overrides: Arr.flatMap(Rec.toEntries(scopes), ([id, scope]) =>
+      scope === "all"
+        ? []
+        : [
+            {
+              files: Arr.flatMap(scope, (area) => areas[area]),
+              rules: { [id]: "error" as const },
+            },
+          ],
+    ),
+  });
+}
+
+export default ratchet(coverage);

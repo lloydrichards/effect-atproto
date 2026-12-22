@@ -30,7 +30,13 @@ import {
   it,
   type TestContext,
 } from "vitest";
-import { expectSpan, fixture, release, runFixture } from "./support/fixture";
+import {
+  expectSpan,
+  fixture,
+  openFixture,
+  release,
+  runFixture,
+} from "./support/fixture";
 import { pageWidth, viewportFits } from "./support/page";
 import { buildViewer, startHttpsPreview, startStack } from "./support/stack";
 
@@ -44,22 +50,19 @@ const inViewport = (element: Element) => {
 
 type Stack = Effect.Success<ReturnType<typeof startStack>>;
 
-function withFixture<A, E>(
+const launchBrowser = Effect.acquireRelease(
+  fixture(() => chromium.launch()),
+  (browser) => release(() => browser.close()),
+);
+
+const openStack = (
   context: TestContext,
-  resource: Effect.Effect<A, E, Scope.Scope>,
-  test: (value: A, browser: Browser) => PromiseLike<void>,
-) {
-  return Effect.gen(function* () {
-    const value = yield* resource;
-
-    const browser = yield* Effect.acquireRelease(
-      fixture(() => chromium.launch()),
-      (instance) => release(() => instance.close()),
-    );
-
-    yield* fixture(() => test(value, browser));
-  }).pipe(Effect.scoped, runFixture(context));
-}
+  ...args: Parameters<typeof startStack>
+) =>
+  openFixture(
+    context,
+    Effect.all({ stack: startStack(...args), browser: launchBrowser }),
+  );
 
 type Account = Stack["a"];
 
@@ -251,7 +254,7 @@ describe("read-only viewer", () => {
     );
 
     return () => page.close();
-  }, 30_000);
+  });
 
   it("keeps every service visible at double text size", async () => {
     await page.route(timeline, (route) =>
@@ -391,6 +394,7 @@ describe("read-only viewer", () => {
   });
 
   it("replays the six steps in the diagram and waterfall with reduced motion", async () => {
+    await page.clock.install();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.route(timeline, (route) =>
       route.fulfill({ json: { posts: [post] } }),
@@ -435,6 +439,9 @@ describe("read-only viewer", () => {
           (group) => group.getAnimations({ subtree: true }).length,
         ),
       ).toBe(0);
+      await page.clock.fastForward(
+        action === "Wait for next poll" ? 2400 : 1500,
+      );
     }
 
     await replay.waitFor();
@@ -444,7 +451,7 @@ describe("read-only viewer", () => {
         (button) => button === button.ownerDocument.activeElement,
       ),
     ).toBe(true);
-  }, 20000);
+  });
 
   it("stops replay on demand or when exploring a service or span", async () => {
     await page.route(timeline, (route) =>
@@ -527,6 +534,7 @@ describe("read-only viewer", () => {
   });
 
   it("keeps the record open and focused across failed polls, recovery and edits", async () => {
+    await page.clock.install();
     let failed = false;
     let current = post;
     await page.route(timeline, (route) =>
@@ -553,17 +561,20 @@ describe("read-only viewer", () => {
 
     const retry = page.getByText(/Retrying/);
 
+    await page.clock.fastForward(1000);
     await retry.waitFor();
     await checkInspector();
     failed = false;
+    await page.clock.fastForward(1000);
     await retry.waitFor({ state: "hidden" });
     await checkInspector();
     current = { ...post, text: "After the edit", cid: "edited-cid" };
+    await page.clock.fastForward(1000);
     await article.getByText(current.text).waitFor();
     await article.getByText(current.cid).waitFor();
     expect(await article.getByText(post.cid).count()).toBe(0);
     await checkInspector();
-  }, 15000);
+  });
 });
 
 const viewerTest = await Effect.runPromise(
@@ -577,60 +588,66 @@ it.skipIf(viewerTest !== "1")(
       Config.Port("DEMO_PORT").pipe(Config.withDefault(18080)),
     );
 
-    return withFixture(
+    const { forwarder, browser } = await openFixture(
       context,
-      startHttpsPreview(port),
-      async (forwarder, browser) => {
-        const origin = `https://localhost:${forwarder.port}`;
-
-        const page = await browser.newPage({
-          ignoreHTTPSErrors: true,
-          viewport: { width: 375, height: 720 },
-        });
-
-        const errors: Array<string> = [];
-        const origins = new Set<string>();
-
-        page.setDefaultTimeout(8000);
-        page.on("pageerror", (error) => errors.push(error.message));
-        page.on("console", (entry) => {
-          if (entry.type() === "error") errors.push(entry.text());
-        });
-        page.on("request", (request) =>
-          origins.add(new URL(request.url()).origin),
-        );
-        await page.goto(origin);
-        await page.getByRole("heading", { name: "AppView timeline" }).waitFor();
-
-        const response = await page.waitForResponse(
-          (res) =>
-            new URL(res.url()).pathname ===
-            "/xrpc/com.example.appview.getTimeline",
-        );
-
-        expect(response.status()).toBe(200);
-        await page
-          .locator(".posts, .empty")
-          .filter({ hasNotText: "Loading" })
-          .waitFor();
-        await page.getByRole("button", { name: "AppView" }).press("Enter");
-        await page.getByRole("link", { name: "Projection.ts" }).waitFor();
-
-        expect(
-          await page
-            .locator("textarea, input, .post-actions, .composer")
-            .count(),
-        ).toBe(0);
-        expect(await page.evaluate(viewportFits)).toBe(true);
-        await page.getByRole("button", { name: "Inspect spans" }).click();
-        await page.getByRole("button", { name: /Verify and store/u }).click();
-        await page.getByText(PostTraceSpan.relay, { exact: true }).waitFor();
-        expect(origins).toEqual(new Set([origin]));
-        expect(errors).toEqual([]);
-      },
+      Effect.all({
+        forwarder: startHttpsPreview(port),
+        browser: launchBrowser,
+      }),
     );
+
+    const origin = `https://localhost:${forwarder.port}`;
+
+    const page = await browser.newPage({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 375, height: 720 },
+    });
+
+    const errors: Array<string> = [];
+    const origins = new Set<string>();
+
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (entry) => {
+      if (entry.type() === "error") errors.push(entry.text());
+    });
+    page.on("request", (request) => origins.add(new URL(request.url()).origin));
+
+    const [firstRead] = await runFixture(context)(
+      Effect.all(
+        [
+          fixture(() =>
+            page.waitForResponse(
+              (res) =>
+                new URL(res.url()).pathname ===
+                "/xrpc/com.example.appview.getTimeline",
+            ),
+          ),
+          fixture(() => page.goto(origin)),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    );
+
+    expect(firstRead.status()).toBe(200);
+    await page.getByRole("heading", { name: "AppView timeline" }).waitFor();
+    await page
+      .locator(".posts, .empty")
+      .filter({ hasNotText: "Loading" })
+      .waitFor();
+    await page.getByRole("button", { name: "AppView" }).press("Enter");
+    await page.getByRole("link", { name: "Projection.ts" }).waitFor();
+
+    expect(
+      await page.locator("textarea, input, .post-actions, .composer").count(),
+    ).toBe(0);
+    expect(await page.evaluate(viewportFits)).toBe(true);
+    await page.getByRole("button", { name: "Inspect spans" }).click();
+    await page.getByRole("button", { name: /Verify and store/u }).click();
+    await page.getByText(PostTraceSpan.relay, { exact: true }).waitFor();
+    expect(origins).toEqual(new Set([origin]));
+    expect(errors).toEqual([]);
   },
-  20000,
 );
 
 function verifyPreviewOrigins(origins: Set<string>, stack: Stack) {
@@ -647,16 +664,42 @@ async function verifyDeviceCookies(page: Page, stack: Stack) {
   );
 }
 
-it.for(["direct", "forwarded", "https"] as const)(
-  "uses %s browser OAuth for both PDSes and the combined timeline",
-  { timeout: 100_000 },
-  (mode, context) =>
-    withFixture(context, startStack(mode), async (stack, browser) => {
-      const page = await browser.newPage({
+// Indexing races the next poll. Advance one refresh at a time until the UI
+// reflects the signed write, including the slower two-page timeline.
+async function refreshUntil(page: Page, target: Locator, visible: boolean) {
+  await expect
+    .poll(async () => {
+      await page.clock.fastForward(2000);
+
+      return target.isVisible();
+    })
+    .toBe(visible);
+}
+
+describe.each(["direct", "forwarded", "https"] as const)(
+  "%s browser OAuth",
+  (mode) => {
+    let page: Page;
+    let stack: Stack;
+    let origins: Set<string>;
+    let timeline: Locator;
+    const alicePost = "OAuth post from Alice";
+    const bobPost = "OAuth post from Bob";
+
+    beforeEach(async (context) => {
+      const started = await openStack(context, mode);
+      stack = started.stack;
+      const { browser } = started;
+      page = await browser.newPage({
         ignoreHTTPSErrors: mode === "https",
       });
+      context.onTestFinished(() =>
+        page.unrouteAll({ behavior: "ignoreErrors" }),
+      );
+    });
 
-      const origins = new Set<string>();
+    beforeEach(async () => {
+      origins = new Set<string>();
       page.on("request", (request) =>
         origins.add(new URL(request.url()).origin),
       );
@@ -673,7 +716,7 @@ it.for(["direct", "forwarded", "https"] as const)(
           },
         );
 
-      page.setDefaultTimeout(10_000);
+      await page.clock.install();
 
       // Hold the OAuth module until the first public read has rendered.
       const pending: Array<Route> = [];
@@ -693,8 +736,6 @@ it.for(["direct", "forwarded", "https"] as const)(
       expect(pending).toHaveLength(mode === "direct" ? 1 : 0);
       await pending[0]?.continue();
 
-      const alicePost = "OAuth post from Alice";
-      const bobPost = "OAuth post from Bob";
       expect(
         await page.getByRole("button", { name: "Publish post" }).count(),
       ).toBe(0);
@@ -702,18 +743,26 @@ it.for(["direct", "forwarded", "https"] as const)(
       await signIn(page, stack, stack.a);
       await publish(page, stack, stack.a, alicePost);
 
-      const timeline = page.getByRole("region", { name: "AppView timeline" });
-      await timeline
-        .getByRole("article", { name: stack.a.source.did + " post" })
-        .getByText(alicePost, { exact: true })
-        .waitFor();
-
+      timeline = page.getByRole("region", { name: "AppView timeline" });
+      await refreshUntil(
+        page,
+        timeline
+          .getByRole("article", { name: stack.a.source.did + " post" })
+          .getByText(alicePost, { exact: true }),
+        true,
+      );
       await signIn(page, stack, stack.b);
+    });
+
+    it("uses both PDSes and restores the author to edit and delete on the combined timeline", async () => {
       await publish(page, stack, stack.b, bobPost);
-      await timeline
-        .getByRole("article", { name: stack.b.source.did + " post" })
-        .getByText(bobPost, { exact: true })
-        .waitFor();
+      await refreshUntil(
+        page,
+        timeline
+          .getByRole("article", { name: stack.b.source.did + " post" })
+          .getByText(bobPost, { exact: true }),
+        true,
+      );
 
       const older = timeline.getByRole("button", {
         name: "Load older posts",
@@ -798,7 +847,7 @@ it.for(["direct", "forwarded", "https"] as const)(
         .getByRole("article", { name: stack.a.source.did + " post" })
         .filter({ hasText: "Edited by Alice" });
 
-      await edited.waitFor();
+      await refreshUntil(page, edited, true);
       expect(await edited.locator("time").getAttribute("datetime")).toBe(
         createdAt,
       );
@@ -829,10 +878,11 @@ it.for(["direct", "forwarded", "https"] as const)(
       expect(await deleted.request().headerValue("dpop")).toEqual(
         expect.any(String),
       );
-      await edited.waitFor({ state: "hidden" });
+      await refreshUntil(page, edited, false);
       await bob.waitFor();
       expect(await bob.count()).toBe(1);
-    }),
+    });
+  },
 );
 
 const telemetry = await Effect.runPromise(
@@ -872,20 +922,6 @@ async function publishWithDelayedReceipt(
   const writePath =
     accountUrls(stack, account).pds + "/xrpc/com.atproto.repo.createRecord";
 
-  const firstRead = page.waitForResponse(async (response) => {
-    if (
-      response.request().method() !== "GET" ||
-      !Text.endsWith(
-        new URL(response.url()).pathname,
-        "/xrpc/com.example.appview.getTimeline",
-      ) ||
-      !response.ok()
-    )
-      return false;
-
-    return Text.includes(await response.text(), text);
-  });
-
   await page.route(writePath, async (route) => {
     const response = await route.fetch();
 
@@ -907,17 +943,40 @@ async function publishWithDelayedReceipt(
     await route.fulfill({ response });
   });
 
-  try {
-    const traceId = await publishedTrace(page, stack, account, text);
-    const parent = await (await firstRead).request().headerValue("traceparent");
+  const firstRead = page.waitForResponse(async (response) => {
+    if (
+      response.request().method() !== "GET" ||
+      !Text.endsWith(
+        new URL(response.url()).pathname,
+        "/xrpc/com.example.appview.getTimeline",
+      ) ||
+      !response.ok()
+    )
+      return false;
 
-    const firstReadTraceId = Text.split(parent ?? "", "-")[1];
-    expect(firstReadTraceId).toMatch(/^[a-f0-9]{32}$/u);
+    return Text.includes(await response.text(), text);
+  });
 
-    return { traceId, firstReadTraceId };
-  } finally {
-    await page.unroute(writePath);
-  }
+  // Observe both operations immediately, even if the click fails before a write.
+  const [first, traceId] = await Effect.runPromise(
+    Effect.all(
+      [
+        fixture(() => firstRead),
+        fixture(() => publishedTrace(page, stack, account, text)),
+      ],
+      { concurrency: "unbounded" },
+    ),
+  );
+
+  const parent = await first.request().headerValue("traceparent");
+
+  const firstReadTraceId = Text.split(parent ?? "", "-")[1];
+  expect(firstReadTraceId).toMatch(/^[a-f0-9]{32}$/u);
+
+  // On failure the fixture must still own the pending handler during teardown.
+  await page.unroute(writePath);
+
+  return { traceId, firstReadTraceId };
 }
 
 async function verifyTraceReceipt(
@@ -1122,327 +1181,337 @@ function verifyDelayedRead(
   });
 }
 
-it.skipIf(telemetry.enabled !== "1").for(["direct", "https"] as const)(
-  "shows a live Create post waterfall through the %s browser connection",
-  { timeout: 75_000 },
-  (mode, context) =>
-    withFixture(
-      context,
-      startStack(mode, telemetry),
-      async (stack, browser) => {
-        const page = await browser.newPage({
-          ignoreHTTPSErrors: mode === "https",
-          viewport:
-            mode === "https"
-              ? { width: 390, height: 844 }
-              : { width: 1280, height: 900 },
-        });
+describe.skipIf(telemetry.enabled !== "1").each(["direct", "https"] as const)(
+  "%s live telemetry",
+  (mode) => {
+    let stack: Stack;
+    let page: Page;
+    let account: Account;
 
-        const account = mode === "direct" ? stack.a : stack.b;
-        const text = "Trace test post for " + account.handle;
+    beforeEach(async (context) => {
+      const started = await openStack(context, mode, telemetry);
+      stack = started.stack;
+      const { browser } = started;
+      page = await browser.newPage({
+        ignoreHTTPSErrors: mode === "https",
+        viewport:
+          mode === "https"
+            ? { width: 390, height: 844 }
+            : { width: 1280, height: 900 },
+      });
+      context.onTestFinished(() =>
+        page.unrouteAll({ behavior: "ignoreErrors" }),
+      );
 
-        page.setDefaultTimeout(15_000);
-        await page.goto(stack.client);
-        await signIn(page, stack, account);
+      account = mode === "direct" ? stack.a : stack.b;
 
-        const traceRoute = "**/__telemetry/post/*";
-        const activity = page.getByRole("region", { name: "Activity" });
+      await page.goto(stack.client);
+      await signIn(page, stack, account);
+    });
 
-        await page.route(traceRoute, (route) => route.fulfill({ status: 503 }));
+    let receipt: Awaited<ReturnType<typeof publishWithDelayedReceipt>>;
+    let text: string;
+    let activity: Locator;
+    const traceRoute = "**/__telemetry/post/*";
 
-        const { traceId, firstReadTraceId } =
-          mode === "direct"
-            ? await publishWithDelayedReceipt(page, stack, account, text)
-            : {
-                traceId: await publishedTrace(page, stack, account, text),
-                firstReadTraceId: undefined,
-              };
+    beforeEach(async () => {
+      text = "Trace test post for " + account.handle;
+      activity = page.getByRole("region", { name: "Activity" });
 
-        await activity
-          .getByText("Trace reader unavailable. Retrying…", { exact: true })
-          .waitFor();
-        await page.unroute(traceRoute);
+      await page.route(traceRoute, (route) => route.fulfill({ status: 503 }));
 
-        let withheldIndex = false;
-        await page.route(traceRoute, async (route) => {
-          const response = await route.fetch();
+      receipt =
+        mode === "direct"
+          ? await publishWithDelayedReceipt(page, stack, account, text)
+          : {
+              traceId: await publishedTrace(page, stack, account, text),
+              firstReadTraceId: undefined,
+            };
+    });
 
-          if (!response.ok()) return route.fulfill({ response });
+    it("shows a live Create post waterfall after the trace reader recovers", async () => {
+      const { traceId, firstReadTraceId } = receipt;
+      await activity
+        .getByText("Trace reader unavailable. Retrying…", { exact: true })
+        .waitFor();
+      await page.unroute(traceRoute);
 
-          const trace = await Effect.runPromise(
-            Schema.decodeEffect(Schema.fromJsonString(PostTrace))(
-              await response.text(),
-            ),
-          );
+      let withheldIndex = false;
+      await page.route(traceRoute, async (route) => {
+        const response = await route.fetch();
 
-          const haveRead = Arr.some(
-            trace.spans,
-            (span) => span.name === "AppViewStore.timeline",
-          );
-
-          const haveIndex = Arr.some(
-            trace.spans,
-            (span) => span.name === "AppViewStore.apply",
-          );
-
-          const withhold = !withheldIndex && haveRead && haveIndex;
-
-          withheldIndex ||= withhold;
-
-          return route.fulfill({
-            response,
-            json: {
-              ...trace,
-              spans: Arr.map(
-                Arr.filter(
-                  trace.spans,
-                  (span) => !withhold || span.name !== "AppViewStore.apply",
-                ),
-                (span) =>
-                  span.name === "AppViewStore.timeline"
-                    ? { ...span, status: "error" }
-                    : span,
-              ),
-            },
-          });
-        });
-
-        await activity
-          .getByText(/^[\d.]+ (?:µs|ms|s) to visibility$/u)
-          .waitFor({ timeout: 30_000 });
-        await activity.getByText("Inspect spans", { exact: true }).click();
-        await activity.getByText("Critical path", { exact: true }).waitFor();
-        expect(withheldIndex).toBe(true);
-        await activity.getByText(PostTraceSpan.pds, { exact: true }).waitFor();
-        await activity
-          .getByText("Relay.verifyCommit", { exact: true })
-          .waitFor();
-        await activity
-          .getByText("AppView.projectPosts", { exact: true })
-          .waitFor();
-        await activity
-          .getByText(PostTraceSpan.observed, { exact: true })
-          .waitFor();
-        await activity
-          .getByRole("heading", { name: "Linked timeline read" })
-          .waitFor();
-
-        const store = activity.getByRole("button", {
-          name: /AppViewStore\.timeline/u,
-        });
-
-        await store.waitFor();
-
-        const ruler = activity.locator(".trace-ruler");
-        const axis = ruler.locator(".trace-axis span");
-        const fullTicks = await axis.allTextContents();
-
-        await ruler.evaluate((element) =>
-          element.ownerDocument.defaultView?.scrollBy(
-            0,
-            element.getBoundingClientRect().top + 160,
-          ),
-        );
-        expect((await ruler.boundingBox())?.y).toBeCloseTo(0, 0);
-
-        const midpoint = await axis.nth(1).boundingBox();
-
-        const firstTrack = await activity
-          .locator(".trace-track")
-          .first()
-          .boundingBox();
-
-        expect(midpoint && midpoint.x + midpoint.width / 2).toBeCloseTo(
-          firstTrack ? firstTrack.x + firstTrack.width / 2 : Infinity,
-          0,
-        );
-
-        await ruler
-          .getByRole("button", { name: "Zoom to timeline read" })
-          .click();
-        expect(
-          await activity.getByText(PostTraceSpan.pds, { exact: true }).count(),
-        ).toBe(0);
-        expect(await axis.allTextContents()).not.toEqual(fullTicks);
-        expect(await axis.first().textContent()).toMatch(/^-?\d+(\.\d+)? ms$/u);
-        expect(
-          await axis.evaluateAll((ticks) => {
-            let previousRight = -Infinity;
-
-            for (const tick of ticks) {
-              const { left, right } = tick.getBoundingClientRect();
-
-              if (left < previousRight) return false;
-
-              previousRight = right;
-            }
-
-            return true;
-          }),
-        ).toBe(true);
-
-        await store.click();
-
-        const inspector = activity.getByRole("region", {
-          name: "Span inspector",
-        });
-
-        await inspector.getByText("Parent span ID", { exact: true }).waitFor();
-        await inspector
-          .getByText("AppViewStore.timeline", { exact: true })
-          .waitFor();
-        expect(
-          await store.evaluate((element) =>
-            Number(element.closest("li")?.getAttribute("data-depth")),
-          ),
-        ).toBeGreaterThan(0);
-
-        await ruler.getByRole("button", { name: "Reset zoom" }).click();
-        await activity.getByText(PostTraceSpan.pds, { exact: true }).waitFor();
-        expect(await axis.allTextContents()).toEqual(fullTicks);
-        await inspector
-          .getByRole("button", { name: "Close span inspector" })
-          .click();
-        expect(
-          await store.evaluate(
-            (element) => element === element.ownerDocument.activeElement,
-          ),
-        ).toBe(true);
-        await activity
-          .getByText(/^Starts at /)
-          .first()
-          .waitFor();
-        expect(await activity.locator(".trace-id code").textContent()).toBe(
-          traceId,
-        );
-
-        const response = await page.request.get(
-          stack.client + "/__telemetry/post/" + traceId,
-        );
-
-        expect(response.ok()).toBe(true);
-
-        const body = await response.text();
+        if (!response.ok()) return route.fulfill({ response });
 
         const trace = await Effect.runPromise(
-          Schema.decodeEffect(Schema.fromJsonString(PostTrace))(body),
-        );
-
-        const { spans, timelineTraceId } = trace;
-
-        expect(body).not.toContain(text);
-        expect(spans).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              service: "browser",
-              name: PostTraceSpan.browser,
-              startMs: 0,
-            }),
-            expect.objectContaining({
-              service: mode === "direct" ? "pds-a" : "pds-b",
-              name: PostTraceSpan.pds,
-            }),
-            expect.objectContaining({
-              service: "relay",
-              name: PostTraceSpan.relay,
-            }),
-            expect.objectContaining({
-              service: "appview",
-              name: PostTraceSpan.appview,
-            }),
-          ]),
-        );
-        expect(Arr.every(spans, (span) => span.durationMs >= 0)).toBe(true);
-
-        const spanNamed = (name: string) =>
-          expectSpan(Arr.findFirst(spans, (span) => span.name === name));
-
-        const relaySpan = spanNamed(PostTraceSpan.relay);
-        const appviewSpan = spanNamed(PostTraceSpan.appview);
-        const observedSpan = spanNamed(PostTraceSpan.observed);
-
-        const readSpan = spanNamed(PostTraceSpan.timeline);
-        const timelineHandler = spanNamed("AppView.getTimeline");
-
-        const readRequest = expectSpan(
-          Arr.findFirst(
-            spans,
-            (span) =>
-              span.traceId === timelineTraceId &&
-              span.service === "browser" &&
-              span.name === "GET",
+          Schema.decodeEffect(Schema.fromJsonString(PostTrace))(
+            await response.text(),
           ),
         );
 
-        const serverRequest = expectSpan(
-          Arr.findFirst(
-            spans,
-            (span) =>
-              span.traceId === timelineTraceId &&
-              span.service === "appview" &&
-              span.name === "GET",
-          ),
+        const haveRead = Arr.some(
+          trace.spans,
+          (span) => span.name === "AppViewStore.timeline",
         );
 
-        expect(timelineTraceId).toBe(readSpan.traceId);
-
-        if (mode === "direct")
-          verifyDelayedRead(
-            trace,
-            firstReadTraceId,
-            spanNamed(PostTraceSpan.browser).durationMs,
-          );
-
-        expect(timelineTraceId).not.toBe(traceId);
-        expect(serverRequest.parentSpanId).toBe(readRequest.id);
-
-        expect(timelineHandler.traceId).toBe(timelineTraceId);
-        expect(spanNamed("AppViewStore.timeline").parentSpanId).toBe(
-          timelineHandler.id,
+        const haveIndex = Arr.some(
+          trace.spans,
+          (span) => span.name === "AppViewStore.apply",
         );
-        expect(readSpan.startMs).toBeLessThan(observedSpan.startMs);
-        expect(
-          Arr.every(
-            spans,
-            (span) =>
-              span.traceId === traceId || span.traceId === timelineTraceId,
-          ),
-        ).toBe(true);
-        expect(relaySpan.parentSpanId).toBe(spanNamed(PostTraceSpan.pds).id);
-        expect(appviewSpan.parentSpanId).toBe(relaySpan.id);
-        expect(observedSpan).toMatchObject({
-          service: "browser",
-          parentSpanId: spanNamed(PostTraceSpan.browser).id,
+
+        const withhold = !withheldIndex && haveRead && haveIndex;
+
+        withheldIndex ||= withhold;
+
+        return route.fulfill({
+          response,
+          json: {
+            ...trace,
+            spans: Arr.map(
+              Arr.filter(
+                trace.spans,
+                (span) => !withhold || span.name !== "AppViewStore.apply",
+              ),
+              (span) =>
+                span.name === "AppViewStore.timeline"
+                  ? { ...span, status: "error" }
+                  : span,
+            ),
+          },
         });
-        expect(observedSpan.startMs).toBeGreaterThan(appviewSpan.startMs);
-        verifyCommitHandoffs(spans);
+      });
 
-        await activity.getByText("Critical path", { exact: true }).click();
+      await activity.getByText(/^[\d.]+ (?:µs|ms|s) to visibility$/u).waitFor();
+      await activity.getByText("Inspect spans", { exact: true }).click();
+      await activity.getByText("Critical path", { exact: true }).waitFor();
+      expect(withheldIndex).toBe(true);
+      await activity.getByText(PostTraceSpan.pds, { exact: true }).waitFor();
+      await activity.getByText("Relay.verifyCommit", { exact: true }).waitFor();
+      await activity
+        .getByText("AppView.projectPosts", { exact: true })
+        .waitFor();
+      await activity
+        .getByText(PostTraceSpan.observed, { exact: true })
+        .waitFor();
+      await activity
+        .getByRole("heading", { name: "Linked timeline read" })
+        .waitFor();
 
-        const intervals = activity.getByRole("list", {
-          name: "Critical path intervals",
-        });
+      const store = activity.getByRole("button", {
+        name: /AppViewStore\.timeline/u,
+      });
 
-        const applied = spanNamed("AppViewStore.apply");
-        const wait = readSpan.startMs - (applied.startMs + applied.durationMs);
+      await store.waitFor();
 
+      const ruler = activity.locator(".trace-ruler");
+      const axis = ruler.locator(".trace-axis span");
+      const fullTicks = await axis.allTextContents();
+
+      await ruler.evaluate((element) =>
+        element.ownerDocument.defaultView?.scrollBy(
+          0,
+          element.getBoundingClientRect().top + 160,
+        ),
+      );
+      expect((await ruler.boundingBox())?.y).toBeCloseTo(0, 0);
+
+      const midpoint = await axis.nth(1).boundingBox();
+
+      const firstTrack = await activity
+        .locator(".trace-track")
+        .first()
+        .boundingBox();
+
+      expect(midpoint && midpoint.x + midpoint.width / 2).toBeCloseTo(
+        firstTrack ? firstTrack.x + firstTrack.width / 2 : Infinity,
+        0,
+      );
+
+      await ruler
+        .getByRole("button", { name: "Zoom to timeline read" })
+        .click();
+      expect(
+        await activity.getByText(PostTraceSpan.pds, { exact: true }).count(),
+      ).toBe(0);
+      expect(await axis.allTextContents()).not.toEqual(fullTicks);
+      expect(await axis.first().textContent()).toMatch(/^-?\d+(\.\d+)? ms$/u);
+      expect(
+        await axis.evaluateAll((ticks) => {
+          let previousRight = -Infinity;
+
+          for (const tick of ticks) {
+            const { left, right } = tick.getBoundingClientRect();
+
+            if (left < previousRight) return false;
+
+            previousRight = right;
+          }
+
+          return true;
+        }),
+      ).toBe(true);
+
+      await store.click();
+
+      const inspector = activity.getByRole("region", {
+        name: "Span inspector",
+      });
+
+      await inspector.getByText("Parent span ID", { exact: true }).waitFor();
+      await inspector
+        .getByText("AppViewStore.timeline", { exact: true })
+        .waitFor();
+      expect(
+        await store.evaluate((element) =>
+          Number(element.closest("li")?.getAttribute("data-depth")),
+        ),
+      ).toBeGreaterThan(0);
+
+      await ruler.getByRole("button", { name: "Reset zoom" }).click();
+      await activity.getByText(PostTraceSpan.pds, { exact: true }).waitFor();
+      expect(await axis.allTextContents()).toEqual(fullTicks);
+      await inspector
+        .getByRole("button", { name: "Close span inspector" })
+        .click();
+      expect(
+        await store.evaluate(
+          (element) => element === element.ownerDocument.activeElement,
+        ),
+      ).toBe(true);
+      await activity
+        .getByText(/^Starts at /)
+        .first()
+        .waitFor();
+      expect(await activity.locator(".trace-id code").textContent()).toBe(
+        traceId,
+      );
+
+      const response = await page.request.get(
+        stack.client + "/__telemetry/post/" + traceId,
+      );
+
+      expect(response.ok()).toBe(true);
+
+      const body = await response.text();
+
+      const trace = await Effect.runPromise(
+        Schema.decodeEffect(Schema.fromJsonString(PostTrace))(body),
+      );
+
+      const { spans, timelineTraceId } = trace;
+
+      expect(body).not.toContain(text);
+      expect(spans).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            service: "browser",
+            name: PostTraceSpan.browser,
+            startMs: 0,
+          }),
+          expect.objectContaining({
+            service: mode === "direct" ? "pds-a" : "pds-b",
+            name: PostTraceSpan.pds,
+          }),
+          expect.objectContaining({
+            service: "relay",
+            name: PostTraceSpan.relay,
+          }),
+          expect.objectContaining({
+            service: "appview",
+            name: PostTraceSpan.appview,
+          }),
+        ]),
+      );
+      expect(Arr.every(spans, (span) => span.durationMs >= 0)).toBe(true);
+
+      const spanNamed = (name: string) =>
+        expectSpan(Arr.findFirst(spans, (span) => span.name === name));
+
+      const relaySpan = spanNamed(PostTraceSpan.relay);
+      const appviewSpan = spanNamed(PostTraceSpan.appview);
+      const observedSpan = spanNamed(PostTraceSpan.observed);
+
+      const readSpan = spanNamed(PostTraceSpan.timeline);
+      const timelineHandler = spanNamed("AppView.getTimeline");
+
+      const readRequest = expectSpan(
+        Arr.findFirst(
+          spans,
+          (span) =>
+            span.traceId === timelineTraceId &&
+            span.service === "browser" &&
+            span.name === "GET",
+        ),
+      );
+
+      const serverRequest = expectSpan(
+        Arr.findFirst(
+          spans,
+          (span) =>
+            span.traceId === timelineTraceId &&
+            span.service === "appview" &&
+            span.name === "GET",
+        ),
+      );
+
+      expect(timelineTraceId).toBe(readSpan.traceId);
+
+      if (mode === "direct")
+        verifyDelayedRead(
+          trace,
+          firstReadTraceId,
+          spanNamed(PostTraceSpan.browser).durationMs,
+        );
+
+      expect(timelineTraceId).not.toBe(traceId);
+      expect(serverRequest.parentSpanId).toBe(readRequest.id);
+
+      expect(timelineHandler.traceId).toBe(timelineTraceId);
+      expect(spanNamed("AppViewStore.timeline").parentSpanId).toBe(
+        timelineHandler.id,
+      );
+      expect(readSpan.startMs).toBeLessThan(observedSpan.startMs);
+      expect(
+        Arr.every(
+          spans,
+          (span) =>
+            span.traceId === traceId || span.traceId === timelineTraceId,
+        ),
+      ).toBe(true);
+      expect(relaySpan.parentSpanId).toBe(spanNamed(PostTraceSpan.pds).id);
+      expect(appviewSpan.parentSpanId).toBe(relaySpan.id);
+      expect(observedSpan).toMatchObject({
+        service: "browser",
+        parentSpanId: spanNamed(PostTraceSpan.browser).id,
+      });
+      expect(observedSpan.startMs).toBeGreaterThan(appviewSpan.startMs);
+      verifyCommitHandoffs(spans);
+
+      await activity.getByText("Critical path", { exact: true }).click();
+
+      const intervals = activity.getByRole("list", {
+        name: "Critical path intervals",
+      });
+
+      const applied = spanNamed("AppViewStore.apply");
+      const wait = readSpan.startMs - (applied.startMs + applied.durationMs);
+
+      await intervals.getByText("AppView indexing", { exact: true }).waitFor();
+      expect(
         await intervals
-          .getByText("AppView indexing", { exact: true })
-          .waitFor();
-        expect(
-          await intervals
-            .getByText("Wait for matching timeline poll", { exact: true })
-            .count(),
-        ).toBe(wait > 0 ? 1 : 0);
-        await intervals
-          .getByText("Matching timeline read", { exact: true })
-          .waitFor();
-        await activity.getByText("Critical path", { exact: true }).click();
+          .getByText("Wait for matching timeline poll", { exact: true })
+          .count(),
+      ).toBe(wait > 0 ? 1 : 0);
+      await intervals
+        .getByText("Matching timeline read", { exact: true })
+        .waitFor();
+      await activity.getByText("Critical path", { exact: true }).click();
 
-        await verifySpanFilters(activity);
+      await verifySpanFilters(activity);
 
-        if (mode === "direct")
-          await verifyTraceReceipt(page, stack, account, traceId);
-      },
-    ),
+      if (mode === "direct")
+        await verifyTraceReceipt(page, stack, account, traceId);
+
+      await page.unrouteAll({ behavior: "wait" });
+    });
+  },
 );
