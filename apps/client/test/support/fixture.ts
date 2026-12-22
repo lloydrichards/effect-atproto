@@ -1,4 +1,13 @@
-import { Data, Effect, Exit, Fiber, Option, Scope } from "effect";
+import { BunFileSystem } from "@effect/platform-bun";
+import {
+  Data,
+  Effect,
+  Exit,
+  Fiber,
+  type FileSystem,
+  Option,
+  Scope,
+} from "effect";
 import { assert, type TestContext } from "vitest";
 
 export function expectSpan<A>(span: Option.Option<A>) {
@@ -11,8 +20,12 @@ export function expectSpan<A>(span: Option.Option<A>) {
 // Join the interrupted fiber during teardown without replaying the test failure.
 export const runFixture =
   (context: TestContext) =>
-  <A, E>(program: Effect.Effect<A, E>) => {
-    const fiber = Effect.runFork(program, { signal: context.signal });
+  <A, E>(program: Effect.Effect<A, E, FileSystem.FileSystem>) => {
+    const fiber = Effect.runFork(
+      program.pipe(Effect.provide(BunFileSystem.layer)),
+      { signal: context.signal },
+    );
+
     context.onTestFinished(() => Effect.runPromise(Fiber.interrupt(fiber)));
 
     return Effect.runPromise(Fiber.join(fiber));
@@ -22,7 +35,7 @@ export const runFixture =
 // order, joining interrupted work before closing the browser and its servers.
 export function openFixture<A, E>(
   context: TestContext,
-  resource: Effect.Effect<A, E, Scope.Scope>,
+  resource: Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem>,
 ) {
   const scope = Scope.makeUnsafe();
   context.onTestFinished(() =>

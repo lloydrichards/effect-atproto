@@ -6,31 +6,34 @@ import { Browser } from "./PreviewTransport";
 import { App, Routes } from "./app";
 import "./styles.css";
 
-const root = document.getElementById("app");
-const state = document.getElementById("state");
+const hydrate = Layer.unwrap(
+  Effect.gen(function* () {
+    const browser = yield* Browser;
+    const root = browser.document.getElementById("app");
+    const state = browser.document.getElementById("state");
 
-if (root && state?.textContent) {
-  Schema.decodeEffect(
-    Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
-  )(state.textContent).pipe(
-    Effect.flatMap((hydration) =>
-      HtmlHydrate.hydrate(App, Router.props(Routes), root, hydration).pipe(
-        Layer.provide(
-          BrowserRouter.layer({
-            routes: Routes,
-            base: import.meta.env.BASE_URL,
-          }),
-        ),
-        Layer.provide(
-          import.meta.env.VITE_POST_TRACE
-            ? browserPostTelemetry(window.location.origin)
-            : Layer.empty,
-        ),
-        Layer.provide(Browser.layer(window)),
-        Layer.launch,
+    if (!root || !state?.textContent) return Layer.empty;
+
+    const hydration = yield* Schema.decodeEffect(
+      Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+    )(state.textContent);
+
+    return HtmlHydrate.hydrate(App, Router.props(Routes), root, hydration).pipe(
+      Layer.provide(
+        BrowserRouter.layer({ routes: Routes, base: import.meta.env.BASE_URL }),
       ),
-    ),
-    Effect.tapError(Effect.logError),
-    Effect.runFork,
-  );
-}
+      Layer.provide(
+        import.meta.env.VITE_POST_TRACE
+          ? browserPostTelemetry(browser.origin)
+          : Layer.empty,
+      ),
+    );
+  }),
+);
+
+hydrate.pipe(
+  Layer.provide(Browser.layer(window)),
+  Layer.launch,
+  Effect.tapError(Effect.logError),
+  Effect.runFork,
+);

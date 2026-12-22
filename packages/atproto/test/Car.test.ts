@@ -59,7 +59,7 @@ it("preserves verified roots and bytes and rejects changed content", () =>
         error.cid === cid.toString()
       );
     }),
-  ));
+  ).pipe(Effect.runPromise));
 
 it("requires the actual root block even when two links have the same display string", () =>
   check(block, (input) =>
@@ -89,7 +89,7 @@ it("requires the actual root block even when two links have the same display str
         !Schema.is(LexCbor.CidLink)(misleading)
       );
     }),
-  ));
+  ).pipe(Effect.runPromise));
 
 it("reads multiple roots, duplicate blocks, and multibyte section lengths", () =>
   Effect.runPromise(

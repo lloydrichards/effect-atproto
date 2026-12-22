@@ -6,6 +6,7 @@ import {
   Cause,
   Context,
   Deferred,
+  Latch,
   Effect,
   Exit,
   Fiber,
@@ -36,7 +37,7 @@ const files = XrpcGroup.make("files", upload, download);
 
 function fileRoutes(
   stored: Deferred.Deferred<Uint8Array>,
-  released: Deferred.Deferred<void>,
+  released: Latch.Latch,
 ) {
   const handlers = XrpcServer.handlers(files, (builder) =>
     builder
@@ -58,7 +59,7 @@ function fileRoutes(
           return {
             body: Stream.make(bytes).pipe(
               Stream.concat(Stream.never),
-              Stream.ensuring(Deferred.succeed(released, undefined)),
+              Stream.ensuring(released.open),
             ),
           };
         }),
@@ -90,7 +91,7 @@ const serve = Effect.fnUntraced(function* (
 it("uploads bytes over HTTP and releases the server stream when the reader stops early", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const released = yield* Deferred.make<void>();
+      const released = yield* Latch.make();
       const stored = yield* Deferred.make<Uint8Array>();
 
       const origin = yield* serve(fileRoutes(stored, released));
@@ -105,7 +106,7 @@ it("uploads bytes over HTTP and releases the server stream when the reader stops
       expect(saved.size).toBe(5);
       const opened = yield* client.query(download, { origin });
       expect(opened.contentType).toBe(binary.mediaType);
-      expect(yield* Deferred.isDone(released)).toBe(false);
+      expect(released.isOpen()).toBe(false);
 
       const bytes = yield* opened.body.pipe(
         Stream.flatMap((chunk) => Stream.fromIterable(chunk)),
@@ -114,7 +115,7 @@ it("uploads bytes over HTTP and releases the server stream when the reader stops
       );
 
       expect(bytes).toEqual([1, 2, 3, 4, 5]);
-      yield* Deferred.await(released).pipe(Effect.timeout("3 seconds"));
+      yield* released.await.pipe(Effect.timeout("3 seconds"));
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -127,8 +128,8 @@ it("uploads bytes over HTTP and releases the server stream when the reader stops
 it("releases the PDS stream when the blob reader is interrupted inside its scope", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const released = yield* Deferred.make<void>();
-      const received = yield* Deferred.make<void>();
+      const released = yield* Latch.make();
+      const received = yield* Latch.make();
       const blobs = XrpcGroup.make("blobs", Sync.getBlob);
 
       const handlers = XrpcServer.handlers(blobs, (builder) =>
@@ -139,7 +140,7 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
               contentType: "application/octet-stream",
               body: Stream.make(Uint8Array.of(1)).pipe(
                 Stream.concat(Stream.never),
-                Stream.ensuring(Deferred.succeed(released, undefined)),
+                Stream.ensuring(released.open),
               ),
             }),
           {
@@ -169,19 +170,17 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
       });
 
       const reader = yield* Effect.forkChild(
-        Stream.runForEach(blobResponse.body, () =>
-          Deferred.succeed(received, undefined),
-        ),
+        Stream.runForEach(blobResponse.body, () => received.open),
       );
 
-      yield* Deferred.await(received).pipe(Effect.timeout("3 seconds"));
-      expect(yield* Deferred.isDone(released)).toBe(false);
+      yield* received.await.pipe(Effect.timeout("3 seconds"));
+      expect(released.isOpen()).toBe(false);
       yield* Fiber.interrupt(reader);
       const exit = yield* Fiber.await(reader);
       expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(
         true,
       );
-      yield* Deferred.await(released).pipe(Effect.timeout("3 seconds"));
+      yield* released.await.pipe(Effect.timeout("3 seconds"));
     }).pipe(
       Effect.scoped,
       Effect.provide(

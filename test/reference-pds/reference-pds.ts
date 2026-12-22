@@ -11,14 +11,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDS } from "@atproto/pds";
 import { def, formatDidDoc, validateOperationLog } from "@did-plc/lib";
-import { Effect, Option, Predicate, Schema, String as Str } from "effect";
+import { Option, Predicate, Result, Schema, String as Str } from "effect";
 
 const Account = Schema.Struct({
   did: Schema.String,
   handle: Schema.String,
 });
 
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+function fixtureValue<A>(result: Result.Result<A, Schema.SchemaError>) {
+  if (Result.isFailure(result)) assert.fail(result.failure.message);
+
+  return result.success;
+}
+
+const json = Schema.fromJsonString(Schema.Unknown);
+const encodeJson = Schema.encodeResult(json);
 
 const listen = async (server: ReturnType<typeof createServer>) => {
   server.listen(0, "127.0.0.1");
@@ -38,10 +45,8 @@ async function readOperation(request: IncomingMessage) {
     chunks.push(chunk);
   }
 
-  const decoded = await Effect.runPromise(
-    Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
-      Buffer.concat(chunks).toString(),
-    ),
+  const decoded = fixtureValue(
+    Schema.decodeResult(json)(Buffer.concat(chunks).toString()),
   );
 
   return def.compatibleOpOrTombstone.parse(decoded);
@@ -79,7 +84,7 @@ export async function startReferencePds() {
     }
 
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(await Effect.runPromise(encodeJson(document)));
+    response.end(fixtureValue(encodeJson(document)));
   };
 
   const plc = createServer((request, response) => {
@@ -136,7 +141,7 @@ export async function startReferencePds() {
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: await Effect.runPromise(
+          body: fixtureValue(
             encodeJson({
               email: `${name}@example.com`,
               handle: `${name}.test`,
@@ -151,8 +156,8 @@ export async function startReferencePds() {
         `Fixture account setup returned HTTP ${created.status}`,
       );
 
-      const account = await Effect.runPromise(
-        Schema.decodeUnknownEffect(Account)(await created.json()),
+      const account = fixtureValue(
+        Schema.decodeUnknownResult(Account)(await created.json()),
       );
 
       return { account, password };

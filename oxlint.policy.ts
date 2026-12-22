@@ -45,14 +45,15 @@ const restricted = (...allowed: Array<string>) => ({
 export const adapters = [
   {
     reason:
-      "The local stack owns subprocesses, test ports and the HTTPS forwarding server.",
+      "Bun owns loopback test servers, TLS files and child processes. Native fetch forwards the incoming body and probes each child before tests run.",
     files: ["apps/client/test/support/stack.ts"],
     rules: {
       "eslint/no-restricted-globals": ["error", restricted("Bun", "fetch")],
     },
   },
   {
-    reason: "Playwright evaluates these self-contained functions in Chromium.",
+    reason:
+      "Playwright serializes these callbacks into Chromium. They compare the document width with window.innerWidth and read the page performance clock for trace timing.",
     files: ["apps/client/test/support/page.ts"],
     rules: {
       "eslint/no-restricted-globals": [
@@ -62,72 +63,53 @@ export const adapters = [
     },
   },
   {
-    reason: "Bun hosts the controlled Tempo and telemetry endpoints.",
-    files: [
-      "apps/client/test/TimelineObservation.test.ts",
-      "apps/client/test/TelemetryGateway.test.ts",
-    ],
-    rules: { "eslint/no-restricted-globals": ["error", restricted("Bun")] },
-  },
-  {
     reason:
-      "Vitest runs the fixture and waits for its scope. Playwright, Vite and Bun expose promises.",
+      "Vitest owns cancellation and teardown. The adapter starts and joins a fiber, closes its scope, and translates rejected Playwright, Vite and Bun operations.",
     files: ["apps/client/test/support/fixture.ts"],
     rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
   },
   {
     reason:
-      "Vite accepts asynchronous plugins and reports configuration failures.",
+      "Vite resolves plugin promises before starting the server. Both optional gateways validate configuration in Effect.",
     files: ["apps/client/vite.config.ts"],
     rules: { "boundary/interop": ["error", ["run"]] },
   },
   {
     reason:
-      "Vite middleware starts a request fiber and consumes Node response streams.",
+      "Vite middleware starts one fiber per request. Buffering the upstream Node response can reject and interruption must destroy the response.",
     files: ["apps/client/previewGateway.ts"],
     rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
   },
   {
     reason:
-      "OAuth owns native callbacks for handle resolution and request tracing and a disposable browser client.",
+      "OAuth invokes handle resolution and tracing outside Effect. Client construction and callback parsing can throw, while loading, session operations and disposal return promises.",
     files: ["apps/client/src/BrowserLogin.ts"],
     rules: { "boundary/interop": ["error", ["run", "try", "tryPromise"]] },
   },
   {
     reason:
-      "The browser adapter implements Fetch rejection and catches storage and navigation failures.",
+      "The Fetch callback must reject blocked destinations. Browser storage access and location assignment can throw synchronously.",
     files: ["apps/client/src/PreviewTransport.ts"],
     rules: { "boundary/interop": ["error", ["run", "try"]] },
   },
   {
     reason:
-      "This standalone package consumer writes generated modules with Bun.write.",
-    files: ["packages/atproto/test/fixtures/lexicons/generate.mjs"],
-    rules: {
-      "boundary/interop": ["error", ["run", "tryPromise"]],
-      "eslint/no-restricted-globals": ["error", restricted("Bun")],
-    },
-  },
-  {
-    reason:
-      "CLI entry points read generated files and close the example Web handler.",
-    files: [
-      "packages/atproto/scripts/lexicon.mjs",
-      "packages/atproto/scripts/example.mjs",
-    ],
+      "Node starts the example without a platform package and must await Web handler disposal before exiting.",
+    files: ["packages/atproto/scripts/example.mjs"],
     rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
   },
   {
-    reason: "Property runner and independent Web Crypto fixture oracle.",
+    reason:
+      "The test oracle uses Web Crypto directly to check CIDs independently of the SDK digest implementation. The native digest can reject.",
     files: ["packages/atproto/test/support/properties.ts"],
     rules: {
-      "boundary/interop": ["error", ["run", "tryPromise"]],
+      "boundary/interop": ["error", ["tryPromise"]],
       "eslint/no-restricted-globals": ["error", restricted("crypto")],
     },
   },
   {
     reason:
-      "Fetch fixtures implement the native callback and consume Web response bodies.",
+      "The fake Fetch must return a native promise and reject unscripted requests. Web handler disposal and body reads can reject.",
     files: ["packages/atproto/test/support/http.ts"],
     rules: { "boundary/interop": ["error", ["tryPromise", "run"]] },
   },
@@ -155,7 +137,8 @@ export const adapters = [
     rules: { "boundary/interop": ["error", ["try"]] },
   },
   {
-    reason: "Web Crypto supplies the platform digest implementation.",
+    reason:
+      "The portable CID codec uses the host Web Crypto digest. A rejected digest must become a typed codec failure.",
     files: ["packages/atproto/src/internal/cid.ts"],
     rules: {
       "boundary/interop": ["error", ["tryPromise"]],
@@ -164,13 +147,17 @@ export const adapters = [
   },
   {
     reason:
-      "The repository layer imports its optional peer. XrpcSession cancels rejected Web response bodies.",
-    files: [
-      "packages/atproto/src/SignedRepo.ts",
-      "packages/atproto/src/XrpcSession.ts",
-    ],
+      "The repository layer loads its optional implementation only on demand. A rejected dynamic import must fail layer acquisition.",
+    files: ["packages/atproto/src/SignedRepo.ts"],
     rules: { "boundary/interop": ["error", ["tryPromise"]] },
   },
+  {
+    reason:
+      "A rejected authenticated response must release its Web stream. Cancellation returns a promise and must preserve the original failure.",
+    files: ["packages/atproto/src/XrpcSession.ts"],
+    rules: { "boundary/interop": ["error", ["tryPromise"]] },
+  },
+
   {
     reason:
       "The peer calls sign directly. Keep its Promise return type in this type-only contract.",
@@ -185,7 +172,7 @@ export const adapters = [
   },
   {
     reason:
-      "The loopback OAuth provider requires native fetch and throws OAuthError from its callbacks.",
+      "The provider requires Fetch with preconnect and OAuthError for denied endpoints or metadata. Key generation, Bun password hashing and token validation can reject.",
     files: [
       "apps/pds/src/pds/LocalOAuth.ts",
       "tools/oxlint/fixtures/issuer.ts",
@@ -197,20 +184,30 @@ export const adapters = [
     },
   },
   {
-    reason: "The provider calls this password verifier directly.",
+    reason:
+      "The provider calls Bun.password.verify for the hash produced during local issuer setup.",
     files: ["apps/pds/src/pds/OAuthStore.ts"],
     rules: { "eslint/no-restricted-globals": ["error", restricted("Bun")] },
   },
   {
     reason:
-      "The optional repository peer signs and reads asynchronously. Tests call the reference SDK directly.",
-    files: [
-      "packages/atproto/src/internal/signedRepo.ts",
-      "apps/pds/test/Pds.test.ts",
-      "packages/atproto/test/SignedRepo.test.ts",
-    ],
+      "The optional repository peer reads, signs and verifies asynchronously. Its rejected operations become typed repository errors.",
+    files: ["packages/atproto/src/internal/signedRepo.ts"],
     rules: { "boundary/interop": ["error", ["tryPromise"]] },
   },
+  {
+    reason:
+      "The independent reference reader verifies the PDS export and creates the test signing key using asynchronous peer APIs.",
+    files: ["apps/pds/test/Pds.test.ts"],
+    rules: { "boundary/interop": ["error", ["tryPromise"]] },
+  },
+  {
+    reason:
+      "The test creates a fresh key through the asynchronous reference SDK before signing and reopening the repository.",
+    files: ["packages/atproto/test/SignedRepo.test.ts"],
+    rules: { "boundary/interop": ["error", ["tryPromise"]] },
+  },
+
   {
     reason:
       "@atproto/repo throws on malformed commits and returns a Promise for verification.",
@@ -236,28 +233,27 @@ export const adapters = [
   },
   {
     reason:
-      "The OAuth store must throw the peer's own failures from its callbacks.",
+      "The OAuth provider converts its own invalid request, credential and grant exceptions into protocol responses. Returning an Effect would bypass that contract.",
     files: ["apps/pds/src/pds/OAuthStore.ts", "tools/oxlint/fixtures/oauth.ts"],
     rules: { "boundary/typed-failure": ["error", "oauth-store"] },
   },
   {
-    reason: "Browser bootstrap owns hydration and reads the initial location.",
+    reason:
+      "The hydration entry point supplies window to Browser.layer. The layer owns DOM and location access.",
     files: ["apps/client/src/client.ts", "tools/oxlint/fixtures/browser.ts"],
     rules: {
-      "eslint/no-restricted-globals": [
-        "error",
-        restricted("document", "window", "location"),
-      ],
+      "eslint/no-restricted-globals": ["error", restricted("window")],
     },
   },
   {
-    reason: "The generator reads the CLI and launches the formatter.",
+    reason:
+      "The generator uses Bun.spawnSync to send the entire generated source to oxfmt and capture both output and diagnostics.",
     files: [
       "packages/atproto/scripts/lexicon.mjs",
       "tools/oxlint/fixtures/cli.ts",
     ],
     rules: {
-      "eslint/no-restricted-globals": ["error", restricted("process", "Bun")],
+      "eslint/no-restricted-globals": ["error", restricted("Bun")],
     },
   },
 ] satisfies Array<OxlintOverride & { reason: string }>;

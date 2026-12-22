@@ -14,7 +14,7 @@ import {
 import {
   Array as Arr,
   ConfigProvider,
-  Deferred,
+  Latch,
   Effect,
   Option,
   Schema,
@@ -23,7 +23,7 @@ import { chromium, type Page, type Route } from "playwright";
 import { beforeEach, describe, expect, it } from "vitest";
 import { serverPostTelemetry } from "../../../infra/PostTelemetry";
 import { browserTimestamp } from "./support/page";
-import { startStack } from "./support/stack";
+import { serveLoopback, startStack } from "./support/stack";
 
 const Attribute = Schema.Struct({
   key: Schema.String,
@@ -69,30 +69,20 @@ const createRecord = "**/xrpc/com.atproto.repo.createRecord";
 
 type ExportedSpan = typeof Span.Type;
 
-const startCollector = (spans: Array<ExportedSpan>) =>
-  Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch(request) {
-      if (request.method !== "POST") return new Response(null, { status: 404 });
-
-      return Effect.gen(function* () {
-        const payload: unknown = yield* fixture(() => request.json());
-        const { resourceSpans } = yield* readExport(payload);
-
-        for (const { scopeSpans } of resourceSpans)
-          for (const { spans: exported } of scopeSpans) spans.push(...exported);
-
-        return Response.json({});
-      }).pipe(Effect.runPromise);
-    },
-  });
-
 const collectorFor = (spans: Array<ExportedSpan>) =>
-  Effect.acquireRelease(
-    Effect.sync(() => startCollector(spans)),
-    (server) => release(() => server.stop(true)),
-  );
+  serveLoopback((request) => {
+    if (request.method !== "POST") return new Response(null, { status: 404 });
+
+    return Effect.gen(function* () {
+      const payload: unknown = yield* fixture(() => request.json());
+      const { resourceSpans } = yield* readExport(payload);
+
+      for (const { scopeSpans } of resourceSpans)
+        for (const { spans: exported } of scopeSpans) spans.push(...exported);
+
+      return Response.json({});
+    }).pipe(Effect.runPromise);
+  });
 
 it("exports the Relay verification spans with both parent links", (context) =>
   Effect.gen(function* () {
@@ -124,7 +114,7 @@ it("exports the Relay verification spans with both parent links", (context) =>
 const mockTimelineReads = (
   page: Page,
   headers: Record<string, string>,
-  receipt: Deferred.Deferred<void>,
+  receipt: Latch.Latch,
 ) => {
   let committed = false;
   let headReads = 0;
@@ -164,7 +154,7 @@ const mockTimelineReads = (
 
       if (response.ok()) {
         committed = true;
-        yield* Deferred.await(receipt);
+        yield* receipt.await;
       }
 
       yield* fixture(() => route.fulfill({ response }));
@@ -264,8 +254,8 @@ const startObservation = Effect.gen(function* () {
     (instance) => release(() => instance.close()),
   );
 
-  const receipt = yield* Deferred.make<void>();
-  yield* Effect.addFinalizer(() => Deferred.succeed(receipt, undefined));
+  const receipt = yield* Latch.make();
+  yield* Effect.addFinalizer(() => receipt.open);
 
   const page = yield* fixture(() => browser.newPage());
   yield* Effect.addFinalizer(() =>
@@ -346,7 +336,7 @@ describe("timeline observation", () => {
         page.evaluate(browserTimestamp),
       );
 
-      yield* Deferred.succeed(receipt, undefined);
+      yield* receipt.open;
       yield* fixture(() =>
         page
           .getByText("Accepted by the PDS for alice.test.", { exact: true })

@@ -1,4 +1,10 @@
-import { Array as Arr, Effect, Record as Rec, Schema } from "effect";
+import {
+  Array as Arr,
+  Effect,
+  Record as Rec,
+  Schema,
+  String as Text,
+} from "effect";
 import config from "../../oxlint.config.ts";
 import { areas, coverage } from "./ratchet.ts";
 import { fail, scan } from "./scan.mjs";
@@ -37,7 +43,7 @@ const listed = Bun.spawnSync(
 
 if (listed.exitCode !== 0) fail("Unable to enumerate source files.");
 
-const paths = new Set(listed.stdout.toString().split("\0"));
+const paths = new Set(Text.split(listed.stdout.toString(), "\0"));
 
 const sources = Arr.filter(
   [...paths],

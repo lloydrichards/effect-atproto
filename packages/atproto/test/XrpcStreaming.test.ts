@@ -9,7 +9,7 @@ import {
   Array as Arr,
   Cause,
   Context,
-  Deferred,
+  Latch,
   Effect,
   Exit,
   Fiber,
@@ -76,8 +76,8 @@ class DownloadLabel extends Context.Service<DownloadLabel, string>()(
 
 const clientLayer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
-const wait = <A>(deferred: Deferred.Deferred<A>) =>
-  Deferred.await(deferred).pipe(Effect.timeout("2 seconds"));
+const wait = (signal: Latch.Latch) =>
+  signal.await.pipe(Effect.timeout("2 seconds"));
 
 const encodeText = (value: string) => new TextEncoder().encode(value);
 
@@ -102,9 +102,9 @@ const receiveUpload = Effect.fnUntraced(function* <E>({
   return { size, contentType: input.contentType };
 });
 
-function routes(released: Deferred.Deferred<void>) {
+function routes(released: Latch.Latch) {
   const serveDownload = Effect.fnUntraced(function* () {
-    yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined));
+    yield* Effect.addFinalizer(() => released.open);
 
     const body = Stream.fromEffect(
       Effect.gen(function* () {
@@ -161,12 +161,12 @@ const withBlobs = <A, E, R>(
     ) => Effect.Effect<Response, WebFixtureError>;
     readonly sent: ReadonlyArray<Request>;
     readonly responses: ReadonlyArray<Response>;
-    readonly released: Deferred.Deferred<void>;
+    readonly released: Latch.Latch;
   }) => Effect.Effect<A, E, R>,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const released = yield* Deferred.make<void>();
+      const released = yield* Latch.make();
       const sent: Array<Request> = [];
       const responses: Array<Response> = [];
 
@@ -344,7 +344,7 @@ it("streams a protected handler's account and closes its request scope when the 
         expect(new URL(sent[0]?.url ?? origin).pathname).toBe(downloadPath);
         expect(opened.contentType).toBe("text/plain; charset=utf-8");
         expect(responses[0]?.headers.get("dpop-nonce")).toBe("next-nonce");
-        expect(yield* Deferred.isDone(released)).toBe(false);
+        expect(released.isOpen()).toBe(false);
 
         const chunks = yield* Stream.runCollect(Stream.take(opened.body, 1));
         expect(chunks).toEqual([encodeText("download did:plc:fixture")]);
@@ -379,7 +379,7 @@ it("releases a server response when the client leaves its scope without reading"
   ));
 
 function downloadTransport(
-  pulled: Deferred.Deferred<void>,
+  pulled: Latch.Latch,
   mode: "hold" | "done" | "fail",
   contentType?: string,
 ) {
@@ -388,7 +388,7 @@ function downloadTransport(
 
   const pull = vi.fn(
     (controller: ReadableStreamDefaultController<Uint8Array>) => {
-      Deferred.doneUnsafe(pulled, Effect.void);
+      pulled.openUnsafe();
 
       if (mode === "fail")
         controller.error({ message: "fixture body failure" });
@@ -433,7 +433,7 @@ it.each([
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const pulled = yield* Deferred.make<void>();
+          const pulled = yield* Latch.make();
           const fixture = downloadTransport(pulled, "hold", contentType);
 
           const error = yield* withFetch(
@@ -458,7 +458,7 @@ it.each([
 it("opens a download without pulling and aborts it when the owning scope closes unread", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const pulled = yield* Deferred.make<void>();
+      const pulled = yield* Latch.make();
       const fixture = downloadTransport(pulled, "hold", png);
 
       const opened = yield* Effect.scoped(
@@ -494,7 +494,7 @@ it.each(["done", "fail"] as const)(
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const pulled = yield* Deferred.make<void>();
+          const pulled = yield* Latch.make();
           const fixture = downloadTransport(pulled, mode, png);
 
           const opened = yield* withFetch(
@@ -556,7 +556,7 @@ it("cancels a pending download read and aborts the attempt when the reader fiber
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const pulled = yield* Deferred.make<void>();
+        const pulled = yield* Latch.make();
         const fixture = downloadTransport(pulled, "hold", png);
 
         const opened = yield* withFetch(
@@ -580,10 +580,7 @@ it("cancels a pending download read and aborts the attempt when the reader fiber
     ),
   ));
 
-function uploadTransport(
-  entered: Deferred.Deferred<void>,
-  mode: "reject" | "hold",
-) {
+function uploadTransport(entered: Latch.Latch, mode: "reject" | "hold") {
   let signal: RequestInit["signal"];
 
   const transport: Fetch = (input, init) => {
@@ -596,7 +593,7 @@ function uploadTransport(
     const exchange = Effect.gen(function* () {
       const first = yield* web(() => reader.read());
       expect(first.value).toEqual(data);
-      yield* Deferred.succeed(entered, undefined);
+      yield* entered.open;
 
       if (mode === "hold") return yield* Effect.never;
 
@@ -609,7 +606,7 @@ function uploadTransport(
   return { transport, aborted: () => signal?.aborted };
 }
 
-const uploadCall = (released: Deferred.Deferred<void>) =>
+const uploadCall = (released: Latch.Latch) =>
   Effect.flatMap(XrpcClient, (xrpc) =>
     xrpc.procedure(upload, {
       origin,
@@ -617,7 +614,7 @@ const uploadCall = (released: Deferred.Deferred<void>) =>
         contentType: png,
         body: Stream.make(data).pipe(
           Stream.concat(Stream.never),
-          Stream.ensuring(Deferred.succeed(released, undefined)),
+          Stream.ensuring(released.open),
         ),
       },
     }),
@@ -626,8 +623,8 @@ const uploadCall = (released: Deferred.Deferred<void>) =>
 it("releases an unfinished upload when the server responds with an early rejection", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const entered = yield* Deferred.make<void>();
-      const released = yield* Deferred.make<void>();
+      const entered = yield* Latch.make();
+      const released = yield* Latch.make();
       const fixture = uploadTransport(entered, "reject");
 
       const error = yield* Effect.flip(
@@ -647,8 +644,8 @@ it("releases an unfinished upload when the server responds with an early rejecti
 it("releases an unfinished upload when the call is interrupted before response headers", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const entered = yield* Deferred.make<void>();
-      const released = yield* Deferred.make<void>();
+      const entered = yield* Latch.make();
+      const released = yield* Latch.make();
       const fixture = uploadTransport(entered, "hold");
 
       const call = yield* Effect.forkChild(

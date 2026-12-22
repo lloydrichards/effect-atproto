@@ -242,14 +242,12 @@ const traceRead = Effect.fnUntraced(function* (
                 cid,
               }));
 
-              return yield* history.completed({
+              yield* history.completed({
                 ...attempt,
                 outcome: "success",
                 posts,
               });
-            }
-
-            if (Exit.hasFails(exit))
+            } else if (Exit.hasFails(exit))
               yield* history.completed({ ...attempt, outcome: "error" });
           }),
         ),

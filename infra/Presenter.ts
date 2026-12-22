@@ -1,6 +1,7 @@
 /**
  * Run inside a demo PDS with Compose exec. Keep credentials in this process.
  */
+import { BunRuntime } from "@effect/platform-bun";
 import { FeedPost } from "@repo/domain/Post";
 import { Repo, Syntax, XrpcClient } from "effect-atproto";
 import {
@@ -86,7 +87,7 @@ const present = Effect.gen(function* () {
   );
 });
 
-await Effect.runPromise(
+BunRuntime.runMain(
   present.pipe(
     Effect.flatMap(encode),
     Effect.flatMap(Console.log),

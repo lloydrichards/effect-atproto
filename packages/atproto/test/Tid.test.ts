@@ -44,7 +44,7 @@ describe("Tid", () => {
             (a.timestamp === b.timestamp && a.clockId === b.clockId)
         );
       }),
-    ));
+    ).pipe(Effect.runPromise));
 
   it.each([
     ["2222222222222", 0n, 0],

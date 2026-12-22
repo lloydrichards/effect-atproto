@@ -36,7 +36,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "type-check": "bun run lexicon:check && tsc --noEmit && tsc -p test/integration --noEmit",
+    "type-check": "bun run lexicon:check && tsc --noEmit && tsc -p test/integration --noEmit && tsc -p scripts",
     "test": "vitest run --exclude 'test/integration/**'",
     "test:integration": "bun --bun vitest run --pool=threads test/integration",
     "clean": "git clean -xdf .cache .turbo dist node_modules tsconfig.tsbuildinfo",

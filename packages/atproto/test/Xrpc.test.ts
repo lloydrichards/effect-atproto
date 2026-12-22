@@ -107,29 +107,28 @@ it("round-trips repeated query keys, booleans and escaped strings through the ro
 
   const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
-  const roundTrip = Effect.fnUntraced(
-    function* (input: typeof params.Type) {
-      const app = yield* Effect.acquireRelease(
-        Effect.sync(() => HttpRouter.toWebHandler(routes)),
-        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
+  const roundTrip = Effect.fnUntraced(function* (input: typeof params.Type) {
+    const app = yield* Effect.acquireRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(routes)),
+      (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
+    );
+
+    const xrpc = yield* XrpcClient;
+    const values = { ...input, tags: ["a+b &/=%", ...input.tags] as const };
+
+    const result = yield* xrpc
+      .query(query, { origin: "https://search.test", params: values })
+      .pipe(
+        Effect.provideService(FetchHttpClient.Fetch, (url, init) =>
+          app.handler(new Request(url, init)),
+        ),
       );
 
-      const xrpc = yield* XrpcClient;
-      const values = { ...input, tags: ["a+b &/=%", ...input.tags] as const };
+    return Equal.equals(values, result);
+  }, Effect.scoped);
 
-      const result = yield* xrpc
-        .query(query, { origin: "https://search.test", params: values })
-        .pipe(
-          Effect.provideService(FetchHttpClient.Fetch, (url, init) =>
-            app.handler(new Request(url, init)),
-          ),
-        );
-
-      return Equal.equals(values, result);
-    },
-    Effect.scoped,
+  return check(params, roundTrip, 30).pipe(
     Effect.provide(client),
+    Effect.runPromise,
   );
-
-  return check(params, roundTrip, 30);
 });

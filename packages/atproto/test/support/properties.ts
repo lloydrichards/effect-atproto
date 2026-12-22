@@ -15,24 +15,18 @@ export function fixtureValue<A>(result: Result.Result<A, Schema.SchemaError>) {
   return result.success;
 }
 
-export function check<S extends Schema.Constraint, E>(
+export function check<S extends Schema.Constraint, E, R>(
   schema: S,
-  property: (input: S["Type"]) => Effect.Effect<boolean, E>,
+  property: (input: S["Type"]) => Effect.Effect<boolean, E, R>,
   runs = 100,
 ) {
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const result = yield* Arbitrary.checkEffect(
-        Arbitrary.schema(schema),
-        property,
-        {
-          runs,
-          size: 8,
-        },
-      );
-
-      expect(result._tag, Arbitrary.formatCheckFailure(result)).toBe("Passed");
-    }),
+  return Arbitrary.checkEffect(Arbitrary.schema(schema), property, {
+    runs,
+    size: 8,
+  }).pipe(
+    Effect.map((result) =>
+      expect(result._tag, Arbitrary.formatCheckFailure(result)).toBe("Passed"),
+    ),
   );
 }
 

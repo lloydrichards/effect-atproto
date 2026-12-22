@@ -545,7 +545,7 @@ it("reads records without authentication and resumes a page after reopening the 
             expect(page.records).toEqual([published.newest, published.middle]);
 
             if (page.cursor === undefined)
-              return yield* Effect.die("Expected a continuation cursor.");
+              assert.fail("Expected a continuation cursor.");
 
             return { ...published, cursor: page.cursor };
           }),
@@ -581,9 +581,7 @@ it("reads records without authentication and resumes a page after reopening the 
         expect(ascending.records).toEqual([oldest, middle]);
 
         if (ascending.cursor === undefined)
-          return yield* Effect.die(
-            "Expected an ascending continuation cursor.",
-          );
+          assert.fail("Expected an ascending continuation cursor.");
 
         expect(
           yield* client.query(listRecords, {

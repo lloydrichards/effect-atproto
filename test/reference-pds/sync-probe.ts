@@ -568,7 +568,7 @@ const program = Effect.gen(function* () {
     yield* Effect.log("Packed SDK guide passed all six public reads");
   }
 
-  yield* Effect.log(
+  return yield* Effect.log(
     "Effect client → reference PDS passed discovery, CRUD, pagination, stale write, extension, stream, snapshot, batch and blob checks",
     {
       events: Arr.map(events, (message) => message._tag),

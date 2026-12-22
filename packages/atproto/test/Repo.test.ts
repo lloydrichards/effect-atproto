@@ -30,7 +30,7 @@ const value = { $type: collection, count: "42" };
 
 const readJsonBody = Effect.fnUntraced(function* (body: RequestInit["body"]) {
   if (!Schema.is(Schema.Uint8Array)(body))
-    return yield* Effect.die("Expected a JSON request body");
+    assert.fail("Expected a JSON request body");
 
   return yield* Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject))(
     new TextDecoder().decode(body),
@@ -40,8 +40,8 @@ const readJsonBody = Effect.fnUntraced(function* (body: RequestInit["body"]) {
 const run = <A, E>(program: Effect.Effect<A, E, XrpcClient>, request: Fetch) =>
   Effect.runPromise(
     program.pipe(
-      Effect.provide(layer),
       Effect.provideService(FetchHttpClient.Fetch, request),
+      Effect.provide(layer),
     ),
   );
 
@@ -114,7 +114,7 @@ it("reads a record at a CID and decodes its value with the supplied schema", () 
 
       const url = call?.[0];
 
-      if (!isUrl(url)) return yield* Effect.die("Expected a request URL.");
+      if (!isUrl(url)) assert.fail("Expected a request URL.");
 
       expect(url.origin).toBe(origin);
       expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
@@ -173,8 +173,7 @@ it("passes an opaque cursor unchanged and applies the default page size", () => 
         records: [{ uri, cid, value: { $type: collection, count: 42 } }],
       });
 
-      if (first.cursor === undefined)
-        return yield* Effect.die("Expected a cursor");
+      if (first.cursor === undefined) assert.fail("Expected a cursor");
 
       const last = yield* xrpc.query(endpoint, {
         origin,

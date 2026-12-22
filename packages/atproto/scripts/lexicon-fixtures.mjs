@@ -1,11 +1,12 @@
 // Run in the temporary package consumer created by scripts/check-package.sh.
-import { Effect, Record as Rec, Schema } from "effect";
-import { generate } from "../../../scripts/lexicon/Generate.ts";
-import examples from "./examples.json" with { type: "json" };
+import { BunFileSystem, BunRuntime } from "@effect/platform-bun";
+import { Effect, FileSystem, Record as Rec, Schema } from "effect";
+import { generate } from "./lexicon/Generate.ts";
+import examples from "../test/fixtures/lexicons/examples.json" with { type: "json" };
 
 const stringify = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 
-await Effect.runPromise(
+BunRuntime.runMain(
   Effect.forEach(
     Rec.toEntries(examples),
     ([name, documents]) =>
@@ -20,11 +21,9 @@ await Effect.runPromise(
         const emitted = yield* Effect.flatMap(source, generate);
         const path = "generated/" + name + ".ts";
 
-        yield* Effect.tryPromise({
-          try: () => Bun.write(path, emitted),
-          catch: (cause) => ({ path, cause }),
-        });
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFileString(path, emitted);
       }),
     { discard: true },
-  ),
+  ).pipe(Effect.provide(BunFileSystem.layer)),
 );

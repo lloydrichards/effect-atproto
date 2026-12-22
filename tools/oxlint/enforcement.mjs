@@ -1,6 +1,6 @@
 import {
   Array as Arr,
-  Effect,
+  Result,
   Record as Rec,
   Schema,
   String as Text,
@@ -53,11 +53,11 @@ const config = Schema.fromJsonString(
   }),
 );
 
-const native = (
-  await Effect.runPromise(
-    Schema.decodeEffect(config)(printed.stdout.toString()),
-  )
-).rules;
+const parsed = Schema.decodeResult(config)(printed.stdout.toString());
+
+if (Result.isFailure(parsed)) fail(parsed.failure.message);
+
+const { rules: native } = parsed.success;
 
 function capabilities(rule, setting) {
   if (rule === "boundary/interop") return setting[1];
@@ -115,43 +115,43 @@ const exemptions = evidence(exceptions, workspace);
 const permissions = evidence(adapters, boundaries);
 const path = ".cache/reports/oxlint-enforcement.json";
 
-const encode = Schema.encodeEffect(
+const encode = Schema.encodeResult(
   Schema.fromJsonString(Schema.Unknown, { space: 2 }),
 );
 
-const contents = await Effect.runPromise(
-  encode({
-    main: {
-      files: workspace.number_of_files,
-      options: local.options,
-      ignores: main.ignorePatterns,
-      native,
-      configured: local.rules,
-      plugins: antiSlop.rules,
-      areas,
-      subscriptionRetry: {
-        file: "infra/Subscription.ts",
-        operation: "followSubscription",
-        reason:
-          "Relay and AppView repeat transient failures in batches of 240 until scoped shutdown, clean stream completion or a terminal failure.",
-      },
-      coverage,
-      checks,
-      exemptions,
-      inline,
+const contents = encode({
+  main: {
+    files: workspace.number_of_files,
+    options: local.options,
+    ignores: main.ignorePatterns,
+    native,
+    configured: local.rules,
+    plugins: antiSlop.rules,
+    areas,
+    subscriptionRetry: {
+      file: "infra/Subscription.ts",
+      operation: "followSubscription",
+      reason:
+        "Relay and AppView repeat transient failures in batches of 240 until scoped shutdown, clean stream completion or a terminal failure.",
     },
-    boundary: {
-      files: boundaries.number_of_files,
-      targets: ["apps", "packages"],
-      ignores: policy.ignorePatterns,
-      rules: policy.rules,
-      adapters,
-      permissions,
-    },
-  }),
-);
+    coverage,
+    checks,
+    exemptions,
+    inline,
+  },
+  boundary: {
+    files: boundaries.number_of_files,
+    targets: ["apps", "packages"],
+    ignores: policy.ignorePatterns,
+    rules: policy.rules,
+    adapters,
+    permissions,
+  },
+});
 
-await Bun.write(path, contents + "\n");
+if (Result.isFailure(contents)) fail(contents.failure.message);
+
+await Bun.write(path, contents.success + "\n");
 
 process.stdout.write(
   `${Rec.keys(native).length} native rules, ${exemptions.length} file exceptions and ${permissions.length} adapter permissions verified. See ${path}\n`,
