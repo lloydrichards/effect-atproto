@@ -1,4 +1,5 @@
 // https://atproto.com/specs/xrpc and https://atproto.com/specs/event-stream
+import { web } from "./support/http.js";
 import { Effect, Equal, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, expectTypeOf, it } from "vitest";
@@ -18,7 +19,7 @@ it("rejects malformed subscription fragments at definition time", () => {
   for (const tag of ["#", "#two words", "#two#tags"]) {
     expect(() =>
       Xrpc.subscription(nsid, { message: { [tag]: Schema.Struct({}) } }),
-    ).toThrow(TypeError);
+    ).toThrow(expect.objectContaining({ name: "TypeError" }));
   }
 });
 
@@ -110,7 +111,7 @@ it("round-trips repeated query keys, booleans and escaped strings through the ro
     function* (input: typeof params.Type) {
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes)),
-        (handler) => Effect.promise(() => handler.dispose()),
+        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
       );
 
       const xrpc = yield* XrpcClient;

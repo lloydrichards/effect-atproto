@@ -131,7 +131,10 @@ type Serve<R> = (
   request: Request,
 ) => Effect.Effect<Response, never, R | SearchParams | Scope.Scope>;
 
-type Route<R> = { readonly endpoint: Operation } & (
+type Route<R> = {
+  readonly endpoint: Operation;
+  readonly issue?: BindingError | undefined;
+} & (
   | { readonly authenticated: Serve<R | CurrentAccount> }
   | { readonly serve: Serve<R> }
 );
@@ -187,7 +190,11 @@ class HandlerBuilder<
       : bind(registration);
 
     const route = this.protectedEndpoints.has(binding.endpoint)
-      ? { endpoint: binding.endpoint, authenticated: binding.serve }
+      ? {
+          endpoint: binding.endpoint,
+          issue: binding.issue,
+          authenticated: binding.serve,
+        }
       : binding;
 
     return new HandlerBuilder<
@@ -224,6 +231,10 @@ const groupHandlers = <G extends Group>(group: G) =>
     `effect-atproto/XrpcServer/${group.name}`,
   );
 
+class BindingError extends Data.TaggedError("XrpcBindingError")<{
+  readonly message: string;
+}> {}
+
 function validateStatuses(
   endpoint: Endpoint,
   statuses: ReadonlyMap<string, number>,
@@ -232,7 +243,9 @@ function validateStatuses(
 
   for (const code of codes) {
     if (!statuses.has(code))
-      throw new TypeError(`Missing HTTP status for ${endpoint.nsid}: ${code}`);
+      return new BindingError({
+        message: `Missing HTTP status for ${endpoint.nsid}: ${code}`,
+      });
   }
 
   for (const [code, status] of statuses) {
@@ -242,11 +255,13 @@ function validateStatuses(
       status < 400 ||
       status > 599
     ) {
-      throw new TypeError(
-        `Invalid HTTP error binding for ${endpoint.nsid}: ${code}`,
-      );
+      return new BindingError({
+        message: `Invalid HTTP error binding for ${endpoint.nsid}: ${code}`,
+      });
     }
   }
+
+  return undefined;
 }
 
 function validateGroup(
@@ -258,28 +273,35 @@ function validateGroup(
   const descriptors = new Set(group.endpoints);
 
   for (const route of registered) {
+    if (route.issue) return route.issue;
     const { endpoint } = route;
     const authenticated = "authenticated" in route;
 
     // A cached builder can share descriptors with a group that has a different policy.
     if (authenticated !== protectedEndpoints.has(endpoint))
-      throw new TypeError(`Invalid account protection for ${endpoint.nsid}`);
+      return new BindingError({
+        message: `Invalid account protection for ${endpoint.nsid}`,
+      });
 
     if (
       !descriptors.delete(endpoint) ||
       !isNsid(endpoint.nsid) ||
       names.has(endpoint.nsid)
     ) {
-      throw new TypeError(
-        `Invalid or duplicate XRPC binding: ${endpoint.nsid}`,
-      );
+      return new BindingError({
+        message: `Invalid or duplicate XRPC binding: ${endpoint.nsid}`,
+      });
     }
 
     names.add(endpoint.nsid);
   }
 
   if (descriptors.size > 0)
-    throw new TypeError(`Missing XRPC handlers for ${group.name}`);
+    return new BindingError({
+      message: `Missing XRPC handlers for ${group.name}`,
+    });
+
+  return undefined;
 }
 
 /**
@@ -287,6 +309,8 @@ function validateGroup(
  * implemented, then provide the Layer to {@link layer}. Handler and schema
  * services are supplied to this Layer, while each request owns its own scope.
  * Narrow the group before registration if its protection policy varies at runtime.
+ * Invalid status mappings or inconsistent bindings are configuration defects
+ * reported when the Layer is built.
  */
 export const handlers = <G extends Group, R>(
   group: G & (Types.IsUnion<G> extends true ? never : G),
@@ -315,7 +339,9 @@ export const handlers = <G extends Group, R>(
         ),
       )[routes];
 
-      validateGroup(group, registered, protectedEndpoints);
+      const issue = validateGroup(group, registered, protectedEndpoints);
+
+      if (issue) return yield* Effect.die(issue);
 
       const provide =
         <S>(serve: Serve<S>) =>
@@ -341,6 +367,7 @@ const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
 /**
  * Mount a group's unary and WebSocket paths on the application's Effect
  * `HttpRouter`. Provide the implementation created with {@link handlers}.
+ * Mounting the same NSID twice on one router is a configuration defect.
  */
 export const layer = <G extends Group>(
   group: G,
@@ -356,7 +383,9 @@ export const layer = <G extends Group>(
 
       if (registered.group !== group)
         return yield* Effect.die(
-          `Provided handlers for a different XRPC group: ${group.name}`,
+          new BindingError({
+            message: `Provided handlers for a different XRPC group: ${group.name}`,
+          }),
         );
 
       const requireAccount = yield* group.protectedEndpoints.length === 0
@@ -366,25 +395,29 @@ export const layer = <G extends Group>(
               Option.match({
                 onNone: () =>
                   Effect.die(
-                    `Provide RequireAccount.layer for protected XRPC group: ${group.name}`,
+                    new BindingError({
+                      message: `Provide RequireAccount.layer for protected XRPC group: ${group.name}`,
+                    }),
                   ),
                 onSome: Effect.succeed,
               }),
             ),
           );
 
-      yield* Effect.sync(() => {
-        const names = mounted.get(router) ?? new Set<string>();
+      const names = mounted.get(router) ?? new Set<string>();
 
-        for (const { endpoint } of registered.routes) {
-          if (names.has(endpoint.nsid)) {
-            throw new TypeError(`Duplicate XRPC route: ${endpoint.nsid}`);
-          }
-        }
+      for (const { endpoint } of registered.routes) {
+        if (names.has(endpoint.nsid))
+          return yield* Effect.die(
+            new BindingError({
+              message: `Duplicate XRPC route: ${endpoint.nsid}`,
+            }),
+          );
+      }
 
-        for (const { endpoint } of registered.routes) names.add(endpoint.nsid);
-        mounted.set(router, names);
-      });
+      for (const { endpoint } of registered.routes) names.add(endpoint.nsid);
+      mounted.set(router, names);
+
       yield* router.addAll(
         Arr.map(registered.routes, (route) => {
           const { endpoint } = route;
@@ -411,7 +444,12 @@ function mountRequest(
   if ("serve" in route) return route.serve;
 
   if (!requireAccount)
-    throw new TypeError(`Missing RequireAccount for ${route.endpoint.nsid}`);
+    return () =>
+      Effect.die(
+        new BindingError({
+          message: `Missing RequireAccount for ${route.endpoint.nsid}`,
+        }),
+      );
 
   return (request) =>
     requireAccount.protect(
@@ -447,7 +485,9 @@ type UnaryBinding<A, R> = (
   R
 >;
 
-type ErrorStatuses = { readonly errorStatus: Readonly<Record<string, number>> };
+type ErrorStatuses = {
+  readonly errorStatus?: Readonly<Record<string, number>>;
+};
 
 // Each tuple keeps the descriptor, handler and options together when narrowing.
 type Download<
@@ -524,10 +564,10 @@ function bind<
   const [endpoint, , options] = registration;
 
   const statuses = new Map<string, number>(
-    options ? Rec.toEntries(options.errorStatus) : [],
+    Rec.toEntries(options?.errorStatus ?? {}),
   );
 
-  validateStatuses(endpoint, statuses);
+  const issue = validateStatuses(endpoint, statuses);
 
   const { params, output } = endpoint;
 
@@ -641,6 +681,7 @@ function bind<
   // The HTTP host keeps the request scope through a streamed response.
   return {
     endpoint,
+    issue,
     serve: Predicate.isTagged(output, "Bytes")
       ? serve
       : (request: Request) => Effect.scoped(serve(request)),
@@ -745,5 +786,5 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
     return HttpServerResponse.empty({ status: 200 });
   });
 
-  return { endpoint, serve };
+  return { endpoint, serve, issue: undefined };
 }

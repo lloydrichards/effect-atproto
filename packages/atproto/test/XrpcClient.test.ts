@@ -1,4 +1,5 @@
 // https://atproto.com/specs/xrpc
+import { type Fetch, web } from "./support/http.js";
 import {
   Context,
   Effect,
@@ -63,10 +64,7 @@ const queryProfile = Effect.gen(function* () {
   return yield* query;
 });
 
-const run = <A, E>(
-  program: Effect.Effect<A, E, XrpcClient>,
-  request: typeof fetch,
-) =>
+const run = <A, E>(program: Effect.Effect<A, E, XrpcClient>, request: Fetch) =>
   program.pipe(
     Effect.provide(layer),
     Effect.provideService(FetchHttpClient.Fetch, request),
@@ -76,7 +74,7 @@ it("reads a profile from an AppView and a record from a PDS through one service"
   Effect.runPromise(
     Effect.gen(function* () {
       const request = vi
-        .fn<typeof fetch>()
+        .fn<Fetch>()
         .mockResolvedValueOnce(Response.json({ did, handle: "bsky.app" }))
         .mockResolvedValueOnce(
           Response.json({
@@ -141,7 +139,7 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const request = vi
-        .fn<typeof fetch>()
+        .fn<Fetch>()
         .mockResolvedValue(
           Response.json(
             { labels: [] },
@@ -208,7 +206,7 @@ it.each([
   (origin, nsid, params, reason) =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const request = vi.fn<typeof fetch>();
+        const request = vi.fn<Fetch>();
 
         const result = yield* run(
           Effect.gen(function* () {
@@ -238,7 +236,7 @@ it.each([
 it("preserves remote status, error name and Retry-After", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const request = vi.fn<typeof fetch>().mockResolvedValue(
+      const request = vi.fn<Fetch>().mockResolvedValue(
         Response.json(
           { error: "FutureError", message: "Try later" },
           {
@@ -274,7 +272,7 @@ it.each([
     Effect.runPromise(
       Effect.gen(function* () {
         const request = vi
-          .fn<typeof fetch>()
+          .fn<Fetch>()
           .mockResolvedValue(
             new Response(body, { status, headers: { "content-type": type } }),
           );
@@ -293,8 +291,8 @@ it("reports a failed HTTP transport separately", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const request = vi
-        .fn<typeof fetch>()
-        .mockRejectedValue(new Error("Connection refused"));
+        .fn<Fetch>()
+        .mockRejectedValue({ code: "ECONNREFUSED" });
 
       const result = yield* run(queryProfile.pipe(Effect.result), request);
       expect(Result.isFailure(result) && result.failure).toMatchObject({
@@ -331,7 +329,7 @@ it("uses the caller's encoder for procedure parameters and JSON input", () =>
         ),
       });
 
-      const request = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+      const request = vi.fn<Fetch>().mockResolvedValue(new Response());
       const client = yield* XrpcClient;
 
       const call = client.procedure(save, {
@@ -353,7 +351,7 @@ it("uses the caller's encoder for procedure parameters and JSON input", () =>
       assert.isDefined(args);
       const sent = new Request(...args);
       expect(new URL(sent.url).searchParams.get("actor")).toBe("did:alice");
-      expect(yield* Effect.promise(() => sent.json())).toEqual({
+      expect(yield* web(() => sent.json())).toEqual({
         handle: "@bob",
       });
     }).pipe(Effect.provide(layer)),
@@ -386,7 +384,7 @@ it("keeps the response schema's services and resource lifetime in the caller", (
       });
 
       const request = vi
-        .fn<typeof fetch>()
+        .fn<Fetch>()
         .mockResolvedValue(Response.json({ handle: "bsky.app" }));
 
       const program = Effect.gen(function* () {
@@ -458,7 +456,7 @@ it("retains results and services when choosing a query at runtime", () =>
 
         expect(result).toBe("@alice");
       }),
-      vi.fn<typeof fetch>().mockResolvedValue(Response.json("alice")),
+      vi.fn<Fetch>().mockResolvedValue(Response.json("alice")),
     ),
   ));
 

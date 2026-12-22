@@ -2,6 +2,7 @@
  * Define a repository record once with {@link make}. Use its record schema for
  * projections and pass the definition to Repo.collection for XRPC operations.
  */
+import { invalidDefinition } from "./internal/definition.js";
 import { Schema } from "effect";
 import { typedObject } from "./Lexicon.js";
 import { Tid } from "./Tid.js";
@@ -37,7 +38,8 @@ export function make<
   Key extends Schema.Codec<string, string>,
   const Fields extends Schema.Struct.Fields,
 >(nsid: Id, options: { readonly key: Key; readonly fields: Fields }) {
-  if (!Schema.is(Nsid)(nsid)) throw new TypeError("Invalid collection NSID.");
+  if (!Schema.is(Nsid)(nsid))
+    return invalidDefinition("Invalid collection NSID.");
 
   return {
     nsid,

@@ -19,7 +19,7 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerRequest } from "effect/http";
 import { Socket } from "effect/socket";
-import { expect, expectTypeOf, it } from "vitest";
+import { assert, expect, expectTypeOf, it } from "vitest";
 import {
   Xrpc,
   XrpcClient,
@@ -537,7 +537,11 @@ it("rejects an invalid cursor before opening the WebSocket", () => {
 });
 
 it("reports a constructor failure through the stream error channel", () => {
-  const cause = new Error("socket constructor failed");
+  class SocketConstructorFailure extends Data.TaggedError(
+    "SocketConstructorFailure",
+  )<{}> {}
+
+  const cause = new SocketConstructorFailure();
 
   const program = Effect.gen(function* () {
     const xrpc = yield* XrpcClient;
@@ -553,9 +557,7 @@ it("reports a constructor failure through the stream error channel", () => {
   });
 
   return Effect.runPromise(
-    withClient(program, () => {
-      throw cause;
-    }),
+    withClient(program, () => Result.getOrThrow(Result.fail(cause))),
   );
 });
 
@@ -581,8 +583,7 @@ function serverSocket() {
 
   const write = (message: Uint8Array | string | Socket.CloseEvent) =>
     Effect.sync(() => {
-      if (!(message instanceof Uint8Array))
-        throw new Error("Expected binary output.");
+      assert.instanceOf(message, Uint8Array);
       messages.push(message);
       Deferred.doneUnsafe(sent, Effect.void);
     });
@@ -878,7 +879,7 @@ it("rejects requests with the wrong method, no upgrade, or a malformed cursor be
         const fixture = serverSocket();
 
         const app = yield* withRouter(() => {
-          throw new Error("handler must not run");
+          assert.fail("handler must not run");
         });
 
         const plain = yield* Effect.provideService(

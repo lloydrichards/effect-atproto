@@ -1,4 +1,11 @@
-import { Arbitrary, Effect, Result, Schema, String as Text } from "effect";
+import {
+  Arbitrary,
+  Data,
+  Effect,
+  Result,
+  Schema,
+  String as Text,
+} from "effect";
 import { LexCbor } from "../../src/index.js";
 import { expect } from "vitest";
 
@@ -48,10 +55,15 @@ const decodeLink = Schema.decodeEffect(LexCbor.from(LexCbor.CidLink));
 
 type Block = typeof block.Type;
 
+class FixtureDigestError extends Data.TaggedError("FixtureDigestError")<{
+  readonly cause: unknown;
+}> {}
+
 export const identify = Effect.fnUntraced(function* ({ codec, bytes }: Block) {
-  const digest = yield* Effect.promise(() =>
-    crypto.subtle.digest("SHA-256", new Uint8Array(bytes)),
-  );
+  const digest = yield* Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", new Uint8Array(bytes)),
+    catch: (cause) => new FixtureDigestError({ cause }),
+  });
 
   // Independent tag 42 wire input with a single-byte codec and SHA-256 multihash.
   return yield* decodeLink(

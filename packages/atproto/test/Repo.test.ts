@@ -8,9 +8,9 @@ import {
   Stream,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { expect, expectTypeOf, it, vi } from "vitest";
+import { assert, expect, expectTypeOf, it, vi } from "vitest";
 import { Repo, XrpcClient } from "../src/index.js";
-import { scriptedHttp } from "./support/http.js";
+import { scriptedHttp, type Fetch, respond } from "./support/http.js";
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 const origin = "https://pds.example.com";
@@ -36,10 +36,7 @@ const readJsonBody = Effect.fnUntraced(function* (body: RequestInit["body"]) {
   );
 });
 
-const run = <A, E>(
-  program: Effect.Effect<A, E, XrpcClient>,
-  request: typeof fetch,
-) =>
+const run = <A, E>(program: Effect.Effect<A, E, XrpcClient>, request: Fetch) =>
   Effect.runPromise(
     program.pipe(
       Effect.provide(layer),
@@ -93,7 +90,7 @@ it("describes a repository by DID or handle and preserves the provider's handle 
 
 it("reads a record at a CID and decodes its value with the supplied schema", () => {
   const request = vi
-    .fn<typeof fetch>()
+    .fn<Fetch>()
     .mockResolvedValue(Response.json({ uri, value }));
 
   return run(
@@ -131,7 +128,7 @@ it("reads a record at a CID and decodes its value with the supplied schema", () 
 
 // https://atproto.com/specs/xrpc#cursors-and-pagination
 it("passes an opaque cursor unchanged and applies the default page size", () => {
-  const request = vi.fn<typeof fetch>().mockImplementation((input) => {
+  const request = vi.fn<Fetch>().mockImplementation((input) => {
     const url = new URL(new Request(input).url);
     expect(url.origin).toBe(origin);
     expect(url.pathname).toBe("/xrpc/com.atproto.repo.listRecords");
@@ -146,7 +143,7 @@ it("passes an opaque cursor unchanged and applies the default page size", () => 
         limit: "50",
       });
 
-      return Promise.resolve(
+      return respond(
         Response.json({ cursor: "next/+", records: [{ uri, cid, value }] }),
       );
     }
@@ -159,7 +156,7 @@ it("passes an opaque cursor unchanged and applies the default page size", () => 
       cursor: "next/+",
     });
 
-    return Promise.resolve(Response.json({ records: [] }));
+    return respond(Response.json({ records: [] }));
   });
 
   const endpoint = Repo.listRecords(record);
@@ -194,7 +191,7 @@ it("passes an opaque cursor unchanged and applies the default page size", () => 
 });
 
 it("rejects out-of-range page sizes before dispatch", () => {
-  const request = vi.fn<typeof fetch>();
+  const request = vi.fn<Fetch>();
 
   return run(
     Effect.gen(function* () {
@@ -218,18 +215,16 @@ it("fetches collection pages on demand and continues through empty pages", () =>
   const first = { uri, cid, value };
   const second = { uri: `at://${repo}/${collection}/second`, cid, value };
 
-  const request = vi.fn<typeof fetch>().mockImplementation((input) => {
+  const request = vi.fn<Fetch>().mockImplementation((input) => {
     const cursor = new URL(new Request(input).url).searchParams.get("cursor");
 
     if (cursor === null)
-      return Promise.resolve(
-        Response.json({ records: [first], cursor: "empty/+" }),
-      );
+      return respond(Response.json({ records: [first], cursor: "empty/+" }));
 
     if (cursor === "empty/+")
-      return Promise.resolve(Response.json({ records: [], cursor: "next" }));
+      return respond(Response.json({ records: [], cursor: "next" }));
 
-    return Promise.resolve(Response.json({ records: [second] }));
+    return respond(Response.json({ records: [second] }));
   });
 
   const records = Repo.streamRecords(record, {
@@ -251,7 +246,7 @@ it("fetches collection pages on demand and continues through empty pages", () =>
       ]);
 
       const cursors = Arr.map(request.mock.calls, ([url]) => {
-        if (!(url instanceof URL)) throw new Error("Expected a request URL.");
+        assert.instanceOf(url, URL);
 
         const params = url.searchParams;
 
@@ -271,7 +266,7 @@ it("fetches collection pages on demand and continues through empty pages", () =>
 
 it("fails a cursor cycle even when the repeated cursor is the starting cursor", () => {
   const request = vi
-    .fn<typeof fetch>()
+    .fn<Fetch>()
     .mockResolvedValueOnce(Response.json({ records: [], cursor: "next" }))
     .mockResolvedValueOnce(Response.json({ records: [], cursor: "resume" }));
 
@@ -294,7 +289,7 @@ it("decodes the external commit schema and keeps new validation statuses open", 
   const commit = { cid, rev: "3jzfcijpj2z2a" };
 
   const request = vi
-    .fn<typeof fetch>()
+    .fn<Fetch>()
     .mockResolvedValue(
       Response.json({ uri, cid, commit, validationStatus: "future-status" }),
     );
@@ -324,7 +319,7 @@ it("decodes the external commit schema and keeps new validation statuses open", 
 });
 
 it("rejects a record whose encoded shape omits its type", () => {
-  const request = vi.fn<typeof fetch>();
+  const request = vi.fn<Fetch>();
   const endpoint = Repo.createRecord(Schema.Struct({ count: Schema.Int }));
 
   return run(
@@ -346,9 +341,7 @@ it("rejects a record whose encoded shape omits its type", () => {
 });
 
 it("encodes a nullable record precondition for put", () => {
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValue(Response.json({ uri, cid }));
+  const request = vi.fn<Fetch>().mockResolvedValue(Response.json({ uri, cid }));
 
   return run(
     Effect.gen(function* () {
@@ -376,7 +369,7 @@ it("encodes a nullable record precondition for put", () => {
 });
 
 it("accepts an absent commit in the delete response", () => {
-  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));
+  const request = vi.fn<Fetch>().mockResolvedValue(Response.json({}));
 
   return run(
     Effect.gen(function* () {
@@ -400,7 +393,7 @@ it("accepts an absent commit in the delete response", () => {
 
 it("encodes the record on create and reports InvalidSwap as a declared error", () => {
   const request = vi
-    .fn<typeof fetch>()
+    .fn<Fetch>()
     .mockResolvedValue(
       Response.json({ error: "InvalidSwap" }, { status: 400 }),
     );

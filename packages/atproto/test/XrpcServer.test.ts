@@ -1,7 +1,10 @@
 // https://atproto.com/specs/xrpc
+import { type Fetch, web, type WebFixtureError } from "./support/http.js";
 import {
   Array as Arr,
+  Cause,
   Context,
+  Exit,
   Effect,
   Layer,
   Ref,
@@ -110,7 +113,10 @@ const notesHandlers = (queries: Array<typeof ListParams.Type>) =>
 
 const withNotes = <A, E, R>(
   test: (fixture: {
-    readonly raw: (path: string, init?: RequestInit) => Effect.Effect<Response>;
+    readonly raw: (
+      path: string,
+      init?: RequestInit,
+    ) => Effect.Effect<Response, WebFixtureError>;
     readonly sent: ReadonlyArray<Request>;
     readonly queries: ReadonlyArray<typeof ListParams.Type>;
   }) => Effect.Effect<A, E, R>,
@@ -130,10 +136,10 @@ const withNotes = <A, E, R>(
 
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes)),
-        (app) => Effect.promise(() => app.dispose()),
+        (app) => web(() => app.dispose()).pipe(Effect.orDie),
       );
 
-      const transport: typeof fetch = (input, init) => {
+      const transport: Fetch = (input, init) => {
         const request = new Request(input, init);
         expect(new URL(request.url).origin).toBe(origin);
         sent.push(request.clone());
@@ -142,9 +148,7 @@ const withNotes = <A, E, R>(
       };
 
       const raw = (path: string, init?: RequestInit) =>
-        Effect.promise(() =>
-          app.handler(new Request(new URL(path, origin), init)),
-        );
+        web(() => app.handler(new Request(new URL(path, origin), init)));
 
       return yield* test({ raw, sent, queries }).pipe(
         Effect.provide(clientLayer),
@@ -181,9 +185,7 @@ it("creates a note with a void procedure and lists it through shared descriptors
         expect(post?.method).toBe("POST");
         expect(post?.url).toBe(origin + createPath);
         expect(post?.headers.get("content-type")).toBe("application/json");
-        expect(
-          yield* Effect.promise(() => post?.json() ?? Promise.resolve(null)),
-        ).toEqual(note);
+        expect(post && (yield* web(() => post.json()))).toEqual(note);
 
         expect(get?.method).toBe("GET");
         const url = new URL(get?.url ?? origin);
@@ -232,7 +234,7 @@ it("applies the server default and validates raw query values before running the
         ]) {
           const response = yield* raw(`${listPath}?${query}`);
           expect(response.status).toBe(400);
-          expect(yield* Effect.promise(() => response.json())).toEqual({
+          expect(yield* web(() => response.json())).toEqual({
             error: "InvalidRequest",
           });
         }
@@ -259,14 +261,14 @@ it("returns an empty success and independently checks the declared error on the 
 
         const created = yield* post();
         expect(created.status).toBe(200);
-        expect(yield* Effect.promise(() => created.text())).toBe("");
+        expect(yield* web(() => created.text())).toBe("");
 
         const duplicate = yield* post();
         expect(duplicate.status).toBe(409);
         expect(duplicate.headers.get("content-type")).toContain(
           "application/json",
         );
-        expect(yield* Effect.promise(() => duplicate.json())).toEqual({
+        expect(yield* web(() => duplicate.json())).toEqual({
           error: "NoteAlreadyExists",
         });
 
@@ -384,7 +386,7 @@ it("supplies parameter and input decoders and the output encoder from the handle
 
         const app = yield* Effect.acquireRelease(
           Effect.sync(() => HttpRouter.toWebHandler(routes)),
-          (app) => Effect.promise(() => app.dispose()),
+          (app) => web(() => app.dispose()).pipe(Effect.orDie),
         );
 
         const client = yield* XrpcClient;
@@ -404,4 +406,55 @@ it("supplies parameter and input decoders and the output encoder from the handle
         expect(result).toBe("saved note-1 says hello");
       }),
     ).pipe(Effect.provide(clientLayer)),
+  ));
+
+it("reports an omitted errorStatus from untyped callers at layer construction", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const group = XrpcGroup.make("create", createNote);
+
+      const handlers = XrpcServer.handlers(group, (builder) =>
+        // @ts-expect-error JavaScript callers can omit the required status map.
+        builder.handle(createNote, () => Effect.void, {}),
+      );
+
+      const exit = yield* Effect.exit(Layer.build(handlers));
+      expect(
+        Exit.isFailure(exit) &&
+          Result.getOrUndefined(Cause.findDefect(exit.cause)),
+      ).toMatchObject({
+        _tag: "XrpcBindingError",
+        message:
+          "Missing HTTP status for com.example.notes.createNote: NoteAlreadyExists",
+      });
+    }).pipe(Effect.scoped),
+  ));
+
+it("rejects duplicate NSIDs across groups on one router during layer construction", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const endpoint = Xrpc.procedure("com.example.notes.duplicate", {});
+
+      const mount = (name: string) => {
+        const group = XrpcGroup.make(name, endpoint);
+
+        const handlers = XrpcServer.handlers(group, (builder) =>
+          builder.handle(endpoint, () => Effect.void),
+        );
+
+        return XrpcServer.layer(group).pipe(Layer.provide(handlers));
+      };
+
+      const exit = yield* Effect.exit(
+        HttpRouter.toHttpEffect(Layer.merge(mount("first"), mount("second"))),
+      );
+
+      expect(
+        Exit.isFailure(exit) &&
+          Result.getOrUndefined(Cause.findDefect(exit.cause)),
+      ).toMatchObject({
+        _tag: "XrpcBindingError",
+        message: `Duplicate XRPC route: ${endpoint.nsid}`,
+      });
+    }).pipe(Effect.scoped),
   ));

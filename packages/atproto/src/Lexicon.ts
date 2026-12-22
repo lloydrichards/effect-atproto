@@ -2,6 +2,7 @@
  * Build record and union schemas with canonical Lexicon `$type` tags.
  * Use {@link typedObject} for members and {@link openUnion} for extensible sets.
  */
+import { invalidDefinition } from "./internal/definition.js";
 import { Array as Arr, Schema, String as Text } from "effect";
 import { Nsid } from "./Syntax.js";
 
@@ -30,7 +31,7 @@ export function typedObject<
   const Fields extends Schema.Struct.Fields,
 >(tag: Tag, fields: Fields) {
   if (!validTag(tag) || "$type" in fields)
-    throw new TypeError("Expected one canonical Lexicon $type.");
+    return invalidDefinition("Expected one canonical Lexicon $type.");
 
   return Schema.StructWithRest(
     Schema.Struct({ ...fields, $type: Schema.Literal(tag) }),
@@ -57,7 +58,7 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
   );
 
   if (known.size !== members.length)
-    throw new TypeError("Duplicate Lexicon union tag.");
+    return invalidDefinition("Duplicate Lexicon union tag.");
 
   const future = Schema.StructWithRest(
     Schema.Struct({
