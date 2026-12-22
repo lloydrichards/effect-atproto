@@ -6,7 +6,7 @@ import {
   String as Text,
 } from "effect";
 import config from "../../oxlint.config.ts";
-import { areas, coverage } from "./ratchet.ts";
+import { areas, auditCoverage as coverage } from "./ratchet.ts";
 import { fail, scan } from "./scan.mjs";
 
 const args = Bun.argv.slice(2);

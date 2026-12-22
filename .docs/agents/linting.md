@@ -124,7 +124,7 @@ The `effect/no-unused-internal` rule fails lint when a tagged export has no prod
 
 Use the [maintenance skill](../../.agents/skills/maintain-anti-slop/SKILL.md) for plugin changes and the [ratchet skill](../../.agents/skills/ratchet-anti-slop-rule/SKILL.md) for rule audits and incremental enforcement.
 
-The [shared preset](../../tools/oxlint/anti-slop.ts) retains the original 27 settings from [Stack Effect](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json). The [ratchet](../../tools/oxlint/ratchet.ts) adds 32 anti-slop rules and 33 third-party rules. The [source guide](../../tools/oxlint/anti-slop/vendor/README.md) links examples for writing and testing a rule. See [provenance](../../tools/oxlint/anti-slop/UPSTREAM.md) for versions and local adaptations. No model or third-party review service runs during lint.
+The [shared preset](../../tools/oxlint/anti-slop.ts) retains the original 27 settings from [Stack Effect](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json). The [ratchet](../../tools/oxlint/ratchet.ts) adds 33 anti-slop rules and 33 third-party rules. The [source guide](../../tools/oxlint/anti-slop/vendor/README.md) links examples for writing and testing a rule. See [provenance](../../tools/oxlint/anti-slop/UPSTREAM.md) for versions and local adaptations. No model or third-party review service runs during lint.
 
 ### Third-party sources
 
@@ -160,7 +160,13 @@ base=$(gh pr view 81 --json baseRefOid --jq .baseRefOid) &&
   test -n "$base" && ANTI_SLOP_BASE="$base" bun run lint
 ```
 
-The audit forces full-file mode for all 65 ratcheted rules. The JSON report includes zeros by area and the location of each finding. The text summary lists affected areas. `lint:ratchet` adds locations and messages. Both report existing findings without failing on their count. Missing files, unclassified paths, invalid filters and malformed results need investigation. The separate [Effect boundary policy](#effect-boundaries) has its own targets.
+The audit forces full-file mode for all 66 ratcheted rules and the [retry filter candidate](../../oxlint.candidates.ts). The JSON report includes zeros by area and the location of each finding. The text summary lists affected areas. `lint:ratchet` adds locations and messages. Both report existing findings without failing on their count. Missing files, unclassified paths, invalid filters and malformed results need investigation. The separate [Effect boundary policy](#effect-boundaries) has its own targets.
+
+Normal lint rejects unbounded traversal with `effect/noUnboundedConcurrency` and input-sized limits such as `Effect.forEach(items, run, { concurrency: items.length })` or `Effect.all(items.map(run), { concurrency: items.length })` with `anti-slop-effect/no-input-sized-concurrency`. Use a fixed cap or omit concurrency for sequential work. Both rules recognize fixed literals without spreads, directly annotated tuples without rest elements and `slice(0, n)` with a nonnegative integer literal or constant. A write through a binding or its aliases can invalidate the size bound. Mapping copies the bound at the time of the call. Removing elements with `shift`, `pop`, deletion-only `splice` or a length reset to zero preserves it.
+
+The inventory also runs `anti-slop-effect/review-retry-filter`. This advisory check identifies positive retry counts without an effective error selector, including `Schedule.recurs(n)`, policies with standard backoff schedules and literal arrows that always continue. Check whether the upstream error channel already contains only transient failures. A `while` or `until` predicate can filter failures. The existing `no-unbounded-retry` rule checks termination separately. Inspect the inventory with `bun run lint:ratchet --rule anti-slop-effect/review-retry-filter`.
+
+The two local rules resolve Effect import aliases and skip shadowed bindings. They inspect direct calls with inline or constant options. Computed option keys, spreads and unknown schedule implementations require manual review.
 
 For a rule still checking changed lines, set `ANTI_SLOP_BASE` to the immediate parent branch or SHA of the PR being reviewed. With no explicit base the local check covers staged, unstaged and new files against HEAD. CI checks the PR base SHA or the previous tip on pushes. One lint worker avoids concurrent Git processes exhausting memory. When Git cannot compute a diff, the plugin warns and checks every line.
 

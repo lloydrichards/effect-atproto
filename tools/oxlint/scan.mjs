@@ -5,7 +5,7 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import { coverage } from "./ratchet.ts";
+import { auditCoverage as coverage } from "./ratchet.ts";
 
 const report = Schema.fromJsonString(
   Schema.Struct({
@@ -47,7 +47,7 @@ export function scan(files) {
       "--disable-nested-config",
       "--no-ignore",
       "-c",
-      "oxlint.config.ts",
+      "oxlint.candidates.ts",
       "--format=json",
       ...files,
     ],
