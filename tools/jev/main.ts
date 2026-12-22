@@ -48,14 +48,23 @@ const git = Effect.fn("Jev.git")(function* (args: ReadonlyArray<string>) {
 
   if ((yield* child.exitCode) !== 0)
     return yield* new ReviewFailure({
+      code: "git",
       message: "Git could not select the review inputs.",
     });
 
   return output;
 }, Effect.scoped);
 
-const changed = Effect.fn("Jev.changed")(function* (base: string) {
-  const ref = yield* git(["merge-base", "--", base, "HEAD"]);
+const changed = Effect.fn("Jev.changed")(function* (
+  base: string,
+  head: Option.Option<string>,
+) {
+  const ref = yield* git([
+    "merge-base",
+    "--",
+    base,
+    Option.getOrElse(head, () => "HEAD"),
+  ]);
 
   const diff = yield* git([
     "-c",
@@ -69,6 +78,7 @@ const changed = Effect.fn("Jev.changed")(function* (base: string) {
     "--src-prefix=a/",
     "--dst-prefix=b/",
     Text.trim(ref),
+    ...Option.toArray(head),
     "--",
     "apps",
     "packages",
@@ -116,10 +126,7 @@ const wholeFiles = Effect.fn("Jev.wholeFiles")(function* (
   return yield* Effect.forEach(paths, single);
 });
 
-const planReview = Effect.fn("Jev.planReview")(function* (
-  [path, lines]: readonly [string, ChangedLines],
-  rule: Option.Option<string>,
-) {
+const localSource = Effect.fn("Jev.localSource")(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
   const root = yield* fs.realPath(".");
@@ -133,16 +140,53 @@ const planReview = Effect.fn("Jev.planReview")(function* (
       message: "Expected a regular file without symlinks: " + path,
     });
 
-  const text = yield* fs.readFileString(path);
+  return yield* fs.readFileString(path);
+});
+
+// Read data from the approved tree without checking out or running PR code.
+const committedSource = Effect.fn("Jev.committedSource")(function* (
+  head: string,
+  path: string,
+) {
+  const entry = yield* git([
+    "--literal-pathspecs",
+    "ls-tree",
+    "--format=%(objectmode) %(objectname)",
+    head,
+    "--",
+    path,
+  ]);
+
+  const blob = /^100(?:644|755) ([a-f0-9]{40})\n$/u.exec(entry)?.[1];
+
+  if (!blob)
+    return yield* new ReviewFailure({
+      code: "blob",
+      message: "Expected a regular Git file: " + path,
+    });
+
+  return { blob, text: yield* git(["cat-file", "blob", blob]) };
+});
+
+const planReview = Effect.fn("Jev.planReview")(function* (
+  [path, lines]: readonly [string, ChangedLines],
+  rule: Option.Option<string>,
+  head: Option.Option<string>,
+) {
+  const { text, blob } = Option.isSome(head)
+    ? yield* committedSource(head.value, path)
+    : { text: yield* localSource(path), blob: undefined };
+
   const batch = questions(path, text, lines, rule);
 
   if (batch.length > 0 && (text.length > 64000 || batch.length > 400))
     return yield* new ReviewFailure({
+      code: "size",
       message:
         path + " exceeds 64,000 characters or 400 questions. No requests sent.",
     });
 
-  return { path, text, questions: batch };
+  return { path, text, blob, questions: batch };
 });
 
 const send = Effect.fn("Jev.send")(function* (
@@ -224,9 +268,96 @@ const runExamples = Effect.fn("Jev.runExamples")(function* (
   return yield* send(examples, json);
 });
 
+const selectFiles = Effect.fn("Jev.selectFiles")(function* (
+  file: ReadonlyArray<string>,
+  base: Option.Option<string>,
+  head: Option.Option<string>,
+  rule: Option.Option<string>,
+) {
+  if (file.length && Option.isSome(base))
+    return yield* new ReviewFailure({
+      message: "Use either --file or --base.",
+    });
+
+  const targets = file.length
+    ? yield* wholeFiles(file)
+    : yield* changed(
+        Option.getOrElse(base, () => "HEAD"),
+        head,
+      );
+
+  const plans = yield* Effect.forEach(targets, (target) =>
+    planReview(target, rule, head),
+  );
+
+  return Arr.filter(plans, (item) => item.questions.length > 0);
+});
+
+const overLimit = (committed: boolean) =>
+  committed
+    ? "Over the 10-file limit. Reduce the PR to at most ten eligible files and preview the new revision before dispatch."
+    : "Over the 10-file limit. Narrow the selection with --file or --rule.";
+
+const runReview = Effect.fn("Jev.runReview")(function* (
+  files: ReadonlyArray<Review>,
+  live: boolean,
+  json: boolean,
+  committed: boolean,
+) {
+  if (!live || !json)
+    yield* Effect.forEach(
+      files,
+      (item) =>
+        Console.log(
+          `${item.path}: ${item.questions.length} question${item.questions.length === 1 ? "" : "s"}`,
+        ),
+      { discard: true },
+    );
+
+  if (!files.length && !(live && json))
+    return yield* Console.log(
+      "No matching JEV questions. Check the rule and file selection.",
+    );
+
+  const total = Arr.reduce(
+    files,
+    0,
+    (sum, item) => sum + item.questions.length,
+  );
+
+  if (!live || !json)
+    yield* Console.log(
+      `OpenAI requests: ${files.length} · Questions: ${total}`,
+    );
+
+  if (!live && files.length > 10)
+    return yield* Console.log(overLimit(committed));
+
+  if (!live)
+    return yield* Console.log(
+      committed
+        ? "Preview only. Run with --json and pass the reviewed manifest to --approved with --send."
+        : "Preview only. Add --send to call OpenAI.",
+    );
+
+  if (files.length > 10)
+    return yield* new ReviewFailure({
+      code: "limit",
+      message: overLimit(committed),
+    });
+
+  return yield* send(files, json);
+});
+
 const command = Command.make(
   "lint:jev",
   {
+    approved: Flag.String("approved").pipe(
+      Flag.withDescription(
+        "Exact JSON preview required for --head with --send.",
+      ),
+      Flag.optional,
+    ),
     batch: Flag.Literals("benchmark", ["1", "2", "3", "4", "5", "6"]).pipe(
       Flag.withDescription(
         "Run one batch of five labeled pairs with all applicable questions.",
@@ -241,7 +372,13 @@ const command = Command.make(
     ),
     base: Flag.String("base").pipe(
       Flag.withDescription(
-        "Git ref to compare with the working tree (default HEAD).",
+        "Git ref to compare with the working tree or --head (default HEAD).",
+      ),
+      Flag.optional,
+    ),
+    head: Flag.String("head").pipe(
+      Flag.withDescription(
+        "Review a committed snapshot by full SHA. Requires --base.",
       ),
       Flag.optional,
     ),
@@ -253,7 +390,9 @@ const command = Command.make(
     ),
     json: Flag.Boolean("json").pipe(
       Flag.withDefault(false),
-      Flag.withDescription("Print live results and usage as JSON."),
+      Flag.withDescription(
+        "Print live results or the committed preview manifest as JSON.",
+      ),
     ),
     rule: Flag.Literals(
       "rule",
@@ -270,7 +409,9 @@ const command = Command.make(
     ),
   },
   Effect.fnUntraced(function* ({
+    approved,
     base,
+    head,
     file,
     rule,
     json,
@@ -278,6 +419,19 @@ const command = Command.make(
     batch,
     send: live,
   }) {
+    if (
+      Option.isSome(head) &&
+      (Option.isNone(base) || !/^[0-9a-f]{40}$/u.test(head.value))
+    )
+      return yield* new ReviewFailure({
+        message: "Use --head with a full commit SHA and --base.",
+      });
+
+    if (Option.isSome(approved) && (!live || Option.isNone(head)))
+      return yield* new ReviewFailure({
+        message: "Use --approved only with --head and --send.",
+      });
+
     if (calibrate || Option.isSome(batch)) {
       if (
         (calibrate && Option.isSome(batch)) ||
@@ -293,61 +447,34 @@ const command = Command.make(
       return yield* runExamples(batch, live, json);
     }
 
-    if (file.length && Option.isSome(base))
-      return yield* new ReviewFailure({
-        message: "Use either --file or --base.",
-      });
+    const files = yield* selectFiles(file, base, head, rule);
 
-    const targets = file.length
-      ? yield* wholeFiles(file)
-      : yield* changed(Option.getOrElse(base, () => "HEAD"));
-
-    const plans = yield* Effect.forEach(targets, (target) =>
-      planReview(target, rule),
-    );
-
-    const files = Arr.filter(plans, (item) => item.questions.length > 0);
-
-    if (!live || !json)
-      yield* Effect.forEach(
-        files,
-        (item) =>
-          Console.log(
-            `${item.path}: ${item.questions.length} question${item.questions.length === 1 ? "" : "s"}`,
-          ),
-        { discard: true },
+    if (Option.isSome(head) && (json || live)) {
+      const manifest = yield* Schema.encodeEffect(
+        Schema.fromJsonString(Schema.Unknown),
+      )(
+        Arr.map(files, ({ path, blob, questions: batchQuestions }) => ({
+          path,
+          blob,
+          questions: batchQuestions.length,
+        })),
       );
 
-    if (!files.length && !(live && json))
-      return yield* Console.log(
-        "No matching JEV questions. Check the rule and file selection.",
-      );
+      if (!live) {
+        if (files.length > 10) yield* Console.warn(overLimit(true));
 
-    const total = Arr.reduce(
-      files,
-      0,
-      (sum, item) => sum + item.questions.length,
-    );
+        return yield* Console.log(manifest);
+      }
 
-    if (!live || !json)
-      yield* Console.log(
-        `OpenAI requests: ${files.length} · Questions: ${total}`,
-      );
+      if (Option.isNone(approved) || approved.value !== manifest)
+        return yield* new ReviewFailure({
+          code: "manifest",
+          message:
+            "Use --approved with the exact --head --json preview. Review the selection again.",
+        });
+    }
 
-    if (!live)
-      return yield* Console.log(
-        files.length > 10
-          ? "Preview only. Over the 10-file limit. Narrow the selection with --file or --rule."
-          : "Preview only. Add --send to call OpenAI.",
-      );
-
-    if (files.length > 10)
-      return yield* new ReviewFailure({
-        message:
-          "More than 10 files selected. Use --file to limit paid requests.",
-      });
-
-    return yield* send(files, json);
+    return yield* runReview(files, live, json, Option.isSome(head));
   }),
 );
 

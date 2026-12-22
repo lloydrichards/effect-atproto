@@ -30,7 +30,7 @@ Use `--base` to compare the working tree with the merge base of that ref and `HE
 
 **Adding `--send` makes paid requests.** Check the preview and contents first. Each request sends the repository-relative path, **complete numbered source including comments**, and applicable questions to the [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions), even for a one-line change. Keep secrets out of reviewed files. Load `OPENAI_API_KEY` into the local environment through your secret manager, then repeat the preview command with `--send`. Never commit the key.
 
-The runner uses Effect's `DecisionModel` with `gpt-6-luna`. It limits a live run to ten files, two concurrent requests and 60 seconds per request. It rejects files over 64,000 characters or 400 questions before sending anything. Use `--file` or `--rule` to narrow the review. Each run makes fresh requests.
+The runner uses Effect's `DecisionModel` with `gpt-6-luna`. It limits a live run to ten files, two concurrent requests and 60 seconds per request. It rejects files over 64,000 characters or 400 questions before sending anything. For working-tree reviews, use `--file` or `--rule` to narrow the selection. Each run makes fresh requests.
 
 The selector asks naming questions for named functions and bound Effect operations. Untyped anonymous callbacks skip the primitive-value question. Comment checks exclude functions that have no comments outside their nested functions. Ask about each function’s own body to avoid repeating a finding on its enclosing factory.
 
@@ -45,6 +45,26 @@ Use `bun run lint:jev --calibrate --send` for ten paid synthetic requests. The [
 Use `bun run lint:jev --benchmark 1` to preview five pairs from the [regression set](../../tools/jev/benchmark.json). Batches 1 through 6 cover 30 pairs across all 23 rules. Add `--send --json` for ten paid requests per batch. The CLI runs the full question set on each example. The synthetic path and text are sent to the provider. Labels and change descriptions remain local.
 
 The JSON `metrics` object scores the labeled rule only. A missing, refused or ambiguous target counts as unanswered. Sum the six batches’ TP, TN, FP and FN counts before calculating rates over answered targets. Report unanswered targets and incomplete files separately. Other alerts stay in the raw report. A mismatch or any incomplete review exits nonzero. These examples guide prompt changes. Evaluate new full-file pairs separately before changing enforcement.
+
+### Advisory PR reviews
+
+The [JEV workflow](../../.github/workflows/jev.yml) runs only on manual dispatch from the default branch. Set `OPENAI_API_KEY` as a repository Actions secret. A maintainer can preview an open, same-repository PR using its immediate base and full head SHA. Fetch both commits first.
+
+```sh
+pr=123
+base=$(gh pr view "$pr" --json baseRefOid --jq .baseRefOid)
+head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
+manifest=$(bun run lint:jev --base "$base" --head "$head" --json)
+printf '%s\n' "$manifest"
+```
+
+With `--head`, JEV reads regular Git blobs from that commit and ignores local edits. Inspect every selected file at the approved revision. **Dispatch approves paid requests for complete files, including paths and comments.** The workflow reviews the unfiltered PR. If more than ten files qualify, split the PR and preview the new revision. Use the exact base, head and JSON manifest from the preview. Before the first request, JEV compares every selected path, blob ID and question count with the approved list. For a local committed review, pass the same manifest with `--send --approved "$manifest"`.
+
+```sh
+gh workflow run jev.yml --ref main -f pr="$pr" -f base="$base" -f head="$head" -f manifest="$manifest"
+```
+
+The runner uses the default branch's tooling at the dispatch commit, including on reruns. It rejects forks and stale base or head SHAs before sending source. It updates one PR comment with up to 40 findings, incomplete coverage, reported token counts and estimated cost. If the head or base changes during the run, check the workflow summary and preview the new revision before approving another run. Each dispatch and each rerun can incur charges, even if only comment publication failed. Findings are advisory and the normal CI check stays offline for JEV.
 
 ## Codex edit checks
 

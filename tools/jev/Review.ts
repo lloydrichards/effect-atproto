@@ -24,9 +24,10 @@ import { fowler, source, tests, type Rule } from "./Rules.ts";
 
 export class ReviewFailure extends Data.TaggedError("ReviewFailure")<{
   readonly message: string;
+  readonly code?: "key" | "git" | "blob" | "size" | "limit" | "manifest";
 }> {
   override get [CliError.userMessage]() {
-    return this.message;
+    return this.code ? `[JEV:${this.code}] ${this.message}` : this.message;
   }
 }
 
@@ -46,6 +47,7 @@ export const openAi = (live: boolean) =>
       Layer.effect(
         DecisionModel.DecisionModel,
         new ReviewFailure({
+          code: "key",
           message:
             "Set OPENAI_API_KEY to a non-empty key without surrounding whitespace.",
         }),
