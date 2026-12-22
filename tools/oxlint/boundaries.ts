@@ -21,6 +21,8 @@ const mappers = new Set([
 
 function nested(sourceCode: SourceCode, node: ESTree.Node) {
   for (let parent = node.parent; parent; parent = parent.parent) {
+    if (parent.type === "TSTypeQuery") return false;
+
     if (parent.type !== "CallExpression" || parent.callee === node) continue;
 
     const { callee } = parent;
