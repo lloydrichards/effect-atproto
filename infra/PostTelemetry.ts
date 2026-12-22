@@ -32,6 +32,7 @@ const tracedFunctions = new Set<string>([
   "SignedRepo.stageCreate",
   "SignedRepo.verify",
   "sql.transaction",
+  "Relay.verifyIncrement",
   "Relay.verifyCommit",
   "Relay.receiveCommit",
   "RelayStore.append",

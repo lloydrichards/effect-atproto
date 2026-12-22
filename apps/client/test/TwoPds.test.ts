@@ -966,10 +966,9 @@ async function verifySpanFilters(activity: Locator) {
 
   await activity.getByText("Publish trace", { exact: true }).click();
   await search.fill("RELAY.VERIFYCOMMIT");
-  await filters
-    .getByRole("status")
-    .getByText(/^1 match · \d+ ancestors?$/u)
-    .waitFor();
+  await expect
+    .poll(() => filters.getByRole("status").textContent())
+    .toMatch(/^1 match · \d+ ancestors?$/u);
   await activity
     .locator('[data-filter-result="match"]')
     .getByText("Relay.verifyCommit", { exact: true })
@@ -1054,6 +1053,10 @@ function verifyCommitHandoffs(spans: PostTrace["spans"]) {
     parentSpanId: pds.id,
     attributes: { [PostTraceCommit]: commit },
   });
+  const increment = named("Relay.verifyIncrement");
+
+  expect(increment.parentSpanId).toBe(relay.id);
+  expect(named("Relay.verifyCommit").parentSpanId).toBe(increment.id);
   expect(named("RelayStore.sendCommit")).toMatchObject({
     parentSpanId: relay.id,
     attributes: { [PostTraceCommit]: commit },

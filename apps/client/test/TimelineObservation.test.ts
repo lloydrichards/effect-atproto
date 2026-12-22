@@ -5,9 +5,17 @@ import {
   PostTraceObservedAt,
   PostTraceSpan,
 } from "@repo/domain/PostTrace";
-import { Array as Arr, Deferred, Effect, Option, Schema } from "effect";
+import {
+  Array as Arr,
+  ConfigProvider,
+  Deferred,
+  Effect,
+  Option,
+  Schema,
+} from "effect";
 import { chromium, type Page, type Route } from "playwright";
 import { expect, it } from "vitest";
+import { serverPostTelemetry } from "../../../infra/PostTelemetry";
 import { browserTimestamp } from "./support/page";
 import { startStack } from "./support/stack";
 
@@ -21,6 +29,8 @@ const Attribute = Schema.Struct({
 });
 
 const Span = Schema.Struct({
+  spanId: Schema.String,
+  parentSpanId: Schema.optionalKey(Schema.String),
   name: Schema.String,
   status: Schema.Struct({ code: Schema.Int }),
   attributes: Schema.Array(Attribute),
@@ -71,6 +81,39 @@ const startCollector = (spans: Array<ExportedSpan>) =>
       }).pipe(Effect.runPromise);
     },
   });
+
+const collectorFor = (spans: Array<ExportedSpan>) =>
+  Effect.acquireRelease(
+    Effect.sync(() => startCollector(spans)),
+    (server) => release(() => server.stop(true)),
+  );
+
+it("exports the Relay verification spans with both parent links", (context) =>
+  Effect.gen(function* () {
+    const spans: Array<ExportedSpan> = [];
+    const collector = yield* collectorFor(spans);
+
+    const config = ConfigProvider.fromEnvRecord({
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_ENDPOINT: collector.url.origin,
+    });
+
+    // Closing the exporter flushes the batch before the collector shuts down.
+    yield* Effect.void.pipe(
+      Effect.withSpan("Relay.verifyCommit"),
+      Effect.withSpan("Relay.verifyIncrement"),
+      Effect.withSpan(PostTraceSpan.relay),
+      Effect.provide(serverPostTelemetry("relay")),
+      Effect.provideService(ConfigProvider.ConfigProvider, config),
+    );
+
+    const named = (name: string) =>
+      Option.getOrThrow(Arr.findFirst(spans, (span) => span.name === name));
+
+    const increment = named("Relay.verifyIncrement");
+    expect(increment.parentSpanId).toBe(named(PostTraceSpan.relay).spanId);
+    expect(named("Relay.verifyCommit").parentSpanId).toBe(increment.spanId);
+  }).pipe(Effect.scoped, runFixture(context)));
 
 const mockTimelineReads = (
   page: Page,
@@ -190,10 +233,7 @@ it(
     Effect.gen(function* () {
       const spans: Array<ExportedSpan> = [];
 
-      const collector = yield* Effect.acquireRelease(
-        Effect.sync(() => startCollector(spans)),
-        (server) => release(() => server.stop(true)),
-      );
+      const collector = yield* collectorFor(spans);
 
       const stack = yield* startStack("direct", {
         otlp: collector.url.origin,
