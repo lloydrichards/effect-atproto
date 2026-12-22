@@ -240,7 +240,7 @@ it(
         );
 
         const workers = relayIngestion(sources).pipe(
-          Layer.provide(Core),
+          Layer.provide(FetchHttpClient.layer),
           Layer.provide(Socket.layerWebSocketConstructorGlobal),
         );
 
@@ -515,7 +515,10 @@ it("indexes posts that the Relay recovered from a pruned upstream stream", () =>
       );
 
       const worker = relayIngestion([source]).pipe(
-        Layer.provide([Core, Socket.layerWebSocketConstructorGlobal]),
+        Layer.provide([
+          FetchHttpClient.layer,
+          Socket.layerWebSocketConstructorGlobal,
+        ]),
       );
 
       const relay = yield* launch(

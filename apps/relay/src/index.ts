@@ -1,6 +1,5 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { XrpcClient } from "effect-atproto";
 import { Array as Arr, Config, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
@@ -49,7 +48,7 @@ const main = Effect.gen(function* () {
   );
 
   const upstream = ingestion(sources).pipe(
-    Layer.provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Layer.provide(FetchHttpClient.layer),
     Layer.provide(Socket.layerWebSocketConstructorGlobal),
   );
 

@@ -10,6 +10,7 @@ const Source = Schema.Struct({
   origin: Schema.String,
   did: Syntax.Did,
   signingKey: Schema.optionalKey(Schema.String),
+  migrationOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 const decode = Schema.decodeUnknownEffect(
@@ -20,10 +21,8 @@ class RelayConfigError extends Data.TaggedError("RelayConfigError")<{
   readonly message: string;
 }> {}
 
-const normalizeSource = Effect.fn("Relay.normalizeSource")(function* (
-  source: typeof Source.Type,
-) {
-  const url = yield* decodeUrl(source.origin).pipe(
+const normalizeOrigin = Effect.fnUntraced(function* (origin: string) {
+  const url = yield* decodeUrl(origin).pipe(
     Effect.mapError(
       () =>
         new RelayConfigError({
@@ -41,14 +40,33 @@ const normalizeSource = Effect.fn("Relay.normalizeSource")(function* (
         "PDS origins must have no path, credentials, query, or fragment.",
     });
 
+  return url.origin;
+});
+
+const normalizeSource = Effect.fn("Relay.normalizeSource")(function* (
+  source: typeof Source.Type,
+) {
+  const origin = yield* normalizeOrigin(source.origin);
   const signingKey = source.signingKey;
+
+  if (signingKey !== undefined && source.migrationOrigins?.length)
+    return yield* new RelayConfigError({
+      message: "Pinned accounts cannot follow DID-directed migrations.",
+    });
 
   if (signingKey !== undefined && Option.isNone(parseKey(signingKey)))
     return yield* new RelayConfigError({
       message: "Pinned public signing keys must be valid key DIDs.",
     });
 
-  return { ...source, origin: url.origin };
+  if (!source.migrationOrigins) return { ...source, origin };
+
+  const migrationOrigins = yield* Effect.forEach(
+    source.migrationOrigins,
+    normalizeOrigin,
+  );
+
+  return { ...source, origin, migrationOrigins };
 });
 
 /** Accept one or more DIDs per PDS, with one trusted origin per DID. */
