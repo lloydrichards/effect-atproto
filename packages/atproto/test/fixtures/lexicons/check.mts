@@ -1,18 +1,13 @@
 // https://atproto.com/specs/lexicon — exercise the generated contracts in a clean installation.
-import { Data, Predicate, Result, Schema } from "effect";
+import { Predicate, Result, Schema } from "effect";
 import { LexCbor } from "effect-atproto";
 import { endpoints } from "./Operations.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections } from "./Collections.js";
 import { collections as follows } from "./Follow.js";
 
-class ContractFailure extends Data.TaggedError("ContractFailure")<{
-  readonly message: string;
-}> {}
-
-function check(ok: boolean, contract: string) {
-  if (!ok)
-    Result.getOrThrow(Result.fail(new ContractFailure({ message: contract })));
+function check(ok: boolean, contract: string): asserts ok {
+  Schema.asserts(Schema.Literal(true).annotate({ message: contract }), ok);
 }
 
 const query = endpoints["com.example.query"];
@@ -64,11 +59,13 @@ check(info({ name: "Other" }), "Future info names are allowed");
 
 check(!info({}) && !info({ name: 42 }), "Info requires a string name");
 
-const cid = Result.getOrThrow(
-  Schema.decodeResult(LexCbor.CidLinkFromString)(
-    "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
-  ),
+const decodedCid = Schema.decodeResult(LexCbor.CidLinkFromString)(
+  "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
 );
+
+check(Result.isSuccess(decodedCid), "Valid fixture CID");
+
+const cid = decodedCid.success;
 
 const commit = Schema.is(stream.message["#commit"]);
 const blocks = new Uint8Array(400);

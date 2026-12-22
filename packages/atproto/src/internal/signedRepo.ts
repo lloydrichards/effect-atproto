@@ -1,15 +1,15 @@
 import type * as Reference from "@atproto/repo";
 import { prepareMap } from "./cbor.js";
 import { equivalent, isCborCid, isDaslCid, type CborCid } from "./cid.js";
-import { Array as Arr, Effect, Schema, String as Text } from "effect";
+import { Array as Arr, Effect, Option, Schema, String as Text } from "effect";
 import * as Car from "../Car.js";
 import type * as LexCbor from "../LexCbor.js";
 import { Nsid, RecordKey } from "../Syntax.js";
 import { Tid } from "../Tid.js";
 
 import type {
-  Head,
   RecordOperation,
+  Repository,
   RecoveredSnapshot,
   RepoDiff,
   SigningKey,
@@ -130,11 +130,11 @@ type Opened = {
   readonly storage: Reference.MemoryBlockstore;
 };
 
+type Operations = typeof Repository.Service;
+
 const load = Effect.fnUntraced(function* (
-  did: string,
-  bytes: Uint8Array | null,
-  expectedCid?: string | null,
-): Effect.fn.Return<Opened | null, RepositoryError> {
+  ...[did, bytes, expectedCid]: Parameters<Operations["open"]>
+): Effect.fn.Return<Option.Option<Opened>, RepositoryError> {
   if (bytes === null) {
     if (expectedCid !== undefined && expectedCid !== null)
       return yield* new RepositoryError({
@@ -142,7 +142,7 @@ const load = Effect.fnUntraced(function* (
         message: "The repository head has no CAR.",
       });
 
-    return null;
+    return Option.none();
   }
 
   const { root, blocks } = yield* readArchive(bytes, "open");
@@ -165,47 +165,44 @@ const load = Effect.fnUntraced(function* (
       message: "The repository CAR belongs to a different account.",
     });
 
-  return { storage, repo };
+  return Option.some({ storage, repo });
 });
 
 /** @internal */
 export const open = Effect.fn("SignedRepo.open")(function* (
-  did: string,
-  bytes: Uint8Array | null,
-  expectedCid?: string | null,
+  ...[did, bytes, expectedCid]: Parameters<Operations["open"]>
 ): Effect.fn.Return<Snapshot, RepositoryError> {
   const snapshot = yield* load(did, bytes, expectedCid);
 
   return repositoryView(did, snapshot);
 });
 
-function repositoryView(did: string, current: Opened | null): Snapshot {
-  const head =
-    current === null
-      ? null
-      : {
-          cid: current.repo.cid,
-          rev: current.repo.commit.rev,
-          data: current.repo.commit.data,
-        };
+function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
+  const head = Option.getOrNull(
+    Option.map(current, ({ repo }) => ({
+      cid: repo.cid,
+      rev: repo.commit.rev,
+      data: repo.commit.data,
+    })),
+  );
 
   const getRecord = Effect.fn("SignedRepo.getRecord")(function* (
     collection: string,
     rkey: string,
     pin?: string,
   ) {
-    if (current === null) return null;
+    if (Option.isNone(current)) return null;
 
     const path = `${collection}/${rkey}`;
 
     const cid = yield* attempt("read", "Could not look up the record.", () =>
-      current.repo.data.get(path),
+      current.value.repo.data.get(path),
     );
 
     if (cid === null || (pin !== undefined && pin !== cid.toString()))
       return null;
 
-    return yield* readRecord(current.storage, path, cid);
+    return yield* readRecord(current.value.storage, path, cid);
   });
 
   const listRecords = Effect.fn("SignedRepo.listRecords")(function* (
@@ -214,12 +211,12 @@ function repositoryView(did: string, current: Opened | null): Snapshot {
     cursor?: string,
     reverse = false,
   ) {
-    if (current === null) return { records: [] };
+    if (Option.isNone(current)) return { records: [] };
 
     const prefix = `${collection}/`;
     const end = `${prefix}\x7f`;
     const bound = cursor === undefined ? undefined : prefix + cursor;
-    const { data } = current.repo;
+    const { data } = current.value.repo;
 
     // The reference MST only walks forward. For descending pages, take the
     // final keys in range before reading any record blocks.
@@ -242,7 +239,7 @@ function repositoryView(did: string, current: Opened | null): Snapshot {
 
     const records = yield* Effect.forEach(
       Arr.take(ordered, limit),
-      ({ key, value }) => readRecord(current.storage, key, value),
+      ({ key, value }) => readRecord(current.value.storage, key, value),
     );
 
     const last = ordered[limit - 1];
@@ -263,7 +260,7 @@ function repositoryView(did: string, current: Opened | null): Snapshot {
         if (target.cid !== null)
           return yield* new RecordAlreadyExists({ path: target.path });
 
-        const { snapshot, diff, repo } = yield* stage(did, current, head, key, {
+        const { snapshot, diff, repo } = yield* stage(did, current, key, {
           action: WriteOpAction.Create,
           collection: target.collection,
           rkey,
@@ -289,7 +286,7 @@ function repositoryView(did: string, current: Opened | null): Snapshot {
         if (target.cid === null)
           return yield* new RecordNotFound({ path: target.path });
 
-        const { snapshot, diff, repo } = yield* stage(did, current, head, key, {
+        const { snapshot, diff, repo } = yield* stage(did, current, key, {
           action: WriteOpAction.Update,
           collection: target.collection,
           rkey,
@@ -311,7 +308,7 @@ function repositoryView(did: string, current: Opened | null): Snapshot {
 
         if (target.cid === null) return null;
 
-        const { snapshot, diff } = yield* stage(did, current, head, key, {
+        const { snapshot, diff } = yield* stage(did, current, key, {
           action: WriteOpAction.Delete,
           collection: target.collection,
           rkey,
@@ -337,7 +334,7 @@ function repositoryView(did: string, current: Opened | null): Snapshot {
 }
 
 const locate = Effect.fnUntraced(function* (
-  current: Opened | null,
+  current: Option.Option<Opened>,
   collection: string,
   rkey: string,
 ) {
@@ -349,12 +346,11 @@ const locate = Effect.fnUntraced(function* (
 
   const path = `${collection}/${rkey}`;
 
-  const cid =
-    current === null
-      ? null
-      : yield* attempt("stage", "Could not check the record key.", () =>
-          current.repo.data.get(path),
-        );
+  const cid = Option.isNone(current)
+    ? null
+    : yield* attempt("stage", "Could not check the record key.", () =>
+        current.value.repo.data.get(path),
+      );
 
   return { path, cid, collection };
 });
@@ -368,8 +364,7 @@ const invalidRecord = (cause: unknown) =>
 
 const stage = Effect.fnUntraced(function* (
   did: string,
-  current: Opened | null,
-  head: Head | null,
+  current: Option.Option<Opened>,
   key: SigningKey,
   operation: Reference.RecordWriteOp,
 ) {
@@ -388,9 +383,9 @@ const stage = Effect.fnUntraced(function* (
   const message = "Could not sign the repository commit.";
   let update: Reference.CommitData;
 
-  if (current !== null) {
+  if (Option.isSome(current)) {
     update = yield* attempt("stage", message, () =>
-      current.repo.formatCommit(write, key),
+      current.value.repo.formatCommit(write, key),
     );
   } else {
     if (write.action !== WriteOpAction.Create)
@@ -414,6 +409,8 @@ const stage = Effect.fnUntraced(function* (
 
   const { repo, snapshot } = yield* applyCommit("stage", current, update);
 
+  const head = Option.getOrUndefined(current)?.repo.commit;
+
   const diff: Omit<RepoDiff, "ops"> = {
     repo: did,
     commit: repo.cid,
@@ -425,7 +422,7 @@ const stage = Effect.fnUntraced(function* (
   return {
     snapshot,
     repo,
-    diff: head === null ? diff : { ...diff, prevData: head.data },
+    diff: head === undefined ? diff : { ...diff, prevData: head.data },
   };
 });
 
@@ -450,10 +447,12 @@ const writtenCid = Effect.fnUntraced(function* (
 
 const applyCommit = Effect.fnUntraced(function* (
   operation: "stage" | "verify",
-  current: Opened | null,
+  current: Option.Option<Opened>,
   update: Reference.CommitData,
 ) {
-  const storage = new MemoryBlockstore(current?.storage.blocks);
+  const storage = new MemoryBlockstore(
+    Option.getOrUndefined(current)?.storage.blocks,
+  );
 
   // Keep the old blocks until traversal. Two paths can share a record CID
   // even when the MST diff reports that CID removed from one path.
@@ -514,10 +513,7 @@ function matchesCid(
 
 /** @internal */
 export const verify = Effect.fn("SignedRepo.verify")(function* (
-  did: string,
-  signingKey: string,
-  snapshot: Uint8Array | null,
-  event: RepoDiff,
+  ...[did, signingKey, snapshot, event]: Parameters<Operations["verify"]>
 ) {
   if (event.repo !== did)
     return yield* new RepositoryError({
@@ -532,7 +528,8 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
     });
 
   const current = yield* load(did, snapshot);
-  const head = current?.repo.commit;
+  const previousRepo = Option.getOrUndefined(current)?.repo;
+  const head = previousRepo?.commit;
 
   if (
     event.since !== (head?.rev ?? null) ||
@@ -549,7 +546,7 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
   const diff = yield* attempt(
     "verify",
     "Could not verify the signed repo diff.",
-    () => verifyDiff(current?.repo ?? null, blocks, root, did, signingKey),
+    () => verifyDiff(previousRepo ?? null, blocks, root, did, signingKey),
   );
 
   if (
@@ -598,13 +595,11 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
 
 /** @internal */
 export const recover = Effect.fn("SignedRepo.recover")(function* (
-  did: string,
-  signingKey: string,
-  previous: Uint8Array | null,
-  snapshot: Uint8Array,
+  ...[did, signingKey, previous, snapshot]: Parameters<Operations["recover"]>
 ): Effect.fn.Return<RecoveredSnapshot, RepositoryError> {
   const current = yield* load(did, previous);
-  const head = current?.repo.commit;
+  const previousRepo = Option.getOrUndefined(current)?.repo;
+  const head = previousRepo?.commit;
   const { root, blocks } = yield* readArchive(snapshot, "verify");
 
   // Verify complete tree reachability without borrowing blocks from the old snapshot.
@@ -617,7 +612,7 @@ export const recover = Effect.fn("SignedRepo.recover")(function* (
   const update = yield* attempt(
     "verify",
     "Could not derive the repository transition.",
-    () => verifyDiff(current?.repo ?? null, blocks, root, did, signingKey),
+    () => verifyDiff(previousRepo ?? null, blocks, root, did, signingKey),
   );
 
   if (!isTid(update.commit.rev))
@@ -640,18 +635,23 @@ export const recover = Effect.fn("SignedRepo.recover")(function* (
 
   const ops = Arr.map(update.writes, describeWrite);
 
-  for (const op of ops) {
-    if (op.cid === null) continue;
-    const bytes = blocks.get(op.cid);
+  yield* Effect.forEach(
+    ops,
+    (op) =>
+      Effect.gen(function* () {
+        if (op.cid === null) return;
+        const bytes = blocks.get(op.cid);
 
-    if (bytes === undefined)
-      return yield* new RepositoryError({
-        operation: "verify",
-        message: "The recovery snapshot is missing a record block.",
-      });
+        if (bytes === undefined)
+          return yield* new RepositoryError({
+            operation: "verify",
+            message: "The recovery snapshot is missing a record block.",
+          });
 
-    update.commit.relevantBlocks.set(op.cid, bytes);
-  }
+        update.commit.relevantBlocks.set(op.cid, bytes);
+      }),
+    { discard: true },
+  );
 
   const car = yield* exportCar(
     "verify",

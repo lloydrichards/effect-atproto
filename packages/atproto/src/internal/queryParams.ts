@@ -4,6 +4,7 @@ import {
   Effect,
   Match,
   Predicate,
+  Option,
   Record as Rec,
   Schema,
   SchemaAST,
@@ -32,37 +33,41 @@ type Scalar = "string" | "boolean" | "number";
 
 type QueryField = { readonly scalar: Scalar; readonly array: boolean };
 
-function sameKind<A>(values: ReadonlyArray<A | undefined>): A | undefined {
+function sameKind(
+  values: ReadonlyArray<Option.Option<Scalar>>,
+): Option.Option<Scalar> {
   const [first] = values;
 
-  return first !== undefined && Arr.every(values, (value) => value === first)
+  return first &&
+    Option.isSome(first) &&
+    Arr.every(values, Option.contains(first.value))
     ? first
-    : undefined;
+    : Option.none();
 }
 
-function literalScalar(value: SchemaAST.LiteralValue): Scalar | undefined {
-  if (Predicate.isString(value)) return "string";
+function literalScalar(value: SchemaAST.LiteralValue): Option.Option<Scalar> {
+  if (Predicate.isString(value)) return Option.some("string");
 
-  if (Predicate.isBoolean(value)) return "boolean";
+  if (Predicate.isBoolean(value)) return Option.some("boolean");
 
-  if (Predicate.isNumber(value)) return "number";
+  if (Predicate.isNumber(value)) return Option.some("number");
 
-  return undefined;
+  return Option.none();
 }
 
-const scalar: (ast: SchemaAST.AST) => Scalar | undefined =
+const scalar: (ast: SchemaAST.AST) => Option.Option<Scalar> =
   Match.type<SchemaAST.AST>().pipe(
-    Match.withReturnType<Scalar | undefined>(),
+    Match.withReturnType<Option.Option<Scalar>>(),
     Match.tags({
-      String: () => "string",
-      TemplateLiteral: () => "string",
-      Boolean: () => "boolean",
-      Number: () => "number",
+      String: () => Option.some("string"),
+      TemplateLiteral: () => Option.some("string"),
+      Boolean: () => Option.some("boolean"),
+      Number: () => Option.some("number"),
       Literal: ({ literal }) => literalScalar(literal),
       Enum: ({ enums }) =>
         sameKind(
           Arr.map(enums, ([, value]) =>
-            Predicate.isNumber(value) ? "number" : "string",
+            Option.some(Predicate.isNumber(value) ? "number" : "string"),
           ),
         ),
       Union: ({ types }) =>
@@ -73,10 +78,10 @@ const scalar: (ast: SchemaAST.AST) => Scalar | undefined =
           ),
         ),
     }),
-    Match.orElse(() => undefined),
+    Match.orElse(() => Option.none()),
   );
 
-function field(ast: SchemaAST.AST): QueryField | undefined {
+function field(ast: SchemaAST.AST): Option.Option<QueryField> {
   if (SchemaAST.isUnion(ast)) {
     const defined = Arr.filter(ast.types, Predicate.not(SchemaAST.isUndefined));
 
@@ -84,52 +89,55 @@ function field(ast: SchemaAST.AST): QueryField | undefined {
       return field(defined[0]);
   }
 
-  if (SchemaAST.isArrays(ast)) {
-    const kind = sameKind(Arr.map([...ast.elements, ...ast.rest], scalar));
+  const array = SchemaAST.isArrays(ast);
 
-    return kind === undefined ? undefined : { scalar: kind, array: true };
-  }
+  const kind = array
+    ? sameKind(Arr.map([...ast.elements, ...ast.rest], scalar))
+    : scalar(ast);
 
-  const kind = scalar(ast);
-
-  return kind === undefined ? undefined : { scalar: kind, array: false };
+  return Option.map(kind, (value) => ({ scalar: value, array }));
 }
 
 function fromString(
   kind: Scalar,
   value: string,
-): string | number | boolean | undefined {
+): Option.Option<string | number | boolean> {
   switch (kind) {
     case "string":
-      return value;
+      return Option.some(value);
     case "boolean":
-      if (value === "true") return true;
+      if (value === "true") return Option.some(true);
 
-      if (value === "false") return false;
+      if (value === "false") return Option.some(false);
 
-      return undefined;
+      return Option.none();
     case "number": {
-      if (!decimalInteger.test(value)) return undefined;
+      if (!decimalInteger.test(value)) return Option.none();
       const number = Number(value);
 
-      if (!Number.isSafeInteger(number)) return undefined;
+      if (!Number.isSafeInteger(number)) return Option.none();
 
-      return number === 0 ? 0 : number;
+      return Option.some(number === 0 ? 0 : number);
     }
   }
 }
 
-function readField(field: QueryField, value: string | ReadonlyArray<string>) {
-  if (!field.array)
+function readField(
+  descriptor: QueryField,
+  value: string | ReadonlyArray<string>,
+): Option.Option<
+  typeof wireScalar.Type | ReadonlyArray<typeof wireScalar.Type>
+> {
+  if (!descriptor.array)
     return Predicate.isString(value)
-      ? fromString(field.scalar, value)
-      : undefined;
+      ? fromString(descriptor.scalar, value)
+      : Option.none();
 
   const decoded = Arr.map(Predicate.isString(value) ? [value] : value, (item) =>
-    fromString(field.scalar, item),
+    fromString(descriptor.scalar, item),
   );
 
-  return Arr.some(decoded, (item) => item === undefined) ? undefined : decoded;
+  return Option.all(decoded);
 }
 
 /** @internal */
@@ -169,24 +177,29 @@ export const decodeParams = Effect.fnUntraced(function* <S extends Schema.Top>(
 
   const values: Array<readonly [string, unknown]> = [];
 
-  for (const property of encoded.propertySignatures) {
-    if (!Predicate.isString(property.name))
-      return yield* new InvalidQueryParams({});
-    const queryField = field(property.type);
+  yield* Effect.forEach(
+    encoded.propertySignatures,
+    (property) =>
+      Effect.gen(function* () {
+        if (!Predicate.isString(property.name))
+          return yield* new InvalidQueryParams({});
+        const queryField = field(property.type);
 
-    if (!queryField)
-      return yield* new InvalidQueryParams({ field: property.name });
+        if (Option.isNone(queryField))
+          return yield* new InvalidQueryParams({ field: property.name });
 
-    if (!Rec.has(raw, property.name)) continue;
-    const rawValue = raw[property.name];
+        if (!Rec.has(raw, property.name)) return;
+        const rawValue = raw[property.name];
 
-    if (rawValue === undefined) continue;
-    const decoded = readField(queryField, rawValue);
+        if (rawValue === undefined) return;
+        const decoded = readField(queryField.value, rawValue);
 
-    if (decoded === undefined)
-      return yield* new InvalidQueryParams({ field: property.name });
-    values.push([property.name, decoded]);
-  }
+        if (Option.isNone(decoded))
+          return yield* new InvalidQueryParams({ field: property.name });
+        values.push([property.name, decoded.value]);
+      }),
+    { discard: true },
+  );
 
   return yield* Schema.decodeEffect(schema)(Rec.fromEntries(values));
 });

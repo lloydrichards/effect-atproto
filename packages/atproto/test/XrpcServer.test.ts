@@ -136,7 +136,7 @@ const withNotes = <A, E, R>(
 
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes)),
-        (app) => web(() => app.dispose()).pipe(Effect.orDie),
+        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
       );
 
       const transport: Fetch = (input, init) => {
@@ -204,6 +204,8 @@ it("creates a note with a void procedure and lists it through shared descriptors
     ),
   ));
 
+const responseJson = (response: Response) => web(() => response.json());
+
 it("applies the server default and validates raw query values before running the handler", () =>
   Effect.runPromise(
     withNotes(({ raw, queries }) =>
@@ -219,25 +221,29 @@ it("applies the server default and validates raw query values before running the
 
         expect(options.status).toBe(200);
 
-        for (const query of [
-          "limit=10&limit=20",
-          "limit=1e1",
-          "limit=10.0",
-          "limit=%2B10",
-          "limit=10junk",
-          "limit=9007199254740992",
-          "limit=",
-          "limit=251",
-          "view=unknown",
-          "order=3",
-          "thread=thread-missing",
-        ]) {
-          const response = yield* raw(`${listPath}?${query}`);
-          expect(response.status).toBe(400);
-          expect(yield* web(() => response.json())).toEqual({
-            error: "InvalidRequest",
-          });
-        }
+        const rejected = yield* Effect.forEach(
+          [
+            "limit=10&limit=20",
+            "limit=1e1",
+            "limit=10.0",
+            "limit=%2B10",
+            "limit=10junk",
+            "limit=9007199254740992",
+            "limit=",
+            "limit=251",
+            "view=unknown",
+            "order=3",
+            "thread=thread-missing",
+          ],
+          (query) => raw(`${listPath}?${query}`),
+        );
+
+        const failures = yield* Effect.forEach(rejected, responseJson);
+
+        for (const response of rejected) expect(response.status).toBe(400);
+
+        for (const failure of failures)
+          expect(failure).toEqual({ error: "InvalidRequest" });
 
         expect(queries).toEqual([
           { limit: 20, tags: ["effect"] },
@@ -252,18 +258,17 @@ it("returns an empty success and independently checks the declared error on the 
   Effect.runPromise(
     withNotes(({ raw }) =>
       Effect.gen(function* () {
-        const post = () =>
-          raw(createPath, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: '{"id":"note-1","text":"Hello","tags":["effect"]}',
-          });
+        const post = raw(createPath, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: '{"id":"note-1","text":"Hello","tags":["effect"]}',
+        });
 
-        const created = yield* post();
+        const created = yield* post;
         expect(created.status).toBe(200);
         expect(yield* web(() => created.text())).toBe("");
 
-        const duplicate = yield* post();
+        const duplicate = yield* post;
         expect(duplicate.status).toBe(409);
         expect(duplicate.headers.get("content-type")).toContain(
           "application/json",
@@ -296,7 +301,7 @@ it("rejects an explicit empty query array before dispatch while allowing empty J
         const empty = yield* Effect.result(
           xrpc.query(listNotes, {
             origin,
-            // @ts-expect-error Exercise the runtime guard for a call from JavaScript.
+            // @ts-expect-error -- Exercise the runtime guard for a call from JavaScript.
             params: { tags: [] },
           }),
         );
@@ -328,20 +333,20 @@ class OutputPrefix extends Context.Service<OutputPrefix, string>()(
   "test/OutputPrefix",
 ) {}
 
+const prefixed = <R>(service: Effect.Effect<string, never, R>) =>
+  Schema.String.pipe(
+    Schema.decode({
+      decode: SchemaGetter.transformEffect((value) =>
+        Effect.map(service, (prefix) => prefix + value),
+      ),
+      encode: SchemaGetter.passthrough(),
+    }),
+  );
+
 it("supplies parameter and input decoders and the output encoder from the handler Layer", () =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const prefixed = <R>(service: Effect.Effect<string, never, R>) =>
-          Schema.String.pipe(
-            Schema.decode({
-              decode: SchemaGetter.transformEffect((value) =>
-                Effect.map(service, (prefix) => prefix + value),
-              ),
-              encode: SchemaGetter.passthrough(),
-            }),
-          );
-
         const output = Schema.String.pipe(
           Schema.decode({
             decode: SchemaGetter.passthrough(),
@@ -360,14 +365,11 @@ it("supplies parameter and input decoders and the output encoder from the handle
         const group = XrpcGroup.make("save", save);
 
         const handlers = XrpcServer.handlers(group, (builder) =>
-          builder.handle(
-            save,
-            Effect.fnUntraced(function* ({ params, input }) {
-              expectTypeOf(params.id).toEqualTypeOf<string>();
+          builder.handle(save, ({ params, input }) => {
+            expectTypeOf(params.id).toEqualTypeOf<string>();
 
-              return params.id + input.text;
-            }),
-          ),
+            return Effect.succeed(params.id + input.text);
+          }),
         );
 
         expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<
@@ -386,7 +388,7 @@ it("supplies parameter and input decoders and the output encoder from the handle
 
         const app = yield* Effect.acquireRelease(
           Effect.sync(() => HttpRouter.toWebHandler(routes)),
-          (app) => web(() => app.dispose()).pipe(Effect.orDie),
+          (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
         );
 
         const client = yield* XrpcClient;
@@ -414,7 +416,7 @@ it("reports an omitted errorStatus from untyped callers at layer construction", 
       const group = XrpcGroup.make("create", createNote);
 
       const handlers = XrpcServer.handlers(group, (builder) =>
-        // @ts-expect-error JavaScript callers can omit the required status map.
+        // @ts-expect-error -- JavaScript callers can omit the required status map.
         builder.handle(createNote, () => Effect.void, {}),
       );
 

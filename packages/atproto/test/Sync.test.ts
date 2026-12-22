@@ -196,13 +196,18 @@ it("rejects repository page sizes outside 1 to 1000 before dispatch", () => {
     Effect.gen(function* () {
       const client = yield* XrpcClient;
 
-      for (const limit of [0, 1.5, 1001]) {
-        const error = yield* Effect.flip(
-          client.query(Sync.listRepos, { origin, params: { limit } }),
-        );
+      yield* Effect.forEach(
+        [0, 1.5, 1001],
+        (limit) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(
+              client.query(Sync.listRepos, { origin, params: { limit } }),
+            );
 
-        expect(error._tag).toBe("XrpcRequestError");
-      }
+            expect(error._tag).toBe("XrpcRequestError");
+          }),
+        { discard: true },
+      );
 
       expect(http.requests).toHaveLength(0);
     }).pipe(Effect.provide(http.client)),

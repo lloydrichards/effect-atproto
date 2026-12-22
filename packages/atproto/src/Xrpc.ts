@@ -57,10 +57,8 @@ type Descriptor<Options, Fields> = Options & {
 export type Query<
   Nsid extends string = string,
   Options extends QueryOptions = QueryOptions,
-> = Descriptor<Options, QueryOptions> & {
-  readonly _tag: "Query";
-  readonly nsid: Nsid;
-};
+> = Descriptor<Options, QueryOptions> &
+  Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Query">;
 
 /**
  * A POST operation shared by the XRPC client and server.
@@ -68,10 +66,8 @@ export type Query<
 export type Procedure<
   Nsid extends string = string,
   Options extends ProcedureOptions = ProcedureOptions,
-> = Descriptor<Options, ProcedureOptions> & {
-  readonly _tag: "Procedure";
-  readonly nsid: Nsid;
-};
+> = Descriptor<Options, ProcedureOptions> &
+  Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Procedure">;
 
 /**
  * A WebSocket operation shared by the XRPC client and server.
@@ -79,20 +75,18 @@ export type Procedure<
 export type Subscription<
   Nsid extends string = string,
   Options extends SubscriptionOptions = SubscriptionOptions,
-> = Descriptor<Options, SubscriptionOptions> & {
-  readonly _tag: "Subscription";
-  readonly nsid: Nsid;
-};
+> = Descriptor<Options, SubscriptionOptions> &
+  Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Subscription">;
 
 /**
  * A decoded subscription message. `_tag` selects the corresponding payload type.
  */
 export type SubscriptionMessage<D extends Subscription> = D extends Subscription
   ? {
-      readonly [Tag in keyof D["message"] & `#${string}`]: {
-        readonly _tag: Tag;
-        readonly payload: D["message"][Tag]["Type"];
-      };
+      readonly [Tag in keyof D["message"] & `#${string}`]: Schema.TaggedStruct<
+        Tag,
+        { readonly payload: Schema.Schema<D["message"][Tag]["Type"]> }
+      >["Type"];
     }[keyof D["message"] & `#${string}`]
   : never;
 

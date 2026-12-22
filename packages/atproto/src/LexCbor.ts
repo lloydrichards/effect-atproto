@@ -1,7 +1,7 @@
 /**
  * Compose AT Protocol DRISL-CBOR bytes with an Effect Schema using {@link from}.
  */
-import { Effect, Option, Schema, SchemaGetter, SchemaIssue } from "effect";
+import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
 import { decode, encode, prepareValue } from "./internal/cbor.js";
 import { Cid } from "./Syntax.js";
 import {
@@ -29,7 +29,7 @@ export interface CidLink {
 // structured clones at codec boundaries, where we can return a new value.
 const restoreLink = (issue: SchemaIssue.Issue) =>
   isClonedLink(issue.input)
-    ? Effect.succeed(Option.fromNullishOr(decodeCid(issue.input.bytes)))
+    ? Effect.succeed(decodeCid(issue.input.bytes))
     : Effect.fail(issue);
 
 /**
@@ -59,15 +59,12 @@ export const CidLink: Schema.Codec<CidLink> =
  */
 export const CidLinkFromString = Cid.pipe(
   Schema.decodeTo(CidLink, {
-    decode: SchemaGetter.transformEffect((value: string) => {
-      const cid = parseCid(value);
-
-      return cid
-        ? Effect.succeed(cid)
-        : Effect.fail(
-            new SchemaIssue.InvalidValue({ message: "Expected a DASL CID." }),
-          );
-    }),
+    decode: SchemaGetter.transformEffect((value: string) =>
+      Effect.fromOption(
+        parseCid(value),
+        () => new SchemaIssue.InvalidValue({ message: "Expected a DASL CID." }),
+      ),
+    ),
     encode: SchemaGetter.transform(cidString),
   }),
 );

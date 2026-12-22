@@ -56,8 +56,9 @@ import {
  * A declared endpoint failure produced by a handler. The server binding
  * supplies the HTTP status for this code.
  */
-export interface DeclaredError<Code extends string> {
-  readonly _tag: "XrpcDeclaredError";
+export interface DeclaredError<Code extends string> extends Data.TaggedEnum<{
+  XrpcDeclaredError: object;
+}> {
   readonly code: Code;
   readonly message?: string;
 }
@@ -119,9 +120,7 @@ type RouteServices<D, R> =
   | SubscriptionServerServices<D>
   | R;
 
-type UnprotectedAccount<D extends Operation, Protected, R> = [D] extends [
-  Protected,
-]
+type UnprotectedAccount<D extends Operation, Guarded, R> = [D] extends [Guarded]
   ? never
   : CurrentAccount extends RouteServices<D, R>
     ? D["nsid"]
@@ -133,11 +132,14 @@ type Serve<R> = (
 
 type Route<R> = {
   readonly endpoint: Operation;
-  readonly issue?: BindingError | undefined;
 } & (
   | { readonly authenticated: Serve<R | CurrentAccount> }
   | { readonly serve: Serve<R> }
 );
+
+type PendingRoute<R> = Route<R> & {
+  readonly issue: Option.Option<BindingError>;
+};
 
 const remaining = Symbol("remaining");
 const routes = Symbol("routes");
@@ -145,17 +147,17 @@ const missingAccountMiddleware = Symbol("missingAccountMiddleware");
 
 class HandlerBuilder<
   Remaining extends Operation,
-  Protected extends Endpoint,
+  Guarded extends Endpoint,
   R,
   MissingAccountMiddleware extends string = never,
 > {
   declare readonly [remaining]: Remaining;
   declare readonly [missingAccountMiddleware]: MissingAccountMiddleware;
-  readonly [routes]: ReadonlyArray<Route<R>>;
+  readonly [routes]: ReadonlyArray<PendingRoute<R>>;
 
   constructor(
     private readonly protectedEndpoints: ReadonlySet<Operation>,
-    registered: ReadonlyArray<Route<R>>,
+    registered: ReadonlyArray<PendingRoute<R>>,
   ) {
     this[routes] = registered;
   }
@@ -172,9 +174,9 @@ class HandlerBuilder<
     ...options: Statuses<NoInfer<D>>
   ): HandlerBuilder<
     Exclude<Remaining, D>,
-    Protected,
+    Guarded,
     R | Exclude<RouteServices<D, HR | BodyR>, Scope.Scope | CurrentAccount>,
-    MissingAccountMiddleware | UnprotectedAccount<D, Protected, HR | BodyR>
+    MissingAccountMiddleware | UnprotectedAccount<D, Guarded, HR | BodyR>
   >;
   // The overload tracks the remaining endpoints and services across the full chain.
   handle<
@@ -199,7 +201,7 @@ class HandlerBuilder<
 
     return new HandlerBuilder<
       Remaining,
-      Protected,
+      Guarded,
       R | Effect.Services<ReturnType<typeof binding.serve>>,
       string
     >(this.protectedEndpoints, [...this[routes], route]);
@@ -243,9 +245,11 @@ function validateStatuses(
 
   for (const code of codes) {
     if (!statuses.has(code))
-      return new BindingError({
-        message: `Missing HTTP status for ${endpoint.nsid}: ${code}`,
-      });
+      return Option.some(
+        new BindingError({
+          message: `Missing HTTP status for ${endpoint.nsid}: ${code}`,
+        }),
+      );
   }
 
   for (const [code, status] of statuses) {
@@ -255,25 +259,27 @@ function validateStatuses(
       status < 400 ||
       status > 599
     ) {
-      return new BindingError({
-        message: `Invalid HTTP error binding for ${endpoint.nsid}: ${code}`,
-      });
+      return Option.some(
+        new BindingError({
+          message: `Invalid HTTP error binding for ${endpoint.nsid}: ${code}`,
+        }),
+      );
     }
   }
 
-  return undefined;
+  return Option.none<BindingError>();
 }
 
 function validateGroup(
   group: Group,
-  registered: ReadonlyArray<Route<unknown>>,
+  registered: ReadonlyArray<PendingRoute<unknown>>,
   protectedEndpoints: ReadonlySet<Operation>,
 ) {
   const names = new Set<string>();
   const descriptors = new Set(group.endpoints);
 
   for (const route of registered) {
-    if (route.issue) return route.issue;
+    if (Option.isSome(route.issue)) return route.issue.value;
     const { endpoint } = route;
     const authenticated = "authenticated" in route;
 
@@ -322,8 +328,7 @@ export const handlers = <G extends Group, R>(
     Exclude<R, Scope.Scope | CurrentAccount>
   >,
 ) =>
-  Layer.effect(
-    groupHandlers<G>(group),
+  Layer.effectContext(
     Effect.gen(function* () {
       const dependencies = yield* Effect.context<R>();
 
@@ -348,7 +353,7 @@ export const handlers = <G extends Group, R>(
         (request: Request) =>
           Effect.provideContext(serve(request), context);
 
-      return {
+      return Context.make(groupHandlers<G>(group), {
         group,
         routes: Arr.map(registered, (route): Route<never> =>
           "authenticated" in route
@@ -358,7 +363,7 @@ export const handlers = <G extends Group, R>(
               }
             : { endpoint: route.endpoint, serve: provide(route.serve) },
         ),
-      };
+      });
     }),
   );
 
@@ -406,17 +411,21 @@ export const layer = <G extends Group>(
 
       const names = mounted.get(router) ?? new Set<string>();
 
-      for (const { endpoint } of registered.routes) {
-        if (names.has(endpoint.nsid))
-          return yield* Effect.die(
-            new BindingError({
-              message: `Duplicate XRPC route: ${endpoint.nsid}`,
-            }),
-          );
-      }
+      const mountedNames = Arr.map(
+        registered.routes,
+        ({ endpoint }) => endpoint.nsid,
+      );
 
-      for (const { endpoint } of registered.routes) names.add(endpoint.nsid);
-      mounted.set(router, names);
+      const duplicate = Arr.findFirst(mountedNames, (name) => names.has(name));
+
+      if (Option.isSome(duplicate))
+        return yield* Effect.die(
+          new BindingError({
+            message: `Duplicate XRPC route: ${duplicate.value}`,
+          }),
+        );
+
+      mounted.set(router, new Set([...names, ...mountedNames]));
 
       yield* router.addAll(
         Arr.map(registered.routes, (route) => {
@@ -439,7 +448,7 @@ export const layer = <G extends Group>(
 
 function mountRequest(
   route: Route<never>,
-  requireAccount: typeof RequireAccount.Service | undefined,
+  requireAccount?: typeof RequireAccount.Service,
 ): Serve<never> {
   if ("serve" in route) return route.serve;
 
@@ -500,7 +509,7 @@ type Download<
     readonly output: XrpcBody.Bytes<string>;
   },
   fn: UnaryBinding<OutgoingBytes<string, R>, R>,
-  options?: ErrorStatuses | undefined,
+  options?: ErrorStatuses,
 ];
 
 type UnaryRegistration<
@@ -513,15 +522,13 @@ type UnaryRegistration<
   | [
       endpoint: UnaryEndpoint<P, I, O> & { readonly output?: XrpcBody.Json<O> },
       fn: UnaryBinding<O["Type"] | void, R>,
-      options?: ErrorStatuses | undefined,
+      options?: ErrorStatuses,
     ];
 
 type SubscriptionRegistration<P extends Schema.Top, M extends Schema.Top, R> = [
   endpoint: SubscriptionEndpoint<P, M>,
   fn: SubscriptionBinding<R>,
-  options?:
-    | { readonly traceFrame?: SubscriptionFrameTrace<Xrpc.Subscription> }
-    | undefined,
+  options?: { readonly traceFrame?: SubscriptionFrameTrace<Xrpc.Subscription> },
 ];
 
 type Registration<
@@ -786,5 +793,5 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
     return HttpServerResponse.empty({ status: 200 });
   });
 
-  return { endpoint, serve, issue: undefined };
+  return { endpoint, serve, issue: Option.none<BindingError>() };
 }

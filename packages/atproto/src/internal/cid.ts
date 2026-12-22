@@ -73,7 +73,11 @@ function parseBytes(value: string) {
   let offset = 0;
 
   for (const digit of Text.slice(value, 1)) {
-    buffer = (buffer << 5) | Option.getOrThrow(Text.indexOf(alphabet, digit));
+    const index = Text.indexOf(alphabet, digit);
+
+    if (Option.isNone(index)) return undefined;
+
+    buffer = (buffer << 5) | index.value;
     bits += 5;
 
     if (bits >= 8) {
@@ -134,17 +138,19 @@ class Link implements DaslCid {
 }
 
 /** @internal */
-export function decodeCid(bytes: Uint8Array): DaslCid | undefined {
+export function decodeCid(bytes: Uint8Array): Option.Option<DaslCid> {
   const code = codec(bytes);
 
-  return code === undefined ? undefined : new Link(bytes, code);
+  return code === undefined
+    ? Option.none()
+    : Option.some(new Link(bytes, code));
 }
 
 /** @internal */
 export function parseCid(value: string) {
   const bytes = parseBytes(value);
 
-  return bytes && decodeCid(bytes);
+  return bytes ? decodeCid(bytes) : Option.none();
 }
 
 const fields = Schema.Struct({

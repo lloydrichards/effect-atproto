@@ -1,7 +1,9 @@
 import { assert } from "vitest";
-import { Deferred, Effect, Result, Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import type { Socket } from "effect/socket";
 import { LexCbor } from "../../src/index.js";
+
+import { fixtureValue } from "./properties.js";
 
 const encode = Schema.encodeResult(LexCbor.from(Schema.Unknown));
 
@@ -9,8 +11,8 @@ export function frame(
   header: { op: number; t?: string },
   payload: Parameters<typeof encode>[0],
 ) {
-  const first = Result.getOrThrow(encode(header));
-  const second = Result.getOrThrow(encode(payload));
+  const first = fixtureValue(encode(header));
+  const second = fixtureValue(encode(payload));
   const bytes = new Uint8Array(first.length + second.length);
   bytes.set(first);
   bytes.set(second, first.length);

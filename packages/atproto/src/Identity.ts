@@ -69,23 +69,18 @@ const decodeMultikey = Schema.decodeUnknownOption(
  * using a candidate to verify a signature.
  */
 export const signingKeys = (document: DidDocument): ReadonlyArray<string> => {
-  const keys: Array<string> = [];
-
-  for (const entry of document.verificationMethod ?? []) {
-    const decoded = decodeMultikey(entry);
-
-    if (Option.isNone(decoded)) continue;
-
-    const { id, controller, publicKeyMultibase } = decoded.value;
-
-    if (
-      controller === document.id &&
-      (id === "#atproto" || id === `${document.id}#atproto`)
-    )
-      keys.push(`did:key:${publicKeyMultibase}`);
-  }
-
-  return keys;
+  return Arr.getSomes(
+    Arr.map(document.verificationMethod ?? [], (entry) =>
+      decodeMultikey(entry).pipe(
+        Option.filter(
+          ({ controller, id }) =>
+            controller === document.id &&
+            (id === "#atproto" || id === `${document.id}#atproto`),
+        ),
+        Option.map(({ publicKeyMultibase }) => `did:key:${publicKeyMultibase}`),
+      ),
+    ),
+  );
 };
 
 /**
@@ -270,6 +265,9 @@ export class Resolver extends Context.Service<
     ) => Effect.Effect<ResolvedIdentity, ResolutionError>;
   }
 >()("effect-atproto/Identity/Resolver") {
+  private static readonly make = (options: ResolverOptions) =>
+    makeResolver(options);
+
   /**
    * Resolve `did:plc` with `plc.directory` and hostname-level `did:web` with
    * `/.well-known/did.json`. The default handle lookup uses HTTPS well-known
@@ -277,7 +275,7 @@ export class Resolver extends Context.Service<
    * errors. Fetch-based clients run with redirects and credentials disabled.
    */
   static layer(options: ResolverOptions = {}) {
-    return Layer.effect(Resolver, makeResolver(options));
+    return Layer.effect(Resolver, Resolver.make(options));
   }
 }
 
@@ -291,8 +289,13 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
       read: (
         response: HttpClientResponse.HttpClientResponse,
       ) => Effect.Effect<A, HttpClientError.HttpClientError>,
-      notFound: "handle-not-found" | "document-not-found",
-      accept: string,
+      {
+        notFound,
+        accept,
+      }: {
+        readonly notFound: "handle-not-found" | "document-not-found";
+        readonly accept: string;
+      },
     ) {
       const response = yield* client
         .get(url, { headers: { accept } })
@@ -348,8 +351,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
           handle,
           `https://${handle}/.well-known/atproto-did`,
           (response) => response.text,
-          "handle-not-found",
-          "text/plain",
+          { notFound: "handle-not-found", accept: "text/plain" },
         ).pipe(Effect.map(Text.trim));
 
     if (did === undefined) {
@@ -400,13 +402,10 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
         });
       }
 
-      const payload = yield* request(
-        did,
-        url,
-        (response) => response.json,
-        "document-not-found",
-        "application/did+ld+json, application/json",
-      );
+      const payload = yield* request(did, url, (response) => response.json, {
+        notFound: "document-not-found",
+        accept: "application/did+ld+json, application/json",
+      });
 
       const document = yield* decodeDocument(payload).pipe(
         Effect.mapError(
@@ -430,7 +429,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
     },
   );
 
-  const resolveHandle = Effect.fn("Identity.resolveHandle")(function* (
+  const resolveHandleAt = Effect.fn("Identity.resolveHandle")(function* (
     input: string,
   ) {
     const { did, handle } = yield* lookupHandle(input);
@@ -469,5 +468,9 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
     return { did: document.id, handle, document };
   });
 
-  return Resolver.of({ resolveDid, resolveDidDocument, resolveHandle });
+  return Resolver.of({
+    resolveDid,
+    resolveDidDocument,
+    resolveHandle: resolveHandleAt,
+  });
 });

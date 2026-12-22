@@ -7,6 +7,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Result,
   Schema,
   SchemaGetter,
@@ -135,7 +136,7 @@ function withServer<A, E, R>(
     Effect.gen(function* () {
       const app = yield* Effect.acquireRelease(
         Effect.sync(() => HttpRouter.toWebHandler(routes(run, verifyRequest))),
-        (app) => web(() => app.dispose()).pipe(Effect.orDie),
+        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
       );
 
       return yield* test((request) => web(() => app.handler(request)));
@@ -179,7 +180,7 @@ it("checks CurrentAccount per endpoint and requires the verifier layer only for 
 
   const invalid = () =>
     XrpcServer.handlers<typeof Notes, never>(Notes, (builder) =>
-      // @ts-expect-error Protection on write cannot satisfy CurrentAccount on read.
+      // @ts-expect-error -- Protection on write cannot satisfy CurrentAccount on read.
       builder
         .handle(read, () => Effect.as(CurrentAccount, { ready: true }))
         .handle(write, resolveAccount, { errorStatus }),
@@ -198,10 +199,17 @@ it("rejects cached public bindings when a group requires authentication", () =>
           typeof XrpcServer.handlers<typeof PublicNotes, never>
         >[1];
 
-        let cached: ReturnType<Build> | undefined;
+        let cached = Option.none<ReturnType<Build>>();
 
-        const build: Build = (builder) =>
-          (cached ??= builder.handle(read, readStatus));
+        const build: Build = (builder) => {
+          if (Option.isSome(cached)) return cached.value;
+
+          const binding = builder.handle(read, readStatus);
+
+          cached = Option.some(binding);
+
+          return binding;
+        };
 
         yield* Layer.build(XrpcServer.handlers(PublicNotes, build));
 
@@ -243,12 +251,12 @@ it("requires account middleware for response encoders and streamed bodies", () =
 
   const invalid = () => {
     XrpcServer.handlers<typeof owners, never>(owners, (builder) =>
-      // @ts-expect-error Only the output encoder requires CurrentAccount.
+      // @ts-expect-error -- Only the output encoder requires CurrentAccount.
       builder.handle(json, () => Effect.succeed("notes")),
     );
 
     return XrpcServer.handlers<typeof exports, never>(exports, (builder) =>
-      // @ts-expect-error Only the stream source requires CurrentAccount.
+      // @ts-expect-error -- Only the stream source requires CurrentAccount.
       builder.handle(bytes, () =>
         Effect.succeed({
           body: Stream.fromEffect(
@@ -285,13 +293,14 @@ it("returns a nonce challenge before reading the body or entering the handler", 
             });
             expect(request.bodyUsed).toBe(false);
             expect(handler).not.toHaveBeenCalled();
-            expect(verifier).toHaveBeenCalledWith({
+            expect(verifier).toHaveBeenCalledOnce();
+            expect(verifier.mock.calls[0]?.[0]).toMatchObject({
               method: "POST",
               target: writePath,
-              headers: expect.objectContaining({
+              headers: {
                 authorization: "DPoP alice",
                 dpop: "stale",
-              }),
+              },
             });
           }),
         handler,

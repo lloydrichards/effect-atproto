@@ -20,6 +20,7 @@ import {
   type XrpcResponseError,
 } from "../src/index.js";
 
+const isUrl = Schema.is(Schema.instanceOf(URL));
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const profile = Xrpc.query("app.bsky.actor.getProfile", {
@@ -120,8 +121,7 @@ it("reads a profile from an AppView and a record from a PDS through one service"
       });
       const url = pdsCall?.[0];
 
-      if (!(url instanceof URL))
-        return yield* Effect.die("Expected a request URL.");
+      if (!isUrl(url)) return yield* Effect.die("Expected a request URL.");
 
       expect(url.origin).toBe("https://pds.example.com");
       expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
@@ -177,8 +177,7 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
       const call = request.mock.calls[0];
       const url = call?.[0];
 
-      if (!(url instanceof URL))
-        return yield* Effect.die("Expected a request URL.");
+      if (!isUrl(url)) return yield* Effect.die("Expected a request URL.");
 
       expect(url.origin).toBe(options.origin);
       expect(url.pathname).toBe("/xrpc/com.example.labels.query");
@@ -309,19 +308,19 @@ class ActorPrefix extends Context.Service<ActorPrefix, string>()(
   "test/ActorPrefix",
 ) {}
 
+const prefixed = <R>(service: Effect.Effect<string, never, R>) =>
+  Schema.String.pipe(
+    Schema.decode({
+      decode: SchemaGetter.passthrough(),
+      encode: SchemaGetter.transformEffect((value) =>
+        Effect.map(service, (prefix) => prefix + value),
+      ),
+    }),
+  );
+
 it("uses the caller's encoder for procedure parameters and JSON input", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const prefixed = <R>(service: Effect.Effect<string, never, R>) =>
-        Schema.String.pipe(
-          Schema.decode({
-            decode: SchemaGetter.passthrough(),
-            encode: SchemaGetter.transformEffect((value) =>
-              Effect.map(service, (prefix) => prefix + value),
-            ),
-          }),
-        );
-
       const save = Xrpc.procedure("com.example.profile.save", {
         params: Schema.Struct({ actor: prefixed(ActorPrefix) }),
         input: XrpcBody.json(
@@ -472,7 +471,7 @@ it("requires arguments accepted by every possible query", () => {
   ) => {
     return client.query(endpoint, {
       origin: "https://example.test",
-      // @ts-expect-error A runtime choice must accept these parameters on both branches.
+      // @ts-expect-error -- A runtime choice must accept these parameters on both branches.
       params: { name: "bob" },
     });
   };

@@ -160,7 +160,7 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
 
       const client = yield* XrpcClient;
 
-      const download = yield* client.query(Sync.getBlob, {
+      const blobResponse = yield* client.query(Sync.getBlob, {
         origin,
         params: {
           did: "did:plc:z72i7hdynmk6r22z27h6tvur",
@@ -169,7 +169,7 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
       });
 
       const reader = yield* Effect.forkChild(
-        Stream.runForEach(download.body, () =>
+        Stream.runForEach(blobResponse.body, () =>
           Deferred.succeed(received, undefined),
         ),
       );

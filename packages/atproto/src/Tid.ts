@@ -8,11 +8,12 @@ import {
   Context,
   Effect,
   Layer,
-  Option,
   Random,
   Ref,
   Schema,
-  SchemaTransformation,
+  SchemaGetter,
+  SchemaIssue,
+  Option,
   String as Text,
 } from "effect";
 
@@ -48,33 +49,39 @@ const Parts = Schema.Struct({
  * canonical sortable string.
  */
 export const PartsFromString = Tid.pipe(
-  Schema.decodeTo(
-    Parts,
-    SchemaTransformation.transform({
-      decode: (tid) => {
-        let bits = 0n;
+  Schema.decodeTo(Parts, {
+    decode: SchemaGetter.transformEffect((tid: string) => {
+      let bits = 0n;
 
-        for (const digit of tid) {
-          const index = Option.getOrThrow(Text.indexOf(alphabet, digit));
-          bits = (bits << 5n) | BigInt(index);
-        }
+      for (const digit of tid) {
+        const index = Text.indexOf(alphabet, digit);
 
-        return { timestamp: bits >> 10n, clockId: Number(bits & 1023n) };
-      },
-      encode: ({ timestamp, clockId }) => {
+        if (Option.isNone(index))
+          return Effect.fail(
+            new SchemaIssue.InvalidValue({ message: "Invalid TID digit." }),
+          );
+        bits = (bits << 5n) | BigInt(index.value);
+      }
+
+      return Effect.succeed({
+        timestamp: bits >> 10n,
+        clockId: Number(bits & 1023n),
+      });
+    }),
+    encode: SchemaGetter.transform(
+      ({ timestamp, clockId }: typeof Parts.Type) => {
         let bits = (timestamp << 10n) | BigInt(clockId);
         let tid = "";
 
         for (let index = 0; index < length; index++) {
-          tid =
-            Option.getOrThrow(Text.charAt(alphabet, Number(bits & 31n))) + tid;
+          tid = alphabet[Number(bits & 31n)] + tid;
           bits >>= 5n;
         }
 
         return tid;
       },
-    }),
-  ),
+    ),
+  }),
 );
 
 const decodeParts = Schema.decodeEffect(PartsFromString);
@@ -95,38 +102,35 @@ export class Generator extends Context.Service<
     readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
   }
 >()("effect-atproto/Tid/Generator") {
+  private static readonly make = Effect.gen(function* () {
+    const clockId = yield* Random.nextIntBetween(0, maxClockId);
+    const last = yield* Ref.make(-1n);
+
+    const next = Effect.fn("Tid.Generator.next")(function* (previous?: Tid) {
+      const after =
+        previous === undefined ? -1n : (yield* decodeParts(previous)).timestamp;
+
+      const now = (yield* Clock.currentTimeNanos) / 1000n;
+
+      const timestamp = yield* Ref.modify(last, (lastTimestamp) => {
+        const lowerBound = lastTimestamp > after ? lastTimestamp : after;
+        const nextTimestamp = now > lowerBound ? now : lowerBound + 1n;
+
+        return [
+          nextTimestamp,
+          nextTimestamp <= maxTimestamp ? nextTimestamp : lastTimestamp,
+        ];
+      });
+
+      return yield* encodeParts({ timestamp, clockId });
+    });
+
+    return Generator.of({ next });
+  });
+
   /**
    * Initialize a generator. Reuse the layer across writes that share an
    * allocation order and pass a persisted lower bound after restart.
    */
-  static readonly layer = Layer.effect(
-    Generator,
-    Effect.gen(function* () {
-      const clockId = yield* Random.nextIntBetween(0, maxClockId);
-      const last = yield* Ref.make(-1n);
-
-      const next = Effect.fn("Tid.Generator.next")(function* (previous?: Tid) {
-        const after =
-          previous === undefined
-            ? -1n
-            : (yield* decodeParts(previous)).timestamp;
-
-        const now = (yield* Clock.currentTimeNanos) / 1000n;
-
-        const timestamp = yield* Ref.modify(last, (lastTimestamp) => {
-          const lowerBound = lastTimestamp > after ? lastTimestamp : after;
-          const nextTimestamp = now > lowerBound ? now : lowerBound + 1n;
-
-          return [
-            nextTimestamp,
-            nextTimestamp <= maxTimestamp ? nextTimestamp : lastTimestamp,
-          ];
-        });
-
-        return yield* encodeParts({ timestamp, clockId });
-      });
-
-      return Generator.of({ next });
-    }),
-  );
+  static readonly layer = Layer.effect(this, this.make);
 }

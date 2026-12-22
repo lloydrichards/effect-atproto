@@ -6,7 +6,8 @@ import {
   Data,
   Effect,
   Record as Rec,
-  Result,
+  Formatter,
+  Option,
   Schema,
   String as Text,
 } from "effect";
@@ -45,14 +46,8 @@ const parseNode = Schema.decodeUnknownEffect(Node);
 const parseOperation = Schema.decodeUnknownEffect(Operation);
 const isNsid = Schema.is(Syntax.Nsid);
 
-const encodeLiteral = Schema.encodeResult(
-  Schema.fromJsonString(
-    Schema.Union([Schema.String, Schema.Int, Schema.Boolean]),
-  ),
-);
-
 const literal = (value: string | number | boolean) =>
-  Result.getOrThrow(encodeLiteral(value));
+  Formatter.formatJson(value);
 
 function key(name: string) {
   if (name === "__proto__") return `[${literal(name)}]`;
@@ -224,7 +219,7 @@ const reference = Effect.fnUntraced(function* (
   };
 });
 
-const resolve = Effect.fnUntraced(function* (
+const resolveReference = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
   ref: string,
@@ -245,30 +240,32 @@ const emitUnion = Effect.fnUntraced(function* (
     return yield* failure(at, "A closed union must have a reference.");
 
   const tags = new Set<string>();
-  const members: Array<string> = [];
   ctx.imports.add("Lexicon");
 
-  for (const ref of node.refs) {
-    const { position, tag, definition } = yield* reference(
-      ctx,
-      at,
-      ref,
-      "union",
-    );
-
-    if (tags.has(tag))
-      return yield* failure(at, `Duplicate union tag ${literal(tag)}.`);
-    tags.add(tag);
-    const object = yield* readNode(position, definition);
-
-    if (object.type !== "object" || Rec.has(object.properties, "$type"))
-      return yield* failure(
-        position,
-        "Expected an object without an explicit $type.",
+  const members = yield* Effect.forEach(node.refs, (ref) =>
+    Effect.gen(function* () {
+      const { position, tag, definition } = yield* reference(
+        ctx,
+        at,
+        ref,
+        "union",
       );
-    const fields = yield* emitFields(ctx, position, object, mode);
-    members.push(`Lexicon.typedObject(${literal(tag)}, ${fields})`);
-  }
+
+      if (tags.has(tag))
+        return yield* failure(at, `Duplicate union tag ${literal(tag)}.`);
+      tags.add(tag);
+      const object = yield* readNode(position, definition);
+
+      if (object.type !== "object" || Rec.has(object.properties, "$type"))
+        return yield* failure(
+          position,
+          "Expected an object without an explicit $type.",
+        );
+      const fields = yield* emitFields(ctx, position, object, mode);
+
+      return `Lexicon.typedObject(${literal(tag)}, ${fields})`;
+    }),
+  );
 
   const union = `${node.closed ? "Schema.Union" : "Lexicon.openUnion"}([${Arr.join(members, ", ")}])`;
 
@@ -278,6 +275,40 @@ const emitUnion = Effect.fnUntraced(function* (
 
   return `LexiconJson.JsonObject.pipe(Schema.decodeTo(${union}))`;
 });
+
+const emitArray = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  node: Extract<Node, { readonly type: "array" }>,
+  mode: ObjectMode | "params",
+): Effect.fn.Return<string, GenerationError> {
+  ctx.imports.add("Schema");
+
+  const item = yield* emitNode(
+    ctx,
+    child(at, "items"),
+    node.items,
+    mode === "params" ? "param-item" : mode,
+  );
+
+  return checked(
+    `Schema.Array(${item})`,
+    lengthBounds(node.minLength, node.maxLength),
+  );
+});
+
+function emitObject(
+  ctx: Context,
+  at: Position,
+  node: Extract<Node, { readonly type: "union" | "object" | "ref" }>,
+  mode: ObjectMode,
+) {
+  if (node.type === "ref") return resolveReference(ctx, at, node.ref, mode);
+
+  return node.type === "union"
+    ? emitUnion(ctx, at, node, mode)
+    : emitStruct(ctx, at, node, mode);
+}
 
 const emit = Effect.fnUntraced(function* (
   ctx: Context,
@@ -302,35 +333,14 @@ const emit = Effect.fnUntraced(function* (
       return checked("Schema.Int", numericBounds(node.minimum, node.maximum));
     case "string":
       return stringSchema(ctx, node);
-    case "array": {
-      if (mode === "param-item") break;
-
-      ctx.imports.add("Schema");
-
-      const item = yield* emitNode(
-        ctx,
-        child(at, "items"),
-        node.items,
-        mode === "params" ? "param-item" : mode,
-      );
-
-      return checked(
-        `Schema.Array(${item})`,
-        lengthBounds(node.minLength, node.maxLength),
-      );
-    }
-
+    case "array":
+      if (mode !== "param-item") return yield* emitArray(ctx, at, node, mode);
+      break;
     case "union":
-      if (mode === "json" || mode === "cbor")
-        return yield* emitUnion(ctx, at, node, mode);
-      break;
     case "object":
-      if (mode === "json" || mode === "cbor")
-        return yield* emitStruct(ctx, at, node, mode);
-      break;
     case "ref":
       if (mode === "json" || mode === "cbor")
-        return yield* resolve(ctx, at, node.ref, mode);
+        return yield* emitObject(ctx, at, node, mode);
       break;
     case "bytes":
       if (mode === "cbor")
@@ -395,34 +405,31 @@ const within = (value: number, minimum?: number, maximum?: number) =>
 function validDefault(
   node: Extract<Node, { readonly default?: string | number | boolean }>,
 ) {
-  switch (node.type) {
-    case "integer":
-      return (
-        node.default !== undefined &&
-        within(node.default, node.minimum, node.maximum)
-      );
-    case "string":
-      if (node.default === undefined) return false;
+  if (node.type === "boolean") return true;
 
-      return (
-        within(
-          new TextEncoder().encode(node.default).byteLength,
-          node.minLength,
-          node.maxLength,
-        ) &&
-        (node.format === undefined || formats[node.format][1](node.default))
-      );
-    case "boolean":
-      return true;
-  }
+  if (node.default === undefined) return false;
+
+  if (node.type === "integer")
+    return within(node.default, node.minimum, node.maximum);
+
+  return (
+    within(
+      new TextEncoder().encode(node.default).byteLength,
+      node.minLength,
+      node.maxLength,
+    ) &&
+    (node.format === undefined || formats[node.format][1](node.default))
+  );
 }
 
 function withPresence(
   node: Node,
   expression: string,
-  required: boolean,
-  mode: Mode,
-  ctx: Context,
+  {
+    required,
+    mode,
+    ctx,
+  }: { readonly required: boolean; readonly mode: Mode; readonly ctx: Context },
 ) {
   if (required) return expression;
 
@@ -445,13 +452,16 @@ const emitFields = Effect.fnUntraced(function* (
   const required = new Set(object.required);
   const nullable = new Set(object.nullable);
 
-  for (const name of [...required, ...nullable]) {
-    if (!Rec.has(object.properties, name))
-      return yield* failure(
-        at,
-        `Presence rule names undeclared field ${literal(name)}.`,
-      );
-  }
+  const undeclared = Arr.findFirst(
+    [...required, ...nullable],
+    (name) => !Rec.has(object.properties, name),
+  );
+
+  if (Option.isSome(undeclared))
+    return yield* failure(
+      at,
+      `Presence rule names undeclared field ${literal(undeclared.value)}.`,
+    );
 
   const fields = yield* Effect.forEach(
     Rec.toEntries(object.properties),
@@ -483,7 +493,11 @@ const emitFields = Effect.fnUntraced(function* (
           ? `Schema.NullOr(${expression})`
           : expression;
 
-        const field = withPresence(node, schema, required.has(name), mode, ctx);
+        const field = withPresence(node, schema, {
+          required: required.has(name),
+          mode,
+          ctx,
+        });
 
         return `${key(name)}: ${field}`;
       }),
@@ -563,33 +577,34 @@ const emitMessages = Effect.fnUntraced(function* (
     return yield* failure(at, "A closed message union must have a reference.");
 
   const tags = new Set<string>();
-  const messages: Array<string> = [];
 
   // The event header only carries a fragment of the subscription's NSID.
-  for (const ref of union.refs) {
-    const [namespace, name, extra] = Text.split(ref, "#");
+  const messages = yield* Effect.forEach(union.refs, (ref) =>
+    Effect.gen(function* () {
+      const [namespace, name, extra] = Text.split(ref, "#");
 
-    if (
-      (namespace !== "" && namespace !== at.document.id) ||
-      !name ||
-      extra !== undefined
-    )
-      return yield* failure(
-        at,
-        `Message reference ${literal(ref)} must name a fragment in this Lexicon.`,
-      );
+      if (
+        (namespace !== "" && namespace !== at.document.id) ||
+        !name ||
+        extra !== undefined
+      )
+        return yield* failure(
+          at,
+          `Message reference ${literal(ref)} must name a fragment in this Lexicon.`,
+        );
 
-    const tag = `#${name}`;
+      const tag = `#${name}`;
 
-    if (tags.has(tag))
-      return yield* failure(at, `Duplicate message tag ${literal(tag)}.`);
+      if (tags.has(tag))
+        return yield* failure(at, `Duplicate message tag ${literal(tag)}.`);
 
-    tags.add(tag);
+      tags.add(tag);
 
-    const schema = yield* resolve(ctx, at, ref, "cbor");
+      const schema = yield* resolveReference(ctx, at, ref, "cbor");
 
-    messages.push(`${key(tag)}: ${schema}`);
-  }
+      return `${key(tag)}: ${schema}`;
+    }),
+  );
 
   return `message: {${Arr.join(messages, ", ")}}`;
 });
@@ -626,37 +641,42 @@ const emitOperation = Effect.fnUntraced(function* (
   } else {
     const input = operation.type === "procedure" ? operation.input : undefined;
 
-    for (const [role, body] of [
-      ["input", input],
-      ["output", operation.output],
-    ] as const) {
-      if (body === undefined) continue;
+    yield* Effect.forEach(
+      [
+        ["input", input],
+        ["output", operation.output],
+      ] as const,
+      ([role, body]) =>
+        Effect.gen(function* () {
+          if (body === undefined) return;
 
-      ctx.imports.add("XrpcBody");
+          ctx.imports.add("XrpcBody");
 
-      if (!("schema" in body)) {
-        fields.push(`${role}: XrpcBody.bytes(${literal(body.encoding)})`);
+          if (!("schema" in body)) {
+            fields.push(`${role}: XrpcBody.bytes(${literal(body.encoding)})`);
 
-        continue;
-      }
+            return;
+          }
 
-      const position = child(at, role);
-      const node = yield* readNode(position, body.schema);
+          const position = child(at, role);
+          const node = yield* readNode(position, body.schema);
 
-      if (
-        node.type !== "object" &&
-        node.type !== "ref" &&
-        node.type !== "union"
-      )
-        return yield* failure(
-          position,
-          "A JSON body must use an object, an object reference or a union in this generator.",
-        );
+          if (
+            node.type !== "object" &&
+            node.type !== "ref" &&
+            node.type !== "union"
+          )
+            return yield* failure(
+              position,
+              "A JSON body must use an object, an object reference or a union in this generator.",
+            );
 
-      const schema = yield* emit(ctx, position, node, "json");
+          const schema = yield* emit(ctx, position, node, "json");
 
-      fields.push(`${role}: XrpcBody.json(${schema})`);
-    }
+          fields.push(`${role}: XrpcBody.json(${schema})`);
+        }),
+      { discard: true },
+    );
   }
 
   if (operation.errors !== undefined)
@@ -688,17 +708,21 @@ function moduleSource(
 
   if (imports.has("Tid")) lines.push('import { Tid } from "./Tid.js";');
 
-  for (const name of [
+  const modules = [
     "Collection",
     "Lexicon",
     "LexCbor",
     "LexiconJson",
     "Syntax",
     "XrpcBody",
-  ]) {
-    if (imports.has(name))
-      lines.push(`import * as ${name} from "./${name}.js";`);
-  }
+  ];
+
+  lines.push(
+    ...Arr.map(
+      Arr.filter(modules, (name) => imports.has(name)),
+      (name) => `import * as ${name} from "./${name}.js";`,
+    ),
+  );
 
   if (imports.has("utf8")) lines.push("", "const utf8 = new TextEncoder();");
 
@@ -728,48 +752,60 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
 ) {
   const documents = new Map<string, Document>();
 
-  for (const source of sources) {
-    const document = yield* parseDocument(source.contents, strict).pipe(
-      Effect.mapError(
-        (cause) =>
-          new GenerationError({
+  yield* Effect.forEach(
+    sources,
+    (source) =>
+      Effect.gen(function* () {
+        const document = yield* parseDocument(source.contents, strict).pipe(
+          Effect.mapError(
+            (cause) =>
+              new GenerationError({
+                location: source.name,
+                message: "Invalid Lexicon v1 document.",
+                cause,
+              }),
+          ),
+        );
+
+        if (documents.has(document.id))
+          return yield* new GenerationError({
             location: source.name,
-            message: "Invalid Lexicon v1 document.",
-            cause,
-          }),
-      ),
-    );
+            message: `Duplicate Lexicon ${document.id}.`,
+          });
 
-    if (documents.has(document.id))
-      return yield* new GenerationError({
-        location: source.name,
-        message: `Duplicate Lexicon ${document.id}.`,
-      });
-
-    documents.set(document.id, document);
-  }
+        documents.set(document.id, document);
+      }),
+    { discard: true },
+  );
 
   const sorted = Arr.sort(Arr.fromIterable(documents.keys()), Text.Order);
   const imports = new Set<string>();
   const operations: Array<string> = [];
   const collections: Array<string> = [];
 
-  for (const id of sorted) {
-    const document = documents.get(id);
-    const main = document?.defs["main"];
+  yield* Effect.forEach(
+    sorted,
+    (id) =>
+      Effect.gen(function* () {
+        const document = documents.get(id);
+        const main = document?.defs["main"];
 
-    if (
-      document === undefined ||
-      main === undefined ||
-      main["type"] === "object"
-    )
-      continue;
+        if (
+          document === undefined ||
+          main === undefined ||
+          main["type"] === "object"
+        )
+          return;
 
-    if (main["type"] === "record")
-      collections.push(yield* emitRecord({ documents, imports }, document));
-    else
-      operations.push(yield* emitOperation({ documents, imports }, document));
-  }
+        if (main["type"] === "record")
+          collections.push(yield* emitRecord({ documents, imports }, document));
+        else
+          operations.push(
+            yield* emitOperation({ documents, imports }, document),
+          );
+      }),
+    { discard: true },
+  );
 
   if (operations.length === 0 && collections.length === 0)
     return yield* new GenerationError({

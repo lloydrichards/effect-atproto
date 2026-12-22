@@ -5,14 +5,26 @@ import examples from "./examples.json" with { type: "json" };
 
 const stringify = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 
-for (const [name, documents] of Rec.toEntries(examples)) {
-  const source = Effect.forEach(documents, (doc) =>
-    Effect.map(stringify(doc), (contents) => ({
-      name: doc.id + ".json",
-      contents,
-    })),
-  );
+await Effect.runPromise(
+  Effect.forEach(
+    Rec.toEntries(examples),
+    ([name, documents]) =>
+      Effect.gen(function* () {
+        const source = Effect.forEach(documents, (doc) =>
+          Effect.map(stringify(doc), (contents) => ({
+            name: doc.id + ".json",
+            contents,
+          })),
+        );
 
-  const emitted = await Effect.runPromise(Effect.flatMap(source, generate));
-  await Bun.write("generated/" + name + ".ts", emitted);
-}
+        const emitted = yield* Effect.flatMap(source, generate);
+        const path = "generated/" + name + ".ts";
+
+        yield* Effect.tryPromise({
+          try: () => Bun.write(path, emitted),
+          catch: (cause) => ({ path, cause }),
+        });
+      }),
+    { discard: true },
+  ),
+);

@@ -12,6 +12,7 @@ import {
 import { expect, it } from "vitest";
 import { Car, LexCbor, LexiconJson, Syntax } from "../src/index.js";
 import {
+  fixtureValue,
   parseLink,
   block,
   check,
@@ -112,7 +113,7 @@ const isJsonMap = (value: Schema.Json): value is Schema.JsonObject =>
   Predicate.isObject(value);
 
 const fromBase64 = (value: string) =>
-  Result.getOrThrow(
+  fixtureValue(
     Schema.decodeResult(Schema.Uint8ArrayFromBase64)(
       Text.padEnd(value, Math.ceil(value.length / 4) * 4, "="),
     ),
@@ -174,7 +175,7 @@ it.each([
   ["truncated text", "6300"],
   ["truncated map", "a16161"],
 ])("rejects %s before applying the caller schema", (_, hex) => {
-  const bytes = Result.getOrThrow(
+  const bytes = fixtureValue(
     Schema.decodeResult(Schema.Uint8ArrayFromHex)(hex),
   );
 
@@ -194,30 +195,34 @@ it("sorts map keys by UTF-8 byte length then bytes and preserves special keys", 
     }),
   ));
 
-it("uses the shortest integer widths on both sides of each boundary", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      for (const [n, width] of [
-        [0, 1],
-        [23, 1],
-        [24, 2],
-        [255, 2],
-        [256, 3],
-        [65535, 3],
-        [65536, 5],
-        [0xffffffff, 5],
-        [0x100000000, 9],
-        [Number.MAX_SAFE_INTEGER - 1, 9],
-      ] as const) {
-        for (const value of [n, -1 - n]) {
-          const bytes = yield* Schema.encodeEffect(Block)(value);
+it.each([
+  [0, 1],
+  [23, 1],
+  [24, 2],
+  [255, 2],
+  [256, 3],
+  [65535, 3],
+  [65536, 5],
+  [0xffffffff, 5],
+  [0x100000000, 9],
+  [Number.MAX_SAFE_INTEGER - 1, 9],
+] as const)(
+  "uses the shortest integer width on both sides of boundary %i",
+  (n, width) =>
+    Effect.runPromise(
+      Effect.forEach(
+        [n, -1 - n],
+        (value) =>
+          Effect.gen(function* () {
+            const bytes = yield* Schema.encodeEffect(Block)(value);
 
-          expect(bytes).toHaveLength(width);
-          expect(yield* Schema.decodeEffect(Block)(bytes)).toBe(value);
-        }
-      }
-    }),
-  ));
+            expect(bytes).toHaveLength(width);
+            expect(yield* Schema.decodeEffect(Block)(bytes)).toBe(value);
+          }),
+        { discard: true },
+      ),
+    ),
+);
 
 type Nested =
   | null
