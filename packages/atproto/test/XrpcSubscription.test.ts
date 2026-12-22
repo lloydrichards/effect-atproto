@@ -842,6 +842,35 @@ it("mounts typed subscription handlers and frames their declared failures after 
     ),
   ));
 
+it("sends InternalServerError when a declared error message cannot be encoded", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = serverSocket();
+
+        const app = yield* withRouter(() =>
+          Stream.fail(XrpcServer.error("FutureCursor", { message: "\uD800" })),
+        );
+
+        yield* Effect.scoped(
+          Effect.provideService(
+            app,
+            HttpServerRequest.HttpServerRequest,
+            request("?cursor=7", fixture.socket),
+          ),
+        );
+
+        // { op: -1 } followed by { error: "InternalServerError" }.
+        expect(fixture.messages).toEqual([
+          yield* Schema.decodeEffect(Schema.Uint8ArrayFromHex)(
+            "a1626f7020a1656572726f7273496e7465726e616c5365727665724572726f72",
+          ),
+        ]);
+        yield* wait(fixture.released);
+      }),
+    ),
+  ));
+
 it("rejects requests with the wrong method, no upgrade, or a malformed cursor before starting the handler", () =>
   Effect.runPromise(
     Effect.scoped(

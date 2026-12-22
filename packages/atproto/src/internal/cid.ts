@@ -1,4 +1,6 @@
 import {
+  Data,
+  Effect,
   Equal,
   Option,
   Predicate,
@@ -132,21 +134,17 @@ class Link implements DaslCid {
 }
 
 /** @internal */
-export function decodeCid(bytes: Uint8Array): DaslCid {
+export function decodeCid(bytes: Uint8Array): DaslCid | undefined {
   const code = codec(bytes);
 
-  if (code === undefined) throw new TypeError("Expected a DASL CID.");
-
-  return new Link(bytes, code);
+  return code === undefined ? undefined : new Link(bytes, code);
 }
 
 /** @internal */
-export function parseCid(value: string): CidLink {
+export function parseCid(value: string) {
   const bytes = parseBytes(value);
 
-  if (bytes === undefined) throw new TypeError("Expected a base32 CID.");
-
-  return decodeCid(bytes);
+  return bytes && decodeCid(bytes);
 }
 
 const fields = Schema.Struct({
@@ -236,8 +234,17 @@ export const isClonedLink = (
 export const isCborCid = (cid: CidLink): cid is CborCid =>
   cid.code === cbor && isDaslCid(cid);
 
+class DigestError extends Data.TaggedError("DigestError")<{
+  readonly cause: unknown;
+}> {}
+
 /** @internal */
 export const isCidForBytes = (cid: CidLink, block: Uint8Array) =>
-  crypto.subtle
-    .digest("SHA-256", new Uint8Array(block))
-    .then((hash) => Equal.equals(new Uint8Array(hash), cid.multihash.digest));
+  Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", new Uint8Array(block)),
+    catch: (cause) => new DigestError({ cause }),
+  }).pipe(
+    Effect.map((hash) =>
+      Equal.equals(new Uint8Array(hash), cid.multihash.digest),
+    ),
+  );

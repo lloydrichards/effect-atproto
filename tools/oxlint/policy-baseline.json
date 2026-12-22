@@ -217,19 +217,9 @@
     "boundary(typed-failure) catch: () => \"Generated module is missing. Run bun run lexicon:generate.\",",
     "boundary(typed-failure) return yield* Effect.fail(\"Usage: bun run lexicon:generate [--check]\");"
   ],
-  "packages/atproto/src/Car.ts": [
-    "boundary(interop) const cid = yield* Effect.try({",
-    "boundary(interop) const valid = yield* Effect.tryPromise({",
-    "boundary(interop) const valid = yield* Effect.tryPromise({",
-    "boundary(interop) return yield* Effect.try({"
-  ],
   "packages/atproto/src/Collection.ts": [
     "boundary(typed-failure) if (!Schema.is(Nsid)(nsid)) throw new TypeError(\"Invalid collection NSID.\");",
     "eslint(no-restricted-globals) if (!Schema.is(Nsid)(nsid)) throw new TypeError(\"Invalid collection NSID.\");"
-  ],
-  "packages/atproto/src/LexCbor.ts": [
-    "boundary(interop) Effect.try({",
-    "boundary(interop) Effect.try({ try: () => encode(prepared), catch: invalidValue }),"
   ],
   "packages/atproto/src/Lexicon.ts": [
     "boundary(typed-failure) throw new TypeError(\"Duplicate Lexicon union tag.\");",
@@ -264,69 +254,6 @@
     "eslint(no-restricted-globals) throw new TypeError(`Missing HTTP status for ${endpoint.nsid}: ${code}`);",
     "eslint(no-restricted-globals) throw new TypeError(`Missing RequireAccount for ${route.endpoint.nsid}`);",
     "eslint(no-restricted-globals) throw new TypeError(`Missing XRPC handlers for ${group.name}`);"
-  ],
-  "packages/atproto/src/internal/cbor.ts": [
-    "boundary(interop) Effect.try({",
-    "boundary(interop) Effect.try({",
-    "boundary(typed-failure) if (!isInput(item)) throw new TypeError(\"Invalid CBOR array item.\");",
-    "boundary(typed-failure) if (!isMap(node)) throw new TypeError(\"Expected an AT Protocol data map.\");",
-    "boundary(typed-failure) if (!isText(key)) throw new TypeError(\"Invalid CBOR map key.\");",
-    "boundary(typed-failure) if (ancestors.has(node)) throw new TypeError(\"Cyclic CBOR value.\");",
-    "boundary(typed-failure) if (info > 27) throw new TypeError(\"Invalid or indefinite CBOR item.\");",
-    "boundary(typed-failure) if (n !== linkTag) throw new TypeError(\"Unknown CBOR tag.\");",
-    "boundary(typed-failure) if (rest.length) throw new TypeError(\"Unexpected trailing CBOR data.\");",
-    "boundary(typed-failure) throw new RangeError(\"Expected a signed 64-bit integer.\");",
-    "boundary(typed-failure) throw new RangeError(\"Truncated CBOR item.\");",
-    "boundary(typed-failure) throw new TypeError(\"CBOR encoding requires safe integer numbers.\");",
-    "boundary(typed-failure) throw new TypeError(\"Expected a zero-prefixed binary CID.\");",
-    "boundary(typed-failure) throw new TypeError(\"Expected unique string CBOR map keys.\");",
-    "boundary(typed-failure) throw new TypeError(\"Invalid CBOR map value.\");",
-    "boundary(typed-failure) throw new TypeError(\"Nonminimal CBOR argument.\");",
-    "boundary(typed-failure) throw new TypeError(\"Undefined CBOR map value.\");",
-    "boundary(typed-failure) throw new TypeError(\"Unknown CBOR major type.\");",
-    "boundary(typed-failure) throw new TypeError(\"Unsupported CBOR simple value or float.\");",
-    "eslint(no-restricted-globals) if (!isInput(item)) throw new TypeError(\"Invalid CBOR array item.\");",
-    "eslint(no-restricted-globals) if (!isMap(node)) throw new TypeError(\"Expected an AT Protocol data map.\");",
-    "eslint(no-restricted-globals) if (!isText(key)) throw new TypeError(\"Invalid CBOR map key.\");",
-    "eslint(no-restricted-globals) if (ancestors.has(node)) throw new TypeError(\"Cyclic CBOR value.\");",
-    "eslint(no-restricted-globals) if (info > 27) throw new TypeError(\"Invalid or indefinite CBOR item.\");",
-    "eslint(no-restricted-globals) if (n !== linkTag) throw new TypeError(\"Unknown CBOR tag.\");",
-    "eslint(no-restricted-globals) if (rest.length) throw new TypeError(\"Unexpected trailing CBOR data.\");",
-    "eslint(no-restricted-globals) throw new RangeError(\"Expected a signed 64-bit integer.\");",
-    "eslint(no-restricted-globals) throw new RangeError(\"Truncated CBOR item.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"CBOR encoding requires safe integer numbers.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Expected a zero-prefixed binary CID.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Expected unique string CBOR map keys.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Invalid CBOR map value.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Nonminimal CBOR argument.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Undefined CBOR map value.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Unknown CBOR major type.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Unsupported CBOR simple value or float.\");"
-  ],
-  "packages/atproto/src/internal/cid.ts": [
-    "boundary(typed-failure) if (bytes === undefined) throw new TypeError(\"Expected a base32 CID.\");",
-    "boundary(typed-failure) if (code === undefined) throw new TypeError(\"Expected a DASL CID.\");",
-    "eslint(no-restricted-globals) crypto.subtle",
-    "eslint(no-restricted-globals) if (bytes === undefined) throw new TypeError(\"Expected a base32 CID.\");",
-    "eslint(no-restricted-globals) if (code === undefined) throw new TypeError(\"Expected a DASL CID.\");"
-  ],
-  "packages/atproto/src/internal/eventStream.ts": [
-    "boundary(interop) const pair = yield* Effect.try({",
-    "boundary(interop) return yield* Effect.try({",
-    "boundary(typed-failure) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
-    "boundary(typed-failure) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
-    "boundary(typed-failure) throw new TypeError(\"Expected a binary XRPC WebSocket message.\");",
-    "boundary(typed-failure) throw new TypeError(\"Expected exactly two CBOR maps in an XRPC message.\");",
-    "boundary(typed-failure) throw new TypeError(\"Invalid XRPC error payload.\");",
-    "boundary(typed-failure) throw new TypeError(\"Invalid XRPC message tag.\");",
-    "eslint(no-restricted-globals) cause: new TypeError(\"Missing XRPC message type.\"),",
-    "eslint(no-restricted-globals) cause: new TypeError(\"Unknown XRPC message type.\"),",
-    "eslint(no-restricted-globals) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
-    "eslint(no-restricted-globals) throw new RangeError(\"XRPC WebSocket message exceeds the size limit.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Expected a binary XRPC WebSocket message.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Expected exactly two CBOR maps in an XRPC message.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC error payload.\");",
-    "eslint(no-restricted-globals) throw new TypeError(\"Invalid XRPC message tag.\");"
   ],
   "packages/atproto/test/Collection.test.ts": [
     "boundary(interop) (handler) => Effect.promise(() => handler.dispose()),",

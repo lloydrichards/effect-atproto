@@ -32,39 +32,43 @@ export const decodeErrorEnvelope = Schema.decodeUnknownEffect(
   }),
 );
 
-function readPair(bytes: Uint8Array | string) {
-  if (Predicate.isString(bytes))
-    throw new TypeError("Expected a binary XRPC WebSocket message.");
-
-  if (bytes.byteLength > maxFrameBytes)
-    throw new RangeError("XRPC WebSocket message exceeds the size limit.");
-
-  const [header, rest] = readFirst(bytes);
-  const payload = decode(rest);
-
-  if (!isMap(header) || !isMap(payload))
-    throw new TypeError("Expected exactly two CBOR maps in an XRPC message.");
-
-  return { header, payload };
-}
-
 class FrameDecodingError extends Data.TaggedError("XrpcFrameDecodingError")<{
-  readonly cause: unknown;
+  readonly message: string;
+  readonly cause?: unknown;
 }> {}
+
+const invalidFrame = (cause: unknown) =>
+  new FrameDecodingError({ message: "Invalid XRPC frame.", cause });
 
 /** @internal */
 export const readFrame = Effect.fnUntraced(function* (
   bytes: Uint8Array | string,
 ) {
-  const pair = yield* Effect.try({
-    try: () => readPair(bytes),
-    catch: (cause) => new FrameDecodingError({ cause }),
-  });
+  if (Predicate.isString(bytes))
+    return yield* new FrameDecodingError({
+      message: "Expected a binary XRPC WebSocket message.",
+    });
 
-  const header = yield* decodeHeader(pair.header);
+  if (bytes.byteLength > maxFrameBytes)
+    return yield* new FrameDecodingError({
+      message: "XRPC WebSocket message exceeds the size limit.",
+    });
+
+  const [first, rest] = yield* readFirst(bytes).pipe(
+    Effect.mapError(invalidFrame),
+  );
+
+  const payload = yield* decode(rest).pipe(Effect.mapError(invalidFrame));
+
+  if (!isMap(first) || !isMap(payload))
+    return yield* new FrameDecodingError({
+      message: "Expected exactly two CBOR maps in an XRPC message.",
+    });
+
+  const header = yield* decodeHeader(first);
 
   if (header.op === -1) {
-    const error = yield* decodeErrorEnvelope(pair.payload);
+    const error = yield* decodeErrorEnvelope(payload);
 
     return Option.some({ _tag: "Error" as const, ...error });
   }
@@ -73,13 +77,13 @@ export const readFrame = Effect.fnUntraced(function* (
 
   if (!header.t)
     return yield* new FrameDecodingError({
-      cause: new TypeError("Missing XRPC message type."),
+      message: "Missing XRPC message type.",
     });
 
   return Option.some({
     _tag: "Message" as const,
     type: header.t,
-    payload: pair.payload,
+    payload,
   });
 });
 
@@ -91,27 +95,37 @@ export function messageSchema<S extends Schema.Top>(
   return Rec.get(schemas, tag);
 }
 
-function writePair(
+class FrameEncodingError extends Data.TaggedError("XrpcFrameEncodingError")<{
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+const invalidPayload = (cause: unknown) =>
+  new FrameEncodingError({ message: "Invalid XRPC payload.", cause });
+
+const writePair = Effect.fnUntraced(function* (
   header: { readonly op: number; readonly t?: string },
   payload: Uint8Array,
 ) {
   if (header.t !== undefined && !isText(header.t))
-    throw new TypeError("Invalid XRPC message tag.");
-  const first = encode(header);
+    return yield* new FrameEncodingError({
+      message: "Invalid XRPC message tag.",
+    });
+
+  const first = yield* encode(header).pipe(Effect.mapError(invalidPayload));
   const size = first.byteLength + payload.byteLength;
 
   if (size > maxFrameBytes)
-    throw new RangeError("XRPC WebSocket message exceeds the size limit.");
+    return yield* new FrameEncodingError({
+      message: "XRPC WebSocket message exceeds the size limit.",
+    });
+
   const frame = new Uint8Array(size);
   frame.set(first);
   frame.set(payload, first.byteLength);
 
   return frame;
-}
-
-class FrameEncodingError extends Data.TaggedError("XrpcFrameEncodingError")<{
-  readonly cause: unknown;
-}> {}
+});
 
 /** @internal */
 export const writeMessage = Effect.fnUntraced(function* <S extends Schema.Top>(
@@ -122,30 +136,35 @@ export const writeMessage = Effect.fnUntraced(function* <S extends Schema.Top>(
 
   if (Option.isNone(schema))
     return yield* new FrameEncodingError({
-      cause: new TypeError("Unknown XRPC message type."),
+      message: "Unknown XRPC message type.",
     });
 
   const payload = yield* Schema.encodeUnknownEffect(schema.value)(
     message.payload,
   ).pipe(
     Effect.flatMap(prepareMap),
-    Effect.mapError((cause) => new FrameEncodingError({ cause })),
+    // Events support signed 64-bit integers and omit undefined fields.
+    Effect.flatMap((value) => encode(value, "event")),
+    Effect.mapError(invalidPayload),
   );
 
-  return yield* Effect.try({
-    // Event payloads support signed 64-bit integers and omit undefined fields.
-    try: () => writePair({ op: 1, t: message._tag }, encode(payload, "event")),
-    catch: (cause) => new FrameEncodingError({ cause }),
-  });
+  return yield* writePair({ op: 1, t: message._tag }, payload);
 });
 
 /** @internal */
-export const writeError = (code: string, message?: string) => {
+export const writeError = Effect.fnUntraced(function* (
+  code: string,
+  message?: string,
+) {
   if (!isText(code) || (message !== undefined && !isText(message)))
-    throw new TypeError("Invalid XRPC error payload.");
+    return yield* new FrameEncodingError({
+      message: "Invalid XRPC error payload.",
+    });
 
   const payload =
     message === undefined ? { error: code } : { error: code, message };
 
-  return writePair({ op: -1 }, encode(payload));
-};
+  const bytes = yield* encode(payload).pipe(Effect.mapError(invalidPayload));
+
+  return yield* writePair({ op: -1 }, bytes);
+});

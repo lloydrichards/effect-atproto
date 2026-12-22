@@ -48,6 +48,24 @@ export default defineConfig({
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
   overrides: [
     {
+      // CBOR reads user getters, fatal UTF-8 and bounded DataViews, and allocates byte buffers.
+      files: ["packages/atproto/src/internal/cbor.ts"],
+      rules: { "boundary/interop": ["error", ["try"]] },
+    },
+    {
+      // ArrayBuffer allocation can fail for a large archive.
+      files: ["packages/atproto/src/Car.ts"],
+      rules: { "boundary/interop": ["error", ["try"]] },
+    },
+    {
+      // Web Crypto supplies the platform digest implementation.
+      files: ["packages/atproto/src/internal/cid.ts"],
+      rules: {
+        "boundary/interop": ["error", ["tryPromise"]],
+        "eslint/no-restricted-globals": ["error", restricted("crypto")],
+      },
+    },
+    {
       // The repository layer imports its optional peer. XrpcSession cancels rejected Web response bodies.
       files: [
         "packages/atproto/src/SignedRepo.ts",
