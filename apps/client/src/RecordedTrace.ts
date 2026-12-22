@@ -504,6 +504,21 @@ export const recordedJourney = (trace: PostTrace, traceId: string) => {
   const waitShare =
     wait && Math.round((100 * wait.durationMs) / path.durationMs) + "%";
 
+  const polling = wait
+    ? ([
+        {
+          name: null,
+          service: "browser",
+          action: "Wait for next poll",
+          caption:
+            "Waiting for the next poll took " + waitShare + " of the time.",
+          edge: "none",
+          startMs: read.startMs - wait.durationMs,
+          durationMs: wait.durationMs,
+        },
+      ] as const)
+    : [];
+
   const steps = [
     {
       ...publish,
@@ -529,20 +544,7 @@ export const recordedJourney = (trace: PostTrace, traceId: string) => {
       caption: "AppView indexes the post for the timeline.",
       edge: "none",
     },
-    ...(wait
-      ? [
-          {
-            name: null,
-            service: "browser" as const,
-            action: "Wait for next poll",
-            caption:
-              "Waiting for the next poll took " + waitShare + " of the time.",
-            edge: "none",
-            startMs: read.startMs - wait.durationMs,
-            durationMs: wait.durationMs,
-          },
-        ]
-      : []),
+    ...polling,
     {
       ...read,
       action: "Read timeline",

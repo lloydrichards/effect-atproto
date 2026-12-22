@@ -17,6 +17,7 @@ import {
   Data,
   Deferred,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
   Logger,
@@ -30,6 +31,8 @@ import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
 import { httpLayer, Offline } from "./support/http.js";
 import { expect, it } from "vitest";
+import { TestClock } from "effect/testing";
+import { followSubscription } from "../../../infra/Subscription.js";
 import {
   createRecord,
   deleteRecord,
@@ -40,7 +43,6 @@ import { ingestion, RelayRoutes } from "../src/Relay.js";
 import { decodeSources } from "../src/Sources.js";
 import { RelayStore } from "../src/Store.js";
 import {
-  RejectedCommit,
   resolveSource,
   verifyCommit,
   type RelaySource,
@@ -162,7 +164,7 @@ const post = Effect.fn("Test.post")(function* (
 const replay = Effect.fn("Test.replay")(function* (
   origin: string,
   count: number,
-  cursor = 0,
+  cursor: number = 0,
 ) {
   const xrpc = yield* XrpcClient;
 
@@ -791,9 +793,8 @@ it.each(["changed", "repeated"] as const)(
           // Socket closure alone can also mean the worker is waiting to retry.
           const logger = Logger.make(({ message }) => {
             if (
-              Arr.some(
-                Arr.ensure(message),
-                (part) => part instanceof RejectedCommit,
+              Arr.some(Arr.ensure(message), (part) =>
+                Predicate.isTagged(part, "RelayRejectedCommit"),
               )
             )
               Deferred.doneUnsafe(stopped, Effect.void);
@@ -918,4 +919,26 @@ it("rejects a wrong signing key and record operations that differ from the signe
         expect(String(relayed?.commit)).toBe(written.commit.cid);
       }),
     ),
+  ));
+
+it("keeps reconnecting across a prolonged outage and stops on a clean end", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      let attempts = 0;
+
+      const connection = Effect.suspend(() => {
+        attempts += 1;
+
+        return attempts <= 240 ? Effect.fail(new Offline()) : Effect.void;
+      });
+
+      const worker = yield* connection.pipe(
+        followSubscription("https://upstream.example", () => true),
+        Effect.forkChild,
+      );
+
+      yield* TestClock.adjust("60 seconds");
+      expect(attempts).toBe(241);
+      yield* Fiber.join(worker);
+    }).pipe(Effect.provide(TestClock.layer())),
   ));

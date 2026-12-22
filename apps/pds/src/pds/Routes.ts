@@ -13,6 +13,7 @@ import {
   Data,
   Effect,
   Layer,
+  Option,
   Predicate,
   Schema,
   Stream,
@@ -41,7 +42,10 @@ const { "#commit": commitMessage } =
 const readableRepository = Effect.fnUntraced(function* (repo: string) {
   const repository = yield* PdsRepository;
 
-  if (repo !== repository.did && Text.toLowerCase(repo) !== repository.handle)
+  if (
+    repo !== repository.did &&
+    !Option.contains(repository.handle, Text.toLowerCase(repo))
+  )
     return yield* Effect.fail(
       XrpcServer.error("InvalidRequest", {
         message: "The repository is not hosted by this PDS.",
@@ -60,7 +64,7 @@ const writableRepository = Effect.fnUntraced(function* (
 
   if (
     (input.repo !== repository.did &&
-      Text.toLowerCase(input.repo) !== repository.handle) ||
+      !Option.contains(repository.handle, Text.toLowerCase(input.repo))) ||
     account.did !== repository.did ||
     !(
       account.scopes.includes(PostWriteScope) ||
@@ -180,12 +184,12 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
           const record =
             params.collection === PostCollection
               ? yield* repository.getRecord(params.rkey, params.cid)
-              : null;
+              : Option.none();
 
-          if (record === null)
+          if (Option.isNone(record))
             return yield* Effect.fail(XrpcServer.error("RecordNotFound"));
 
-          return record;
+          return record.value;
         }).pipe(
           Effect.catchTag("PdsRepositoryError", (error) =>
             Effect.logError("PDS record read failed", error).pipe(
@@ -258,12 +262,12 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
 
           const snapshot = yield* repository.snapshot;
 
-          if (snapshot === null)
+          if (Option.isNone(snapshot))
             return yield* Effect.fail(XrpcServer.error("RepoNotFound"));
 
           return {
-            body: Stream.make(snapshot),
-            contentLength: snapshot.byteLength,
+            body: Stream.make(snapshot.value),
+            contentLength: snapshot.value.byteLength,
           };
         }).pipe(
           Effect.catchTag("PdsRepositoryError", (error) =>

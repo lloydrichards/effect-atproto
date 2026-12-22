@@ -15,7 +15,7 @@ import type { Xrpc } from "effect-atproto";
 
 type Producer = "pds" | "relay";
 
-const CommitTraceContext = Context.Reference<{
+class CommitTraceContext extends Context.Reference<{
   remember(
     commit: string,
     producer: Producer,
@@ -24,17 +24,14 @@ const CommitTraceContext = Context.Reference<{
   parent(
     commit: string,
     producer: Producer,
-  ): Effect.Effect<Tracer.ExternalSpan | undefined>;
+  ): Effect.Effect<Option.Option<Tracer.ExternalSpan>>;
 }>("demo/CommitTraceContext", {
   defaultValue: () => ({
     remember: () => Effect.void,
-    parent: () => Effect.undefined,
+    parent: () => Effect.succeedNone,
   }),
-});
-
-const sqliteContext = Layer.effect(
-  CommitTraceContext,
-  Effect.gen(function* () {
+}) {
+  static readonly make = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
     yield* sql`CREATE TABLE IF NOT EXISTS post_trace_context (
@@ -46,7 +43,7 @@ const sqliteContext = Layer.effect(
     PRIMARY KEY (commit_cid, producer)
   )`;
 
-    return {
+    return CommitTraceContext.of({
       remember: Effect.fnUntraced(
         function* (commit, producer, span) {
           yield* sql`INSERT INTO post_trace_context (commit_cid, producer, trace_id, span_id, created_at)
@@ -65,16 +62,22 @@ const sqliteContext = Layer.effect(
             WHERE commit_cid = ${commit} AND producer = ${producer} AND created_at >= unixepoch() - 300
           `;
 
-          return (
-            row &&
-            Tracer.externalSpan({ traceId: row.trace_id, spanId: row.span_id })
-          );
+          return row
+            ? Option.some(
+                Tracer.externalSpan({
+                  traceId: row.trace_id,
+                  spanId: row.span_id,
+                }),
+              )
+            : Option.none();
         },
-        Effect.orElseSucceed(() => undefined),
+        Effect.orElseSucceed(() => Option.none()),
       ),
-    };
-  }),
-);
+    });
+  });
+
+  static readonly layer = Layer.effect(this, this.make);
+}
 
 /** Share commit trace context across the local demo processes when configured. */
 export const postTraceContext = Layer.unwrap(
@@ -83,7 +86,9 @@ export const postTraceContext = Layer.unwrap(
     Option.match({
       onNone: () => Layer.empty,
       onSome: (filename) =>
-        sqliteContext.pipe(Layer.provide(SqliteClient.layer({ filename }))),
+        CommitTraceContext.layer.pipe(
+          Layer.provide(SqliteClient.layer({ filename })),
+        ),
     }),
   ),
 ).pipe(
@@ -117,6 +122,7 @@ export const traceCommitFrame =
     return Effect.flatMap(CommitTraceContext, (context) =>
       context.parent(commit, producer),
     ).pipe(
+      Effect.map(Option.getOrUndefined),
       Effect.map(
         (parent) =>
           parent && {
@@ -135,6 +141,7 @@ export const withCommitConsumer =
     Effect.flatMap(CommitTraceContext, (context) =>
       context.parent(commit, producer),
     ).pipe(
+      Effect.map(Option.getOrUndefined),
       Effect.flatMap((parent) =>
         effect.pipe(
           Effect.withSpan(name, {

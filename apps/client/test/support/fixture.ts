@@ -1,5 +1,11 @@
-import { Data, Effect, Fiber } from "effect";
-import type { TestContext } from "vitest";
+import { Data, Effect, Fiber, Option } from "effect";
+import { assert, type TestContext } from "vitest";
+
+export function expectSpan<A>(span: Option.Option<A>) {
+  if (Option.isNone(span)) assert.fail("Expected a matching trace span");
+
+  return span.value;
+}
 
 // Vitest can abandon a timed-out callback before its Effect finalizers finish.
 // Join the interrupted fiber during teardown without replaying the test failure.

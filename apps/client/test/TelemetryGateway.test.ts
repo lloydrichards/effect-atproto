@@ -1,11 +1,11 @@
-import { fixture, release } from "./support/fixture";
+import { expectSpan, fixture, release } from "./support/fixture";
 import {
   PostTrace,
   PostTraceCommit,
   PostTraceObservedAt,
   PostTraceSpan,
 } from "@repo/domain/PostTrace";
-import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Array as Arr, Effect, Schema } from "effect";
 import { request } from "playwright";
 import { createServer } from "vite";
 import { expect, it } from "vitest";
@@ -68,12 +68,14 @@ const batch = (
   ],
 });
 
-const serveTempo = (scenario?: number | "linked" | "inconsistent") =>
+type Scenario = number | "linked" | "inconsistent" | "missing";
+
+const serveTempo = (scenario: Scenario) =>
   Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
-      const url = new URL(request.url);
+    fetch(incoming) {
+      const url = new URL(incoming.url);
       const linked = scenario === "linked" || scenario === "inconsistent";
 
       switch (url.pathname) {
@@ -129,7 +131,7 @@ const serveTempo = (scenario?: number | "linked" | "inconsistent") =>
               ],
             });
 
-          if (scenario !== undefined)
+          if (scenario !== "missing")
             return Response.json({
               batches: [
                 batch("pds-a", "PDS createRecord", "3", 80 + scenario, 20, "2"),
@@ -212,7 +214,7 @@ const serveTempo = (scenario?: number | "linked" | "inconsistent") =>
   });
 
 const readActivity = Effect.fnUntraced(
-  function* (scenario: number | "linked" | "inconsistent" | undefined) {
+  function* (scenario: Scenario) {
     const tempo = yield* Effect.acquireRelease(
       Effect.sync(() => serveTempo(scenario)),
       (server) => release(() => server.stop(true)),
@@ -257,7 +259,7 @@ const readActivity = Effect.fnUntraced(
 
 it("joins exported spans when Tempo search omits leading zeros from trace IDs", () =>
   Effect.gen(function* () {
-    const trace = yield* readActivity(undefined);
+    const trace = yield* readActivity("missing");
 
     expect(Arr.map(trace.spans, (span) => span.service)).toEqual([
       "browser",
@@ -310,14 +312,14 @@ it("uses both request windows to align the AppView read and preserves first obse
       { traceId: miss, trigger: "poll", outcome: "miss" },
     ]);
 
-    const handler = Option.getOrThrow(
+    const handler = expectSpan(
       Arr.findFirst(trace.spans, (span) => span.id === "11"),
     );
 
     expect(handler.startMs).toBeGreaterThanOrEqual(142);
     expect(handler.startMs + handler.durationMs).toBeLessThanOrEqual(155);
     expect(
-      Option.getOrThrow(
+      expectSpan(
         Arr.findFirst(
           trace.spans,
           (span) => span.name === PostTraceSpan.observed,

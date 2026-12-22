@@ -1,4 +1,4 @@
-import { fixture, release, runFixture } from "./support/fixture";
+import { expectSpan, fixture, release, runFixture } from "./support/fixture";
 import {
   PostTimelineReadLimit,
   type PostTrace,
@@ -108,7 +108,7 @@ it("exports the Relay verification spans with both parent links", (context) =>
     );
 
     const named = (name: string) =>
-      Option.getOrThrow(Arr.findFirst(spans, (span) => span.name === name));
+      expectSpan(Arr.findFirst(spans, (span) => span.name === name));
 
     const increment = named("Relay.verifyIncrement");
     expect(increment.parentSpanId).toBe(named(PostTraceSpan.relay).spanId);
@@ -172,60 +172,58 @@ const mockTimelineReads = (
   });
 };
 
-const expectLatePdsSpan = (page: Page, origin: string) =>
-  Effect.gen(function* () {
-    const activity = page.getByRole("region", { name: "Activity" });
+const expectLatePdsSpan = Effect.fnUntraced(function* (
+  page: Page,
+  origin: string,
+) {
+  const activity = page.getByRole("region", { name: "Activity" });
 
-    const traceId = yield* fixture(() =>
-      activity.locator(".trace-id code").textContent(),
-    ).pipe(Effect.flatMap(Effect.fromNullishOr));
+  const traceId = yield* fixture(() =>
+    activity.locator(".trace-id code").textContent(),
+  ).pipe(Effect.flatMap(Effect.fromNullishOr));
 
-    const root = {
-      service: "browser",
-      name: PostTraceSpan.browser,
-      id: "0000000000000001",
-      traceId,
-      startMs: 0,
-      durationMs: 30,
-      status: "error",
-    } satisfies PostTrace["spans"][number];
+  const root = {
+    service: "browser",
+    name: PostTraceSpan.browser,
+    id: "0000000000000001",
+    traceId,
+    startMs: 0,
+    durationMs: 30,
+    status: "error",
+  } satisfies PostTrace["spans"][number];
 
-    const pds = {
-      service: "pds-a",
-      name: "Pds.verifyOAuth",
-      id: "0000000000000002",
-      parentSpanId: root.id,
-      traceId,
-      startMs: 5,
-      durationMs: 10,
-      status: "error",
-    } satisfies PostTrace["spans"][number];
+  const pds = {
+    service: "pds-a",
+    name: "Pds.verifyOAuth",
+    id: "0000000000000002",
+    parentSpanId: root.id,
+    traceId,
+    startMs: 5,
+    durationMs: 10,
+    status: "error",
+  } satisfies PostTrace["spans"][number];
 
-    let includePds = false;
+  let includePds = false;
 
-    yield* fixture(() =>
-      page.route(origin + "/__telemetry/post/" + traceId, (route) =>
-        route.fulfill({ json: { spans: includePds ? [root, pds] : [root] } }),
-      ),
-    );
-    yield* fixture(() =>
-      activity.getByText("Inspect spans", { exact: true }).click(),
-    );
-    yield* fixture(() =>
-      activity.getByText(root.name, { exact: true }).waitFor(),
-    );
+  yield* fixture(() =>
+    page.route(origin + "/__telemetry/post/" + traceId, (route) =>
+      route.fulfill({ json: { spans: includePds ? [root, pds] : [root] } }),
+    ),
+  );
+  yield* fixture(() =>
+    activity.getByText("Inspect spans", { exact: true }).click(),
+  );
+  yield* fixture(() =>
+    activity.getByText(root.name, { exact: true }).waitFor(),
+  );
 
-    expect(
-      yield* fixture(() =>
-        activity.getByText(pds.name, { exact: true }).count(),
-      ),
-    ).toBe(0);
-    includePds = true;
+  expect(
+    yield* fixture(() => activity.getByText(pds.name, { exact: true }).count()),
+  ).toBe(0);
+  includePds = true;
 
-    yield* fixture(() =>
-      activity.getByText(pds.name, { exact: true }).waitFor(),
-    );
-  });
+  yield* fixture(() => activity.getByText(pds.name, { exact: true }).waitFor());
+});
 
 it(
   "links the first visible read before the receipt and collects late spans for a failed Create",
@@ -242,7 +240,7 @@ it(
 
       const browser = yield* Effect.acquireRelease(
         fixture(() => chromium.launch()),
-        (chromium) => release(() => chromium.close()),
+        (instance) => release(() => instance.close()),
       );
 
       const receipt = yield* Deferred.make<void>();

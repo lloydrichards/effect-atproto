@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "bun run --cwd ../../packages/atproto build && bun run test:integration",
     "test:integration": "bun --bun vitest run --pool=threads",
-    "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json"
+    "type-check": "tsc --noEmit && tsc --noEmit -p test/tsconfig.json"
   },
   "devDependencies": {
     "@atproto/crypto": "0.5.9",

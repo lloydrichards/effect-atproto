@@ -66,7 +66,7 @@ export function localOAuthStore(account: Account, passwordHash: string) {
       });
     },
     setAuthorizedClient(did, client, data) {
-      if (did !== account.did) return unavailable();
+      if (did !== account.did) unavailable();
       clients.set(client, data);
     },
     getAccount(identifier) {
@@ -75,7 +75,7 @@ export function localOAuthStore(account: Account, passwordHash: string) {
         : null;
     },
     upsertDeviceAccount(deviceId, did) {
-      if (did !== account.did || !devices.has(deviceId)) return unavailable();
+      if (did !== account.did || !devices.has(deviceId)) unavailable();
       const now = DateTime.toDate(DateTime.nowUnsafe());
 
       signedIn.set(deviceId, {

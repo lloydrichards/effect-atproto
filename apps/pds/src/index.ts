@@ -50,21 +50,11 @@ const isHandle = Schema.is(Syntax.Handle);
 const isDid = Schema.is(Syntax.Did);
 const isAtUri = Schema.is(Syntax.AtUri);
 
-const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
+const configuredAccount = Effect.fnUntraced(function* (
   hostname: string,
   port: number,
-  clientOrigin: string,
+  settings: Effect.Success<typeof RepositoryConfig>,
 ) {
-  const settings = yield* RepositoryConfig;
-
-  if (
-    Arr.every(Rec.values(settings), (value) =>
-      Predicate.isTagged(value, "None"),
-    )
-  ) {
-    return Layer.empty;
-  }
-
   const repositorySettings = Option.all({
     database: settings.database,
     signingKey: settings.signingKey,
@@ -125,13 +115,54 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
         "PDS_DID must be an account DID that can form a repository AT URI.",
     });
 
+  return { did, oauth, database, key };
+});
+
+const tokenSession = Effect.fnUntraced(function* (
+  did: string,
+  token: Option.Option<Redacted.Redacted>,
+) {
+  if (
+    Option.isNone(token) ||
+    !/^[a-fA-F0-9]{64}$/.test(Redacted.value(token.value))
+  )
+    return yield* new PdsConfigError({
+      message: "PDS_WRITE_TOKEN must contain 32 random bytes in hex.",
+    });
+
+  return localSession(did, token.value);
+});
+
+const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
+  hostname: string,
+  port: number,
+  clientOrigin: string,
+) {
+  const settings = yield* RepositoryConfig;
+
+  if (
+    Arr.every(Rec.values(settings), (value) =>
+      Predicate.isTagged(value, "None"),
+    )
+  ) {
+    return Layer.empty;
+  }
+
+  const { did, oauth, database, key } = yield* configuredAccount(
+    hostname,
+    port,
+    settings,
+  );
+
   const handle = settings.handle.pipe(Option.map(Text.toLowerCase));
 
-  const repository = PdsRepository.layer({
-    did,
-    key,
-    handle: Option.getOrUndefined(handle),
-  }).pipe(Layer.provide(SqliteClient.layer({ filename: database })));
+  const account = Option.isSome(handle)
+    ? { did, key, handle: handle.value }
+    : { did, key };
+
+  const repository = PdsRepository.layer(account).pipe(
+    Layer.provide(SqliteClient.layer({ filename: database })),
+  );
 
   yield* Effect.logInfo("Provisioned local PDS").pipe(
     Effect.annotateLogs({ did, signingKeyDid: key.did() }),
@@ -173,19 +204,9 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     );
   }
 
-  const token = settings.writeToken;
+  const session = yield* tokenSession(did, settings.writeToken);
 
-  if (
-    Option.isNone(token) ||
-    !/^[a-fA-F0-9]{64}$/.test(Redacted.value(token.value))
-  )
-    return yield* new PdsConfigError({
-      message: "PDS_WRITE_TOKEN must contain 32 random bytes in hex.",
-    });
-
-  return PdsRoutes.pipe(
-    Layer.provide([repository, localSession(did, token.value)]),
-  );
+  return PdsRoutes.pipe(Layer.provide([repository, session]));
 });
 
 const main = Effect.gen(function* () {

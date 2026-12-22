@@ -109,18 +109,29 @@ if (role === "pds") {
   if ((await readFile(serviceFile, "utf8")) !== config)
     throw new Error("The Relay pins changed. Restore the matching backup.");
 } else if (role === undefined) {
-  const values = [];
+  const values = await Effect.runPromise(
+    Effect.forEach(["A", "B"], (account) =>
+      Effect.gen(function* () {
+        const key = yield* Effect.tryPromise({
+          try: () => Secp256k1Keypair.create({ exportable: true }),
+          catch: (cause) => ({ account, cause }),
+        });
 
-  for (const account of ["A", "B"]) {
-    const key = await Secp256k1Keypair.create({ exportable: true });
-    values.push(
-      `DEMO_${account}_KEY=${Buffer.from(await key.export()).toString("hex")}`,
-      `DEMO_${account}_PUBLIC=${key.did()}`,
-      `DEMO_${account}_TOKEN=${randomBytes(32).toString("hex")}`,
-    );
-  }
+        const bytes = yield* Effect.tryPromise({
+          try: () => key.export(),
+          catch: (cause) => ({ account, cause }),
+        });
 
-  publish(".env.demo.local", Arr.join(values, "\n") + "\n");
+        return [
+          `DEMO_${account}_KEY=${Buffer.from(bytes).toString("hex")}`,
+          `DEMO_${account}_PUBLIC=${key.did()}`,
+          `DEMO_${account}_TOKEN=${randomBytes(32).toString("hex")}`,
+        ];
+      }),
+    ),
+  );
+
+  publish(".env.demo.local", Arr.join(Arr.flatten(values), "\n") + "\n");
   process.stdout.write(
     "Created .env.demo.local. Keep it with your demo volumes and out of version control.\n",
   );

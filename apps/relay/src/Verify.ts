@@ -1,6 +1,7 @@
 /**
  * Verifies a repo event against its configured identity and last verified head.
  */
+import type { Head } from "./Store.js";
 import { RepoVerificationError } from "@atproto/repo";
 import { parseDidKey } from "@atproto/crypto";
 import {
@@ -12,7 +13,6 @@ import {
   Sync,
   Syntax,
   XrpcClient,
-  XrpcRemoteError,
 } from "effect-atproto";
 import type { Commit } from "@repo/domain/RepoStream";
 import { Array as Arr, Data, Effect, Option, Result, Schema } from "effect";
@@ -32,6 +32,8 @@ export type ResolvedSource = RelaySource & { readonly signingKey: string };
 
 type VerificationReason = "continuity" | "signature" | "invalid";
 
+const isVerificationError = Schema.is(Schema.instanceOf(RepoVerificationError));
+
 const decodeSigner = Schema.decodeOption(
   LexCbor.from(Schema.Struct({ did: Syntax.Did })),
 );
@@ -46,7 +48,7 @@ export const repositoryReason = Effect.fnUntraced(function* (
 ): Effect.fn.Return<VerificationReason> {
   if (failure.reason === "continuity") return "continuity";
 
-  if (!(failure.cause instanceof RepoVerificationError)) return "invalid";
+  if (!isVerificationError(failure.cause)) return "invalid";
 
   const car = yield* Effect.option(Car.read(bytes, { cborOnly: true }));
 
@@ -74,7 +76,7 @@ export class RejectedCommit extends Data.TaggedError("RelayRejectedCommit")<{
 /** The destination hosts the DID but has not activated the account yet. */
 export class PendingActivation extends Data.TaggedError(
   "RelayPendingActivation",
-)<{}> {}
+) {}
 
 const parseKey = Option.liftThrowable(parseDidKey);
 
@@ -130,13 +132,12 @@ export const hostingStatus = Effect.fn("Relay.hostingStatus")(
         Effect.map(({ rev: _rev, ...account }) => account),
         // The current host may have pruned the final #account event.
         // Absence says nothing about why the repository is no longer hosted.
-        Effect.catchIf(
-          (error) =>
-            purpose === "recovery" &&
-            error instanceof XrpcRemoteError &&
-            (error.status === 400 || error.status === 404) &&
-            error.reason.code === "RepoNotFound",
-          () => Effect.succeed({ did, active: false }),
+        Effect.catchTag("XrpcRemoteError", (error) =>
+          purpose === "recovery" &&
+          (error.status === 400 || error.status === 404) &&
+          error.reason.code === "RepoNotFound"
+            ? Effect.succeed({ did, active: false })
+            : Effect.fail(error),
         ),
       );
 
@@ -167,12 +168,12 @@ export const checkDestination = Effect.fn("Relay.checkDestination")(
         params: { repo: did },
       })
       .pipe(
-        Effect.catchIf(
-          (error) =>
-            error instanceof XrpcRemoteError &&
-            error.status === 400 &&
-            error.reason.code === "RepoDeactivated",
-          () => Effect.fail(new PendingActivation()),
+        Effect.catchTag("XrpcRemoteError", (error) =>
+          Effect.fail(
+            error.status === 400 && error.reason.code === "RepoDeactivated"
+              ? new PendingActivation()
+              : error,
+          ),
         ),
       );
 
@@ -198,7 +199,7 @@ export const checkDestination = Effect.fn("Relay.checkDestination")(
  */
 export const verifyCommit = Effect.fn("Relay.verifyCommit")(function* (
   source: ResolvedSource,
-  snapshot: Uint8Array | null,
+  snapshot: Head["snapshot"],
   event: Commit,
 ) {
   const repositories = yield* SignedRepo.Repository;

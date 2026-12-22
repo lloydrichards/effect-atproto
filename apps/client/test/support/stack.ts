@@ -1,5 +1,5 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Effect, Schema, type Scope } from "effect";
+import { Effect, Schedule, Schema, type Scope } from "effect";
 import { fixture, FixtureFailure, release } from "./fixture";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -49,14 +49,14 @@ const startPds = Effect.fnUntraced(function* (
   ) => Effect.Effect<void, FixtureFailure, Scope.Scope>,
   directory: string,
   label: "a" | "b",
-  port: number,
+  listenPort: number,
   issuerPort: number,
   clientOrigin: string,
 ) {
-  const did = `did:web:localhost%3A${port}`;
+  const did = `did:web:localhost%3A${listenPort}`;
   const handle = label === "a" ? "alice.test" : "bob.test";
   const password = handle + "-test-password";
-  const pds = `http://localhost:${port}`;
+  const pds = `http://localhost:${listenPort}`;
   const issuer = `http://localhost:${issuerPort}`;
 
   const key = yield* fixture(() =>
@@ -70,7 +70,7 @@ const startPds = Effect.fnUntraced(function* (
   yield* start(
     ["bun", "run", "../pds/src/index.ts"],
     {
-      PORT: String(port),
+      PORT: String(listenPort),
       CLIENT_ORIGIN: clientOrigin,
       PDS_DB: join(directory, "pds-" + label + ".sqlite"),
       PDS_INSTANCE: label,
@@ -79,7 +79,7 @@ const startPds = Effect.fnUntraced(function* (
       PDS_SIGNING_KEY: signingKey,
       PDS_PASSWORD: password,
     },
-    origin(port) + "/health",
+    origin(listenPort) + "/health",
   );
 
   return {
@@ -99,8 +99,10 @@ const spawn = (start: () => Bun.Subprocess) =>
   Effect.acquireRelease(Effect.sync(start), stop);
 
 /** Terminate TLS locally for either the Vite preview or a running Compose viewer. */
-export const startHttpsPreview = Effect.fnUntraced(function* (port: number) {
-  const upstream = origin(port);
+export const startHttpsPreview = Effect.fnUntraced(function* (
+  listenPort: number,
+) {
+  const upstream = origin(listenPort);
   const directory = yield* temporaryDirectory("effect-atproto-tls-");
 
   const key = join(directory, "preview-key.pem");
@@ -206,7 +208,7 @@ export const startStack = Effect.fnUntraced(function* (
       }),
     );
 
-    for (let attempt = 0; attempt < 100; attempt++) {
+    const ready = yield* Effect.gen(function* () {
       if (child.exitCode !== null)
         return yield* new FixtureFailure({
           message: "App exited before serving " + url,
@@ -220,9 +222,16 @@ export const startStack = Effect.fnUntraced(function* (
 
       if (body) yield* fixture(() => body.cancel());
 
-      if (response?.ok) return;
-      yield* Effect.sleep("50 millis");
-    }
+      return response?.ok === true;
+    }).pipe(
+      Effect.repeat({
+        until: (ok) => ok,
+        times: 99,
+        schedule: Schedule.spaced("50 millis"),
+      }),
+    );
+
+    if (ready) return;
 
     return yield* new FixtureFailure({
       message: "App did not start at " + url,

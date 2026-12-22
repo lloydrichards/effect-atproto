@@ -31,18 +31,23 @@ it("requires at least one binding and rejects the same DID across providers", ()
       });
       expect(yield* decodeSources(yield* encode([a]))).toEqual([a]);
 
-      for (const invalid of [
-        { ...a, origin: "invalid" },
-        { ...a, origin: origin + "/path" },
-        { ...a, origin: "https://user@shared.example" },
-        { ...a, origin: "ftp://shared.example" },
-        { ...a, signingKey: "invalid" },
-      ]) {
-        const input = yield* encode([invalid]);
-        expect(yield* Effect.flip(decodeSources(input))).toMatchObject({
-          _tag: "RelayConfigError",
-        });
-      }
+      yield* Effect.forEach(
+        [
+          { ...a, origin: "invalid" },
+          { ...a, origin: origin + "/path" },
+          { ...a, origin: "https://user@shared.example" },
+          { ...a, origin: "ftp://shared.example" },
+          { ...a, signingKey: "invalid" },
+        ],
+        (invalid) =>
+          Effect.gen(function* () {
+            const input = yield* encode([invalid]);
+            expect(yield* Effect.flip(decodeSources(input))).toMatchObject({
+              _tag: "RelayConfigError",
+            });
+          }),
+        { discard: true },
+      );
     }),
   ));
 
@@ -57,16 +62,21 @@ it("validates and normalizes migration destinations for unpinned accounts", () =
         { ...a, migrationOrigins: [target] },
       ]);
 
-      for (const invalid of [
-        { ...a, migrationOrigins: [target + "/path"] },
-        { ...binding, signingKey: "fixed" },
-      ]) {
-        const failure = yield* Effect.flip(
-          decodeSources(yield* encode([invalid])),
-        );
+      yield* Effect.forEach(
+        [
+          { ...a, migrationOrigins: [target + "/path"] },
+          { ...binding, signingKey: "fixed" },
+        ],
+        (invalid) =>
+          Effect.gen(function* () {
+            const failure = yield* Effect.flip(
+              decodeSources(yield* encode([invalid])),
+            );
 
-        expect(failure).toMatchObject({ _tag: "RelayConfigError" });
-      }
+            expect(failure).toMatchObject({ _tag: "RelayConfigError" });
+          }),
+        { discard: true },
+      );
     }),
   ));
 
@@ -91,8 +101,8 @@ it("rolls back authority and provider state if an identity checkpoint fails", ()
       expect(failure).toMatchObject({
         _tag: "RelayStoreError",
         reason: "StorageFailure",
-        cause: expect.anything(),
       });
+      expect(failure).toHaveProperty("cause", expect.anything());
       expect(yield* store.activeOrigin(a.did)).toBe(origin);
       expect(yield* store.checkpoint(origin)).toEqual({
         cursor: 0,
@@ -137,8 +147,8 @@ it("rolls back the provider cursor and account head if the log insert fails", ()
       expect(failure).toMatchObject({
         _tag: "RelayStoreError",
         reason: "StorageFailure",
-        cause: expect.anything(),
       });
+      expect(failure).toHaveProperty("cause", expect.anything());
       expect(yield* store.checkpoint(origin)).toEqual({
         cursor: 9,
         body: first.body,

@@ -1,7 +1,7 @@
 import * as Alchemy from "alchemy";
 import * as Command from "alchemy/Command";
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Config, Effect, Redacted, Schema } from "effect";
+import { Config, ConfigProvider, Effect, Redacted, Schema } from "effect";
 
 const hostname = "127.0.0.1";
 
@@ -14,9 +14,16 @@ const account = Effect.fnUntraced(function* (
   const signingKey = yield* Config.Redacted(`PDS_${side}_SIGNING_KEY`);
   const password = yield* Config.Redacted(`PDS_${side}_PASSWORD`);
 
-  const key = yield* Effect.promise(() =>
-    Secp256k1Keypair.import(Redacted.value(signingKey)),
-  );
+  const key = yield* Effect.tryPromise({
+    try: () => Secp256k1Keypair.import(Redacted.value(signingKey)),
+    catch: (cause) =>
+      new Config.ConfigError(
+        new ConfigProvider.SourceError({
+          message: `Could not import PDS_${side}_SIGNING_KEY`,
+          cause,
+        }),
+      ),
+  });
 
   return {
     handle,
@@ -34,47 +41,78 @@ const account = Effect.fnUntraced(function* (
   };
 });
 
+const demoSettings = Effect.gen(function* () {
+  const base = yield* Config.schema(
+    Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65529 })),
+    "STACK_PORT",
+  ).pipe(Config.withDefault(13000));
+
+  const postTrace = yield* Config.String("POST_TRACE_ENABLED").pipe(
+    Config.withDefault(""),
+  );
+
+  const otlpOrigin = yield* Config.String("POST_TRACE_OTLP_ORIGIN").pipe(
+    Config.withDefault("http://127.0.0.1:4318"),
+  );
+
+  const tempoOrigin = yield* Config.String("POST_TRACE_TEMPO_ORIGIN").pipe(
+    Config.withDefault("http://127.0.0.1:3200"),
+  );
+
+  const telemetryEnv =
+    postTrace === "1"
+      ? {
+          OTEL_TRACES_EXPORTER: "otlp",
+          OTEL_EXPORTER_OTLP_ENDPOINT: otlpOrigin,
+          OTEL_BSP_SCHEDULE_DELAY: "300",
+          POST_TRACE_CONTEXT_DB: `.alchemy/demo-${base}-trace-context.sqlite`,
+        }
+      : {};
+
+  const client = `http://${hostname}:${base}`;
+  const relay = `http://${hostname}:${base + 3}`;
+  const appview = `http://${hostname}:${base + 4}`;
+  const db = (name: string) => `.alchemy/demo-${base}-${name}.sqlite`;
+
+  const serverEnv = {
+    ...telemetryEnv,
+    HOST: hostname,
+    CLIENT_ORIGIN: client,
+  };
+
+  return {
+    base,
+    client,
+    relay,
+    appview,
+    db,
+    serverEnv,
+    telemetryEnv,
+    clientEnv: {
+      POST_TRACE_ENABLED: postTrace,
+      POST_TRACE_OTLP_ORIGIN: otlpOrigin,
+      POST_TRACE_TEMPO_ORIGIN: tempoOrigin,
+      VITE_APPVIEW_ORIGIN: appview,
+      VITE_PREVIEW_ISSUER_A: `http://localhost:${base + 5}`,
+      VITE_PREVIEW_ISSUER_B: `http://localhost:${base + 6}`,
+    },
+  };
+});
+
 export default Alchemy.Stack(
   "EffectAtprotoDemo",
   { providers: Command.providers(), state: Alchemy.localState() },
   Effect.gen(function* () {
-    const base = yield* Config.schema(
-      Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65529 })),
-      "STACK_PORT",
-    ).pipe(Config.withDefault(13000));
-
-    const postTrace = yield* Config.String("POST_TRACE_ENABLED").pipe(
-      Config.withDefault(""),
-    );
-
-    const otlpOrigin = yield* Config.String("POST_TRACE_OTLP_ORIGIN").pipe(
-      Config.withDefault("http://127.0.0.1:4318"),
-    );
-
-    const tempoOrigin = yield* Config.String("POST_TRACE_TEMPO_ORIGIN").pipe(
-      Config.withDefault("http://127.0.0.1:3200"),
-    );
-
-    const telemetryEnv =
-      postTrace === "1"
-        ? {
-            OTEL_TRACES_EXPORTER: "otlp",
-            OTEL_EXPORTER_OTLP_ENDPOINT: otlpOrigin,
-            OTEL_BSP_SCHEDULE_DELAY: "300",
-            POST_TRACE_CONTEXT_DB: `.alchemy/demo-${base}-trace-context.sqlite`,
-          }
-        : {};
-
-    const client = `http://${hostname}:${base}`;
-    const relay = `http://${hostname}:${base + 3}`;
-    const appview = `http://${hostname}:${base + 4}`;
-    const db = (name: string) => `.alchemy/demo-${base}-${name}.sqlite`;
-
-    const serverEnv = {
-      ...telemetryEnv,
-      HOST: hostname,
-      CLIENT_ORIGIN: client,
-    };
+    const {
+      base,
+      client,
+      relay,
+      appview,
+      db,
+      serverEnv,
+      telemetryEnv,
+      clientEnv,
+    } = yield* demoSettings;
 
     const a = yield* account("A", "alice.test", base + 1, base + 5);
     const b = yield* account("B", "bob.test", base + 2, base + 6);
@@ -126,16 +164,11 @@ export default Alchemy.Stack(
       cwd: "apps/client",
       port: base,
       env: {
-        POST_TRACE_ENABLED: postTrace,
-        POST_TRACE_OTLP_ORIGIN: otlpOrigin,
-        POST_TRACE_TEMPO_ORIGIN: tempoOrigin,
-        VITE_APPVIEW_ORIGIN: appview,
+        ...clientEnv,
         VITE_PDS_A_HANDLE: a.handle,
         VITE_PDS_A_ORIGIN: a.source.origin,
         VITE_PDS_B_HANDLE: b.handle,
         VITE_PDS_B_ORIGIN: b.source.origin,
-        VITE_PREVIEW_ISSUER_A: `http://localhost:${base + 5}`,
-        VITE_PREVIEW_ISSUER_B: `http://localhost:${base + 6}`,
       },
     });
 

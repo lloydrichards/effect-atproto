@@ -9,11 +9,10 @@ import {
   XrpcClient,
   XrpcGroup,
   XrpcServer,
-  XrpcRemoteError,
-  XrpcTransportError,
-  XrpcSubscriptionError,
+  type XrpcRemoteError,
   type Xrpc,
 } from "effect-atproto";
+import { followSubscription } from "../../../infra/Subscription.js";
 import { PostTraceSpan } from "@repo/domain/PostTrace";
 import {
   rememberCommitSpan,
@@ -28,12 +27,13 @@ import {
 } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
+  type Data,
   DateTime,
   Effect,
   Equal,
   Layer,
+  Option,
   Predicate,
-  Schedule,
   Semaphore,
   Schema,
   Stream,
@@ -47,11 +47,10 @@ import {
   verifyIncrement,
   verifySync,
 } from "./Recovery.js";
-import { type UpstreamBoundary, RelayStore } from "./Store.js";
+import { type Head, type UpstreamBoundary, RelayStore } from "./Store.js";
 import {
   checkDestination,
   hostingStatus,
-  PendingActivation,
   RejectedCommit,
   resolveSource,
   type RelaySource,
@@ -91,6 +90,15 @@ const encodeEvent = (event: Commit) =>
 
 type Frame = Exclude<Message, { readonly _tag: "#info" }>;
 
+type WriteFrame = Data.TaggedEnum.Value<Frame, "#commit" | "#sync">;
+
+interface WriteContext {
+  readonly source: ResolvedSource;
+  readonly binding: RelaySource;
+  readonly cached: boolean;
+  readonly head: Head;
+}
+
 function encodeUpstream(message: Frame) {
   if (Predicate.isTagged(message, "#identity"))
     return encodeIdentity(message.payload);
@@ -101,6 +109,17 @@ function encodeUpstream(message: Frame) {
   if (Predicate.isTagged(message, "#sync")) return encodeSync(message.payload);
 
   return encodeEvent(message.payload);
+}
+
+function encodeRecovery(diff: SignedRepo.RepoDiff, seq: number, time: string) {
+  return encodeEvent({
+    ...diff,
+    seq,
+    time,
+    rebase: false,
+    tooBig: false,
+    blobs: [],
+  });
 }
 
 function unavailableExport(error: XrpcRemoteError) {
@@ -152,6 +171,17 @@ const move = (
     Effect.andThen(saveMove(routes, origin, source, boundary)),
   );
 
+// A deleted account can lose its DID document before its final status.
+// Only a missing document permits falling back to the saved route.
+const statusSource = (binding: RelaySource) =>
+  (binding.migrationOrigins?.length ?? 0) > 1
+    ? resolveSource(binding).pipe(
+        Effect.catchTag("IdentityResolutionError", (error) =>
+          missingDocument(error) ? Effect.succeed(binding) : Effect.fail(error),
+        ),
+      )
+    : Effect.succeed(binding);
+
 // A destination can announce a move after the former provider has gone silent.
 const discoverMove = Effect.fn("Relay.discoverMove")(function* (
   routes: Routes,
@@ -190,20 +220,6 @@ const follow = Effect.fn("Relay.follow")(function* (
     // A quiet DID may have no frame left. Fetch outside the publication lock
     // so another account can still advance while its snapshot downloads.
     const publication = yield* Semaphore.make(1);
-
-    // A deleted account can lose its DID document before its final status.
-    // Only a missing document permits falling back to the saved route.
-    const statusSource = (binding: RelaySource) =>
-      (binding.migrationOrigins?.length ?? 0) > 1
-        ? resolveSource(binding).pipe(
-            Effect.catchIf(
-              (error) =>
-                error instanceof Identity.ResolutionError &&
-                missingDocument(error),
-              () => Effect.succeed(binding),
-            ),
-          )
-        : Effect.succeed(binding);
 
     const readStatus = Effect.fnUntraced(function* (source: RelaySource) {
       const account = yield* hostingStatus(source, "recovery");
@@ -274,37 +290,34 @@ const follow = Effect.fn("Relay.follow")(function* (
 
       // The repository can disappear after an active status reply. Return to
       // the status step so only the hosting PDS can confirm inactivity.
+      const recheck = publish(store.recheckStatus(binding, head)).pipe(
+        Effect.as(undefined),
+      );
+
       const update = yield* resolveSource(binding).pipe(
         Effect.flatMap((source) =>
           source.origin === origin
             ? recoverExpired(source, head.snapshot)
             : Effect.undefined,
         ),
-        Effect.catchIf(
-          (error) =>
-            (error instanceof Identity.ResolutionError &&
-              missingDocument(error)) ||
-            (error instanceof XrpcRemoteError && unavailableExport(error)),
-          () =>
-            publish(store.recheckStatus(binding, head)).pipe(
-              Effect.as(undefined),
-            ),
-        ),
+        Effect.catchTags({
+          IdentityResolutionError: (error) =>
+            missingDocument(error) ? recheck : Effect.fail(error),
+          XrpcRemoteError: (error) =>
+            unavailableExport(error) ? recheck : Effect.fail(error),
+        }),
       );
 
       if (update === undefined) return;
 
       let body =
         update &&
-        (yield* encodeEvent({
-          ...update.diff,
-          // The event reader assigns the public Relay sequence.
-          seq: 1,
-          time: DateTime.formatIso(yield* DateTime.now),
-          rebase: false,
-          tooBig: false,
-          blobs: [],
-        }));
+        // The event reader assigns the public Relay sequence.
+        (yield* encodeRecovery(
+          update.diff,
+          1,
+          DateTime.formatIso(yield* DateTime.now),
+        ));
 
       if (!update && head.activation !== null && head.snapshot)
         body = yield* confirmHead(did, head.snapshot);
@@ -337,10 +350,9 @@ const follow = Effect.fn("Relay.follow")(function* (
       boundary: UpstreamBoundary,
       error: Identity.ResolutionError | XrpcRemoteError,
     ) {
-      const source =
-        error instanceof Identity.ResolutionError
-          ? binding
-          : yield* statusSource(binding);
+      const source = Predicate.isTagged(error, "IdentityResolutionError")
+        ? binding
+        : yield* statusSource(binding);
 
       if (source.origin !== origin) return yield* error;
 
@@ -358,96 +370,45 @@ const follow = Effect.fn("Relay.follow")(function* (
       cursor = boundary.cursor;
     });
 
-    const applyFrame = Effect.fnUntraced(function* (
-      message: Frame,
+    const applyAccount = Effect.fnUntraced(function* (
       binding: RelaySource,
       boundary: UpstreamBoundary,
+      active: boolean,
     ) {
       const { did } = binding;
-      const { cursor: seq, body: upstreamBody } = boundary;
-      const hint = Predicate.isTagged(message, "#identity");
 
-      // Status comes from the current hosting service. An inactive
-      // account may no longer have a resolvable DID document.
-      if (Predicate.isTagged(message, "#account")) {
-        const source = yield* statusSource(binding);
-
-        if (source.origin !== origin) {
-          // The destination owns activation. An inactive notice on the
-          // previous host must not block its remaining accounts.
-          const moved = yield* move(routes, origin, source, boundary).pipe(
-            Effect.as(true),
-            Effect.catchTag("RelayPendingActivation", (error) =>
-              message.payload.active
-                ? Effect.fail(error)
-                : Effect.succeed(false),
-            ),
-          );
-
-          if (!moved) return;
-
-          bindings.delete(did);
-        } else {
-          yield* store.account(binding, boundary, message.payload.active);
-        }
-
-        accounts.delete(did);
-        recoveries.delete(did);
-        cursor = seq;
-
-        return;
-      }
-
-      let head = yield* store.head(did);
-
-      if (!hint && head.statusPending) {
-        yield* recoverStatus(binding);
-
-        if ((yield* store.activeOrigin(did)) !== origin) {
-          bindings.delete(did);
-
-          return;
-        }
-
-        head = yield* store.head(did);
-      }
-
-      if (!hint && head.inactive) {
-        yield* store.refresh(origin, binding, boundary);
-        cursor = seq;
-
-        return;
-      }
-
-      // Hints invalidate the cached key. The handle in the frame is untrusted.
-      const cached =
-        hint || Predicate.isTagged(message, "#sync")
-          ? undefined
-          : accounts.get(did);
-
-      const source = cached ?? (yield* resolveSource(binding));
+      const source = yield* statusSource(binding);
 
       if (source.origin !== origin) {
-        yield* move(routes, origin, source, hint ? boundary : undefined);
+        // The destination owns activation. An inactive notice on the
+        // previous host must not block its remaining accounts.
+        const moved = yield* move(routes, origin, source, boundary).pipe(
+          Effect.as(true),
+          Effect.catchTag("RelayPendingActivation", (error) =>
+            active ? Effect.fail(error) : Effect.succeed(false),
+          ),
+        );
 
-        if (hint) cursor = seq;
+        if (!moved) return;
+
         bindings.delete(did);
-
-        return;
+      } else {
+        yield* store.account(binding, boundary, active);
       }
 
-      accounts.set(did, source);
+      accounts.delete(did);
+      recoveries.delete(did);
+      cursor = boundary.cursor;
+    });
 
-      if (hint) {
-        yield* store.refresh(origin, source, boundary);
-        recoveries.delete(did);
-        cursor = seq;
-
-        return;
-      }
-
-      const { rev, time } = message.payload;
-      let recovery = recoveries.get(source.did);
+    const checkAnnouncement = Effect.fnUntraced(function* (
+      message: WriteFrame,
+      { source, head }: WriteContext,
+      boundary: UpstreamBoundary,
+    ) {
+      const { did } = source;
+      const { rev } = message.payload;
+      const upstreamBody = boundary.body;
 
       // Repeated expiry can request another snapshot while replay
       // catches up. Keep that request when skipping covered frames.
@@ -466,9 +427,9 @@ const follow = Effect.fn("Relay.follow")(function* (
             yield* verifySync(source, message.payload, null, upstreamBody);
 
           yield* store.refresh(origin, source, boundary);
-          cursor = seq;
+          cursor = boundary.cursor;
 
-          return;
+          return Option.none();
         }
       }
 
@@ -485,12 +446,23 @@ const follow = Effect.fn("Relay.follow")(function* (
       // check pending for reactivation and quiet catch-up.
       if (announced.current) {
         yield* store.refresh(origin, source, boundary);
-        cursor = seq;
+        cursor = boundary.cursor;
 
-        return;
+        return Option.none();
       }
 
-      let snapshot: Uint8Array | null = null;
+      return Option.some(announced.commit);
+    });
+
+    const prepareWrite = Effect.fnUntraced(function* (
+      message: WriteFrame,
+      { binding, source, cached, head }: WriteContext,
+      boundary: UpstreamBoundary,
+      commit: Commit["commit"],
+    ) {
+      const { did } = binding;
+      const { rev, time } = message.payload;
+      let recovery = recoveries.get(source.did);
 
       if (
         !head.needsSnapshot &&
@@ -498,92 +470,230 @@ const follow = Effect.fn("Relay.follow")(function* (
         Predicate.isTagged(message, "#commit")
       ) {
         const update = yield* verifyIncrement(
-          binding,
-          source,
+          { binding, source, cached },
           head.snapshot,
           message.payload,
-          cached !== undefined,
         );
 
         if ("recovery" in update) recovery = update.recovery;
         else {
-          snapshot = update.snapshot;
           accounts.set(did, update.source);
-        }
-      }
 
-      let body = upstreamBody;
-
-      if (snapshot === null) {
-        if (recovery === undefined || recovery.diff.rev < rev) {
-          // A missed rotation hint can coincide with a gap. Check
-          // cached authority before requesting the full repository.
-          const current =
-            cached && !binding.signingKey
-              ? yield* resolveSource(binding)
-              : source;
-
-          if (current.origin !== origin) {
-            yield* move(routes, origin, current);
-            bindings.delete(did);
-
-            return;
-          }
-
-          recovery = yield* backfill(current, head.snapshot, binding);
-          accounts.set(did, current);
-        }
-
-        // The export can be ahead of a queued event. Wait for its
-        // signed head to appear on this upstream stream before saving a cursor.
-        if (recovery.diff.rev > rev) {
-          // Another DID may advance this provider before the matching
-          // frame. Keep the recovery requirement across a disconnect.
-          if (!head.needsSnapshot)
-            yield* store.requireSnapshots(origin, source.did);
-
-          recoveries.set(source.did, recovery);
-
-          return;
-        }
-
-        if (
-          recovery.diff.rev !== rev ||
-          !recovery.diff.commit.equals(announced.commit)
-        )
-          return yield* new RejectedCommit({
-            message:
-              "The recovery snapshot does not match the upstream commit.",
+          return Option.some({
+            snapshot: update.snapshot,
+            body: boundary.body,
           });
-
-        snapshot = recovery.snapshot;
-        body = yield* encodeEvent({
-          ...recovery.diff,
-          seq,
-          time,
-          rebase: false,
-          tooBig: false,
-          blobs: [],
-        });
+        }
       }
+
+      if (recovery === undefined || recovery.diff.rev < rev) {
+        // A missed rotation hint can coincide with a gap. Check
+        // cached authority before requesting the full repository.
+        const current =
+          cached && !binding.signingKey
+            ? yield* resolveSource(binding)
+            : source;
+
+        if (current.origin !== origin) {
+          yield* move(routes, origin, current);
+          bindings.delete(did);
+
+          return Option.none();
+        }
+
+        recovery = yield* backfill(current, head.snapshot, binding);
+        accounts.set(did, current);
+      }
+
+      // The export can be ahead of a queued event. Wait for its
+      // signed head to appear on this upstream stream before saving a cursor.
+      if (recovery.diff.rev > rev) {
+        // Another DID may advance this provider before the matching
+        // frame. Keep the recovery requirement across a disconnect.
+        if (!head.needsSnapshot)
+          yield* store.requireSnapshots(origin, source.did);
+
+        recoveries.set(source.did, recovery);
+
+        return Option.none();
+      }
+
+      if (recovery.diff.rev !== rev || !recovery.diff.commit.equals(commit))
+        return yield* new RejectedCommit({
+          message: "The recovery snapshot does not match the upstream commit.",
+        });
+
+      const body = yield* encodeRecovery(recovery.diff, boundary.cursor, time);
+
+      return Option.some({ snapshot: recovery.snapshot, body });
+    });
+
+    const applyWrite = Effect.fnUntraced(function* (
+      message: WriteFrame,
+      context: WriteContext,
+      boundary: UpstreamBoundary,
+    ) {
+      const { source, head } = context;
+      const announcement = yield* checkAnnouncement(message, context, boundary);
+
+      if (Option.isNone(announcement)) return;
+
+      const write = yield* prepareWrite(
+        message,
+        context,
+        boundary,
+        announcement.value,
+      );
+
+      if (Option.isNone(write)) return;
+
+      const { snapshot, body } = write.value;
 
       const ingestSpan = yield* Effect.option(Effect.currentSpan);
 
       yield* rememberCommitSpan(
-        announced.commit.toString(),
+        announcement.value.toString(),
         "relay",
         ingestSpan,
       );
 
-      yield* store.append(source, cursor, head, {
-        cursor: seq,
-        snapshot,
-        body,
-        upstreamBody: body === upstreamBody ? undefined : upstreamBody,
-      });
+      const event = { cursor: boundary.cursor, snapshot, body };
 
-      cursor = seq;
+      yield* store.append(
+        source,
+        cursor,
+        head,
+        body === boundary.body
+          ? event
+          : { ...event, upstreamBody: boundary.body },
+      );
+
+      cursor = boundary.cursor;
       recoveries.delete(source.did);
+    });
+
+    const applyFrame = Effect.fnUntraced(function* (
+      message: Frame,
+      binding: RelaySource,
+      boundary: UpstreamBoundary,
+    ) {
+      const { did } = binding;
+      const hint = Predicate.isTagged(message, "#identity");
+
+      // Status comes from the current hosting service. An inactive
+      // account may no longer have a resolvable DID document.
+      if (Predicate.isTagged(message, "#account"))
+        return yield* applyAccount(binding, boundary, message.payload.active);
+
+      let head = yield* store.head(did);
+
+      if (!hint && head.statusPending) {
+        yield* recoverStatus(binding);
+
+        if ((yield* store.activeOrigin(did)) !== origin) {
+          bindings.delete(did);
+
+          return;
+        }
+
+        head = yield* store.head(did);
+      }
+
+      if (!hint && head.inactive) {
+        yield* store.refresh(origin, binding, boundary);
+        cursor = boundary.cursor;
+
+        return;
+      }
+
+      // Hints invalidate the cached key. The handle in the frame is untrusted.
+      const cached =
+        hint || Predicate.isTagged(message, "#sync")
+          ? undefined
+          : accounts.get(did);
+
+      const source = cached ?? (yield* resolveSource(binding));
+
+      if (source.origin !== origin) {
+        yield* move(routes, origin, source, hint ? boundary : undefined);
+
+        if (hint) cursor = boundary.cursor;
+        bindings.delete(did);
+
+        return;
+      }
+
+      accounts.set(did, source);
+
+      if (hint) {
+        yield* store.refresh(origin, source, boundary);
+        recoveries.delete(did);
+        cursor = boundary.cursor;
+
+        return;
+      }
+
+      yield* applyWrite(
+        message,
+        { source, binding, cached: cached !== undefined, head },
+        boundary,
+      );
+    });
+
+    const handleUnbound = Effect.fnUntraced(function* (
+      message: Frame,
+      did: string,
+    ) {
+      const hint = Predicate.isTagged(message, "#identity");
+      const active = yield* SubscriptionRef.get(routes);
+
+      const migration = Arr.findFirst(
+        active,
+        (entry) =>
+          entry.did === did &&
+          entry.migrationOrigins?.includes(origin) === true,
+      );
+
+      if (Option.isSome(migration)) {
+        const entry = migration.value;
+        // Another worker may already have triggered a restart.
+
+        if (entry.origin === origin) return yield* Effect.never;
+
+        // A former host cannot deactivate the account. An identity
+        // hint or inactive status there carries no writes to replay.
+        const inactive =
+          Predicate.isTagged(message, "#account") && !message.payload.active;
+
+        const resolved = yield* resolveSource(entry).pipe(
+          Effect.catchIf(
+            () => hint || inactive,
+            () => Effect.undefined,
+          ),
+        );
+
+        if (resolved?.origin !== origin) return;
+
+        if (hint || inactive) {
+          yield* move(routes, entry.origin, resolved).pipe(
+            Effect.catchTag("RelayPendingActivation", () => Effect.void),
+          );
+
+          return;
+        }
+
+        yield* move(routes, entry.origin, resolved);
+
+        // The new subscription must replay this frame from the
+        // existing destination checkpoint before advancing it.
+        return yield* Effect.never;
+      }
+
+      if (hint || Predicate.isTagged(message, "#account")) return;
+
+      return yield* new RejectedCommit({
+        message: "The update belongs to an unconfigured upstream account.",
+      });
     });
 
     yield* client
@@ -632,67 +742,13 @@ const follow = Effect.fn("Relay.follow")(function* (
 
               lastSeen = seq;
 
-              const hint = Predicate.isTagged(message, "#identity");
-
               const did = Predicate.isTagged(message, "#commit")
                 ? message.payload.repo
                 : message.payload.did;
 
               const binding = bindings.get(did);
 
-              if (!binding) {
-                const active = yield* SubscriptionRef.get(routes);
-
-                for (const entry of active) {
-                  if (
-                    entry.did !== did ||
-                    !entry.migrationOrigins?.includes(origin)
-                  )
-                    continue;
-
-                  // Another worker may already have triggered a restart.
-                  if (entry.origin === origin) return yield* Effect.never;
-
-                  // A former host cannot deactivate the account. An identity
-                  // hint or inactive status there carries no writes to replay.
-                  const inactive =
-                    Predicate.isTagged(message, "#account") &&
-                    !message.payload.active;
-
-                  const resolved = yield* resolveSource(entry).pipe(
-                    Effect.catchIf(
-                      () => hint || inactive,
-                      () => Effect.undefined,
-                    ),
-                  );
-
-                  if (resolved?.origin !== origin) return;
-
-                  if (hint || inactive) {
-                    yield* move(routes, entry.origin, resolved).pipe(
-                      Effect.catchTag(
-                        "RelayPendingActivation",
-                        () => Effect.void,
-                      ),
-                    );
-
-                    return;
-                  }
-
-                  yield* move(routes, entry.origin, resolved);
-
-                  // The new subscription must replay this frame from the
-                  // existing destination checkpoint before advancing it.
-                  return yield* Effect.never;
-                }
-
-                if (hint || Predicate.isTagged(message, "#account")) return;
-
-                return yield* new RejectedCommit({
-                  message:
-                    "The update belongs to an unconfigured upstream account.",
-                });
-              }
+              if (!binding) return yield* handleUnbound(message, did);
 
               const boundary = {
                 expected: cursor,
@@ -730,26 +786,26 @@ const follow = Effect.fn("Relay.follow")(function* (
       );
   });
 
+  // Keep following transient disconnects until the subscription scope closes.
+  const reconnect = (failure: Effect.Error<typeof attempt>) =>
+    Predicate.isTagged(failure, "RelayPendingActivation") ||
+    Predicate.isTagged(failure, "XrpcTransportError") ||
+    (Predicate.isTagged(failure, "XrpcRemoteError") && failure.status >= 500) ||
+    (Predicate.isTagged(failure, "IdentityResolutionError") &&
+      (failure.reason === "transport" ||
+        (failure.reason === "status" &&
+          (failure.status === 429 || (failure.status ?? 0) >= 500)))) ||
+    Predicate.isTagged(failure, "TimeoutError") ||
+    (Predicate.isTagged(failure, "XrpcSubscriptionError") &&
+      (Predicate.isTagged(failure.reason, "Open") ||
+        Predicate.isTagged(failure.reason, "Closed") ||
+        Predicate.isTagged(failure.reason, "Read") ||
+        (Predicate.isTagged(failure.reason, "Remote") &&
+          failure.reason.error.code === "InternalServerError")));
+
   yield* attempt.pipe(
     Effect.scoped,
-    Effect.retry({
-      schedule: Schedule.spaced("250 millis"),
-      while: (failure) =>
-        failure instanceof PendingActivation ||
-        failure instanceof XrpcTransportError ||
-        (failure instanceof XrpcRemoteError && failure.status >= 500) ||
-        (failure instanceof Identity.ResolutionError &&
-          (failure.reason === "transport" ||
-            (failure.reason === "status" &&
-              (failure.status === 429 || (failure.status ?? 0) >= 500)))) ||
-        Predicate.isTagged(failure, "TimeoutError") ||
-        (failure instanceof XrpcSubscriptionError &&
-          (Predicate.isTagged(failure.reason, "Open") ||
-            Predicate.isTagged(failure.reason, "Closed") ||
-            Predicate.isTagged(failure.reason, "Read") ||
-            (Predicate.isTagged(failure.reason, "Remote") &&
-              failure.reason.error.code === "InternalServerError"))),
-    }),
+    followSubscription(origin, reconnect),
     Effect.catch((failure) =>
       Effect.logError(
         "Relay upstream stopped at its last verified cursor",
@@ -772,7 +828,8 @@ export const ingestion = (
         sources,
         Effect.fnUntraced(function* (entry) {
           const origin = yield* store.activeOrigin(entry.did);
-          const allowed = [entry.origin, ...(entry.migrationOrigins ?? [])];
+          const migrations = entry.migrationOrigins ?? [];
+          const allowed = [entry.origin, ...migrations];
 
           if (
             !allowed.includes(origin) ||
@@ -789,18 +846,19 @@ export const ingestion = (
       const routes =
         yield* SubscriptionRef.make<ReadonlyArray<RelaySource>>(active);
 
-      for (const entry of active) {
-        if (entry.migrationOrigins.length < 2) continue;
-
-        yield* discoverMove(routes, entry).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Relay migration check failed", error),
+      yield* Effect.forEach(
+        Arr.filter(active, (entry) => entry.migrationOrigins.length >= 2),
+        (entry) =>
+          discoverMove(routes, entry).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Relay migration check failed", error),
+            ),
+            Effect.delay(discoveryMs),
+            Effect.forever,
+            Effect.forkScoped,
           ),
-          Effect.delay(discoveryMs),
-          Effect.forever,
-          Effect.forkScoped,
-        );
-      }
+        { discard: true },
+      );
 
       const origins = Arr.dedupe(
         Arr.flatMap(active, (source) => source.migrationOrigins),

@@ -106,17 +106,19 @@ const firstSequence = Effect.fnUntraced(function* (
 const observe = Effect.fn("MixedReplay.observe")(function* (
   sources: ReadonlyArray<RelaySource>,
   directory: string,
-  port = 0,
+  port: number = 0,
 ) {
-  const upstream = new Map<string, string | null>();
-  const cursors: Array<string | null> = [];
+  const upstream = new Map<string, string>();
+  const cursors: Array<string> = [];
 
   const openSocket = yield* Socket.WebSocketConstructor;
 
   const connections = Layer.succeed(Socket.WebSocketConstructor, (url) => {
     const request = new URL(url);
 
-    upstream.set(request.host, request.searchParams.get("cursor"));
+    const cursor = request.searchParams.get("cursor");
+    assert.ok(cursor !== null, "Relay must subscribe with a cursor");
+    upstream.set(request.host, cursor);
 
     return openSocket(url);
   });
@@ -189,7 +191,7 @@ const run = Effect.gen(function* () {
   const b = yield* startPds(directory, "b");
   const sources = [stock, a, b];
 
-  const open = Effect.fnUntraced(function* (name: string, port = 0) {
+  const open = Effect.fnUntraced(function* (name: string, port: number = 0) {
     const path = directory + "/" + name;
 
     const services = yield* Layer.build(

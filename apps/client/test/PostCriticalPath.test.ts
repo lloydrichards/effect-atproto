@@ -65,8 +65,8 @@ const trace = (
   ],
 });
 
-const postCriticalPath = (trace: PostTrace) =>
-  postTraceTiming(trace, publishId).path;
+const postCriticalPath = (recording: PostTrace) =>
+  postTraceTiming(recording, publishId).path;
 
 it("attributes the wall-clock delay through indexing and waiting for the matching poll", () => {
   const path = postCriticalPath(trace(475, 5, 482));
@@ -121,8 +121,8 @@ it("replays all five spans without a wait when the read overlaps indexing", () =
 it("clips an overlapping producer at the start of its consumer", () => {
   const action = trace(475, 5, 482);
 
-  const spans = Arr.map(action.spans, (span) =>
-    span.id === "commit" ? { ...span, durationMs: 29 } : span,
+  const spans = Arr.map(action.spans, (entry) =>
+    entry.id === "commit" ? { ...entry, durationMs: 29 } : entry,
   );
 
   const path = postCriticalPath({ ...action, spans });
@@ -163,10 +163,10 @@ it("withholds a critical path when the commit, matching poll, or timing evidence
 it("withholds the path when the Relay span is present without its commit parent", () => {
   const action = trace(475, 5, 482);
 
-  const spans = Arr.map(action.spans, (span) =>
-    span.name === PostTraceSpan.relay
-      ? { ...span, parentSpanId: "unrelated" }
-      : span,
+  const spans = Arr.map(action.spans, (entry) =>
+    entry.name === PostTraceSpan.relay
+      ? { ...entry, parentSpanId: "unrelated" }
+      : entry,
   );
 
   expect(postCriticalPath({ ...action, spans })).toBeUndefined();
@@ -175,8 +175,8 @@ it("withholds the path when the Relay span is present without its commit parent"
 it("uses the originally adopted result even when the write receipt arrives later", () => {
   const action = trace(475, 5, 1178);
 
-  const spans = Arr.map(action.spans, (span) =>
-    span.id === "publish" ? { ...span, durationMs: 1175 } : span,
+  const spans = Arr.map(action.spans, (entry) =>
+    entry.id === "publish" ? { ...entry, durationMs: 1175 } : entry,
   );
 
   expect(

@@ -6,6 +6,7 @@ import {
   Effect,
   pipe,
   Predicate,
+  Option,
   Record as Rec,
   Schema,
   Stream,
@@ -85,7 +86,7 @@ interface Route {
   readonly origin: string;
   readonly path: string;
   readonly issuer?: Issuer;
-  readonly referrer?: URL | undefined;
+  readonly referrer?: URL;
 }
 
 const issuerFrom = (url: URL) => {
@@ -94,7 +95,7 @@ const issuerFrom = (url: URL) => {
   return issuer === "issuer-a" || issuer === "issuer-b" ? issuer : undefined;
 };
 
-function loopbackOrigin(value: string | undefined) {
+function loopbackOrigin(value?: string) {
   if (!value || !URL.canParse(value)) return undefined;
 
   const url = new URL(value);
@@ -111,7 +112,7 @@ function selectUiRoute(
   url: URL,
   origins: Readonly<Record<Issuer, string>>,
   callback: string,
-): Route | undefined {
+): Option.Option<Route> {
   const pathname = url.pathname;
 
   const referrer =
@@ -129,15 +130,15 @@ function selectUiRoute(
       : undefined;
 
   if (Text.startsWith(pathname, assetsPrefix) && req.method === "GET")
-    return { origin: origins["issuer-a"], path: pathname };
+    return Option.some({ origin: origins["issuer-a"], path: pathname });
 
   const isApi = Text.startsWith(pathname, apiPrefix);
 
-  if (isApi && !trustedReferrer) return undefined;
+  if (isApi && !trustedReferrer) return Option.none();
 
   const issuer = issuerFrom(isApi ? (trustedReferrer ?? url) : url);
 
-  if (!issuer) return undefined;
+  if (!issuer) return Option.none();
 
   if (pathname === redirectPath) {
     if (
@@ -145,41 +146,46 @@ function selectUiRoute(
       issuerFrom(trustedReferrer) !== issuer ||
       url.searchParams.get("redirect_uri") !== callback
     )
-      return undefined;
+      return Option.none();
   }
 
   const method = isApi
     ? issuerApi.get(Text.slice(pathname, apiPrefix.length))
     : "GET";
 
-  if (!method || req.method !== method) return undefined;
+  if (!method || req.method !== method) return Option.none();
 
   url.searchParams.delete("preview_issuer");
 
   trustedReferrer?.searchParams.delete("preview_issuer");
 
-  return {
+  const route: Route = {
     origin: origins[issuer],
     path: url.pathname + url.search,
     issuer,
-    referrer: trustedReferrer,
   };
+
+  return Option.some(
+    trustedReferrer ? { ...route, referrer: trustedReferrer } : route,
+  );
 }
 
 function selectWireRoute(
   url: URL,
-  method: string | undefined,
+  method: IncomingMessage["method"],
   origins: Readonly<Record<string, string>>,
-): Route | undefined {
+): Option.Option<Route> {
   const [, , target = "", ...path] = Text.split(url.pathname, "/");
   const pathname = "/" + Arr.join(path, "/");
   const allowed = wireRoutes.get(target)?.get(pathname);
 
-  if (!allowed || allowed !== method) return undefined;
+  if (!allowed || allowed !== method) return Option.none();
 
   const origin = origins[target];
 
-  return origin ? { origin, path: pathname + url.search } : undefined;
+  return origin
+    ? Option.some({ origin, path: pathname + url.search })
+    : Option.none();
 }
 
 class GatewayFailure extends Data.TaggedError("PreviewGatewayFailure")<{
@@ -268,19 +274,16 @@ const readBody = Effect.fnUntraced(function* (req: IncomingMessage) {
   return bytes.subarray(0, size);
 });
 
-const forward = Effect.fnUntraced(function* (
-  req: IncomingMessage,
-  res: ServerResponse,
-  route: Route,
-  callback: string,
-) {
+function forwardedHeaders(req: IncomingMessage, route: Route) {
   const headers = new Headers();
 
-  for (const name of requestHeaders) {
+  const copyHeader = (name: string) => {
     const value = req.headers[name];
 
     if (Predicate.isString(value)) headers.set(name, value);
-  }
+  };
+
+  Arr.forEach(requestHeaders, copyHeader);
 
   const [path] = Text.split(route.path, "?");
 
@@ -288,11 +291,7 @@ const forward = Effect.fnUntraced(function* (
     path === "/xrpc/com.atproto.repo.createRecord" ||
     path === "/xrpc/com.example.appview.getTimeline"
   ) {
-    for (const name of ["traceparent", "b3"]) {
-      const value = req.headers[name];
-
-      if (Predicate.isString(value)) headers.set(name, value);
-    }
+    Arr.forEach(["traceparent", "b3"], copyHeader);
   }
 
   if (route.issuer) {
@@ -312,6 +311,16 @@ const forward = Effect.fnUntraced(function* (
     if (req.headers.origin) headers.set("origin", route.origin);
   }
 
+  return headers;
+}
+
+const forward = Effect.fnUntraced(function* (
+  req: IncomingMessage,
+  res: ServerResponse,
+  route: Route,
+  callback: string,
+) {
+  const headers = forwardedHeaders(req, route);
   const body = yield* readBody(req);
 
   const response = yield* Effect.callback<IncomingMessage, GatewayFailure>(
@@ -350,9 +359,10 @@ const forward = Effect.fnUntraced(function* (
       yield* authorizationLocation(location, route, callback),
     );
 
-  for (const [name, value] of Rec.toEntries(response.headers))
+  Arr.forEach(Rec.toEntries(response.headers), ([name, value]) => {
     if (!excludedHeaders.has(name) && value !== undefined)
       output.set(name, value);
+  });
 
   const cookies = response.headers["set-cookie"];
 
@@ -451,13 +461,13 @@ function plugin(
           ? selectWireRoute(url, req.method, origins)
           : selectUiRoute(req, url, origins, callback);
 
-        if (!route) {
+        if (Option.isNone(route)) {
           res.writeHead(404).end();
 
           return;
         }
 
-        forward(req, res, route, callback).pipe(
+        forward(req, res, route.value, callback).pipe(
           Effect.timeout("10 seconds"),
           Effect.catchCause((cause) =>
             Effect.sync(() => {
@@ -469,8 +479,10 @@ function plugin(
 
               res
                 .writeHead(
-                  Result.getOrUndefined(Cause.findError(cause)) instanceof
-                    RequestBodyTooLarge
+                  Predicate.isTagged(
+                    Result.getOrUndefined(Cause.findError(cause)),
+                    "PreviewRequestBodyTooLarge",
+                  )
                     ? 413
                     : 502,
                   {

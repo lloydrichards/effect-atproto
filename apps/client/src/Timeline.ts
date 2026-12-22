@@ -131,73 +131,71 @@ class TimelineHistoryStore extends Context.Service<
     readonly published: (post: Receipt) => Effect.Effect<void>;
   }
 >()("client/TimelineHistoryStore") {
-  static readonly layer = Layer.effect(
-    TimelineHistoryStore,
-    Effect.gen(function* () {
-      const history = yield* Ref.make<TimelineHistory>({
-        attempts: [],
-        pending: [],
-      });
+  private static readonly make = Effect.gen(function* () {
+    const history = yield* Ref.make<TimelineHistory>({
+      attempts: [],
+      pending: [],
+    });
 
-      const reconcile = (
-        update: (current: TimelineHistory) => TimelineHistory,
-      ) =>
-        Ref.modify(history, (current) => {
-          const { attempts, pending } = update(current);
-          const remaining: Array<Receipt> = [];
-          const observations: Array<Effect.Effect<void>> = [];
+    const reconcile = (update: (current: TimelineHistory) => TimelineHistory) =>
+      Ref.modify(history, (current) => {
+        const { attempts, pending } = update(current);
 
-          for (const publish of pending) {
-            const observation = observationFor(publish, attempts);
+        const [remaining, observations] = Arr.partition(pending, (publish) => {
+          const observation = observationFor(publish, attempts);
 
-            if (observation === undefined) remaining.push(publish);
-            else observations.push(observation);
-          }
+          return observation === undefined
+            ? Result.succeed(publish)
+            : Result.fail(observation);
+        });
 
-          return [observations, { attempts, pending: remaining }] as const;
-        }).pipe(
-          Effect.flatMap((observations) =>
-            Effect.all(observations, { discard: true }),
-          ),
-          Effect.uninterruptible,
-        );
+        return [observations, { attempts, pending: remaining }] as const;
+      }).pipe(
+        Effect.flatMap((observations) =>
+          Effect.all(observations, { discard: true }),
+        ),
+        Effect.uninterruptible,
+      );
 
-      return {
-        completed: Effect.fnUntraced(function* (attempt) {
+    return TimelineHistoryStore.of({
+      completed: Effect.fn("TimelineHistoryStore.completed")(
+        function* (attempt) {
           yield* Ref.update(history, ({ attempts, pending }) => ({
             attempts: Arr.append(attempts.slice(1 - retention), attempt),
             pending,
           }));
-        }),
-        adopted: Effect.fnUntraced(function* (reads) {
-          const at = Number(yield* Clock.currentTimeNanos) / 1_000_000;
+        },
+      ),
+      adopted: Effect.fn("TimelineHistoryStore.adopted")(function* (reads) {
+        const at = Number(yield* Clock.currentTimeNanos) / 1_000_000;
 
-          const byTrace = new Map(
-            Arr.map(reads, ({ read, posts }) => [read.traceId, posts] as const),
-          );
+        const byTrace = new Map(
+          Arr.map(reads, ({ read, posts }) => [read.traceId, posts] as const),
+        );
 
-          yield* reconcile(({ attempts, pending }) => ({
-            attempts: Arr.map(attempts, (attempt) => {
-              const posts = byTrace.get(attempt.read.traceId);
+        yield* reconcile(({ attempts, pending }) => ({
+          attempts: Arr.map(attempts, (attempt) => {
+            const posts = byTrace.get(attempt.read.traceId);
 
-              return attempt.outcome === "success" &&
-                attempt.adoption === undefined &&
-                posts !== undefined
-                ? { ...attempt, adoption: { at, posts } }
-                : attempt;
-            }),
-            pending,
-          }));
-        }),
-        published: Effect.fnUntraced(function* (post) {
-          yield* reconcile(({ attempts, pending }) => ({
-            attempts,
-            pending: Arr.append(pending.slice(1 - retention), post),
-          }));
-        }),
-      };
-    }),
-  );
+            return attempt.outcome === "success" &&
+              attempt.adoption === undefined &&
+              posts !== undefined
+              ? { ...attempt, adoption: { at, posts } }
+              : attempt;
+          }),
+          pending,
+        }));
+      }),
+      published: Effect.fn("TimelineHistoryStore.published")(function* (post) {
+        yield* reconcile(({ attempts, pending }) => ({
+          attempts,
+          pending: Arr.append(pending.slice(1 - retention), post),
+        }));
+      }),
+    });
+  });
+
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 const readTrigger = Effect.option(Effect.currentSpan).pipe(
@@ -213,6 +211,7 @@ const readTrigger = Effect.option(Effect.currentSpan).pipe(
 );
 
 const TimelineFailure = Schema.TaggedStruct("TimelineFailure", {
+  cause: Schema.String,
   message: Schema.String,
 });
 
@@ -293,8 +292,10 @@ class ReadTimeline extends Query.InfiniteService<ReadTimeline>()(
               browserRequest({ cache: "no-store" }, tracing),
               Effect.provideService(FetchHttpClient.Fetch, browser.fetch),
               Effect.timeout("5 seconds"),
-              Effect.mapError(() =>
+              Effect.mapError((cause) =>
                 TimelineFailure.make({
+                  // Retain only the failure category in serialized UI state.
+                  cause: cause._tag,
                   message: "Couldn’t load the AppView timeline.",
                 }),
               ),

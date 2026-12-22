@@ -12,13 +12,17 @@ class StoreError extends Data.TaggedError("AppViewStoreError")<{
   readonly cause?: unknown;
 }> {}
 
+const isStoreError = Schema.is(Schema.instanceOf(StoreError));
+
 const toStoreError = (cause: unknown) =>
-  cause instanceof StoreError
+  isStoreError(cause)
     ? cause
     : new StoreError({ reason: "StorageFailure", cause });
 
 /** An invalid continuation token for the public timeline. */
-class InvalidCursor extends Data.TaggedError("InvalidTimelineCursor") {}
+class InvalidCursor extends Data.TaggedError("InvalidTimelineCursor")<{
+  readonly cause: Schema.SchemaError;
+}> {}
 
 const Cursor = Schema.StringFromBase64Url.pipe(
   Schema.decodeTo(
@@ -40,11 +44,17 @@ interface TimelinePage {
   readonly cursor?: string;
 }
 
-interface Checkpoint {
-  readonly seq: number;
-  readonly commitCid: string | null;
+const CheckpointRow = Schema.Struct({
+  seq: Schema.Int,
+  commitCid: Schema.NullOr(Schema.String),
+  boundary: Schema.NullOr(Schema.Uint8Array),
+});
+
+const decodeCheckpoint = Schema.decodeUnknownEffect(CheckpointRow);
+
+type Checkpoint = Omit<typeof CheckpointRow.Type, "boundary"> & {
   readonly boundary?: Uint8Array;
-}
+};
 
 type Projection =
   | { readonly did: string; readonly active: boolean }
@@ -72,16 +82,10 @@ export class AppViewStore extends Context.Service<
     ) => Effect.Effect<TimelinePage, StoreError | InvalidCursor>;
   }
 >()("@repo/appview/Store") {
-  /**
-   * Open an index bound to one Relay origin.
-   */
-  static readonly layer = (origin: string) =>
-    Layer.effect(
-      AppViewStore,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+  private static readonly make = Effect.fnUntraced(function* (origin: string) {
+    const sql = yield* SqlClient.SqlClient;
 
-        yield* sql`CREATE TABLE IF NOT EXISTS appview_checkpoint (
+    yield* sql`CREATE TABLE IF NOT EXISTS appview_checkpoint (
           id INTEGER PRIMARY KEY CHECK (id = 1),
           relay_origin TEXT NOT NULL,
           seq INTEGER NOT NULL DEFAULT 0,
@@ -89,29 +93,29 @@ export class AppViewStore extends Context.Service<
           boundary BLOB
         ) STRICT`;
 
-        const [boundary] =
-          yield* sql`SELECT 1 FROM pragma_table_info('appview_checkpoint')
+    const [boundary] =
+      yield* sql`SELECT 1 FROM pragma_table_info('appview_checkpoint')
           WHERE name = 'boundary'`;
 
-        if (!boundary)
-          yield* sql`ALTER TABLE appview_checkpoint ADD COLUMN boundary BLOB`;
+    if (!boundary)
+      yield* sql`ALTER TABLE appview_checkpoint ADD COLUMN boundary BLOB`;
 
-        yield* sql`CREATE TABLE IF NOT EXISTS appview_hidden (
+    yield* sql`CREATE TABLE IF NOT EXISTS appview_hidden (
           did TEXT PRIMARY KEY,
           pending INTEGER NOT NULL
         ) STRICT`;
 
-        yield* sql`INSERT INTO appview_checkpoint (id, relay_origin)
+    yield* sql`INSERT INTO appview_checkpoint (id, relay_origin)
           VALUES (1, ${origin}) ON CONFLICT (id) DO NOTHING`;
 
-        const [saved] = yield* sql<{ relay_origin: string }>`
+    const [saved] = yield* sql<{ relay_origin: string }>`
           SELECT relay_origin FROM appview_checkpoint WHERE id = 1
         `;
 
-        if (saved?.relay_origin !== origin)
-          return yield* new StoreError({ reason: "OriginMismatch" });
+    if (saved?.relay_origin !== origin)
+      return yield* new StoreError({ reason: "OriginMismatch" });
 
-        yield* sql`CREATE TABLE IF NOT EXISTS appview_post (
+    yield* sql`CREATE TABLE IF NOT EXISTS appview_post (
           uri TEXT PRIMARY KEY,
           cid TEXT NOT NULL,
           author TEXT NOT NULL,
@@ -119,63 +123,65 @@ export class AppViewStore extends Context.Service<
           created_at TEXT NOT NULL,
           created_at_ms INTEGER NOT NULL
         ) STRICT`;
-        yield* sql`CREATE INDEX IF NOT EXISTS appview_post_timeline
+    yield* sql`CREATE INDEX IF NOT EXISTS appview_post_timeline
           ON appview_post (created_at_ms DESC, uri ASC)`;
 
-        const checkpoint = Effect.gen(function* () {
-          const [row] = yield* sql<{
-            seq: number;
-            commitCid: string | null;
-            boundary: Uint8Array | null;
-          }>`
+    const checkpoint = Effect.gen(function* () {
+      const [row] = yield* sql`
             SELECT seq, commit_cid AS commitCid, boundary FROM appview_checkpoint WHERE id = 1
           `;
 
-          if (row === undefined)
-            return yield* new StoreError({ reason: "MissingCheckpoint" });
+      if (row === undefined)
+        return yield* new StoreError({ reason: "MissingCheckpoint" });
 
-          const { seq, commitCid, boundary } = row;
+      const {
+        seq,
+        commitCid,
+        boundary: rowBoundary,
+      } = yield* decodeCheckpoint(row);
 
-          return boundary === null
-            ? { seq, commitCid }
-            : { seq, commitCid, boundary };
-        }).pipe(Effect.mapError(toStoreError));
+      return rowBoundary === null
+        ? { seq, commitCid }
+        : { seq, commitCid, boundary: rowBoundary };
+    }).pipe(
+      Effect.mapError(toStoreError),
+      Effect.withSpan("AppViewStore.checkpoint"),
+    );
 
-        const apply = Effect.fn("AppViewStore.apply")(
-          function* (
-            expected: number,
-            next: Checkpoint,
-            projection: Projection,
-          ) {
-            const updated = yield* sql`
+    const apply = Effect.fn("AppViewStore.apply")(
+      function* (expected: number, next: Checkpoint, projection: Projection) {
+        const updated = yield* sql`
               UPDATE appview_checkpoint SET seq = ${next.seq}, commit_cid = ${next.commitCid}, boundary = ${next.boundary ?? null}
               WHERE id = 1 AND seq = ${expected} AND seq < ${next.seq} RETURNING seq
             `;
 
-            if (updated.length === 0)
-              return yield* new StoreError({ reason: "CheckpointChanged" });
+        if (updated.length === 0)
+          return yield* new StoreError({ reason: "CheckpointChanged" });
 
-            const { did } = projection;
+        const { did } = projection;
 
-            if ("active" in projection) {
-              // An active status alone cannot prove that the old posts are current.
-              if (projection.active)
-                yield* sql`UPDATE appview_hidden SET pending = 1 WHERE did = ${did}`;
-              else
-                yield* sql`INSERT INTO appview_hidden (did, pending) VALUES (${did}, 0)
+        if ("active" in projection) {
+          // An active status alone cannot prove that the old posts are current.
+          if (projection.active)
+            yield* sql`UPDATE appview_hidden SET pending = 1 WHERE did = ${did}`;
+          else
+            yield* sql`INSERT INTO appview_hidden (did, pending) VALUES (${did}, 0)
                   ON CONFLICT (did) DO UPDATE SET pending = 0`;
 
-              return;
-            }
+          return;
+        }
 
-            yield* sql`DELETE FROM appview_hidden WHERE did = ${did} AND pending = 1`;
+        yield* sql`DELETE FROM appview_hidden WHERE did = ${did} AND pending = 1`;
 
-            for (const uri of projection.deleted ?? []) {
-              yield* sql`DELETE FROM appview_post WHERE uri = ${uri}`;
-            }
+        yield* Effect.forEach(
+          projection.deleted ?? [],
+          (uri) => sql`DELETE FROM appview_post WHERE uri = ${uri}`,
+          { discard: true },
+        );
 
-            for (const post of projection.posts) {
-              yield* sql`
+        yield* Effect.forEach(
+          projection.posts,
+          (post) => sql`
                 INSERT INTO appview_post (uri, cid, author, text, created_at, created_at_ms)
                 VALUES (${post.uri}, ${post.cid}, ${post.author}, ${post.text}, ${post.createdAt}, ${Date.parse(post.createdAt)})
                 ON CONFLICT (uri) DO UPDATE SET
@@ -184,37 +190,38 @@ export class AppViewStore extends Context.Service<
                   text = excluded.text,
                   created_at = excluded.created_at,
                   created_at_ms = excluded.created_at_ms
-              `;
-            }
-          },
-          sql.withTransaction,
-          Effect.mapError(toStoreError),
+              `,
+          { discard: true },
         );
+      },
+      sql.withTransaction,
+      Effect.mapError(toStoreError),
+    );
 
-        const timeline = Effect.fn("AppViewStore.timeline")(function* (
-          limit: number,
-          cursor?: string,
-        ) {
-          const after = yield* cursor === undefined
-            ? Effect.undefined
-            : decodeCursor(cursor).pipe(
-                Effect.mapError(() => new InvalidCursor()),
-              );
+    const timeline = Effect.fn("AppViewStore.timeline")(function* (
+      limit: number,
+      cursor?: string,
+    ) {
+      const after = yield* cursor === undefined
+        ? Effect.undefined
+        : decodeCursor(cursor).pipe(
+            Effect.mapError((cause) => new InvalidCursor({ cause })),
+          );
 
-          const bound =
-            after === undefined
-              ? sql``
-              : sql`WHERE created_at_ms < ${after[0]}
+      const bound =
+        after === undefined
+          ? sql``
+          : sql`WHERE created_at_ms < ${after[0]}
                 OR (created_at_ms = ${after[0]} AND (
                   fraction < ${after[1]} OR (fraction = ${after[1]} AND uri > ${after[2]})
                 ))`;
 
-          const rows = yield* sql<
-            TimelinePost & {
-              readonly created_at_ms: number;
-              readonly fraction: string;
-            }
-          >`
+      const rows = yield* sql<
+        TimelinePost & {
+          readonly created_at_ms: number;
+          readonly fraction: string;
+        }
+      >`
             WITH ranked AS (
               SELECT *, CASE WHEN substr(created_at, 20, 1) = '.' THEN
                 rtrim(substr(created_at, 21, length(created_at) - 20 -
@@ -227,31 +234,36 @@ export class AppViewStore extends Context.Service<
             ORDER BY created_at_ms DESC, fraction DESC, uri ASC LIMIT ${limit + 1}
           `.pipe(Effect.mapError(toStoreError));
 
-          const posts = Arr.map(
-            Arr.take(rows, limit),
-            ({ uri, cid, author, text, createdAt }) => ({
-              uri,
-              cid,
-              author,
-              text,
-              createdAt,
-            }),
-          );
+      const posts = Arr.map(
+        Arr.take(rows, limit),
+        ({ uri, cid, author, text, createdAt }) => ({
+          uri,
+          cid,
+          author,
+          text,
+          createdAt,
+        }),
+      );
 
-          const last = rows[limit - 1];
+      const last = rows[limit - 1];
 
-          if (last === undefined || rows.length <= limit) return { posts };
+      if (last === undefined || rows.length <= limit) return { posts };
 
-          const next = yield* encodeCursor([
-            last.created_at_ms,
-            last.fraction,
-            last.uri,
-          ]).pipe(Effect.mapError(toStoreError));
+      const next = yield* encodeCursor([
+        last.created_at_ms,
+        last.fraction,
+        last.uri,
+      ]).pipe(Effect.mapError(toStoreError));
 
-          return { posts, cursor: next };
-        });
+      return { posts, cursor: next };
+    });
 
-        return AppViewStore.of({ checkpoint, apply, timeline });
-      }),
-    );
+    return AppViewStore.of({ checkpoint, apply, timeline });
+  });
+
+  /**
+   * Open an index bound to one Relay origin.
+   */
+  static readonly layer = (origin: string) =>
+    Layer.effect(this, this.make(origin));
 }

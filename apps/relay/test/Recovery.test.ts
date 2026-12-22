@@ -24,7 +24,7 @@ const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const peer = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const expired = messages["#info"]({ payload: { name: "OutdatedCursor" } });
 
-const writer = Effect.fnUntraced(function* (account = did) {
+const writer = Effect.fnUntraced(function* (account: string = did) {
   const repositories = yield* SignedRepo.Repository;
   const key = yield* signingKeypair;
 
@@ -294,7 +294,7 @@ it.each(["reset signature", "snapshot signature", "revision"] as const)(
             Stream.runCollect,
           );
 
-          expect(Arr.map(saved, (event) => event.repo)).toEqual([did, peer]);
+          expect(Arr.map(saved, (item) => item.repo)).toEqual([did, peer]);
           expect(downloads).toBe(fault === "snapshot signature" ? 1 : 0);
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(1);
           expect((yield* store.head(did)).snapshot).toEqual(first.snapshot);
@@ -514,11 +514,12 @@ it.each(["reactivation", "deactivation", "deletion"] as const)(
             payload: { did, active },
           });
 
-          if (active)
-            expect(events[3]).toMatchObject({
-              _tag: "#commit",
-              payload: { rev: next.diff.rev },
-            });
+          expect(events[3]?._tag).toBe(active ? "#commit" : undefined);
+          expect(events[3]?.payload).toEqual(
+            active
+              ? expect.objectContaining({ rev: next.diff.rev })
+              : undefined,
+          );
 
           expect((yield* store.checkpoint(host.origin)).cursor).toBe(
             active ? 5 : 1,
