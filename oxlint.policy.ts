@@ -1,7 +1,7 @@
 import { Array as Arr } from "effect";
 import { defineConfig } from "oxlint";
 
-// Keep native error, Promise and globalThis checks active in host adapters.
+// Adapters declare only the host capabilities their contracts require.
 const capabilities = [
   "Error",
   "TypeError",
@@ -14,6 +14,8 @@ const capabilities = [
   "DOMException",
   "Promise",
   "globalThis",
+  "innerWidth",
+  "innerHeight",
   "window",
   "document",
   "self",
@@ -40,13 +42,43 @@ const restricted = (...allowed: Array<string>) => ({
   globals: Arr.filter(capabilities, (name) => !Arr.contains(allowed, name)),
 });
 
-// Run separately while existing uses are being removed. Keep new code clean.
+// Run alongside the intentionally failing fixtures. All app and package diagnostics fail.
 export default defineConfig({
   categories: { correctness: "off" },
   plugins: ["eslint", "typescript"],
   jsPlugins: [{ name: "boundary", specifier: "./tools/oxlint/boundaries.ts" }],
   ignorePatterns: ["**/dist/**", "**/build/**", "**/coverage/**"],
   overrides: [
+    {
+      // The local stack owns subprocesses, test ports and the HTTPS forwarding server.
+      files: ["apps/client/test/support/stack.ts"],
+      rules: {
+        "eslint/no-restricted-globals": ["error", restricted("Bun", "fetch")],
+      },
+    },
+    {
+      // Playwright evaluates these self-contained functions in Chromium.
+      files: ["apps/client/test/support/page.ts"],
+      rules: {
+        "eslint/no-restricted-globals": [
+          "error",
+          restricted("document", "window", "innerWidth", "performance"),
+        ],
+      },
+    },
+    {
+      // Bun hosts the controlled Tempo and telemetry endpoints.
+      files: [
+        "apps/client/test/TimelineObservation.test.ts",
+        "apps/client/test/TelemetryGateway.test.ts",
+      ],
+      rules: { "eslint/no-restricted-globals": ["error", restricted("Bun")] },
+    },
+    {
+      // Vitest runs the fixture and waits for its scope. Playwright, Vite and Bun expose promises.
+      files: ["apps/client/test/support/fixture.ts"],
+      rules: { "boundary/interop": ["error", ["run", "tryPromise"]] },
+    },
     {
       // Vite accepts asynchronous plugins and reports configuration failures.
       files: ["apps/client/vite.config.ts"],

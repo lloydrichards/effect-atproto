@@ -1,5 +1,4 @@
-import { Option, Record as Rec, Schema, String as Text } from "effect";
-import baseline from "./policy-baseline.json" with { type: "json" };
+import { Option, Schema } from "effect";
 
 const fixtures = "tools/oxlint/fixtures";
 
@@ -49,8 +48,8 @@ if (Option.isNone(decoded)) {
   process.exit(1);
 }
 
-const remaining = new Map(Rec.toEntries(baseline));
-const lines = new Map();
+/** @type {Map<string, Array<string>>} */
+const remaining = new Map();
 
 const required = [
   "boundaries.test.ts",
@@ -97,11 +96,7 @@ for (const { filename, code, labels, message } of decoded.value.diagnostics) {
     continue;
   }
 
-  if (!lines.has(filename))
-    lines.set(filename, (await Bun.file(filename).text()).split("\n"));
-
-  const source = Text.trim(lines.get(filename)[line - 1]);
-  const key = `${code} ${Text.startsWith(filename, fixtures + "/") ? line : source}`;
+  const key = `${code} ${line}`;
   const allowed = remaining.get(filename);
   const index = allowed?.indexOf(key) ?? -1;
 
@@ -116,9 +111,7 @@ for (const { filename, code, labels, message } of decoded.value.diagnostics) {
 
 for (const [file, entries] of remaining) {
   for (const entry of entries) {
-    process.stderr.write(
-      `${file}: Missing fixture diagnostic or obsolete policy baseline entry: ${entry}\n`,
-    );
+    process.stderr.write(`${file}: Missing fixture diagnostic: ${entry}\n`);
     process.exitCode = 1;
   }
 }

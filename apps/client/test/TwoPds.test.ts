@@ -7,6 +7,8 @@ import {
   Array as Arr,
   Config,
   Effect,
+  Exit,
+  Scope,
   Option,
   Schema,
   String as Text,
@@ -18,10 +20,37 @@ import {
   type Page,
   type Route,
 } from "playwright";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type TestContext,
+} from "vitest";
+import { fixture, release, runFixture } from "./support/fixture";
+import { pageWidth, viewportFits } from "./support/page";
 import { buildViewer, startHttpsPreview, startStack } from "./support/stack";
 
-type Stack = Awaited<ReturnType<typeof startStack>>;
+type Stack = Effect.Success<ReturnType<typeof startStack>>;
+
+function withFixture<A, E>(
+  context: TestContext,
+  resource: Effect.Effect<A, E, Scope.Scope>,
+  test: (value: A, browser: Browser) => PromiseLike<void>,
+) {
+  return Effect.gen(function* () {
+    const value = yield* resource;
+
+    const browser = yield* Effect.acquireRelease(
+      fixture(() => chromium.launch()),
+      (browser) => release(() => browser.close()),
+    );
+
+    yield* fixture(() => test(value, browser));
+  }).pipe(Effect.scoped, runFixture(context));
+}
 
 type Account = Stack["a"];
 
@@ -48,17 +77,27 @@ async function signIn(page: Page, stack: Stack, account: Account) {
     await page.getByRole("button", { name: "Sign in as " + handle }).click();
   };
 
-  const [resolved, document, par] = await Promise.all([
-    page.waitForResponse(
-      pds + "/xrpc/com.atproto.identity.resolveHandle?handle=" + handle,
+  const [resolved, document, par] = await Effect.runPromise(
+    Effect.all(
+      [
+        fixture(() =>
+          page.waitForResponse(
+            pds + "/xrpc/com.atproto.identity.resolveHandle?handle=" + handle,
+          ),
+        ),
+        fixture(() => page.waitForResponse(pds + "/.well-known/did.json")),
+        fixture(() =>
+          page.waitForResponse(
+            (response) =>
+              response.url() === issuer + "/oauth/par" &&
+              response.status() === 201,
+          ),
+        ),
+        fixture(start),
+      ],
+      { concurrency: "unbounded" },
     ),
-    page.waitForResponse(pds + "/.well-known/did.json"),
-    page.waitForResponse(
-      (response) =>
-        response.url() === issuer + "/oauth/par" && response.status() === 201,
-    ),
-    start(),
-  ]);
+  );
 
   expect(resolved.ok()).toBe(true);
   expect(document.ok()).toBe(true);
@@ -71,15 +110,27 @@ async function signIn(page: Page, stack: Stack, account: Account) {
     .getByRole("button", { name: /^(sign in|log in|continue|next)$/i })
     .click();
 
-  const [exchange] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.url() === issuer + "/oauth/token" && response.status() === 200,
+  const [exchange] = await Effect.runPromise(
+    Effect.all(
+      [
+        fixture(() =>
+          page.waitForResponse(
+            (response) =>
+              response.url() === issuer + "/oauth/token" &&
+              response.status() === 200,
+          ),
+        ),
+        fixture(() =>
+          page
+            .getByRole("button", {
+              name: /^(allow|authorize|accept|continue)$/i,
+            })
+            .click(),
+        ),
+      ],
+      { concurrency: "unbounded" },
     ),
-    page
-      .getByRole("button", { name: /^(allow|authorize|accept|continue)$/i })
-      .click(),
-  ]);
+  );
 
   expect(exchange.ok()).toBe(true);
   await page.waitForURL(stack.client + "/");
@@ -95,17 +146,26 @@ async function publish(
 ) {
   await page.getByLabel("Post text").fill(text);
 
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.url() ===
-          accountUrls(stack, account).pds +
-            "/xrpc/com.atproto.repo.createRecord" &&
-        response.request().method() === "POST" &&
-        response.status() === 200,
+  const [response] = await Effect.runPromise(
+    Effect.all(
+      [
+        fixture(() =>
+          page.waitForResponse(
+            (response) =>
+              response.url() ===
+                accountUrls(stack, account).pds +
+                  "/xrpc/com.atproto.repo.createRecord" &&
+              response.request().method() === "POST" &&
+              response.status() === 200,
+          ),
+        ),
+        fixture(() =>
+          page.getByRole("button", { name: "Publish post" }).click(),
+        ),
+      ],
+      { concurrency: "unbounded" },
     ),
-    page.getByRole("button", { name: "Publish post" }).click(),
-  ]);
+  );
 
   expect(
     Text.startsWith(
@@ -137,14 +197,23 @@ describe("read-only viewer", () => {
   };
 
   let page: Page;
-  let viewer: Awaited<ReturnType<typeof buildViewer>>;
   let browser: Browser;
 
-  beforeAll(async () => {
-    viewer = await buildViewer();
+  const setup = Effect.gen(function* () {
+    const scope = yield* Scope.make();
 
-    return viewer.stop;
-  }, 30000);
+    const { directory } = yield* Scope.provide(scope)(buildViewer).pipe(
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+    );
+
+    return { scope, directory };
+  });
+
+  let viewer: Effect.Success<typeof setup> | undefined;
+
+  afterAll(async () => {
+    if (viewer) await Effect.runPromise(Scope.close(viewer.scope, Exit.void));
+  });
 
   beforeAll(async () => {
     browser = await chromium.launch();
@@ -152,20 +221,23 @@ describe("read-only viewer", () => {
     return () => browser.close();
   });
 
-  beforeEach(async () => {
+  beforeEach(async (context) => {
+    // Only test hooks receive the cancellation signal. Share a successful build.
+    viewer ??= await runFixture(context)(setup);
+    const { directory } = viewer;
     page = await browser.newPage({ viewport: { width: 375, height: 720 } });
     page.setDefaultTimeout(5000);
     await page.route(origin + "/", (route) =>
-      route.fulfill({ path: viewer.directory + "/index.html" }),
+      route.fulfill({ path: directory + "/index.html" }),
     );
     await page.route(origin + "/assets/*", (route) =>
       route.fulfill({
-        path: viewer.directory + new URL(route.request().url()).pathname,
+        path: directory + new URL(route.request().url()).pathname,
       }),
     );
 
     return () => page.close();
-  });
+  }, 30_000);
 
   it("keeps every service visible at double text size", async () => {
     await page.route(timeline, (route) =>
@@ -189,9 +261,7 @@ describe("read-only viewer", () => {
           });
         }),
       ).toEqual([true, true, true, true, true]);
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-      ).toBe(width);
+      expect(await page.evaluate(pageWidth)).toBe(width);
     }
 
     await page.setViewportSize({ width: 320, height: 720 });
@@ -322,7 +392,9 @@ describe("read-only viewer", () => {
     const inViewport = (element: Element) => {
       const { top, bottom } = element.getBoundingClientRect();
 
-      return top >= 0 && bottom <= window.innerHeight;
+      return (
+        top >= 0 && bottom <= element.ownerDocument.documentElement.clientHeight
+      );
     };
 
     await replay.press("Enter");
@@ -339,7 +411,9 @@ describe("read-only viewer", () => {
       await expect.poll(() => current.evaluate(inViewport)).toBe(true);
       expect(await stop.evaluate(inViewport)).toBe(true);
       expect(
-        await stop.evaluate((button) => button === document.activeElement),
+        await stop.evaluate(
+          (button) => button === button.ownerDocument.activeElement,
+        ),
       ).toBe(true);
 
       if (action === "Wait for next poll")
@@ -361,7 +435,9 @@ describe("read-only viewer", () => {
     await replay.waitFor();
     expect(await current.count()).toBe(0);
     expect(
-      await replay.evaluate((button) => button === document.activeElement),
+      await replay.evaluate(
+        (button) => button === button.ownerDocument.activeElement,
+      ),
     ).toBe(true);
   }, 20000);
 
@@ -441,7 +517,7 @@ describe("read-only viewer", () => {
     expect(
       await page
         .getByRole("heading", { name: "AppView timeline" })
-        .evaluate((element) => element === document.activeElement),
+        .evaluate((element) => element === element.ownerDocument.activeElement),
     ).toBe(true);
   }, 15000);
 
@@ -462,7 +538,9 @@ describe("read-only viewer", () => {
         await article.getByText(post.uri, { exact: true }).isVisible(),
       ).toBe(true);
       expect(
-        await summary.evaluate((element) => element === document.activeElement),
+        await summary.evaluate(
+          (element) => element === element.ownerDocument.activeElement,
+        ),
       ).toBe(true);
     };
 
@@ -489,18 +567,17 @@ const viewerTest = await Effect.runPromise(
 
 it.skipIf(viewerTest !== "1")(
   "hydrates the read-only Compose viewer behind HTTPS without initiating OAuth",
-  async () => {
+  async (context) => {
     const port = await Effect.runPromise(
       Config.Port("DEMO_PORT").pipe(Config.withDefault(18080)),
     );
 
-    const forwarder = await startHttpsPreview(port);
-    const origin = `https://localhost:${forwarder.port}`;
+    return withFixture(
+      context,
+      startHttpsPreview(port),
+      async (forwarder, browser) => {
+        const origin = `https://localhost:${forwarder.port}`;
 
-    try {
-      const browser = await chromium.launch();
-
-      try {
         const page = await browser.newPage({
           ignoreHTTPSErrors: true,
           viewport: { width: 375, height: 720 },
@@ -539,214 +616,214 @@ it.skipIf(viewerTest !== "1")(
             .locator("textarea, input, .post-actions, .composer")
             .count(),
         ).toBe(0);
-        expect(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= window.innerWidth,
-          ),
-        ).toBe(true);
+        expect(await page.evaluate(viewportFits)).toBe(true);
         await page.getByRole("button", { name: "Inspect spans" }).click();
         await page.getByRole("button", { name: /Verify and store/u }).click();
         await page.getByText(PostTraceSpan.relay, { exact: true }).waitFor();
         expect(origins).toEqual(new Set([origin]));
         expect(errors).toEqual([]);
-      } finally {
-        await browser.close();
-      }
-    } finally {
-      await forwarder.stop(true);
-    }
+      },
+    );
   },
   20000,
 );
 
-it.each(["direct", "forwarded", "https"] as const)(
+it.for(["direct", "forwarded", "https"] as const)(
   "uses %s browser OAuth for both PDSes and the combined timeline",
-  async (mode) => {
-    const stack = await startStack(mode);
+  { timeout: 100_000 },
+  (mode, context) =>
+    withFixture(context, startStack(mode), async (stack, browser) => {
+      const page = await browser.newPage({
+        ignoreHTTPSErrors: mode === "https",
+      });
 
-    try {
-      const browser = await chromium.launch();
+      const origins = new Set<string>();
+      page.on("request", (request) =>
+        origins.add(new URL(request.url()).origin),
+      );
 
-      try {
-        const page = await browser.newPage({
-          ignoreHTTPSErrors: mode === "https",
-        });
+      if (mode === "direct")
+        await page.route(
+          "**/xrpc/com.example.appview.getTimeline?*",
+          (route) => {
+            const url = new URL(route.request().url());
 
-        const origins = new Set<string>();
-        page.on("request", (request) =>
-          origins.add(new URL(request.url()).origin),
+            url.searchParams.set("limit", "1");
+
+            return route.continue({ url: url.href });
+          },
         );
 
-        if (mode === "direct")
-          await page.route(
-            "**/xrpc/com.example.appview.getTimeline?*",
-            (route) => {
-              const url = new URL(route.request().url());
+      page.setDefaultTimeout(10_000);
 
-              url.searchParams.set("limit", "1");
+      // Hold the OAuth module until the first public read has rendered.
+      const pending: Array<Route> = [];
 
-              return route.continue({ url: url.href });
-            },
-          );
-
-        page.setDefaultTimeout(10_000);
-
-        // Hold the OAuth module until the first public read has rendered.
-        const pending: Array<Route> = [];
-
-        if (mode === "direct")
-          await page.route(
-            /oauth-client-browser.*[.]js/u,
-            (route) => {
-              pending.push(route);
-            },
-            { times: 1 },
-          );
-
-        await page.goto(stack.client, { waitUntil: "domcontentloaded" });
-        await page.getByText("No indexed posts yet.").waitFor();
-
-        if (mode === "direct") {
-          expect(pending).toHaveLength(1);
-          await pending[0]?.continue();
-        }
-
-        const alicePost = "OAuth post from Alice";
-        const bobPost = "OAuth post from Bob";
-        expect(
-          await page.getByRole("button", { name: "Publish post" }).count(),
-        ).toBe(0);
-
-        await signIn(page, stack, stack.a);
-        await publish(page, stack, stack.a, alicePost);
-
-        const timeline = page.getByRole("region", { name: "AppView timeline" });
-        await timeline
-          .getByRole("article", { name: stack.a.source.did + " post" })
-          .getByText(alicePost, { exact: true })
-          .waitFor();
-
-        await signIn(page, stack, stack.b);
-        await publish(page, stack, stack.b, bobPost);
-        await timeline
-          .getByRole("article", { name: stack.b.source.did + " post" })
-          .getByText(bobPost, { exact: true })
-          .waitFor();
-
-        const older = timeline.getByRole("button", {
-          name: "Load older posts",
-        });
-
-        if (mode === "direct") {
-          expect(
-            await timeline.getByText(alicePost, { exact: true }).count(),
-          ).toBe(0);
-          await older.click();
-          await timeline.getByText(alicePost, { exact: true }).waitFor();
-          await older.waitFor({ state: "hidden" });
-        }
-
-        expect(await timeline.getByRole("article").count()).toBe(2);
-
-        if (stack.preview) {
-          expect(origins).toEqual(new Set([stack.client]));
-        } else {
-          const cookies = await page.context().cookies(stack.a.issuer);
-          const aliceDevice = "pds-" + new URL(stack.a.issuer).port + "-dev-id";
-          const bobDevice = "pds-" + new URL(stack.b.issuer).port + "-dev-id";
-
-          expect(Arr.map(cookies, ({ name }) => name)).toEqual(
-            expect.arrayContaining([aliceDevice, bobDevice]),
-          );
-        }
-
-        await page
-          .getByRole("button", { name: stack.a.handle, exact: true })
-          .click();
-        await page
-          .getByText("Signed in as " + stack.a.handle, { exact: true })
-          .waitFor();
-
-        await page.reload();
-        await page
-          .getByText("Signed in as " + stack.a.handle, { exact: true })
-          .waitFor();
-        await timeline.getByText(bobPost, { exact: true }).waitFor();
-
-        if (mode === "direct") {
-          await older.click();
-          await timeline.getByText(alicePost, { exact: true }).waitFor();
-        }
-
-        expect(await timeline.getByRole("article").count()).toBe(2);
-
-        const alice = timeline
-          .getByRole("article", { name: stack.a.source.did + " post" })
-          .filter({ hasText: alicePost });
-
-        const bob = timeline
-          .getByRole("article", { name: stack.b.source.did + " post" })
-          .filter({ hasText: bobPost });
-
-        expect(
-          await bob.getByRole("button", { name: "Edit post" }).count(),
-        ).toBe(0);
-        const createdAt = await alice.locator("time").getAttribute("datetime");
-
-        await alice.getByRole("button", { name: "Edit post" }).click();
-        await alice.getByLabel("Edit post text").fill("Edited by Alice");
-        const { pds } = accountUrls(stack, stack.a);
-
-        const [put] = await Promise.all([
-          page.waitForResponse(
-            (response) =>
-              response.url() === pds + "/xrpc/com.atproto.repo.putRecord" &&
-              response.request().method() === "POST",
-          ),
-          alice.getByRole("button", { name: "Save edit" }).click(),
-        ]);
-
-        expect(put.status()).toBe(200);
-        expect(await put.request().headerValue("dpop")).toEqual(
-          expect.any(String),
+      if (mode === "direct")
+        await page.route(
+          /oauth-client-browser.*[.]js/u,
+          (route) => {
+            pending.push(route);
+          },
+          { times: 1 },
         );
 
-        const edited = timeline
-          .getByRole("article", { name: stack.a.source.did + " post" })
-          .filter({ hasText: "Edited by Alice" });
+      await page.goto(stack.client, { waitUntil: "domcontentloaded" });
+      await page.getByText("No indexed posts yet.").waitFor();
 
-        await edited.waitFor();
-        expect(await edited.locator("time").getAttribute("datetime")).toBe(
-          createdAt,
-        );
-        await alice.waitFor({ state: "hidden" });
-
-        await edited.getByRole("button", { name: "Delete post" }).click();
-
-        const [deleted] = await Promise.all([
-          page.waitForResponse(
-            (response) =>
-              response.url() === pds + "/xrpc/com.atproto.repo.deleteRecord" &&
-              response.request().method() === "POST",
-          ),
-          edited.getByRole("button", { name: "Confirm delete" }).click(),
-        ]);
-
-        expect(deleted.status()).toBe(200);
-        expect(await deleted.request().headerValue("dpop")).toEqual(
-          expect.any(String),
-        );
-        await edited.waitFor({ state: "hidden" });
-        await bob.waitFor();
-        expect(await bob.count()).toBe(1);
-      } finally {
-        await browser.close();
+      if (mode === "direct") {
+        expect(pending).toHaveLength(1);
+        await pending[0]?.continue();
       }
-    } finally {
-      await stack.stop();
-    }
-  },
-  100_000,
+
+      const alicePost = "OAuth post from Alice";
+      const bobPost = "OAuth post from Bob";
+      expect(
+        await page.getByRole("button", { name: "Publish post" }).count(),
+      ).toBe(0);
+
+      await signIn(page, stack, stack.a);
+      await publish(page, stack, stack.a, alicePost);
+
+      const timeline = page.getByRole("region", { name: "AppView timeline" });
+      await timeline
+        .getByRole("article", { name: stack.a.source.did + " post" })
+        .getByText(alicePost, { exact: true })
+        .waitFor();
+
+      await signIn(page, stack, stack.b);
+      await publish(page, stack, stack.b, bobPost);
+      await timeline
+        .getByRole("article", { name: stack.b.source.did + " post" })
+        .getByText(bobPost, { exact: true })
+        .waitFor();
+
+      const older = timeline.getByRole("button", {
+        name: "Load older posts",
+      });
+
+      if (mode === "direct") {
+        expect(
+          await timeline.getByText(alicePost, { exact: true }).count(),
+        ).toBe(0);
+        await older.click();
+        await timeline.getByText(alicePost, { exact: true }).waitFor();
+        await older.waitFor({ state: "hidden" });
+      }
+
+      expect(await timeline.getByRole("article").count()).toBe(2);
+
+      if (stack.preview) {
+        expect(origins).toEqual(new Set([stack.client]));
+      } else {
+        const cookies = await page.context().cookies(stack.a.issuer);
+        const aliceDevice = "pds-" + new URL(stack.a.issuer).port + "-dev-id";
+        const bobDevice = "pds-" + new URL(stack.b.issuer).port + "-dev-id";
+
+        expect(Arr.map(cookies, ({ name }) => name)).toEqual(
+          expect.arrayContaining([aliceDevice, bobDevice]),
+        );
+      }
+
+      await page
+        .getByRole("button", { name: stack.a.handle, exact: true })
+        .click();
+      await page
+        .getByText("Signed in as " + stack.a.handle, { exact: true })
+        .waitFor();
+
+      await page.reload();
+      await page
+        .getByText("Signed in as " + stack.a.handle, { exact: true })
+        .waitFor();
+      await timeline.getByText(bobPost, { exact: true }).waitFor();
+
+      if (mode === "direct") {
+        await older.click();
+        await timeline.getByText(alicePost, { exact: true }).waitFor();
+      }
+
+      expect(await timeline.getByRole("article").count()).toBe(2);
+
+      const alice = timeline
+        .getByRole("article", { name: stack.a.source.did + " post" })
+        .filter({ hasText: alicePost });
+
+      const bob = timeline
+        .getByRole("article", { name: stack.b.source.did + " post" })
+        .filter({ hasText: bobPost });
+
+      expect(await bob.getByRole("button", { name: "Edit post" }).count()).toBe(
+        0,
+      );
+      const createdAt = await alice.locator("time").getAttribute("datetime");
+
+      await alice.getByRole("button", { name: "Edit post" }).click();
+      await alice.getByLabel("Edit post text").fill("Edited by Alice");
+      const { pds } = accountUrls(stack, stack.a);
+
+      const [put] = await Effect.runPromise(
+        Effect.all(
+          [
+            fixture(() =>
+              page.waitForResponse(
+                (response) =>
+                  response.url() === pds + "/xrpc/com.atproto.repo.putRecord" &&
+                  response.request().method() === "POST",
+              ),
+            ),
+            fixture(() =>
+              alice.getByRole("button", { name: "Save edit" }).click(),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        ),
+      );
+
+      expect(put.status()).toBe(200);
+      expect(await put.request().headerValue("dpop")).toEqual(
+        expect.any(String),
+      );
+
+      const edited = timeline
+        .getByRole("article", { name: stack.a.source.did + " post" })
+        .filter({ hasText: "Edited by Alice" });
+
+      await edited.waitFor();
+      expect(await edited.locator("time").getAttribute("datetime")).toBe(
+        createdAt,
+      );
+      await alice.waitFor({ state: "hidden" });
+
+      await edited.getByRole("button", { name: "Delete post" }).click();
+
+      const [deleted] = await Effect.runPromise(
+        Effect.all(
+          [
+            fixture(() =>
+              page.waitForResponse(
+                (response) =>
+                  response.url() ===
+                    pds + "/xrpc/com.atproto.repo.deleteRecord" &&
+                  response.request().method() === "POST",
+              ),
+            ),
+            fixture(() =>
+              edited.getByRole("button", { name: "Confirm delete" }).click(),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        ),
+      );
+
+      expect(deleted.status()).toBe(200);
+      expect(await deleted.request().headerValue("dpop")).toEqual(
+        expect.any(String),
+      );
+      await edited.waitFor({ state: "hidden" });
+      await bob.waitFor();
+      expect(await bob.count()).toBe(1);
+    }),
 );
 
 const telemetry = await Effect.runPromise(
@@ -863,7 +940,9 @@ async function verifyTraceReceipt(
 
   await expect
     .poll(() =>
-      heading.evaluate((element) => element === document.activeElement),
+      heading.evaluate(
+        (element) => element === element.ownerDocument.activeElement,
+      ),
     )
     .toBe(true);
   await expect
@@ -908,7 +987,9 @@ async function verifySpanFilters(activity: Locator) {
 
   await clear.click();
   expect(
-    await search.evaluate((input) => input === document.activeElement),
+    await search.evaluate(
+      (input) => input === input.ownerDocument.activeElement,
+    ),
   ).toBe(true);
   await ruler.getByRole("button", { name: "Zoom to timeline read" }).click();
 
@@ -1014,15 +1095,14 @@ function verifyCommitHandoffs(spans: PostTrace["spans"]) {
     ).toBe(true);
 }
 
-it.skipIf(telemetry.enabled !== "1").each(["direct", "https"] as const)(
+it.skipIf(telemetry.enabled !== "1").for(["direct", "https"] as const)(
   "shows a live Create post waterfall through the %s browser connection",
-  async (mode) => {
-    const stack = await startStack(mode, telemetry);
-
-    try {
-      const browser = await chromium.launch();
-
-      try {
+  { timeout: 75_000 },
+  (mode, context) =>
+    withFixture(
+      context,
+      startStack(mode, telemetry),
+      async (stack, browser) => {
         const page = await browser.newPage({
           ignoreHTTPSErrors: mode === "https",
           viewport:
@@ -1131,7 +1211,10 @@ it.skipIf(telemetry.enabled !== "1").each(["direct", "https"] as const)(
         const fullTicks = await axis.allTextContents();
 
         await ruler.evaluate((element) =>
-          window.scrollBy(0, element.getBoundingClientRect().top + 160),
+          element.ownerDocument.defaultView?.scrollBy(
+            0,
+            element.getBoundingClientRect().top + 160,
+          ),
         );
         expect((await ruler.boundingBox())?.y).toBeCloseTo(0, 0);
 
@@ -1194,7 +1277,9 @@ it.skipIf(telemetry.enabled !== "1").each(["direct", "https"] as const)(
           .getByRole("button", { name: "Close span inspector" })
           .click();
         expect(
-          await store.evaluate((element) => element === document.activeElement),
+          await store.evaluate(
+            (element) => element === element.ownerDocument.activeElement,
+          ),
         ).toBe(true);
         await activity
           .getByText(/^Starts at /)
@@ -1335,12 +1420,6 @@ it.skipIf(telemetry.enabled !== "1").each(["direct", "https"] as const)(
 
         if (mode === "direct")
           await verifyTraceReceipt(page, stack, account, traceId);
-      } finally {
-        await browser.close();
-      }
-    } finally {
-      await stack.stop();
-    }
-  },
-  75_000,
+      },
+    ),
 );
