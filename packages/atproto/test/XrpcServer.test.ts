@@ -12,12 +12,20 @@ import {
   Exit,
   Effect,
   Layer,
+  Logger,
+  References,
+  Predicate,
   Ref,
   Result,
   Schema,
   SchemaGetter,
 } from "effect";
-import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpRouter,
+  HttpServer,
+  HttpServerRequest,
+} from "effect/http";
 import { expect, expectTypeOf, it } from "vitest";
 import {
   Xrpc,
@@ -209,6 +217,45 @@ it("creates a note with a void procedure and lists it through shared descriptors
   ));
 
 const responseJson = (response: Response) => web(() => response.json());
+
+it("reports a handler defect internally and returns only a generic server error", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const group = XrpcGroup.make("broken", listNotes);
+
+        const handlers = XrpcServer.handlers(group, (builder) =>
+          builder.handle(listNotes, () => Effect.die("private failure")),
+        );
+
+        const app = yield* HttpRouter.toHttpEffect(
+          XrpcServer.layer(group).pipe(Layer.provide(handlers)),
+        );
+
+        const logs: Array<unknown> = [];
+
+        const logger = Logger.make(({ message, fiber }) => {
+          if (Arr.ensure(message).includes("private failure"))
+            logs.push(fiber.getRef(References.CurrentLogAnnotations));
+        });
+
+        const response = yield* app.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(new Request(new URL(listPath, origin))),
+          ),
+          Effect.withLogger(logger),
+        );
+
+        expect(response.status).toBe(500);
+        expect(
+          Predicate.isTagged(response.body, "Uint8Array") &&
+            new TextDecoder().decode(response.body.body),
+        ).toBe('{"error":"InternalServerError"}');
+        expect(logs).toMatchObject([{ nsid: listNotes.nsid }]);
+      }),
+    ),
+  ));
 
 it("applies the server default and validates raw query values before running the handler", () =>
   Effect.runPromise(

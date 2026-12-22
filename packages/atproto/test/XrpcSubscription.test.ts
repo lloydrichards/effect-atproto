@@ -12,6 +12,8 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
+  References,
   Predicate,
   Schema,
   SchemaGetter,
@@ -856,6 +858,47 @@ it("mounts typed subscription handlers and frames their declared failures after 
     ),
   ));
 
+function captureLogs(label: string) {
+  const logs: Array<unknown> = [];
+
+  const logger = Logger.make(({ message, fiber }) => {
+    if (Arr.ensure(message).includes(label))
+      logs.push(fiber.getRef(References.CurrentLogAnnotations));
+  });
+
+  return { logs, logger };
+}
+
+it("logs a subscription defect without exposing its details in the frame", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = serverSocket();
+
+        const app = yield* withRouter(() =>
+          Stream.die("private stream failure"),
+        );
+
+        const { logs, logger } = captureLogs("private stream failure");
+
+        yield* app.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            request("?cursor=7", fixture.socket),
+          ),
+          Effect.withLogger(logger),
+        );
+
+        expect(logs).toMatchObject([{ nsid: feed.nsid }]);
+        expect(fixture.messages).toEqual([
+          yield* Schema.decodeEffect(Schema.Uint8ArrayFromHex)(
+            "a1626f7020a1656572726f7273496e7465726e616c5365727665724572726f72",
+          ),
+        ]);
+      }),
+    ),
+  ));
+
 it("sends InternalServerError when a declared error message cannot be encoded", () =>
   Effect.runPromise(
     Effect.scoped(
@@ -866,14 +909,18 @@ it("sends InternalServerError when a declared error message cannot be encoded", 
           Stream.fail(XrpcServer.error("FutureCursor", { message: "\uD800" })),
         );
 
-        yield* Effect.scoped(
+        const { logs, logger } = captureLogs("XRPC frame encoding failed");
+
+        yield* app.pipe(
           Effect.provideService(
-            app,
             HttpServerRequest.HttpServerRequest,
             request("?cursor=7", fixture.socket),
           ),
+          Effect.withLogger(logger),
+          Effect.scoped,
         );
 
+        expect(logs).toMatchObject([{ nsid: feed.nsid }]);
         // { op: -1 } followed by { error: "InternalServerError" }.
         expect(fixture.messages).toEqual([
           yield* Schema.decodeEffect(Schema.Uint8ArrayFromHex)(
@@ -881,6 +928,31 @@ it("sends InternalServerError when a declared error message cannot be encoded", 
           ),
         ]);
         yield* fixture.released.await.pipe(Effect.timeout("2 seconds"));
+      }),
+    ),
+  ));
+
+it("reports a failed socket upgrade without starting the handler", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* withRouter(() =>
+          assert.fail("handler must not run"),
+        );
+
+        const { logs, logger } = captureLogs("XRPC socket upgrade failed");
+
+        const incoming = HttpServerRequest.fromWeb(
+          new Request(origin + path, { headers: { upgrade: "websocket" } }),
+        );
+
+        const response = yield* app.pipe(
+          Effect.provideService(HttpServerRequest.HttpServerRequest, incoming),
+          Effect.withLogger(logger),
+        );
+
+        expect(response.status).toBe(500);
+        expect(logs).toMatchObject([{ nsid: feed.nsid }]);
       }),
     ),
   ));
@@ -929,38 +1001,48 @@ it("rejects requests with the wrong method, no upgrade, or a malformed cursor be
     ),
   ));
 
-it("interrupts a server stream when the peer disconnects while the handler awaits data", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fixture = serverSocket();
-        const handlerReleased = yield* Latch.make();
+it.each([1000, 1001, 1005, 1006])(
+  "interrupts a waiting server stream on close %i and reports only unexpected failures",
+  (code) =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = serverSocket();
+          const handlerReleased = yield* Latch.make();
 
-        const app = yield* withRouter(() =>
-          Stream.make(commit(7)).pipe(
-            Stream.concat(Stream.never),
-            Stream.ensuring(handlerReleased.open),
-          ),
-        );
+          const app = yield* withRouter(() =>
+            Stream.make(commit(7)).pipe(
+              Stream.concat(Stream.never),
+              Stream.ensuring(handlerReleased.open),
+            ),
+          );
 
-        const running = yield* Effect.forkChild(
-          Effect.provideService(
-            app,
-            HttpServerRequest.HttpServerRequest,
-            request("", fixture.socket),
-          ),
-        );
+          const { logs: warnings, logger } = captureLogs(
+            "XRPC subscription socket failed",
+          );
 
-        yield* fixture.sent.await.pipe(Effect.timeout("2 seconds"));
-        yield* Deferred.fail(
-          fixture.peerClosed,
-          new Socket.SocketError({
-            reason: new Socket.SocketCloseError({ code: 1000 }),
-          }),
-        );
-        yield* Fiber.join(running);
-        yield* handlerReleased.await.pipe(Effect.timeout("2 seconds"));
-        yield* fixture.released.await.pipe(Effect.timeout("2 seconds"));
-      }),
+          const running = yield* Effect.forkChild(
+            Effect.provideService(
+              app,
+              HttpServerRequest.HttpServerRequest,
+              request("", fixture.socket),
+            ).pipe(Effect.withLogger(logger)),
+          );
+
+          yield* fixture.sent.await.pipe(Effect.timeout("2 seconds"));
+          yield* Deferred.fail(
+            fixture.peerClosed,
+            new Socket.SocketError({
+              reason: new Socket.SocketCloseError({ code }),
+            }),
+          );
+          yield* Fiber.join(running);
+          expect(warnings).toMatchObject(
+            code === 1006 ? [{ nsid: feed.nsid }] : [],
+          );
+          yield* handlerReleased.await.pipe(Effect.timeout("2 seconds"));
+          yield* fixture.released.await.pipe(Effect.timeout("2 seconds"));
+        }),
+      ),
     ),
-  ));
+);

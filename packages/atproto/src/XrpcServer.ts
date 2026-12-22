@@ -4,6 +4,7 @@
  */
 import {
   Array as Arr,
+  Cause,
   Context,
   Data,
   Effect,
@@ -481,6 +482,12 @@ const internalError = () =>
     { status: 500 },
   );
 
+const serverFailure = (nsid: string, reason: string) =>
+  Effect.logError(reason).pipe(
+    Effect.annotateLogs({ nsid }),
+    Effect.as(internalError()),
+  );
+
 interface DecodedRequest {
   params?: unknown;
   input?: unknown;
@@ -565,6 +572,37 @@ function isDownload<
   return Predicate.isTagged(registration[0].output, "Bytes");
 }
 
+const logDownloadFailure = (nsid: string) => (cause: Cause.Cause<unknown>) =>
+  Cause.hasInterruptsOnly(cause)
+    ? Effect.void
+    : Effect.logError("XRPC download stream failed", cause).pipe(
+        Effect.annotateLogs({ nsid }),
+      );
+
+// A disconnect can close the request or body between pulls. Observe cleanup
+// defects at each scope boundary without changing the exit seen by the host.
+const downloadScope = (nsid: string) =>
+  Effect.acquireRelease(Scope.make(), (scope, exit) =>
+    Scope.close(scope, exit).pipe(Effect.tapCause(logDownloadFailure(nsid))),
+  );
+
+const loggedDownload = Effect.fnUntraced(function* <A, E, R>(
+  nsid: string,
+  body: Stream.Stream<A, E, R>,
+) {
+  const context = yield* Effect.context<R>();
+
+  return Stream.fromPull(
+    downloadScope(nsid).pipe(
+      Effect.flatMap((scope) =>
+        Stream.toPull(body.pipe(Stream.onError(logDownloadFailure(nsid)))).pipe(
+          Effect.provideContext(Context.add(context, Scope.Scope, scope)),
+        ),
+      ),
+    ),
+  ).pipe(Stream.scoped);
+});
+
 function bind<
   P extends Schema.Top,
   I extends Schema.Top,
@@ -631,18 +669,22 @@ function bind<
 
       if (isDownload(registration)) {
         const [download, run] = registration;
-        const result = yield* run(fields);
-        const context = yield* Effect.context<R>();
+        const scope = yield* downloadScope(endpoint.nsid);
+        const result = yield* run(fields).pipe(Scope.provide(scope));
 
         const decoded = yield* Effect.result(
           outgoingBytes(download.output.mediaType, result),
         );
 
-        if (Result.isFailure(decoded)) return internalError();
+        if (Result.isFailure(decoded))
+          return yield* serverFailure(
+            endpoint.nsid,
+            "Invalid XRPC download metadata",
+          );
         const { body, ...metadata } = decoded.success;
 
         return HttpServerResponse.stream(
-          Stream.provideContext(body, context),
+          yield* loggedDownload(endpoint.nsid, body),
           metadata,
         );
       }
@@ -677,7 +719,8 @@ function bind<
       XrpcDeclaredError: ({ code, message }) => {
         const status = statuses.get(code);
 
-        if (status === undefined) return Effect.succeed(internalError());
+        if (status === undefined)
+          return serverFailure(endpoint.nsid, "Undeclared XRPC error");
 
         const body =
           message === undefined ? { error: code } : { error: code, message };
@@ -685,7 +728,12 @@ function bind<
         return Effect.succeed(HttpServerResponse.jsonUnsafe(body, { status }));
       },
     }),
-    Effect.catchDefect(() => Effect.succeed(internalError())),
+    Effect.catchDefect((defect) =>
+      Effect.logError("XRPC handler defect", defect).pipe(
+        Effect.annotateLogs({ nsid: endpoint.nsid }),
+        Effect.as(internalError()),
+      ),
+    ),
   );
 
   // The HTTP host keeps the request scope through a streamed response.
@@ -746,7 +794,8 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
 
     const upgraded = yield* Effect.result(request.upgrade);
 
-    if (Result.isFailure(upgraded)) return internalError();
+    if (Result.isFailure(upgraded))
+      return yield* serverFailure(endpoint.nsid, "XRPC socket upgrade failed");
     const socket = upgraded.success;
     yield* Effect.gen(function* () {
       const reader = yield* socket.reader;
@@ -780,17 +829,40 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
         Effect.catchTag("XrpcDeclaredError", ({ code, message }) =>
           endpoint.errors?.includes(code)
             ? writeError(code, message).pipe(Effect.flatMap(writer.write))
-            : internal,
+            : Effect.logError("Undeclared XRPC subscription error").pipe(
+                Effect.annotateLogs({ nsid: endpoint.nsid }),
+                Effect.andThen(internal),
+              ),
         ),
-        Effect.catchTag("XrpcFrameEncodingError", () => internal),
-        Effect.catchDefect(() => internal),
+        Effect.catchTag("XrpcFrameEncodingError", ({ message }) =>
+          Effect.logError("XRPC frame encoding failed", message).pipe(
+            Effect.annotateLogs({ nsid: endpoint.nsid }),
+            Effect.andThen(internal),
+          ),
+        ),
+        Effect.catchDefect((defect) =>
+          Effect.logError("XRPC handler defect", defect).pipe(
+            Effect.annotateLogs({ nsid: endpoint.nsid }),
+            Effect.andThen(internal),
+          ),
+        ),
       );
 
       // Drain and ignore incoming messages. Peer close interrupts a waiting handler.
       yield* Effect.raceFirst(send, Effect.forever(reader.pull));
     }).pipe(
       Effect.scoped,
-      Effect.catchTag("SocketError", () => Effect.void),
+      Effect.catchTag("SocketError", ({ reason }) => {
+        if (
+          Predicate.isTagged(reason, "SocketCloseError") &&
+          (reason.code === 1000 || reason.code === 1001 || reason.code === 1005)
+        )
+          return Effect.void;
+
+        return Effect.logWarning("XRPC subscription socket failed").pipe(
+          Effect.annotateLogs({ nsid: endpoint.nsid, reason: reason._tag }),
+        );
+      }),
     );
 
     return HttpServerResponse.empty({ status: 200 });

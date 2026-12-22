@@ -15,12 +15,20 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
+  Predicate,
+  References,
   Result,
   Schema,
   type Scope,
   Stream,
 } from "effect";
-import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpRouter,
+  HttpServer,
+  HttpServerRequest,
+} from "effect/http";
 import { assert, expect, expectTypeOf, it, vi } from "vitest";
 import {
   AccountChallenge,
@@ -662,3 +670,83 @@ it("releases an unfinished upload when the call is interrupted before response h
       expect(fixture.aborted()).toBe(true);
     }),
   ));
+
+it.each([
+  "producer",
+  "finalizer",
+  "early release",
+  "request",
+  "body effect",
+] as const)(
+  "logs a download %s defect with the NSID and preserves it for the host",
+  (stage) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const group = XrpcGroup.make("broken", download);
+        const defect = Effect.die("late defect");
+
+        const run = Effect.fnUntraced(function* () {
+          if (stage === "request") yield* Effect.addFinalizer(() => defect);
+
+          if (stage === "body effect")
+            return {
+              contentType: "image/png",
+              body: Stream.fromEffect(
+                Effect.addFinalizer(() => defect).pipe(Effect.as(data)),
+              ),
+            };
+
+          const body = Stream.make(data).pipe(
+            stage === "producer"
+              ? Stream.concat(Stream.fromEffect(defect))
+              : Stream.ensuring(stage === "request" ? Effect.void : defect),
+          );
+
+          return { contentType: "image/png", body };
+        });
+
+        const handlers = XrpcServer.handlers(group, (builder) =>
+          builder.handle(download, run),
+        );
+
+        const logs: Array<unknown> = [];
+
+        const logger = Logger.make(({ message, fiber }) => {
+          if (Arr.ensure(message).includes("XRPC download stream failed"))
+            logs.push(fiber.getRef(References.CurrentLogAnnotations));
+        });
+
+        const result = yield* Effect.gen(function* () {
+          const app = yield* HttpRouter.toHttpEffect(
+            XrpcServer.layer(group).pipe(Layer.provide(handlers)),
+          );
+
+          const response = yield* app.pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              HttpServerRequest.fromWeb(
+                new Request(new URL(downloadPath, origin)),
+              ),
+            ),
+          );
+
+          assert(Predicate.isTagged(response.body, "Stream"));
+
+          const stream = response.body.stream.pipe(Stream.orDie);
+
+          if (stage === "early release") {
+            const pull = yield* Stream.toPull(stream);
+            yield* pull;
+
+            return;
+          }
+
+          yield* Stream.runDrain(stream);
+        }).pipe(Effect.scoped, Effect.withLogger(logger), Effect.exit);
+
+        assert(Exit.isFailure(result));
+        expect(Cause.squash(result.cause)).toBe("late defect");
+        expect(logs).toMatchObject([{ nsid: download.nsid }]);
+      }),
+    ),
+);
