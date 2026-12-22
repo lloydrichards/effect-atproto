@@ -20,7 +20,17 @@ import {
   withCommitConsumer,
 } from "../../../infra/PostTraceContext.js";
 import { Commit, subscribeRepos } from "@repo/domain/RepoStream";
-import { Effect, Layer, Predicate, Schedule, Schema, Stream } from "effect";
+import {
+  Array as Arr,
+  Effect,
+  Equal,
+  Layer,
+  Predicate,
+  Record,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { backfill } from "./Recovery.js";
 import { RelayStore } from "./Store.js";
@@ -48,20 +58,29 @@ const isGap = (failure: RejectedCommit) =>
   failure.cause instanceof SignedRepo.RepositoryError &&
   failure.cause.reason === "continuity";
 
-const follow = Effect.fn("Relay.follow")(function* (configured: RelaySource) {
+const follow = Effect.fn("Relay.follow")(function* (
+  configured: Arr.NonEmptyReadonlyArray<RelaySource>,
+) {
+  const { origin } = configured[0];
   const store = yield* RelayStore;
   const client = yield* XrpcClient;
 
   const attempt = Effect.gen(function* () {
-    const source = yield* resolveSource(configured);
-    let checkpoint = yield* store.checkpoint(source.origin);
-    let lastSeen = checkpoint.cursor;
+    const sources = yield* Effect.forEach(configured, resolveSource);
+
+    const accounts = new Map(
+      Arr.map(sources, (source) => [source.did, source] as const),
+    );
+
+    const checkpoint = yield* store.checkpoint(origin);
+    let cursor = checkpoint.cursor;
+    let lastSeen = cursor;
     let firstCommit = true;
-    let recovery: SignedRepo.RecoveredSnapshot | null | undefined;
+    const recoveries = new Map<string, SignedRepo.RecoveredSnapshot>();
 
     yield* client
       .subscribe(subscribeRepos, {
-        origin: source.origin,
+        origin,
         params: { cursor: checkpoint.cursor },
         traceFrame: traceCommitFrame("pds", "Relay.receiveCommit"),
       })
@@ -72,18 +91,22 @@ const follow = Effect.fn("Relay.follow")(function* (configured: RelaySource) {
               message: Xrpc.SubscriptionMessage<typeof subscribeRepos>,
             ) {
               if (Predicate.isTagged(message, "#info")) {
-                if (message.payload.name === "OutdatedCursor")
-                  recovery ??= null;
+                if (message.payload.name === "OutdatedCursor") {
+                  // One DID can catch up before the others on a shared stream.
+                  yield* store.requireSnapshots(origin);
+                  recoveries.clear();
+                }
 
                 return;
               }
 
               const event = message.payload;
+              const source = accounts.get(event.repo);
 
-              if (event.repo !== source.did)
+              if (!source)
                 return yield* new RejectedCommit({
                   message:
-                    "The update belongs to a different upstream account.",
+                    "The update belongs to an unconfigured upstream account.",
                 });
 
               const boundary = firstCommit && event.seq === checkpoint.cursor;
@@ -96,7 +119,7 @@ const follow = Effect.fn("Relay.follow")(function* (configured: RelaySource) {
               if (
                 boundary &&
                 checkpoint.body &&
-                Buffer.from(checkpoint.body).equals(upstreamBody)
+                Equal.equals(checkpoint.body, upstreamBody)
               )
                 return;
 
@@ -107,27 +130,29 @@ const follow = Effect.fn("Relay.follow")(function* (configured: RelaySource) {
 
               lastSeen = event.seq;
 
+              const head = yield* store.head(source.did);
+              let recovery = recoveries.get(source.did);
+
               let snapshot =
-                recovery !== undefined
+                head.needsSnapshot || recovery !== undefined
                   ? null
-                  : yield* verifyCommit(
-                      source,
-                      checkpoint.snapshot,
-                      event,
-                    ).pipe(Effect.catchIf(isGap, () => Effect.succeed(null)));
+                  : yield* verifyCommit(source, head.snapshot, event).pipe(
+                      Effect.catchIf(isGap, () => Effect.succeed(null)),
+                    );
 
               let body = upstreamBody;
 
               if (snapshot === null) {
-                if (
-                  Predicate.isNullish(recovery) ||
-                  recovery.diff.rev < event.rev
-                )
-                  recovery = yield* backfill(source, checkpoint.snapshot);
+                if (recovery === undefined || recovery.diff.rev < event.rev)
+                  recovery = yield* backfill(source, head.snapshot);
 
                 // The export can be ahead of a queued event. Wait for its
                 // signed head to appear on this upstream stream before saving a cursor.
-                if (recovery.diff.rev > event.rev) return;
+                if (recovery.diff.rev > event.rev) {
+                  recoveries.set(source.did, recovery);
+
+                  return;
+                }
 
                 if (
                   recovery.diff.rev !== event.rev ||
@@ -157,15 +182,15 @@ const follow = Effect.fn("Relay.follow")(function* (configured: RelaySource) {
                 ingestSpan,
               );
 
-              yield* store.append(source.origin, checkpoint.cursor, {
+              yield* store.append(source, cursor, head, {
                 cursor: event.seq,
                 snapshot,
                 body,
                 upstreamBody: body === upstreamBody ? undefined : upstreamBody,
               });
 
-              checkpoint = { cursor: event.seq, snapshot, body: upstreamBody };
-              recovery = undefined;
+              cursor = event.seq;
+              recoveries.delete(source.did);
             },
             (process, message) =>
               Predicate.isTagged(message, "#info")
@@ -204,7 +229,7 @@ const follow = Effect.fn("Relay.follow")(function* (configured: RelaySource) {
       Effect.logError(
         "Relay upstream stopped at its last verified cursor",
         failure,
-      ).pipe(Effect.annotateLogs({ origin: configured.origin })),
+      ).pipe(Effect.annotateLogs({ origin })),
     ),
   );
 });
@@ -212,9 +237,13 @@ const follow = Effect.fn("Relay.follow")(function* (configured: RelaySource) {
 /** Start one scoped worker per upstream so disconnects stay independent. */
 export const ingestion = (sources: ReadonlyArray<RelaySource>) =>
   Layer.effectDiscard(
-    Effect.forEach(sources, (source) => Effect.forkScoped(follow(source)), {
-      discard: true,
-    }),
+    Effect.forEach(
+      Record.values(Arr.groupBy(sources, (source) => source.origin)),
+      (accounts) => Effect.forkScoped(follow(accounts)),
+      {
+        discard: true,
+      },
+    ),
   ).pipe(
     Layer.provide([
       SignedRepo.Repository.layer,

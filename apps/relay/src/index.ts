@@ -1,21 +1,13 @@
-import { parseDidKey } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Syntax, XrpcClient } from "effect-atproto";
-import {
-  Array as Arr,
-  Config,
-  Data,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
+import { XrpcClient } from "effect-atproto";
+import { Array as Arr, Config, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
 import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
 import { postTraceContext } from "../../../infra/PostTraceContext.js";
 import { ingestion, RelayRoutes } from "./Relay.js";
+import { decodeSources } from "./Sources.js";
 import { RelayStore } from "./Store.js";
 
 const RelayConfig = Config.all({
@@ -25,54 +17,6 @@ const RelayConfig = Config.all({
     Config.withDefault(["http://127.0.0.1:9001", "http://127.0.0.1:9002"]),
   ),
   sources: Config.option(Config.String("RELAY_SOURCES")),
-});
-
-const Source = Schema.Struct({
-  origin: Schema.String,
-  did: Syntax.Did,
-  signingKey: Schema.optionalKey(Schema.String),
-});
-
-const decodeSources = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Tuple([Source, Source])),
-);
-
-class RelayConfigError extends Data.TaggedError("RelayConfigError")<{
-  readonly message: string;
-}> {}
-
-const normalizeSource = Effect.fn("Relay.normalizeSource")(function* (
-  source: typeof Source.Type,
-) {
-  const url = yield* Effect.try({
-    try: () => new URL(source.origin),
-    catch: () =>
-      new RelayConfigError({
-        message: "Each PDS needs an absolute HTTP(S) origin.",
-      }),
-  });
-
-  if (
-    (url.protocol !== "http:" && url.protocol !== "https:") ||
-    url.href !== url.origin + "/"
-  )
-    return yield* new RelayConfigError({
-      message:
-        "PDS origins must have no path, credentials, query, or fragment.",
-    });
-
-  const signingKey = source.signingKey;
-
-  if (signingKey !== undefined)
-    yield* Effect.try({
-      try: () => parseDidKey(signingKey),
-      catch: () =>
-        new RelayConfigError({
-          message: "Pinned public signing keys must be valid key DIDs.",
-        }),
-    });
-
-  return { ...source, origin: url.origin };
 });
 
 const health = (pdsOrigins: ReadonlyArray<string>) =>
@@ -97,20 +41,8 @@ const main = Effect.gen(function* () {
     );
   }
 
-  const decoded = yield* decodeSources(config.sources.value);
-
-  const [a, b] = yield* Effect.all([
-    normalizeSource(decoded[0]),
-    normalizeSource(decoded[1]),
-  ]);
-
-  if (a.origin === b.origin || a.did === b.did)
-    return yield* new RelayConfigError({
-      message: "The Relay requires distinct origins and account DIDs.",
-    });
-
+  const sources = yield* decodeSources(config.sources.value);
   const database = yield* Config.NonEmptyString("RELAY_DB");
-  const sources = [a, b];
 
   const store = RelayStore.layer(sources).pipe(
     Layer.provide(SqliteClient.layer({ filename: database })),
@@ -122,7 +54,7 @@ const main = Effect.gen(function* () {
   );
 
   const routes = Layer.merge(
-    health(Arr.map(sources, (source) => source.origin)),
+    health(Arr.dedupe(Arr.map(sources, (source) => source.origin))),
     RelayRoutes,
   ).pipe(Layer.provide(upstream), Layer.provide(store));
 

@@ -250,19 +250,6 @@
     "eslint(no-restricted-globals) new Error(\"Alice's stream did not tail the second commit.\"),",
     "eslint(no-restricted-globals) new Error(\"Bob's stream produced no commit.\"),"
   ],
-  "apps/relay/src/Relay.ts": [
-    "eslint(no-restricted-globals) Buffer.from(checkpoint.body).equals(upstreamBody)"
-  ],
-  "apps/relay/src/Store.ts": [
-    "eslint(no-restricted-globals) cause: new Error(",
-    "eslint(no-restricted-globals) cause: new Error(",
-    "eslint(no-restricted-globals) cause: new Error(",
-    "eslint(no-restricted-globals) cause: new Error(\"The upstream is not configured.\"),"
-  ],
-  "apps/relay/src/index.ts": [
-    "boundary(interop) const url = yield* Effect.try({",
-    "boundary(interop) yield* Effect.try({"
-  ],
   "apps/relay/test/Relay.test.ts": [
     "eslint(no-restricted-globals) .fn<typeof globalThis.fetch>()",
     "eslint(no-restricted-globals) .mockRejectedValueOnce(new TypeError(\"Temporary network outage\"))",
