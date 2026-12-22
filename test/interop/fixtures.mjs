@@ -1,5 +1,3 @@
-// The release check uses the pinned fixtures. The catalog probe uses the
-// reference checkout so that upstream changes surface before a refresh.
 import {
   Array as Arr,
   Console,
@@ -12,6 +10,7 @@ import { LexiconJson, Syntax, Tid } from "../../packages/atproto/src/index.js";
 import baseline from "./baseline.json" with { type: "json" };
 
 const referenceRoot = ".references/atproto-interop-tests";
+
 const formats = {
   atidentifier: Syntax.AtIdentifier,
   aturi: Syntax.AtUri,
@@ -23,6 +22,7 @@ const formats = {
   recordkey: Syntax.RecordKey,
   tid: Tid.Tid,
 };
+
 const kinds = ["valid", "invalid"];
 
 const read = (path, format) =>
@@ -31,57 +31,67 @@ const read = (path, format) =>
     catch: (cause) => ({ path, cause }),
   });
 
-const referenceSyntax = Effect.gen(function* () {
-  const samples = {};
-  for (const kind of kinds) {
-    samples[kind] = {};
-    for (const format of Rec.keys(formats)) {
-      const source = yield* read(
-        `${referenceRoot}/syntax/${format}_syntax_${kind}.txt`,
-        "text",
-      );
+const referenceSyntax = Effect.forEach(kinds, (kind) =>
+  Effect.forEach(Rec.keys(formats), (format) =>
+    read(`${referenceRoot}/syntax/${format}_syntax_${kind}.txt`, "text").pipe(
       // Whitespace is significant in invalid syntax examples.
-      samples[kind][format] = Arr.filter(
-        Text.split(source, /\r?\n/),
-        (value) => value && !Text.startsWith(value, "#"),
-      );
-    }
-  }
-  return samples;
-});
+      Effect.map((source) => [
+        format,
+        Arr.filter(
+          Text.split(source, /\r?\n/),
+          (value) => value && !Text.startsWith(value, "#"),
+        ),
+      ]),
+    ),
+  ).pipe(Effect.map((rows) => [kind, Rec.fromEntries(rows)])),
+).pipe(Effect.map(Rec.fromEntries));
 
-export const checkFixtures = Effect.fnUntraced(function* ({
-  reference = false,
-} = {}) {
+const checkFixtures = Effect.gen(function* () {
+  const reference = Bun.argv.includes("--reference");
+
   const samples = yield* reference
     ? referenceSyntax
-    : read("experiments/interop/syntax.json", "json");
+    : read("test/interop/syntax.json", "json");
+
   const data = reference
     ? `${referenceRoot}/data-model`
     : "packages/atproto/test/fixtures";
+
   const mismatches = [];
   let syntax = 0;
   let objects = 0;
-  for (const kind of kinds) {
-    const expected = kind === "valid";
-    for (const [format, schema] of Rec.toEntries(formats)) {
-      const check = Schema.is(schema);
-      const values = samples[kind][format];
-      syntax += values.length;
-      for (const value of Arr.filter(
-        values,
-        (item) => check(item) !== expected,
-      )) {
-        mismatches.push({ format, kind, value });
-      }
-    }
-    const cases = yield* read(`${data}/data-model-${kind}.json`, "json");
-    for (const { json, note } of cases) {
-      objects++;
-      if (Schema.is(LexiconJson.JsonObject)(json) !== expected)
-        mismatches.push({ format: "JsonObject", kind, note });
-    }
-  }
+
+  yield* Effect.forEach(
+    kinds,
+    (kind) =>
+      Effect.gen(function* () {
+        const expected = kind === "valid";
+
+        for (const [format, schema] of Rec.toEntries(formats)) {
+          const check = Schema.is(schema);
+          const values = samples[kind][format];
+          syntax += values.length;
+
+          for (const value of Arr.filter(
+            values,
+            (item) => check(item) !== expected,
+          )) {
+            mismatches.push({ format, kind, value });
+          }
+        }
+
+        const cases = yield* read(`${data}/data-model-${kind}.json`, "json");
+
+        for (const { json, note } of cases) {
+          objects++;
+
+          if (Schema.is(LexiconJson.JsonObject)(json) !== expected)
+            mismatches.push({ format: "JsonObject", kind, note });
+        }
+      }),
+    { discard: true },
+  );
+
   return {
     syntax,
     objects,
@@ -95,12 +105,13 @@ const formatJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Json, { space: 2 }),
 );
 
-export function* reportDifferences({ unexpected, disappeared }) {
+function* reportDifferences({ unexpected, disappeared }) {
   if (disappeared.length)
     yield* Console.warn(
-      "Interop differences disappeared. Review experiments/interop/baseline.json.",
+      "Interop differences disappeared. Review test/interop/baseline.json.",
       yield* formatJson(disappeared),
     );
+
   if (unexpected.length) {
     yield* Console.error(
       "Unexpected interop differences",
@@ -115,9 +126,12 @@ if (import.meta.main) {
     Effect.gen(function* () {
       if (Bun.argv.includes("--export-syntax")) {
         yield* Console.log(yield* formatJson(yield* referenceSyntax));
+
         return;
       }
-      const report = yield* checkFixtures();
+
+      const report = yield* checkFixtures;
+
       yield* Console.log(
         `Checked ${report.syntax} syntax cases and ${report.objects} JSON objects. ${report.mismatches.length} differences, ${report.unexpected.length} new, ${report.disappeared.length} disappeared.`,
       );

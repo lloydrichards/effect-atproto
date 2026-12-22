@@ -1,0 +1,28 @@
+{
+  "extends": "../../packages/config-typescript/base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "barrelImportPackages": ["effect"],
+        "effectFn": ["inferred-span", "untraced"],
+        "allowedUnstableApis": [
+          "effect/http/FetchHttpClient#RequestInit",
+          "effect/http/FetchHttpClient#layer",
+          "effect/http/HttpClient#HttpClient",
+          "effect/http/HttpClient#filterStatusOk",
+          "effect/http/HttpClientRequest#bodyJson",
+          "effect/http/HttpClientRequest#post",
+          "effect/http/HttpClientResponse#schemaBodyJson",
+          "effect/socket/Socket#layerWebSocketConstructorGlobal"
+        ]
+      }
+    ]
+  },
+  "include": ["sync-probe.ts"]
+}

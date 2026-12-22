@@ -1,38 +1,13 @@
-# OAuth against the reference PDS
-
-This experiment runs a real OAuth login through the published Bluesky PDS. It creates a disposable `alice.test` account, signs in and approves access in headless Chromium, refreshes through the issuer's token endpoint, and revokes the resulting authorization. It also sends authenticated requests to the stock PDS and a small Effect handler protected by the official `OAuthVerifier`.
-
-## Run
-
-Use Node 26, npm, and Chromium on Linux. The probe needs permission to bind local TCP ports and launch Chromium. It defaults to `/usr/bin/chromium`. Set `CHROMIUM_PATH` if your executable is elsewhere.
-
-From this directory:
-
-```sh
-npm ci
-npm run probe
-```
-
-The PDS, browser callback, and test PLC directory use loopback. Each case creates a fresh disposable PDS account and temporary SQLite files, which the probe removes on exit.
-
-The client uses public loopback OAuth metadata and the `atproto` scope. The probe advances only the client's expiry check so the real issuer can rotate the tokens immediately. It holds the successful refresh response to control when the client receives it.
-
-- In the first case, the refresh survives interruption of the initiating read. The remaining callers read with the committed replacement, then sign-out revokes it.
-- In the second case, sign-out closes the session before the refresh response is released. It receives the replacement within the cleanup budget, revokes it, and checks for HTTP 401 using the new access token.
-- In the third case, sign-out runs out of cleanup time while the response is held. It reports unconfirmed cleanup, discards the late credentials from the closed session, and verifies that the new access token still works on the PDS.
-
-All three cases reopen SQLite with a fresh client and check that the session stays closed and no further revocation is attempted.
-
-The adoption notes are in the [reference OAuth experiment](../../.docs/research/atproto/effect/oauth-reference-spike.md).
+# SDK interoperability with the reference PDS
 
 ## Check repository sync
 
-From the workspace root, build the Effect package and run the sync probe against the same disposable reference PDS. Use Node 24.22.1 or Node 26 with loopback TCP access.
+From the workspace root, build the Effect package and run the sync probe against a disposable reference PDS. Use Node 24.22.1 or Node 26 with loopback TCP access.
 
 ```sh
 bun run --cwd packages/atproto build
-npm ci --prefix experiments/oauth-reference
-npm run --prefix experiments/oauth-reference probe:sync
+npm ci --prefix test/reference-pds
+npm run --prefix test/reference-pds probe:sync
 ```
 
 The probe publishes a post with a language tag. It resolves the fixture handle with `Identity.resolveHandle`, then checks the account, DID document and collection returned by `Repo.describeRepo`. It reads the stock PDS's identity, account, sync, and commit events through generated `Sync.subscribeRepos`, and fetches a full snapshot through `Sync.getRepo`. It checks the commit and record CIDs from the stream against the CARs and verifies the revision and stored record in the snapshot.
@@ -49,7 +24,7 @@ Run the [CI interop job](../../.github/workflows/ci.yml) locally from the worksp
 
 ```sh
 bun install --frozen-lockfile
-npm ci --prefix experiments/oauth-reference
+npm ci --prefix test/reference-pds
 bun run test:interop
 ```
 
@@ -87,11 +62,11 @@ The interop job runs the [mixed replay probe](../../apps/appview/test/mixed-repl
 
 ```sh
 bun run --cwd packages/atproto build
-bun run --cwd experiments/oauth-reference probe:mixed
+bun run --cwd test/reference-pds probe:mixed
 ```
 
 Node starts the stock PDS. It passes the temporary session and the public signing key from the local PLC fixture to Bun over stdin. The probe reads back a stock post with a language and link facet and checks that all three accounts appear in the AppView.
 
 With both consumers offline, the probe edits and deletes stock posts and adds a demo post. It checks the first event each writer returns at its saved cursor, then restarts the Relay and AppView on the existing databases. A [clean rebuild](../../.docs/research/atproto/two-pds-proof-of-concept.md#mixed-server-replay) must produce identical timeline rows, verified heads and provider cursors.
 
-The [Relay tests](../../apps/relay/test) cover rotation, migration, resets and expired cursors. The [AppView tests](../../apps/appview/test/AppView.test.ts) cover account visibility, hidden edits and replay at the saved event. Browser OAuth refresh and revocation use the separate `npm run probe` described above.
+The [Relay tests](../../apps/relay/test) cover rotation, migration, resets and expired cursors. The [AppView tests](../../apps/appview/test/AppView.test.ts) cover account visibility, hidden edits and replay at the saved event.

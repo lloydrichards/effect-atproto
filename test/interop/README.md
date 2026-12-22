@@ -24,11 +24,11 @@ The ninth case is [NSID fixture line 4](https://github.com/bluesky-social/atprot
 ## Review an upstream update
 
 1. Prepare the [reference checkouts](../../AGENTS.md#compare-at-protocol-implementations). Confirm the fixture revision with `git -C .references/atproto-interop-tests rev-parse HEAD`.
-2. Run `bun experiments/sdk-coverage.mjs` against those checkouts. Inspect `fixtures.unexpected` and `fixtures.disappeared` in the JSON report. For a disappearance, check whether upstream changed the example or the SDK changed its behavior.
+2. Run `bun run test:fixtures --reference` against the checkout. Inspect any new or disappeared differences. For a disappearance, check whether upstream changed the example or the SDK changed its behavior.
 3. After reviewing the changes, refresh the pinned syntax cases with the commands below. The export drops comments and empty lines and preserves whitespace within each example. Refresh the [data model files](../../packages/atproto/test/fixtures/README.md) from the same revision.
 4. Update the revision links and counts. Remove obsolete exceptions and document any new exception with a specification reference. Run `bun run test:interop` again.
 
 ```sh
-bun experiments/interop/fixtures.mjs --export-syntax > experiments/interop/syntax.json
-bun run format experiments/interop/syntax.json
+bun test/interop/fixtures.mjs --export-syntax > test/interop/syntax.json
+bun run format test/interop/syntax.json
 ```

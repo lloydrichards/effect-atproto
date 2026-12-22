@@ -9,7 +9,7 @@ When adding a package’s first tests, add `"test": "vitest run"` to its `packag
 After [installing the workspace](../../README.md#run-locally), install the reference dependencies for linting and Chromium for the [browser suite](../../apps/client/README.md#build-and-test).
 
 ```sh
-npm ci --prefix experiments/oauth-reference --ignore-scripts
+npm ci --prefix test/reference-pds --ignore-scripts
 bun run --cwd apps/client playwright install chromium
 bun run check
 bun run format:check
@@ -17,6 +17,6 @@ bun run test
 bun run build
 ```
 
-For the [two-way SDK interoperability check](../../experiments/oauth-reference/README.md#verify-discovery-and-sync), run `npm ci --prefix experiments/oauth-reference` with install scripts enabled to build native SQLite bindings. Then run `bun run test:interop`.
+For the [two-way SDK interoperability check](../../test/reference-pds/README.md#verify-discovery-and-sync), run `npm ci --prefix test/reference-pds` with install scripts enabled to build native SQLite bindings. Then run `bun run test:interop`.
 
 See the [SDK guide](../../packages/atproto/GUIDE.md#develop) for package checks and the [release checklist](../../.changeset/README.md) for publishing. The app templates come from [Stack Effect](https://stack-effect.lloydrichards.dev/).

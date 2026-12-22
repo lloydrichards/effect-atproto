@@ -24,10 +24,10 @@ sources:
     resource: https://github.com/bluesky-social/atproto/blob/941254a16eff3521541b00235d0fce711bdf7b22/lexicons/com/atproto/repo/createRecord.json
     title: Pinned createRecord Lexicon
   - id: probe
-    resource: ../../../../experiments/xrpc/compare-oauth.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/xrpc/compare-oauth.ts
     title: Side-by-side routing and replay assertions
   - id: fake-session
-    resource: ../../../../experiments/xrpc/fake-oauth.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/xrpc/fake-oauth.ts
     title: Fake session and per-attempt replay boundary
 ---
 
@@ -35,13 +35,9 @@ sources:
 
 The [buffered](xrpc-client.md) and [streaming](xrpc-streaming.md) prototypes use a shared `HttpClient` boundary. This replay supplies the same fake session to both paths. The session checks the final resolved origin before attaching authorization, sees a recognized challenge before endpoint-specific decoding, and scopes each attempt. The caller supplies the operation factory so an authorized replay can build a fresh request and body.[^fake-session][^probe]
 
-## Reproduce
+## Original setup
 
-From the workspace root with Bun 1.4.2 and Effect 4.2.0:[^probe]
-
-```sh
-bun run experiments/xrpc/compare-oauth.ts
-```
+The archived `compare-oauth.ts` harness ran on Bun 1.4.2 with Effect 4.2.0.[^probe]
 
 The script uses a pre-resolved PDS, an independent token endpoint, and an anonymous app-service origin on reserved `.test` hosts. In-memory handlers stand in for the network, issuer, and PDS. Tokens are fixture strings. The fixture proof records a unique sequence, method, and destination. A synthetic header marks rejections the fixture guarantees occurred before the handler ran. This runner covers the session handoff, request construction, and retry policy. The [resilience runner](xrpc-oauth-resilience.md) exercises nonce challenges, interruption, and save failures using the same fake session.[^probe][^fake-session]
 
@@ -80,6 +76,6 @@ See [AT Protocol OAuth](../protocol/oauth.md) for the protocol requirements and 
 
 [^create-record]: [Pinned createRecord Lexicon](https://github.com/bluesky-social/atproto/blob/941254a16eff3521541b00235d0fce711bdf7b22/lexicons/com/atproto/repo/createRecord.json)
 
-[^probe]: Routing and replay assertions in `experiments/xrpc/compare-oauth.ts`.
+[^probe]: Routing and replay assertions in the archived `xrpc/compare-oauth.ts`.
 
-[^fake-session]: Fake session in `experiments/xrpc/fake-oauth.ts`.
+[^fake-session]: Fake session in the archived `xrpc/fake-oauth.ts`.

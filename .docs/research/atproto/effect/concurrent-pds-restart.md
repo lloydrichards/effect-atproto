@@ -5,13 +5,13 @@ description: Test one shared SQLite sequence across two accounts, then resume st
 tags: [atproto, effect, pds, sync, sqlite]
 sources:
   - id: probe
-    resource: ../../../../experiments/signed-repo/concurrent-restart.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/concurrent-restart.ts
     title: Two-process writer and replay probe
   - id: store
-    resource: ../../../../experiments/signed-repo/restart-store.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/restart-store.ts
     title: Shared SQLite event log and per-account repository heads
   - id: replay
-    resource: ../../../../experiments/signed-repo/restart-replay.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/restart-replay.ts
     title: Signed CAR and commit replay helpers
   - id: transactions
     resource: https://www.sqlite.org/lang_transaction.html
@@ -28,9 +28,9 @@ sources:
 
 Two accounts shared one PDS event log. After one writer died with an open transaction, the other committed its post. The committed stream had unique, increasing sequence numbers. Replaying it from the beginning or resuming at a saved cursor reached both persisted repository heads.[^probe][^store]
 
-## Run the experiment
+## Original setup
 
-Follow the [signed export setup](signed-repo-export.md#run-the-probe), then run `bun run probe:concurrent` from `experiments/signed-repo` on a system with `SIGKILL` support. The probe uses Bun 1.4.2 and SQLite 3.53.2 in WAL mode. Each account has its own DID, signing key, and signed repository. Both accounts write to one database.[^probe][^store]
+The archived probe used the [signed export setup](signed-repo-export.md#original-setup) with Bun 1.4.2 and SQLite 3.53.2 in WAL mode. Each account has its own DID, signing key, and signed repository. Both accounts write to one database.[^probe][^store]
 
 Each writer opens its own SQLite connection. One writer holds a `BEGIN IMMEDIATE` transaction after updating its repository head and inserting its event. The probe confirms the second writer gets `SQLITE_BUSY` before releasing or killing the first. A separate read while the lock is held sees the previously committed heads and events.[^probe][^transactions]
 
@@ -54,11 +54,11 @@ Use a sequence allocator per PDS event stream and keep each repository's head se
 
 The fixture uses a separate writer per account and reads a local event log. The [Relay research](../research-questions.md#can-the-relay-recover-updates-from-either-pds-independently) tests the next boundary, where two PDS streams have their own cursors and the Relay gives downstream clients a new one.[^probe]
 
-[^probe]: Lock contention, process death, and replay assertions in `experiments/signed-repo/concurrent-restart.ts`.
+[^probe]: Lock contention, process death, and replay assertions in the archived `signed-repo/concurrent-restart.ts`.
 
-[^store]: SQLite storage and stream queries in `experiments/signed-repo/restart-store.ts`.
+[^store]: SQLite storage and stream queries in the archived `signed-repo/restart-store.ts`.
 
-[^replay]: Frame encoding and signed diff verification in `experiments/signed-repo/restart-replay.ts`.
+[^replay]: Frame encoding and signed diff verification in the archived `signed-repo/restart-replay.ts`.
 
 [^transactions]: [SQLite transactions and write locks](https://www.sqlite.org/lang_transaction.html).
 

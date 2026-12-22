@@ -23,7 +23,7 @@ sources:
     resource: https://github.com/bluesky-social/atproto/blob/941254a16eff3521541b00235d0fce711bdf7b22/lexicons/com/atproto/sync/getRepo.json
     title: Pinned getRepo Lexicon
   - id: probe
-    resource: ../../../../experiments/xrpc/compare-streaming.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/xrpc/compare-streaming.ts
     title: Side-by-side streaming fixture runner
   - id: effect-fetch
     resource: https://github.com/Effect-TS/effect/blob/effect%404.2.0/packages/effect/src/http/FetchHttpClient.ts
@@ -40,13 +40,9 @@ sources:
 
 `com.atproto.repo.uploadBlob` takes a wildcard body and returns JSON blob metadata. `com.atproto.sync.getBlob` has a wildcard response. `com.atproto.sync.getRepo` declares a specific CAR media type. XRPC uses wildcard patterns to describe which media types an operation accepts. Blob uploads should send the actual content type and a length when available. A PDS may sniff the media and return a different type in the blob metadata.[^xrpc][^blob-spec][^upload-lexicon][^blob-lexicon][^car-lexicon]
 
-## Reproduce
+## Original setup
 
-Run from the workspace root with Bun 1.4.2 and Effect 4.2.0.[^probe]
-
-```sh
-bun run experiments/xrpc/compare-streaming.ts
-```
+The archived `compare-streaming.ts` harness ran on Bun 1.4.2 with Effect 4.2.0.[^probe]
 
 The [buffered comparison](xrpc-client.md) and this replay share fixture descriptors and client constructors. Here both clients run through `FetchHttpClient` with an injected Fetch function. The function inspects Web request bodies, returns controlled Web response streams, and records the actual abort signals at the adapter boundary. All bytes, blob metadata, and the early 413 are synthetic. The replay measures stream pulls, reader cancellation and upload finalization. HTTP connection behavior, browser streaming constraints, and what a PDS does with a partially received upload remain outside the measurement.[^probe][^effect-fetch]
 
@@ -85,7 +81,7 @@ The [fake-session comparison](xrpc-oauth-replay.md) exercises opening a fresh by
 
 [^car-lexicon]: [Pinned getRepo Lexicon](https://github.com/bluesky-social/atproto/blob/941254a16eff3521541b00235d0fce711bdf7b22/lexicons/com/atproto/sync/getRepo.json)
 
-[^probe]: Streaming fixture runner in `experiments/xrpc/compare-streaming.ts`.
+[^probe]: Streaming fixture runner in the archived `xrpc/compare-streaming.ts`.
 
 [^effect-fetch]: [Effect 4.2.0 Fetch adapter](https://github.com/Effect-TS/effect/blob/effect%404.2.0/packages/effect/src/http/FetchHttpClient.ts)
 

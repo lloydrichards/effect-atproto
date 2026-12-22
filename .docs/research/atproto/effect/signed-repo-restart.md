@@ -5,10 +5,10 @@ description: Compare separate SQLite writes with one transaction when a process 
 tags: [atproto, effect, repository, sync, sqlite]
 sources:
   - id: probe
-    resource: ../../../../experiments/signed-repo/restart.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/restart.ts
     title: Writer process, crash injection, and replay checks
   - id: store
-    resource: ../../../../experiments/signed-repo/restart-store.ts
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/restart-store.ts
     title: SQLite snapshot and event storage
   - id: sqlite
     resource: https://sqlite.org/wal.html#how_wal_works
@@ -25,9 +25,9 @@ sources:
 
 Saving a repository update and its event separately left the second post readable from the repo and absent from stream replay after a crash. Saving both in one SQLite transaction kept the repository and the replayed stream at the same commit in every tested case.[^probe][^store]
 
-## Run the experiment
+## Original setup
 
-Follow the [signed export setup](signed-repo-export.md#run-the-probe) to install the dependencies. From `experiments/signed-repo`, run `bun run probe:restart`. The restart run uses Bun 1.4.2 and SQLite 3.53.2 with write-ahead logging (WAL) and `synchronous=FULL`. It uses `@atproto/repo` 0.12.2 and `@atproto/lex-cbor` 0.1.12 to prepare the signed commits and encode the stream frames.[^probe][^store][^sqlite]
+The archived restart run used the [signed export setup](signed-repo-export.md#original-setup) with Bun 1.4.2 and SQLite 3.53.2 with write-ahead logging (WAL) and `synchronous=FULL`. It uses `@atproto/repo` 0.12.2 and `@atproto/lex-cbor` 0.1.12 to prepare the signed commits and encode the stream frames.[^probe][^store][^sqlite]
 
 Each case starts with one persisted post and its `#commit` event at sequence `1`. The parent gives a child process a prepared second signed commit, a full CAR snapshot, and a `#commit` payload with the relevant blocks for that change. SQLite assigns sequence `2` when the event is inserted. The child signals after updating the repository head and snapshot, just before it inserts the event. The parent waits for that signal, sends `SIGKILL`, and opens a new SQLite connection after the child exits. A separate case kills the child after the transaction commits.[^probe][^store][^commit]
 
@@ -48,9 +48,9 @@ For the [two-PDS demo](../two-pds-proof-of-concept.md), the tested design puts t
 
 The fixture uses one writer and a full CAR snapshot per saved head. It exercises process death and reads the event log locally. The [concurrent write spike](concurrent-pds-restart.md) shares the event sequence between two accounts on one PDS. The [research plan](../research-questions.md#can-the-relay-recover-updates-from-either-pds-independently) covers replay over the actual subscription and recovery when a cursor expires.[^probe][^store]
 
-[^probe]: Crash and replay checks in `experiments/signed-repo/restart.ts`.
+[^probe]: Crash and replay checks in the archived `signed-repo/restart.ts`.
 
-[^store]: SQLite fixture in `experiments/signed-repo/restart-store.ts`.
+[^store]: SQLite fixture in the archived `signed-repo/restart-store.ts`.
 
 [^sqlite]: [SQLite write-ahead logging](https://sqlite.org/wal.html#how_wal_works).
 

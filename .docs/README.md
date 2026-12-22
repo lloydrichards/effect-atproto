@@ -1,6 +1,6 @@
 # Project guides
 
-For installation and package locations, see the [project README](../README.md). The [experiment guide](../experiments/README.md) maps lessons and probes to their source files, dependencies and generated outputs.
+For installation and package locations, see the [project README](../README.md). See the [test guide](agents/testing.md) for the interoperability suites.
 
 For version-matched Effect APIs and coding conventions, see [Effect guidance](agents/effect-guidance.md).
 
@@ -21,7 +21,6 @@ Run commands from the project root unless noted. For package-specific commands, 
 
 ## Research
 
-Start with the [interactive AT Protocol lessons](research/atproto/stack-walkthrough.md).
 [AT Protocol for frontend engineers](research/atproto/getting-started.md) explains the roles in the Effect stack.
 
 [Effect AT Protocol stack research](research/atproto/index.md) is an Open
