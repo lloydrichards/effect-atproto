@@ -45,29 +45,16 @@
     "eslint(no-restricted-globals) window.requestAnimationFrame(() => {"
   ],
   "apps/client/src/PreviewTransport.ts": [
-    "eslint(no-restricted-globals) const proxy = new URL(url.pathname + url.search, window.location.origin);",
-    "eslint(no-restricted-globals) const proxy = new URL(url.pathname + url.search, window.location.origin);",
-    "eslint(no-restricted-globals) export const previewFetch: typeof fetch = (input, init) => {",
-    "eslint(no-restricted-globals) fetch(proxy, {",
-    "eslint(no-restricted-globals) if (!previewCallback) return fetch(input, init);",
     "eslint(no-restricted-globals) request.body === null ? Promise.resolve(null) : request.arrayBuffer();",
     "eslint(no-restricted-globals) return Promise.reject(new Error(\"This destination is outside the demo.\"));",
     "eslint(no-restricted-globals) return Promise.reject(new Error(\"This destination is outside the demo.\"));",
-    "eslint(no-restricted-globals) throw new Error(\"This authorization page is outside the demo.\");",
-    "eslint(no-restricted-globals) window.location.origin,",
-    "eslint(no-restricted-globals) window.location.origin,"
+    "eslint(no-restricted-globals) throw new Error(\"This authorization page is outside the demo.\");"
   ],
   "apps/client/src/Timeline.ts": [
     "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(\"timeline-title\")?.focus()),"
   ],
   "apps/client/src/app.ts": [
     "eslint(no-restricted-globals) Effect.sync(() => document.getElementById(\"activity-title\")?.focus()),"
-  ],
-  "apps/client/src/client.ts": [
-    "eslint(no-restricted-globals) ? browserPostTelemetry(window.location.origin)",
-    "eslint(no-restricted-globals) ? browserPostTelemetry(window.location.origin)",
-    "eslint(no-restricted-globals) const root = document.getElementById(\"app\");",
-    "eslint(no-restricted-globals) const state = document.getElementById(\"state\");"
   ],
   "apps/client/src/services.ts": [
     "eslint(no-restricted-globals) ? window.location.origin",
@@ -174,15 +161,6 @@
     "eslint(no-restricted-globals) if (!socket || socket.readyState >= WebSocket.CLOSED) {",
     "eslint(no-restricted-globals) if (this.blocked.has(origin)) throw new Error(\"Simulated upstream outage\");",
     "eslint(no-restricted-globals) return yield* Effect.die(new Error(\"Expected a signed event\"));"
-  ],
-  "packages/atproto/scripts/lexicon.mjs": [
-    "eslint(no-restricted-globals) const args = process.argv.slice(2);",
-    "eslint(no-restricted-globals) const files = new Bun.Glob(\"*.json\").scanSync({",
-    "eslint(no-restricted-globals) const formatted = Bun.spawnSync(",
-    "eslint(no-restricted-globals) process.exitCode = 1;",
-    "eslint(no-restricted-globals) try: () => Bun.file(destination).text(),",
-    "eslint(no-restricted-globals) try: () => Bun.file(name).text(),",
-    "eslint(no-restricted-globals) try: () => Bun.write(destination, output),"
   ],
   "packages/atproto/src/Collection.ts": [
     "eslint(no-restricted-globals) if (!Schema.is(Nsid)(nsid)) throw new TypeError(\"Invalid collection NSID.\");"
