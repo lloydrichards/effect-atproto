@@ -35,7 +35,7 @@ import {
 /** Check the single signed CAR block before trusting a reset or fetching a snapshot. */
 export const verifySync = Effect.fn("Relay.verifySync")(function* (
   source: ResolvedSource,
-  event: typeof SyncEvent.Type,
+  event: SyncEvent,
   previous: Head["snapshot"],
   upstreamBody: Uint8Array,
 ) {

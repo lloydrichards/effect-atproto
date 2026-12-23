@@ -1,4 +1,6 @@
-import { Array as Arr, String as Text } from "effect";
+import domain from "../../packages/domain/package.json" with { type: "json" };
+import { publicApiIssues } from "./public-api.mjs";
+import { Array as Arr, Record as Rec, String as Text } from "effect";
 import ts from "typescript-ast";
 import { regressions } from "./integrity.mjs";
 import { serviceKeys, checkServiceKeys } from "./service-keys.mjs";
@@ -87,6 +89,28 @@ const original = Arr.flatMap(
 );
 
 for (const issue of checkServiceKeys(current, original)) {
+  process.stderr.write(issue + "\n");
+  process.exitCode = 1;
+}
+
+// Read the SDK source directly so the check also runs before the first build.
+const sdk = "packages/atproto/src/index.ts";
+
+const entries = Arr.map(
+  Rec.values(domain.exports),
+  (path) => "packages/domain/" + Text.replace(path, /^\.\//u, ""),
+);
+
+const program = ts.createProgram([sdk, ...entries], {
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  target: ts.ScriptTarget.ESNext,
+  types: [],
+  strict: true,
+  paths: { "effect-atproto": ["./" + sdk] },
+});
+
+for (const issue of publicApiIssues(program)) {
   process.stderr.write(issue + "\n");
   process.exitCode = 1;
 }

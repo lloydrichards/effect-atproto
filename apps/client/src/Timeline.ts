@@ -56,7 +56,7 @@ type Adoption = { readonly at: number; readonly posts: ReadonlyArray<Version> };
 
 type Attempt = {
   readonly read: typeof SpanReference.Type;
-  readonly trigger: typeof PostTimelineTrigger.Type;
+  readonly trigger: PostTimelineTrigger;
   readonly finishedAt: number;
 } & (
   | { readonly outcome: "error" }
@@ -199,7 +199,7 @@ class TimelineHistoryStore extends Context.Service<
 }
 
 const readTrigger = Effect.option(Effect.currentSpan).pipe(
-  Effect.map((parent): typeof PostTimelineTrigger.Type => {
+  Effect.map((parent): PostTimelineTrigger => {
     const trigger = Option.getOrUndefined(parent)?.attributes.get("trigger");
 
     if (trigger === "loadMore") return "load-older";
