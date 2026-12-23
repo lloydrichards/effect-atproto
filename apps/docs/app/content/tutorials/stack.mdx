@@ -1,47 +1,96 @@
-# Run the two-PDS stack
+# Publish from two servers to one timeline<span id="run-the-two-pds-stack" />
 
-Publish two posts to one local timeline. Alice and Bob each have a personal data server (PDS). We'll use both accounts, then edit Bob's post and check its address.
+Publish as Alice and Bob, then edit Bob's post. You'll find the server that stored the edit and compare its copy with the shared timeline.
 
-To explore the timeline without installing anything, open the [read-only viewer](https://atproto.lloydrichards.dev/).
+The browser writes to the signed-in account's personal data server (PDS). This demo configures a Relay to follow Alice's and Bob's servers and verify their signed updates. An AppView indexes posts from those updates. The browser reads the timeline from the AppView.
+
+To watch without installing anything, open the [read-only viewer](https://atproto.lloydrichards.dev/). Its **Inspect record** control shows records from a separate demo.
 
 ## Start the servers
 
-Use Git, Bun 1.5.0 and Node.js 24 or later. Clone the repository and start the demo.
+[Set up the workspace examples](/docs/how-to/workspace) first. You'll also need a browser, two terminals and `curl`. These steps use the default ports, 13000 through 13006.
+
+In the first terminal, start the servers from the workspace root.
 
 ```sh
-git clone https://github.com/lloydrichards/effect-atproto.git
-cd effect-atproto
-bun install --frozen-lockfile
 bun run dev
 ```
 
-Leave the command running. Open the [local app](http://127.0.0.1:13000). Under **Write a post**, you'll see **alice.test** and **bob.test**.
+Leave this terminal running. Open the [local composer](http://127.0.0.1:13000). Under **Write a post**, look for **alice.test** and **bob.test**.
 
-The first launch creates `.alchemy/local.env`. Open it in your editor and keep it private. It contains the local passwords and signing keys.
+The first launch creates `.alchemy/local.env`. Open the file in your editor and keep it private. It contains both passwords and the keys the servers use to sign updates.
+
+The demo keeps posts across restarts. The sign-in services forget their sessions, so select **Sign in again** for each saved account after a restart. Replace `482` in the examples with a number you haven't used before.
 
 ## Publish as Alice
 
-1. Select **alice.test**, then **Sign in as alice.test**.
-2. Enter the value of `PDS_A_PASSWORD` from `.alchemy/local.env` and sign in.
-3. Approve access. The app shows **Signed in as alice.test**.
-4. In **Post text**, enter `Hello from Alice`.
+Each account has a sign-in service called an OAuth issuer. It checks the password and asks you to grant the composer permission to write posts.
+
+1. Select **alice.test**. If you already signed in as Alice during this run, skip to step 4.
+2. Select **Sign in as alice.test**. Use the value of `PDS_A_PASSWORD` from `.alchemy/local.env` to sign in.
+3. Approve access. The composer shows **Signed in as alice.test**.
+4. In **Post text**, enter `Alice 482: Coffee at noon?` with your number.
 5. Select **Publish post**.
 
-The composer shows **Accepted by the PDS for alice.test.** The timeline updates automatically when the Relay verifies the commit and the AppView indexes the post.
+Look for **Accepted by the PDS for alice.test.** This receipt confirms that Alice's server stored the post. If the post hasn't appeared under **AppView timeline**, wait for the AppView to index it and the browser to poll again.
 
 ## Publish as Bob
 
-1. Select **bob.test**, then **Sign in as bob.test**.
-2. Sign in with `PDS_B_PASSWORD` and approve access.
-3. In **Post text**, enter `Hello from Bob`.
+Find **Edit post** under Alice's post. Which posts will Bob be able to edit when you switch accounts?
+
+1. Select **bob.test**. If you already signed in as Bob during this run, skip to step 3.
+2. Select **Sign in as bob.test**. Sign in with `PDS_B_PASSWORD` from `.alchemy/local.env` and approve access.
+3. In **Post text**, enter `Bob 482: See you at noon` with your number.
 4. Select **Publish post**.
 
-Find both posts in the timeline. Only Bob's post has an **Edit post** button while you're signed in as Bob.
+Find both posts by your number. **Edit post** appears on Bob's posts, including any older ones. Alice's post no longer has that button.
+
+## Compare the stored post with the timeline
+
+Copy the address starting with `at://` below Bob's new post. This is the record's AT URI.
+
+In the second terminal, ask Bob's PDS for the posts in his repository. Bun formats the JSON so you can read each record.
+
+```sh
+curl -sS 'http://127.0.0.1:13002/xrpc/com.atproto.repo.listRecords?repo=bob.test&collection=app.bsky.feed.post' |
+	bun -e 'console.log(JSON.stringify(await Bun.stdin.json(), null, 2))'
+```
+
+In `records`, find the entry whose `uri` matches the address you copied. Check that `value.text` contains your number. Save the record's content identifier (CID) from the `cid` field to compare after the edit.
+
+Now ask the AppView for up to ten recent posts.
+
+```sh
+curl -sS 'http://127.0.0.1:13004/xrpc/com.example.appview.getTimeline?limit=10' |
+	bun -e 'console.log(JSON.stringify(await Bun.stdin.json(), null, 2))'
+```
+
+Look in `posts` for both authors' messages. Bob's entry has the same `uri` and `cid` as his stored record. The AppView puts the message in `text`.
+
+If you need another page, look for `cursor` in the response from that service. Add `&cursor=VALUE` before the URL's closing quote, replacing `VALUE` with that cursor. Repeat the request. The browser requests up to 30 posts at a time. If you don't see your post there, select **Load older posts** when the button appears.
 
 ## Edit Bob's post
 
-Copy the address that starts with `at://` below Bob's post. Select **Edit post**, change the text to `See you tomorrow` and select **Save edit**.
+1. Find Bob's post by your number and select **Edit post**.
+2. Change `noon` to `one` and select **Save edit**.
+3. Look for **Edit accepted by the PDS.** Run both requests again in the second terminal.
 
-When the timeline refreshes, compare the address with the one you copied. The text changed and the record kept its address.
+Find the saved `uri` in each response. Bob's PDS now returns the new text and a different `cid`. If the AppView still has the old CID, repeat the timeline request after a moment. Check that the two CIDs now match and the browser shows the edit.
 
-Press **Ctrl+C** in the terminal to stop the stack. To read data from the public network, [read a Bluesky profile](/docs/tutorials/profile).
+The URI names Bob's account, the `app.bsky.feed.post` collection and the record key. The edit keeps all three, so the address stays the same. The CID changes because it depends on the record's contents.
+
+## Check which server hosts Bob's repository
+
+Ask Alice's PDS for Bob's posts. Only the port changes.
+
+```sh
+curl -sS 'http://127.0.0.1:13001/xrpc/com.atproto.repo.listRecords?repo=bob.test&collection=app.bsky.feed.post'
+```
+
+Alice's PDS returns `InvalidRequest` with the message “The repository is not hosted by this PDS.” Change `13001` back to `13002` and repeat the request. Bob's PDS still returns his edited record.
+
+In this demo Bob has his own PDS and issuer. Both authors share the Relay and AppView, so Alice's PDS never needs a copy of Bob's post.
+
+For a closer look at the delay between saving and seeing an edit, read [How two servers share a timeline](/docs/explanation/timeline).
+
+When you're done, press **Ctrl+C** in the first terminal to stop the servers.

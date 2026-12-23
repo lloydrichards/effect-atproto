@@ -118,7 +118,7 @@ export function DocsNavigation({
         <header className="docs-toolbar">
           <SidebarTrigger />
           <Wordmark />
-          <Link to="/docs/tutorials/feed">Live feed</Link>
+          <Link to="/docs/tutorials/feed">Recent posts</Link>
           <a href={repository}>
             GitHub <ArrowUpRight size={16} />
           </a>

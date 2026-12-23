@@ -155,7 +155,9 @@ test("the mobile menu reaches the diagram and the theme persists", ({
     )
     .then(() => page.goto("/"))
     .then(() => page.getByRole("button", { name: "Dark mode" }).click())
-    .then(() => page.getByRole("link", { name: /Use the SDK/u }).click())
+    .then(() =>
+      page.getByRole("link", { name: /Read public Bluesky data/u }).click(),
+    )
     .then(() =>
       page.getByRole("button", { name: "Browse documentation" }).click(),
     )
@@ -221,31 +223,44 @@ test("the feed uses the SDK request, retains records on error and retries", ({
       }),
     )
     .then(() => expect(panel).toContainText(post.record.text))
-    .then(() => panel.getByText("Inspect record").click())
+    .then(() => panel.getByLabel("Record details for post 1").click())
     .then(() => expect(panel.getByText(post.cid)).toBeVisible())
     .then(() => panel.getByRole("button", { name: "Refresh" }).click())
-    .then(() => expect(panel.getByRole("status")).toContainText("Last updated"))
+    .then(() =>
+      expect(panel.getByRole("status")).toContainText(
+        "Refresh failed. Showing posts fetched at",
+      ),
+    )
     .then(() => expect(panel).toContainText(post.record.text))
     .then(() => panel.getByRole("button", { name: "Retry" }).click())
-    .then(() => expect(panel).toContainText("No posts returned"))
+    .then(() =>
+      expect(panel.getByRole("status")).toContainText(
+        "This request returned no posts.",
+      ),
+    )
     .then(() => expect(panel).not.toContainText(post.record.text));
 });
 
 test("the first failed read shows samples until the next successful fetch", ({
   page,
 }) => {
+  const panel = page.getByRole("region", { name: "Bluesky feed" });
+  const samples = panel.getByText("Sample posts", { exact: true });
+
   return page
     .route(appView, (route) => route.fulfill({ json: { feed: [{ post }] } }))
     .then(() => page.route(appView, (route) => route.abort(), { times: 1 }))
     .then(() => page.goto(feedUrl))
+    .then(() => expect(samples).toBeVisible())
     .then(() =>
-      expect(page.getByText("Sample posts", { exact: true })).toBeVisible(),
+      expect(panel.getByRole("status")).toContainText(
+        "Showing fictional posts",
+      ),
     )
-    .then(() => page.getByRole("button", { name: "Retry" }).click())
-    .then(() => expect(page.getByText(post.record.text)).toBeVisible())
-    .then(() =>
-      expect(page.getByText("Sample posts", { exact: true })).not.toBeVisible(),
-    );
+    .then(() => expect(panel.getByText("Last request")).toBeVisible())
+    .then(() => panel.getByRole("button", { name: "Retry" }).click())
+    .then(() => expect(panel.getByText(post.record.text)).toBeVisible())
+    .then(() => expect(samples).not.toBeVisible());
 });
 
 test("a stalled AppView request times out", ({ page }) => {
@@ -273,7 +288,7 @@ test("a direct tutorial URL marks the active page and copies the shell command",
   return context
     .grantPermissions(["clipboard-read", "clipboard-write"])
     .then(() => page.goto("/docs/tutorials/profile/"))
-    .then(() => expect(active).toHaveText("Read a Bluesky profile"))
+    .then(() => expect(active).toHaveText("Read a public Bluesky profile"))
     .then(() => block.getByRole("button", { name: "Copy" }).click())
     .then(() =>
       expect(block.getByRole("button", { name: "Copied" })).toBeVisible(),
@@ -372,13 +387,14 @@ test("mobile controls have room to tap and clear returns focus to search", ({
     .then(() => expect(search).toBeFocused())
     .then(() => expect(search).toHaveValue(""))
     .then(() => expect(clear).toBeHidden())
-    .then(() => page.goto("/"))
+    .then(() => page.goto("/docs/tutorials/profile"))
     .then(() =>
-      expect(page.getByRole("button", { name: "Copy" })).toHaveCSS(
+      expect(page.getByRole("button", { name: "Copy" }).first()).toHaveCSS(
         "width",
         "44px",
       ),
     )
+    .then(() => page.goto("/"))
     .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
     .then(() => page.locator("html").evaluate((root) => root.scrollWidth))
     .then((width) => expect(width).toBeLessThanOrEqual(320));
@@ -485,4 +501,61 @@ test("the mobile outline reaches a grouped service operation and its related gui
         .click(),
     )
     .then(() => expect(page).toHaveURL(/\/docs\/how-to\/xrpc-errors\/?$/u));
+});
+
+test("readers can continue from a public profile to recent posts and the underlying record", ({
+  page,
+}) => {
+  const next = page.getByRole("navigation", { name: "Adjacent pages" });
+
+  return page
+    .route(appView, (route) => route.fulfill({ json: { feed: [] } }))
+    .then(() => page.goto("/"))
+    .then(() =>
+      page.getByRole("link", { name: "How AT Protocol works" }).click(),
+    )
+    .then(() =>
+      page
+        .locator(".docs-prose")
+        .getByRole("link", { name: "Read a public Bluesky profile" })
+        .click(),
+    )
+    .then(() => next.getByRole("link", { name: "Fetch recent posts" }).click())
+    .then(() => expect(page).toHaveURL(/\/docs\/tutorials\/feed\/?$/u))
+    .then(() =>
+      expect(
+        next.getByRole("link", { name: "Read a repository record" }),
+      ).toHaveAttribute("href", "/docs/how-to/read-record"),
+    );
+});
+
+test("the local network tutorial links to setup and continues to the timeline explanation", ({
+  page,
+}) => {
+  const content = page.locator(".docs-prose");
+
+  return page
+    .goto("/")
+    .then(() =>
+      page.getByRole("link", { name: /Build a local network/u }).click(),
+    )
+    .then(() =>
+      content
+        .getByRole("link", { name: "Set up the workspace examples" })
+        .click(),
+    )
+    .then(() =>
+      expect(content).toContainText("com.atproto.identity.resolveHandle"),
+    )
+    .then(() =>
+      content.getByRole("link", { name: "start the local servers" }).click(),
+    )
+    .then(() => expect(page.locator("#start-the-servers")).toBeInViewport())
+    .then(() =>
+      expect(
+        page
+          .locator(".adjacent")
+          .getByRole("link", { name: "How two servers share a timeline" }),
+      ).toHaveAttribute("href", "/docs/explanation/timeline"),
+    );
 });

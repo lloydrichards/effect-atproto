@@ -1,40 +1,50 @@
 import { BlueskyFeed } from "../../components/bluesky-feed";
-import { CodeExample, ApiLink } from "../../components/example";
+import { ApiLink, CodeExample, Terminal } from "../../components/example";
 import { Callout } from "../../components/callout";
 import source from "../../examples/feed.ts?raw";
 
-# Read a Bluesky feed
+# Fetch recent posts<span id="read-a-bluesky-feed" />
 
-Fetch five recent posts from `bsky.app` and inspect the records behind them. This example sends a public request from your browser when you open the page.
+When you open this page, your browser asks the public Bluesky AppView for up to five recent posts and replies from `bsky.app`. You can inspect the results without signing in.
 
 <BlueskyFeed />
 
 ## Inspect the response
 
-Select **Inspect request**. The `actor` identifies the account. The filter includes posts and replies. Select **Inspect record** under a post to see its AT URI and content identifier (CID).
+Open **Inspect request** or, if the request failed, **Last request**. Find the three parameters in the panel.
 
-Select **Refresh** to repeat the request. If the first request fails, the panel shows sample posts. Select **Retry** to reconnect.
+- `actor` picks the account, `bsky.app`.
+- `filter` is `posts_and_replies_only`, which excludes reposts.
+- `limit` sets the maximum number of results to `5`.
+
+The AppView returns an array called `feed`. If the array has an entry, `feed[0].post` is the first post. The panel displays its text from `feed[0].post.record.text`.
+
+Open **Record details** under that post. The AT URI in `post.uri` is the record's address. Its content identifier (CID) is in `post.cid`. An edit changes the CID while the address stays the same.
+
+Opening the details sends nothing. To check for later posts, select **Refresh**. If the refresh fails, the panel keeps the previous result. If the first request fails, you can inspect fictional records under **Sample posts**. **Retry** sends the request again.
 
 ## Run the same query locally
 
-<Callout title="Workspace example">
-  This example uses the SDK in this repository with Effect 4.2.1. The [profile
-  tutorial](/docs/tutorials/profile) uses the published SDK.
-</Callout>
+Use Node.js 24 or later. Open a terminal in `bluesky-profile`, the [npm project from the profile tutorial](/docs/tutorials/profile#install-the-sdk). It uses `effect-atproto@0.1.1` and `effect@4.2.0`.
 
-From the repository root, install the dependencies and build the SDK.
+Set the project's module type so Node reads `feed.ts` as an ES module. This lets `run.mts` import the named exports from `./feed.ts`.
 
 ```sh
-bun install --frozen-lockfile
-bun run --cwd packages/atproto build
-cd apps/docs/app/examples
+npm pkg set type=module
 ```
 
-Open `feed.ts`. The panel above runs this file. The <ApiLink module="xrpc" anchor="query">Xrpc.query</ApiLink> descriptor defines the parameters and selects the post fields the panel displays.
+Save the code below as `feed.ts`. Compare `params` with the values you inspected in the panel. <ApiLink module="xrpc" anchor="query">Xrpc.query</ApiLink> describes the types of those parameters and the fields to check in the reply.
 
 <CodeExample file="feed.ts" source={source} />
 
-Create `run.mts` beside `feed.ts`. Provide the HTTP client and print the text of each post.
+`readFeed` returns only `response.feed`. It discards any cursor the AppView sends for the next page of older posts.
+
+<Callout title="Request settings">
+  The browser omits credentials and tracing headers and rejects redirects. In
+  both the browser and Node, the request times out after eight seconds.
+</Callout>
+
+Create `run.mts` beside `feed.ts`. This program runs the query once and prints the number of results, then each post's address and text.
 
 ```ts
 import { Effect } from "effect";
@@ -43,15 +53,29 @@ import { clientLayer, readFeed } from "./feed.ts";
 const posts = await Effect.runPromise(
   readFeed.pipe(Effect.provide(clientLayer)),
 );
+console.log("Posts returned", posts.length);
 for (const { post } of posts) {
-  console.log(post.record.text);
+  console.log(post.uri);
+  console.log(post.record.text || "This post has no text.");
 }
 ```
 
-Run `node run.mts` with Node.js 24 or later. Compare the text with the live posts above. The order can change as new posts arrive.
+Run the program in `bluesky-profile`.
+
+```sh
+node run.mts
+```
+
+Your results depend on the account's recent activity. Here's the output for one fictional post.
+
+<Terminal>{`Posts returned 1
+at://did:web:birds.example/app.bsky.feed.post/3ki5l7q2tr22b
+Just spotted my first bluebird of the season.`}</Terminal>
+
+If the AppView returns an empty array, the program prints `Posts returned 0`. If the request fails, Node reports the error and exits. Only the browser panel supplies fictional posts.
 
 ## Request one post
 
-In `feed.ts`, set `limit` to `1`. Run `node run.mts` again. You'll see at most one post. Restore the limit to `5` when you're done.
+In `feed.ts`, change `limit: 5` to `limit: 1`. Run `node run.mts` again. You should see at most one post. Compare its address with the first address from your earlier run. A newer post may have taken its place.
 
-To see where a post comes from, [run the two-PDS stack](/docs/tutorials/stack).
+Copy a real post's AT URI to [read the record from the author's server](/docs/how-to/read-record). That guide uses the [workspace SDK](/docs/how-to/workspace) and starts with a profile. For a post at `at://<DID>/app.bsky.feed.post/<key>`, use the DID for `repo`, `app.bsky.feed.post` for `collection`, and the key for `rkey`.

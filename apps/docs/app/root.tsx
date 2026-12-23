@@ -59,7 +59,7 @@ function HomeHeader() {
         <nav aria-label="Main">
           <Link to="/docs">Docs</Link>
           <Link to="/docs/reference">API reference</Link>
-          <Link to="/docs/tutorials/feed">Live feed</Link>
+          <Link to="/docs/tutorials/feed">Recent posts</Link>
           <a href="https://github.com/lloydrichards/effect-atproto">
             GitHub <ArrowUpRight />
           </a>
