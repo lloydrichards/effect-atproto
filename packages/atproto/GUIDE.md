@@ -1,6 +1,6 @@
 # effect-atproto guide
 
-Start with [a public profile query](README.md#read-a-public-profile). All examples use the `effect-atproto` entry point and Effect 4.2.0.
+Start with [a public profile query](README.md#read-a-public-profile). All examples use the `effect-atproto` entry point and Effect 4.2.1.
 
 | Task                   | Examples                                                                                                                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -206,10 +206,10 @@ Pass the cursor unchanged to the same host. It identifies a page boundary and ca
 
 ## Work with signed repository snapshots
 
-Install the optional backend in the application that provides `SignedRepo.Repository.layer`.
+Install the optional backend in the application that provides `SignedRepo.Repository.layer`. This command targets the current checkout. For SDK 0.1.1 use `@atproto/repo@0.12.2`.
 
 ```sh
-npm install @atproto/repo@0.12.2
+npm install @atproto/repo@0.13.0
 ```
 
 Provide `SignedRepo.Repository.layer` to open a committed CAR by account DID. Pass `Option.some(bytes)` for an existing snapshot or `Option.none()` for empty state. The same convention applies to the previous snapshot in `verify` and `recover`.

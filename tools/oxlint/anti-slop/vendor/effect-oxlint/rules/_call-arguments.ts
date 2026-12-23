@@ -3,9 +3,12 @@
  * read as none, so no rule indexes `arguments` and checks for a hole.
  */
 import type { ESTree } from "@oxlint/plugins";
+
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+
+type Field = ESTree.ObjectProperty | ESTree.ObjectMethodProperty;
 
 const isExpression = (argument: ESTree.Argument): argument is ESTree.Expression =>
   argument.type !== "SpreadElement";
@@ -17,7 +20,7 @@ export const expressionArgument = (
 ): Option.Option<ESTree.Expression> => Option.filter(Arr.get(node.arguments, index), isExpression);
 
 /** The key a property spells statically: `name`, `"name"`, `["name"]`, `` [`name`] ``. */
-const staticKey = (property: ESTree.ObjectProperty): Option.Option<string> => {
+const staticKey = (property: Field): Option.Option<string> => {
   const key = property.key;
   if (key.type === "Identifier" && !property.computed) return Option.some(key.name);
   if (key.type === "Literal") return Option.liftPredicate(key.value, Predicate.isString);
@@ -30,7 +33,7 @@ const staticKey = (property: ESTree.ObjectProperty): Option.Option<string> => {
 const isStaticProperty = (
   property: ESTree.ObjectPropertyKind,
   name: string,
-): property is ESTree.ObjectProperty =>
+): property is Field =>
   property.type === "Property" && Option.exists(staticKey(property), (key) => key === name);
 
 /**
@@ -41,5 +44,5 @@ const isStaticProperty = (
 export const staticProperties = (
   node: ESTree.ObjectExpression,
   name: string,
-): ReadonlyArray<ESTree.ObjectProperty> =>
+): ReadonlyArray<Field> =>
   node.properties.filter((property) => isStaticProperty(property, name));

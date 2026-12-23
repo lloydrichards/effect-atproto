@@ -35,7 +35,7 @@ function lint(config, targets) {
   );
 }
 
-// --print-config expands native categories and presets but omits JS plugin rules.
+// Oxlint includes JS plugin rules and preserves options in --print-config.
 const printed = Bun.spawnSync(
   [
     "effect-tsgo",
@@ -51,9 +51,17 @@ const printed = Bun.spawnSync(
 if (printed.exitCode !== 0)
   fail("Unable to resolve the main Oxlint configuration.");
 
+const severity = Schema.Literals(["deny", "warn"]);
+
 const config = Schema.fromJsonString(
   Schema.Struct({
-    rules: Schema.Record(Schema.String, Schema.Literals(["deny", "warn"])),
+    rules: Schema.Record(
+      Schema.String,
+      Schema.Union([
+        severity,
+        Schema.TupleWithRest(Schema.Tuple([severity]), [Schema.Unknown]),
+      ]),
+    ),
   }),
 );
 
@@ -61,7 +69,12 @@ const parsed = Schema.decodeResult(config)(printed.stdout.toString());
 
 if (Result.isFailure(parsed)) fail(parsed.failure.message);
 
-const { rules: native } = parsed.success;
+const plugins = new Set(Arr.map(main.jsPlugins, (plugin) => plugin.name));
+
+const native = Rec.filter(
+  parsed.success.rules,
+  (_, key) => !plugins.has(Text.split(key, "/")[0]),
+);
 
 function findingKey({ filename, code, message }) {
   const rule = code.replace(/^([^()]+)\(([^()]+)\)$/u, "$1/$2");

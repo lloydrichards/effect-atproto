@@ -2,7 +2,13 @@
  * Validates the wire representation of common AT Protocol Lexicon formats.
  */
 import { isCidString } from "./internal/cid.js";
-import { DateTime, Option, Schema, String as Text } from "effect";
+import {
+  DateTime,
+  Number as Num,
+  Option,
+  Schema,
+  String as Text,
+} from "effect";
 
 /**
  * AT Protocol handle syntax. Accepts ASCII case variants and retains the input
@@ -154,7 +160,7 @@ export const Datetime = Schema.String.check(
       return Option.exists(DateTime.make(value), (date) => {
         const { year } = DateTime.toPartsUtc(date);
 
-        return year >= 0 && year <= 9999;
+        return Num.between(year, { minimum: 0, maximum: 9999 });
       });
     },
     { description: "a valid calendar datetime and UTC offset" },

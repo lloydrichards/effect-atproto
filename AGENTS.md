@@ -49,7 +49,7 @@ Run `bun run test:fixtures` for pinned syntax and data-model cases. With `atprot
 For installed behavior, check the lockfile and read the matching release. For example, to inspect the optional repository peer without changing the checkout, run the following commands with the version from `packages/atproto/package.json`.
 
 ```sh
-tag='@atproto/repo@0.12.2'
+tag='@atproto/repo@0.13.0'
 git -C .references/atproto fetch --depth 1 origin tag "$tag"
 git -C .references/atproto show "$tag:packages/repo/src/index.ts"
 ```

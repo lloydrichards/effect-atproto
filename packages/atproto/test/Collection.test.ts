@@ -120,6 +120,7 @@ it("binds the collection, discriminator and key on reads and writes", () => {
     const parse = Schema.decodeUnknownResult(schema);
     expect(parse(write)._tag).toBe("Success");
     expect(parse({ ...write, rkey: "other" })._tag).toBe("Failure");
+    expect(parse({ ...write, rkey: undefined })._tag).toBe("Failure");
     expect(parse({ ...write, collection: "com.example.other" })._tag).toBe(
       "Failure",
     );

@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Number as Num, Option } from "effect";
 import paired from "./benchmark.json";
 import { questions } from "./Review.ts";
 
@@ -92,7 +92,7 @@ interface Scored {
 }
 
 const ratio = (n: number, total: number) =>
-  total === 0 ? undefined : n / total;
+  Option.getOrUndefined(Num.divide(n, total));
 
 export function accuracy(
   samples: ReadonlyArray<Labeled>,
