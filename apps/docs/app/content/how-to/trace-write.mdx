@@ -1,34 +1,80 @@
+import { Terminal } from "../../components/example";
+
 # Trace a local write
 
-Find where a post spent time between **Publish post** and its first appearance in the timeline.
+Bob saved a post, but the shared timeline still shows the old text. Use the same URI and a distinctive edit to follow one write from storage through the Relay to the AppView.
 
-## Start tracing
+Start the [local network](/docs/tutorials/stack) with the original `view.ts` that includes all nonempty posts. Keep the three processes running. Use a fourth terminal in `local-timeline` for the requests.
 
-Use the [two-PDS checkout](/docs/tutorials/stack#start-the-servers) with Docker Compose running. If the regular demo is open, stop it with **Ctrl+C**. Run both commands from the repository root.
+## Check what Bob stored
 
-```sh
-bun run telemetry:up
-bun run dev:telemetry
-```
-
-## Find the delay
-
-1. Open the [local composer](http://127.0.0.1:13000) and [publish as Alice](/docs/tutorials/stack#publish-as-alice).
-2. Select **View trace** on the receipt. Under **Activity**, compare the acceptance, indexing and visibility times.
-3. Expand **Inspect spans** and open **Critical path**.
-4. If most of the delay follows indexing, select **Zoom to timeline read**. Compare the end of indexing with the next browser request.
-5. Select **Reset zoom** to see the full trace. Select a span to inspect its service, timing and status.
-
-If a span shows **Nonce challenge**, check the next request for a successful response. A challenge can be part of a successful sign-in or write.
-
-For more detail, copy the trace ID from **Inspect spans**. Open [Grafana Explore](http://127.0.0.1:3300/explore), select **Tempo** and look up the trace ID.
-
-## Stop tracing
-
-Stop the demo with **Ctrl+C**. Shut down the telemetry services from the workspace root.
+Send a recognizable value and read it back from the same server. Use a different number each time you repeat this test.
 
 ```sh
-bun run telemetry:down
+curl -sS http://127.0.0.1:14002/xrpc/com.example.posts.put \
+  -H 'Content-Type: application/json' -d '{"text":"Meet at gate 47?"}'
+curl -sS http://127.0.0.1:14002/xrpc/com.example.posts.get
 ```
 
-To compare the trace with the underlying sequence of events, see [why a post can be missing from the timeline](/docs/explanation/timeline).
+Both responses should contain `did:web:bob.example` and `Meet at gate 47?`. If you see Alice's URI, check the port. If the write fails, fix the request before checking the reader.
+
+## Read the Relay directly
+
+Save this as `probe.ts` in `local-timeline`. It defines just the subscription so you can test the wire format independently of the server code. It waits up to five seconds for Bob's current post, then exits.
+
+```ts file="probe.ts"
+import { Console, Effect, Layer, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { Xrpc, XrpcClient } from "effect-atproto";
+
+const watch = Xrpc.subscription("com.example.posts.watch", {
+  message: {
+    "#post": Schema.Struct({ uri: Schema.String, text: Schema.String }),
+  },
+  errors: ["SourceUnavailable"],
+});
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const probe = Effect.gen(function* () {
+  const client = yield* XrpcClient;
+  const events = client.subscribe(watch, {
+    origin: "http://127.0.0.1:" + (process.argv[2] ?? "14003"),
+  });
+  const bob = Stream.filter(events, ({ payload }) =>
+    payload.uri.startsWith("at://did:web:bob.example/"),
+  );
+  yield* Stream.runForEach(Stream.take(bob, 1), ({ payload }) =>
+    Console.log(payload.uri, payload.text),
+  );
+});
+
+await Effect.runPromise(
+  probe.pipe(
+    Effect.provide(layer),
+    Effect.provide(Socket.layerWebSocketConstructorGlobal),
+    Effect.timeout("5 seconds"),
+  ),
+);
+```
+
+Run `node probe.ts`.
+
+<Terminal>{`at://did:web:bob.example/app.bsky.feed.post/first Meet at gate 47?`}</Terminal>
+
+The probe can see an earlier write because each author sends the current post to new subscribers. A successful result confirms the Relay can reach Bob now. The AppView has its own connection.
+
+If the probe times out, run `node probe.ts 14002` to bypass the Relay. If that returns the edit, check that `Stream.merge` in `relay.ts` includes `follow(14002)`. If neither subscription works, check the `watch` handler in `authors.ts`. For a connection error, check which processes are still listening.
+
+## Compare the index and the response
+
+Find the `Indexed` line for `Meet at gate 47?` in terminal 3. That line means the AppView processed the message. The selection rule decides whether it kept the post.
+
+```sh
+curl -sS http://127.0.0.1:14004/xrpc/com.example.posts.timeline
+```
+
+If the log contains the edit but the response omits it, inspect the condition before `index.set` in `view.ts`. If the AppView exited when its stream failed, restart the missing source first, then the Relay and the AppView. If you restarted Bob's server, repeat the write because his data lived in memory.
+
+To test the diagnosis, [switch to the questions-only view](/docs/tutorials/stack#change-which-posts-appear). Send the same text without the question mark. The author and the probe still show the edit. The timeline drops the post.
+
+When you're done, stop the AppView, Relay and author servers with **Ctrl+C**.

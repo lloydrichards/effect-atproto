@@ -112,7 +112,7 @@ const groups = {
 
 const profile = ["Read a Bluesky profile", "/docs/tutorials/profile"];
 const feed = ["Read a Bluesky feed", "/docs/tutorials/feed"];
-const stack = ["Run the two-PDS stack", "/docs/tutorials/stack"];
+const subscribe = ["Follow repository changes", "/docs/tutorials/subscribe"];
 const resolve = ["Resolve a handle", "/docs/how-to/resolve-handle"];
 const record = ["Read a repository record", "/docs/how-to/read-record"];
 const trace = ["Trace a local write", "/docs/how-to/trace-write"];
@@ -134,7 +134,7 @@ const guides = {
   Repo: [record, trace],
   RequireAccount: [descriptors, trace],
   SignedRepo: [timeline, trace],
-  Sync: [timeline, stack],
+  Sync: [timeline, subscribe],
   Syntax: [resolve, record],
   Tid: [record],
   Xrpc: [descriptors, profile, feed],

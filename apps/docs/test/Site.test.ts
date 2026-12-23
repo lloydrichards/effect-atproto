@@ -551,7 +551,7 @@ test("the subscription tutorial downloads the script under the name readers run"
     .then((error) => expect(error).toBeNull());
 });
 
-test("the local network tutorial links to setup and continues to the timeline explanation", ({
+test("the local network tutorial includes all four files and links to the timeline explanation", ({
   page,
 }) => {
   const content = page.locator(".docs-prose");
@@ -561,18 +561,11 @@ test("the local network tutorial links to setup and continues to the timeline ex
     .then(() =>
       page.getByRole("link", { name: /Build a local network/u }).click(),
     )
-    .then(() =>
-      content
-        .getByRole("link", { name: "Set up the workspace examples" })
-        .click(),
-    )
-    .then(() =>
-      expect(content).toContainText("com.atproto.identity.resolveHandle"),
-    )
-    .then(() =>
-      content.getByRole("link", { name: "start the local servers" }).click(),
-    )
-    .then(() => expect(page.locator("#start-the-servers")).toBeInViewport())
+    .then(() => expect(content).toContainText("effect-atproto@latest"))
+    .then(() => expect(content).toContainText("Xrpc.subscription"))
+    .then(() => expect(content).toContainText("SubscriptionRef.changes"))
+    .then(() => expect(content).toContainText("Stream.merge"))
+    .then(() => expect(content).toContainText("index.set"))
     .then(() =>
       expect(
         page.locator(".adjacent").getByRole("link", {

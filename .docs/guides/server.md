@@ -1,5 +1,7 @@
 # Server writing and review assignments
 
+Start with the [standalone setup](README.md#standalone-examples-for-the-sdk-release). The checkout-specific instructions below describe the original demo and are superseded for reader-facing guides.
+
 Use the [handoff](README.md#handoff-for-every-page) for each assignment. Page paths are relative to `apps/docs/app/content/`. Keep Bob's edit as the running example. Alice's recorded publish provides a separate, labeled timing example. All services in these exercises run locally.
 
 **Draw the boundary early.** This project demonstrates two known accounts, a Relay with configured sources and an AppView that indexes selected posts. A developer can build on the SDK without deploying all three services. Someone offering a public service still needs to plan for account provisioning, identity and key changes, discovery, interoperability, abuse and moderation, operation and recovery. Avoid promising a production PDS or public federation from the demo commands.

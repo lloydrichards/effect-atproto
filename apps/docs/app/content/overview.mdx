@@ -27,13 +27,11 @@ later and npm. The tutorial shows how to install the SDK and print an account's
 handle and ID without signing in or running servers.
 
 <span id="check-a-handle" />
-In the project checkout, you can also [look up the account behind a
+Use the same project to [look up the account behind a
 handle](/docs/how-to/resolve-handle).
 
 ## Build a local network
 
-[Publish from two servers to one timeline](/docs/tutorials/stack). Clone the project and start the servers with Bun. Post as Alice and Bob, then check which server stored Bob's edit.
+[Publish from two servers to one timeline](/docs/tutorials/stack). Start with an empty Node.js project. Store a post on each server, combine the updates and change which posts appear without editing either server.
 
-To build a server without running the whole network, [serve a typed query of your own](/docs/tutorials/serve-query).
-
-For checkout and build instructions, see [Set up the workspace examples](/docs/how-to/workspace).
+For a smaller first step, [serve a typed query of your own](/docs/tutorials/serve-query). You'll write one handler and call it from a TypeScript client.

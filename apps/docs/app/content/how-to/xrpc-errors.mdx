@@ -4,7 +4,7 @@ Recover from a missing handle without treating every failed lookup as a missing 
 
 ## Catch the declared error
 
-Start the [two-PDS stack](/docs/tutorials/stack#start-the-servers). In a second terminal, open `packages/atproto` in the same checkout. Save this as `lookup.mts`.
+[Set up a Node.js project](/docs/how-to/workspace) and save this as `lookup.mts`. The last step supplies a fixed HTTP response in place of the network. That lets you test a missing account even if the public provider changes its error message.
 
 ```ts
 import { Console, Effect, Layer } from "effect";
@@ -15,8 +15,8 @@ const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const lookup = XrpcClient.use((client) =>
   client.query(Identity.resolveHandle, {
-    origin: "http://127.0.0.1:13001",
-    params: { handle: "bob.test" },
+    origin: "https://public.api.bsky.app",
+    params: { handle: "bsky.app" },
   }),
 ).pipe(
   Effect.flatMap(({ did }) => Console.log(did)),
@@ -29,10 +29,22 @@ const lookup = XrpcClient.use((client) =>
   }),
 );
 
-await Effect.runPromise(lookup.pipe(Effect.provide(layer)));
+const missing = async () =>
+  Response.json({ error: "HandleNotFound" }, { status: 400 });
+
+await Effect.runPromise(
+  lookup.pipe(
+    Effect.provide(layer),
+    Effect.provideService(FetchHttpClient.Fetch, missing),
+  ),
+);
 ```
 
-Run `node lookup.mts`. Alice's server on port `13001` reports `HandleNotFound` for Bob. Switch the port to `13002` and run the program again to print Bob's DID.
+Run `node lookup.mts`. The client decodes the HTTP 400 response and recognizes `HandleNotFound` because `Identity.resolveHandle` declares it. Only that branch prints `This server does not know that handle.`
+
+Replace `"HandleNotFound"` in `missing` with `"ServerBusy"`. The status stays 400. The program now fails with `XrpcRemoteError` because the server returned an undeclared code. A caller can decide how to handle that failure.
+
+Remove the `Effect.provideService(FetchHttpClient.Fetch, missing)` line to contact the public provider. Run the program again to print the DID for `bsky.app`.
 
 ## Diagnose other failures
 

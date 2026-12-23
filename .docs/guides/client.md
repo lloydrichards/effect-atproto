@@ -4,7 +4,7 @@ Use one [handoff](README.md#handoff-for-every-page) per heading. Paths in headin
 
 ## C1 · Read a public profile
 
-Rewrite `tutorials/profile.mdx`. A TypeScript developer with Node 24+ and npm gets a handle and DID without signing in. Use a new `bluesky-profile` project. Pin `effect-atproto@0.1.1` and `effect@4.2.0` with `--save-exact`.
+Rewrite `tutorials/profile.mdx`. A TypeScript developer with Node 24+ and npm gets a handle and DID without signing in. Use a new `bluesky-profile` project. Install `effect-atproto@latest` and its matching Effect peer with `--save-exact`.
 
 **Writer** keeps one copyable `profile.mts`. First show what the request asks the Bluesky AppView to do and a shortened reply. Give a DID its purpose. You can keep following the same account when its handle changes. Use the existing two fields. Pair the code with this explanation, then let the reader try another actor.
 
@@ -55,7 +55,7 @@ Rewrite `explanation/xrpc.mdx`. Explain the roles to someone who ran C1 or saw a
 | If readers point at                 | They should be able to say                                                   |
 | ----------------------------------- | ---------------------------------------------------------------------------- |
 | `Xrpc.query(...)`                   | Defines the contract for a GET.                                              |
-| `Identity.resolveHandle`            | A ready-made query descriptor in the checkout.                               |
+| `Identity.resolveHandle`            | A ready-made query descriptor in the SDK.                                    |
 | `Repo.getRecord(schema)`            | Builds a descriptor using my record's shape.                                 |
 | `client.query(descriptor, options)` | Returns an Effect that sends a request and decodes the reply when run.       |
 | `resolver.resolveHandle(handle)`    | Uses the identity service to check the mapping and the document's claim.     |
@@ -69,7 +69,7 @@ Use an annotated request and reply in the article. Keep the table as a writer's 
 
 ## C5 · Find and call an operation
 
-Add `how-to/find-operation.mdx`. A developer has a task such as “list this account's records” and needs a supported operation, inputs and host. Use G2 for the workspace example.
+Add `how-to/find-operation.mdx`. A developer has a task such as “list this account's records” and needs a supported operation, inputs and host. Use G2 for the npm example.
 
 **Writer** walks from that goal to `com.atproto.repo.listRecords`. Show where to find the provider's Lexicon, the document that defines the operation. Locate the full name, kind, required parameters, output and errors. Search the SDK exports or use **Search all symbols** to find `Repo.listRecords`. Supply a record schema, choose the account's PDS and read one small page. Show where to check host support. If a cursor is returned, pass it unchanged for the next page. Stop when the reply omits it.
 
@@ -105,9 +105,9 @@ Show how an edit, deletion or stale index affects the comparison. For `RecordNot
 
 ## C8 · Handle a missing account without hiding failures
 
-Rewrite `how-to/xrpc-errors.mdx` using G2 and S1's OAuth-enabled local servers. A caller should handle only a provider's declared miss.
+Rewrite `how-to/xrpc-errors.mdx` using G2 and a controlled Fetch response. A caller should handle only a provider's declared miss.
 
-**Writer** shows the smallest change to C6 in the same `Effect.gen` style. Match `XrpcRemoteError`, then `Declared` and `HandleNotFound`. Propagate all other failures. Query `bob.test` on 13001. Expect “This server does not know that handle.” Repeat on 13002 for a DID. Adapt both ports if the local base changed. Keep one diagnostic action for each request, transport, remote and response error. Before retrying a write, check whether it took effect.
+**Writer** shows the smallest change to C6 in the same `Effect.gen` style. Match `XrpcRemoteError`, then `Declared` and `HandleNotFound`. Propagate all other failures. Return a declared 400 and expect “This server does not know that handle.” Remove the fixture and query a public provider for a DID. Keep one diagnostic action for each request, transport, remote and response error. Before retrying a write, check whether it took effect.
 
 **Reviewer** supplies an unreachable host, a declared 400, an unexpected code, HTML at the same failure status and malformed success JSON. Only one result should trigger the missing-handle branch. Ask why the first server's response tells us nothing about Bob's existence elsewhere.
 

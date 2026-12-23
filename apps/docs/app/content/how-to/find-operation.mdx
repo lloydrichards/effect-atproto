@@ -18,7 +18,7 @@ A Lexicon is a JSON document that defines an operation or a data type. In [Blues
 
 Open [**Search all symbols**](/docs/reference) and search for `listRecords`. Select [`Repo.listRecords`](/docs/reference/repo#listrecords). The Lexicon leaves `value` as `unknown` because each collection stores different data. Pass a post schema to `Repo.listRecords` to build a [query descriptor](/docs/explanation/xrpc) that checks each post's type and text.
 
-Check the provider's documentation or tests for the operation on the host you plan to use. A descriptor alone can't tell you which servers support the call. For example, the [PDS compatibility tests](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md) show that the stock PDS supports `com.atproto.repo.describeRepo` while the demo PDS returns 404.
+Check the provider's documentation or tests for the operation on the host you plan to use. A descriptor alone can't tell you which servers support the call. For example, you can check the account's PDS by calling `com.atproto.repo.listRecords` with a limit of 1. A successful empty page still tells you the server understands the operation.
 
 For a different task, match the Lexicon's `type` to the client method.
 
@@ -29,11 +29,7 @@ If the SDK has no descriptor, define one with the published Lexicon. The [profil
 
 ## Read one page of posts
 
-[Set up the workspace examples](/docs/how-to/workspace). Use the checkout with Effect 4.2.1. This program contacts public services and needs no sign-in or local servers. From the workspace root, enter the SDK directory.
-
-```sh
-cd packages/atproto
-```
+[Set up a Node.js project](/docs/how-to/workspace) or reuse your profile project. This program contacts public services without signing in.
 
 Save the program as `list.mts`. For the example DID, `resolveDidDocument` fetches the account's DID document from `plc.directory`. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the PDS address from that document.
 
@@ -82,7 +78,7 @@ const list = Effect.gen(function* () {
 await Effect.runPromise(list.pipe(Effect.provide(layer)));
 ```
 
-In `packages/atproto`, run the program.
+Run the program in the same directory.
 
 ```sh
 node list.mts
@@ -104,4 +100,4 @@ If you see `No PDS origin in the DID document`, check the document's `#atproto_p
 
 An HTML 404 produces `XrpcResponseError` with reason `error-envelope`. Check whether the printed host serves `/xrpc/com.atproto.repo.listRecords`. An empty collection returns JSON with an empty `records` array.
 
-To try a second operation, find `com.atproto.identity.resolveHandle` in the checkout's `packages/atproto/lexicons` directory. Identify the required parameter and the declared error. Search the API reference for `resolveHandle` and choose the entry under **XRPC descriptors**. Then [resolve a handle](/docs/how-to/resolve-handle).
+To try a second operation, open the [`com.atproto.identity.resolveHandle` Lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/identity/resolveHandle.json). Identify the required parameter and the declared error. Search the API reference for `resolveHandle` and choose the entry under **XRPC descriptors**. Then [resolve a handle](/docs/how-to/resolve-handle).

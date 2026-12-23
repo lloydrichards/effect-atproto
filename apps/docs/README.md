@@ -43,6 +43,10 @@ During the build, [rehype-reference.ts](app/lib/rehype-reference.ts) turns gener
 
 ## Add interactive examples
 
+Readers start with Node.js and npm. Include the files and commands for a standalone project. Link to the repository demo only as an optional example. The local timeline tutorial uses custom XRPC operations and in-memory posts. Keep those separate from the signed repository events in the subscription tutorial.
+
+The site targets the SDK released alongside it. Use `effect-atproto@latest` with the exact Effect peer from the SDK manifest. Before publication, build the SDK, run `npm pack` in `packages/atproto` and substitute the tarball path for `effect-atproto@latest` in a clean project outside the workspace. Test the guide there to catch imports that only work with workspace dependencies.
+
 Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include a text description for readers who cannot see the diagram. The diagram shows its source until the first row comes into view. Mermaid then renders the SVG with the current theme.
 
 The [feed tutorial](app/content/tutorials/feed.mdx) imports [the request](app/examples/feed.ts) as raw text and runs the same module in the [feed panel](app/components/bluesky-feed.tsx). The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.

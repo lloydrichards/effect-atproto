@@ -25,7 +25,7 @@ Opening the details sends nothing. To check for later posts, select **Refresh**.
 
 ## Run the same query locally
 
-Use Node.js 24 or later. Open a terminal in `bluesky-profile`, the [npm project from the profile tutorial](/docs/tutorials/profile#install-the-sdk). It uses `effect-atproto@0.1.1` and `effect@4.2.0`.
+Use Node.js 24 or later. Open a terminal in `bluesky-profile`, the [npm project from the profile tutorial](/docs/tutorials/profile#install-the-sdk).
 
 Set the project's module type so Node reads `feed.ts` as an ES module. This lets `run.mts` import the named exports from `./feed.ts`.
 
@@ -78,6 +78,6 @@ If the AppView returns an empty array, the program prints `Posts returned 0`. If
 
 In `feed.ts`, change `limit: 5` to `limit: 1`. Run `node run.mts` again. You should see at most one post. Compare its address with the first address from your earlier run. A newer post may have taken its place.
 
-Copy a real post's AT URI to [read the record from the author's server](/docs/how-to/read-record). That guide uses the [workspace SDK](/docs/how-to/workspace) and starts with a profile. For a post at `at://<DID>/app.bsky.feed.post/<key>`, use the DID for `repo`, `app.bsky.feed.post` for `collection`, and the key for `rkey`.
+Copy a real post's AT URI to [read the record from the author's server](/docs/how-to/read-record). You can use the same project. For a post at `at://<DID>/app.bsky.feed.post/<key>`, use the DID for `repo`, `app.bsky.feed.post` for `collection`, and the key for `rkey`.
 
 To receive changes as they happen, [subscribe to repository events](/docs/tutorials/subscribe). You can use the same npm project and start with a local replay.

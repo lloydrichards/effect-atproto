@@ -56,7 +56,7 @@ export const docsPages: ReadonlyArray<Page> = [
   },
   {
     slug: "how-to/workspace",
-    title: "Set up the workspace examples",
+    title: "Set up a Node.js project",
     section: "How-to guides",
     previous: "",
     next: "how-to/resolve-handle",
