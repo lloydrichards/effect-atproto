@@ -230,10 +230,20 @@ EOF
 node consumer.mts
 
 # A library must be able to publish inferred SDK types without private imports.
+cat > methods.mts <<'EOF'
+import type { XrpcClient } from "effect-atproto";
+export const getQuery = (client: XrpcClient.Client) => client.query;
+export const getProcedure = (client: XrpcClient.Client) => client.procedure;
+export const getSubscribe = (client: XrpcClient.Client) => client.subscribe;
+export const getSessionQuery = (client: XrpcClient.SessionClient) => client.query;
+export const getSessionProcedure = (client: XrpcClient.SessionClient) => client.procedure;
+EOF
+
 cat > library.mts <<'EOF'
 import { Effect, Schema } from "effect";
 import { type Car, Identity, Lexicon, Repo, type SignedRepo, Sync, type Syntax, Xrpc, XrpcClient, XrpcServer } from "effect-atproto";
 export * from "./aliases.mjs";
+export * from "./methods.mjs";
 
 const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
@@ -246,8 +256,6 @@ export const stream = (origin: string) => Repo.streamRecords(listRecords, {
 });
 export const create = (snapshot: SignedRepo.Snapshot) => snapshot.stageCreate;
 export const update = (snapshot: SignedRepo.Snapshot) => snapshot.stageUpdate;
-export const getQuery = (client: XrpcClient.Client): XrpcClient.Client["query"] => client.query;
-export const getSessionQuery = (client: XrpcClient.SessionClient): XrpcClient.SessionClient["query"] => client.query;
 
 const account = Xrpc.query("com.example.account.whoAmI", { output: Xrpc.json(Schema.String) });
 const api = XrpcServer.group("identity", account).requireAccount(account);
@@ -272,10 +280,12 @@ EOF
   --declaration --emitDeclarationOnly --outDir published library.mts aliases.mts
 
 cat > downstream.mts <<'EOF'
-import type { Effect, Layer, Scope, Stream } from "effect";
+import type { Effect, Layer, Schema, Scope, Stream } from "effect";
 import type { HttpRouter } from "effect/http";
-import type { Car, Identity, LexCbor, Repo, SignedRepo, Sync, Xrpc, XrpcClient, XrpcServer } from "effect-atproto";
-import { create, update, routes, stream, getQuery, getSessionQuery, XrpcClient_query, XrpcServer_layer } from "./published/library.mjs";
+import type { Car, Identity, LexCbor, Repo, SignedRepo, Sync, XrpcClient, XrpcServer } from "effect-atproto";
+import { Xrpc } from "effect-atproto";
+import { create, update, routes, stream, XrpcClient_query, XrpcServer_layer } from "./published/library.mjs";
+import { getQuery, getProcedure, getSubscribe, getSessionQuery, getSessionProcedure } from "./published/library.mjs";
 import { getRecord, putRecord, profiles, blockCid, writes, remove, events, lookup, describe, status, head, list, download, readBlob } from "./published/library.mjs";
 import { downloadBlob } from "./example-GUIDE-downloadBlob.mts";
 
@@ -283,7 +293,26 @@ profiles.endpoints[0] satisfies typeof getRecord;
 profiles.protectedEndpoints satisfies ReadonlyArray<typeof putRecord>;
 XrpcClient_query satisfies typeof XrpcClient.query;
 getQuery satisfies (client: XrpcClient.Client) => XrpcClient.Client["query"];
+getProcedure satisfies (client: XrpcClient.Client) => XrpcClient.Client["procedure"];
+getSubscribe satisfies (client: XrpcClient.Client) => XrpcClient.Client["subscribe"];
 getSessionQuery satisfies (client: XrpcClient.SessionClient) => XrpcClient.SessionClient["query"];
+getSessionProcedure satisfies (client: XrpcClient.SessionClient) => XrpcClient.SessionClient["procedure"];
+declare const client: XrpcClient.Client;
+declare const session: XrpcClient.SessionClient;
+const request = { params: { handle: "alice.example.org" } } as const;
+getSessionQuery(session)(lookup, request) satisfies Effect.Effect<
+  { readonly did: string }, XrpcClient.UnaryError<"HandleNotFound"> | XrpcClient.SessionTransportError
+>;
+// @ts-expect-error A session supplies the origin.
+getSessionQuery(session)(lookup, { ...request, origin: "https://example.test" });
+// @ts-expect-error The descriptor requires a handle.
+getQuery(client)(lookup, { origin: "https://example.test" });
+// A response decoder can independently require the same service as the accessor.
+declare const needsClient: Schema.Codec<string, string, XrpcClient.Client>;
+const nested = Xrpc.query("com.example.nested.read", { output: Xrpc.json(needsClient) });
+const decoded = getQuery(client)(nested, { origin: "https://example.test" });
+client satisfies Effect.Services<typeof decoded>;
+decoded satisfies Effect.Effect<string, XrpcClient.UnaryError, XrpcClient.Client>;
 XrpcServer_layer satisfies typeof XrpcServer.layer;
 routes satisfies Layer.Layer<never, never, HttpRouter.HttpRouter | XrpcServer.AccountVerifier>;
 create satisfies (s: SignedRepo.Snapshot) => SignedRepo.Snapshot["stageCreate"];
@@ -314,6 +343,13 @@ const saved = downloadBlob(origin, did, cid, () => true, write);
 "DiskFull" satisfies Effect.Error<typeof saved>;
 ({ _tag: "Disk" } as const) satisfies Effect.Services<typeof saved>;
 EOF
+"$tsc" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
+
+# TypeScript 6 can emit a generic method while dropping type arguments.
+# Recheck the same downstream calls with its declarations for those methods.
+node "$package_dir/../../node_modules/typescript-ast/bin/tsc" \
+  --strict --module NodeNext --lib esnext,dom,dom.iterable \
+  --declaration --emitDeclarationOnly --outDir published methods.mts
 "$tsc" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
 
 # Compile the generated definitions using only public SDK imports.

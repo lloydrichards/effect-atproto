@@ -55,7 +55,7 @@ const validateStream = Schema.decodeUnknownEffect(
 /** @internal */
 export const outgoingBytes = Effect.fnUntraced(function* <R>(
   pattern: string,
-  value: OutgoingBytes<string, R>,
+  value: OutgoingBytes<R>,
 ) {
   const wildcard = pattern === "*/*" || typeWildcard.test(pattern);
 
