@@ -151,7 +151,12 @@
     cursor: pointer;
   }
 
-  .ds-button:not(.ds-button-primary, :disabled, [data-disabled]):hover {
+  .ds-button:not(
+      .ds-button-primary,
+      .ds-button-neutral,
+      :disabled,
+      [data-disabled]
+    ):hover {
     background: var(--color-paper);
   }
 
@@ -161,7 +166,10 @@
     border-color: var(--color-main-foreground);
   }
 
-  :is(.ds-button-primary, a.ds-panel):not(:disabled, [data-disabled]) {
+  :is(.ds-button-primary, .ds-button-neutral, a.ds-panel):not(
+    :disabled,
+    [data-disabled]
+  ) {
     @media (prefers-reduced-motion: no-preference) {
       position: relative;
       transition:

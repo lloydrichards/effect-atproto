@@ -1,6 +1,12 @@
 import { Button } from "~/components/atoms/button";
 import { Skeleton } from "~/components/atoms/skeleton";
-import { Card } from "~/components/atoms/card";
+import {
+  Card,
+  CardAction,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/atoms/card";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react/Hooks";
 import {
   Array as Arr,
@@ -122,19 +128,27 @@ export function BlueskyFeed() {
   const failed = !loading && AsyncResult.isFailure(result);
 
   return (
-    <Card render={<section />} className="feed" aria-label="Bluesky feed">
-      <div className="feed-header">
+    <Card
+      render={<section />}
+      className="feed gap-0 py-0"
+      aria-label="Bluesky feed"
+    >
+      <CardHeader className="feed-header">
         <div>
-          <strong>
+          <CardTitle className="text-xl leading-snug tracking-tight">
             {failed && !feed ? "Sample posts" : `@${params.actor}`}
-          </strong>
-          <p role="status">{status(result)}</p>
+          </CardTitle>
+          <CardDescription className="text-label leading-normal" role="status">
+            {status(result)}
+          </CardDescription>
         </div>
-        <Button disabled={loading} onClick={refresh}>
-          <RefreshCw size={16} aria-hidden="true" />
-          {failed ? "Retry" : "Refresh"}
-        </Button>
-      </div>
+        <CardAction className="self-center">
+          <Button disabled={loading} onClick={refresh}>
+            <RefreshCw size={16} aria-hidden="true" />
+            {failed ? "Retry" : "Refresh"}
+          </Button>
+        </CardAction>
+      </CardHeader>
       <details className="feed-request">
         <summary>{failed ? "Last request" : "Inspect request"}</summary>
         <dl>

@@ -1,4 +1,4 @@
-import { Array as Arr, Predicate } from "effect";
+import { Array as Arr, Option, Predicate } from "effect";
 import type { Element, Root } from "hast";
 import { toString } from "hast-util-to-string";
 import { h } from "hastscript";
@@ -8,11 +8,24 @@ const isModuleStatement = (node: { type: string }) => node.type === "mdxjsEsm";
 
 export const rehypeToc = () => (tree: Root) => {
   const links: Array<Element> = [];
+  let sectionId = Option.none<string>();
 
   // Use the IDs from rehype-slug so duplicate headings get distinct links.
-  visit(tree, "element", (heading, index, parent) => {
-    if ("dataFootnotes" in heading.properties) return SKIP;
+  visit(tree, "element", (node, index, parent) => {
+    if ("dataFootnotes" in node.properties) return SKIP;
 
+    // Name each scrollable GFM table after the section that introduces it.
+    if (
+      node.tagName === "table" &&
+      Option.isSome(sectionId) &&
+      !node.properties["ariaLabel"]
+    ) {
+      node.properties["ariaLabelledBy"] ??= [sectionId.value];
+
+      return SKIP;
+    }
+
+    const heading = node;
     const id = heading.properties["id"];
 
     if (
@@ -23,6 +36,8 @@ export const rehypeToc = () => (tree: Root) => {
     ) {
       return undefined;
     }
+
+    sectionId = Option.some(id);
 
     const title = toString(heading);
     const href = `#${encodeURIComponent(id)}`;
