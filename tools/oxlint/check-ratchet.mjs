@@ -23,8 +23,19 @@ const machine = 'import { setup } from "xstate"; ';
 const branch =
   'switch (item.type) { case "get": return 1; case "put": return 2 }';
 
+const sqlBody = (body) =>
+  'import { Effect, pipe } from "effect"; import { SqlClient } from "effect/sql"; ' +
+  'import { HttpClient } from "effect/http"; ' +
+  `Effect.gen(function*(){ const sql = yield* SqlClient.SqlClient; ${body} })`;
+
 // One rejected example and one nearby valid use, run with the project's plugin registrations.
 const examples = {
+  "anti-slop-effect/no-network-in-transaction": [
+    sqlBody("yield* sql.withTransaction(HttpClient.get(url))"),
+    sqlBody(
+      "yield* job.pipe(sql.withTransaction, Effect.andThen(HttpClient.get(url)))",
+    ),
+  ],
   "anti-slop-effect/no-unbounded-buffer": [
     'import { Queue } from "effect"; Queue.make<string>()',
     'import { Queue } from "effect"; Queue.make<string>({capacity: 16})',
@@ -549,6 +560,99 @@ checkCases(
     'import { Queue as Q } from "effect"; Q.make({...options, capacity:16})',
     'import { Stream } from "effect"; stream.pipe(Stream.buffer({capacity:32}))',
     'import { Queue } from "effect"; function small(Infinity) { return Queue.bounded(Infinity) }',
+  ],
+);
+
+checkCases(
+  "anti-slop-effect/no-network-in-transaction",
+  [
+    sqlBody(
+      "yield* sql.withTransaction(job.pipe(Effect.catchTags({Retry: () => HttpClient.post(url)})))",
+    ),
+    sqlBody(
+      "yield* sql.withTransaction(Effect.matchEffect(job, {onSuccess: pass, onFailure: () => HttpClient.get(url)}))",
+    ),
+    sqlBody(
+      "const transport = yield* HttpClient.HttpClient; const http=transport.pipe(HttpClient.withScope); yield* sql.withTransaction(http.get(url))",
+    ),
+    sqlBody(
+      "const transport = yield* HttpClient.HttpClient; const http=pipe(transport,HttpClient.withScope); yield* sql.withTransaction(http.get(url))",
+    ),
+    sqlBody(
+      "function store(a:SqlClient.SqlClient, b:SqlClient.SqlClient){return a.withTransaction(b.afterCommit(HttpClient.get(url)))}",
+    ),
+    sqlBody(
+      "function store(a:SqlClient.SqlClient, b:SqlClient.SqlClient){return pipe(HttpClient.get(url),b.afterCommit,a.withTransaction)}",
+    ),
+    sqlBody("yield* sql.withTransaction(Effect.as(HttpClient.post(url), 1))"),
+    sqlBody(
+      "yield* sql.withTransaction(Effect.all({response: HttpClient.get(url)}))",
+    ),
+    sqlBody(
+      "const http = HttpClient.withScope(yield* HttpClient.HttpClient); yield* sql.withTransaction(http.get(url))",
+    ),
+    sqlBody("yield* HttpClient.post(url).pipe(sql.withTransaction)"),
+    sqlBody(
+      "const tx = sql.withTransaction; yield* pipe(job, Effect.andThen(HttpClient.execute(req)), tx)",
+    ),
+    sqlBody(
+      'const client = yield* HttpClient.HttpClient; Effect.fn("Repo.write")(function*(){yield* client.get(url)}, sql.withTransaction)',
+    ),
+    sqlBody(
+      "const request = HttpClient.get(url); Effect.fnUntraced(function*(){ yield* request }, sql.withTransaction)",
+    ),
+    sqlBody(
+      "yield* sql.withTransaction(Effect.forEach(items, item => HttpClient.post(item)))",
+    ),
+    'import * as Db from "effect/sql/SqlClient"; import {get as request} from "effect/http/HttpClient"; Db.SqlClient.use(conn => conn.withTransaction(request(url)))',
+    'import {SqlClient as Db} from "effect/sql"; import {HttpClient as H} from "effect/http"; function store(sql: Db.SqlClient, http: H.HttpClient){ return sql.withTransaction(http.execute(request)) }',
+    'import { XrpcClient as X } from "effect-atproto"; ' +
+      sqlBody(
+        "const api = yield* X; yield* sql.withTransaction(api.procedure(endpoint, options))",
+      ),
+    sqlBody(
+      "yield* pipe(job, Effect.flatMap(HttpClient.execute), sql.withTransaction)",
+    ),
+  ],
+  [
+    sqlBody(
+      "const request = yield* sql.withTransaction(Effect.as(write, HttpClient.get(url))); yield* request",
+    ),
+    sqlBody(
+      "yield* write.pipe(Effect.as(HttpClient.get(url)),sql.withTransaction)",
+    ),
+    sqlBody(
+      "function store(a:SqlClient.SqlClient){const db=a;return a.withTransaction(db.afterCommit(HttpClient.get(url)))}",
+    ),
+    sqlBody(
+      "const db = sql; yield* pipe(HttpClient.get(url),db.afterCommit,sql.withTransaction)",
+    ),
+    sqlBody(
+      "yield* sql.withTransaction(sql.afterCommit(HttpClient.post(url).pipe(Effect.orDie)))",
+    ),
+    sqlBody(
+      "yield* pipe(HttpClient.get(url), sql.afterCommit, sql.withTransaction)",
+    ),
+    sqlBody("yield* HttpClient.get(url); yield* sql.withTransaction(job)"),
+    sqlBody(
+      "yield* sql.withTransaction(Effect.gen(function*(){ return HttpClient.get(url) }))",
+    ),
+    sqlBody(
+      "const cache = new Map(); yield* sql.withTransaction(cache.get(key))",
+    ),
+    sqlBody(
+      "function unrelated(HttpClient) { return sql.withTransaction(HttpClient.get(key)) }",
+    ),
+    sqlBody(
+      "function unrelated(sql) { return sql.withTransaction(HttpClient.get(url)) }",
+    ),
+    sqlBody(
+      "yield* sql.withTransaction(Effect.map(job, () => HttpClient.get(url)))",
+    ),
+    sqlBody("yield* sql.withTransaction(Effect.succeed(HttpClient.get(url)))"),
+    sqlBody(
+      'Effect.fn("Repo.write")(function*(){yield* job}, sql.withTransaction, Effect.andThen(HttpClient.get(url)))',
+    ),
   ],
 );
 

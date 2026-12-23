@@ -90,6 +90,7 @@ export const coverage = {
   "anti-slop-effect/no-redacted-telemetry": "all",
   "anti-slop-effect/no-detached-fiber": "all",
   "anti-slop-effect/no-unbounded-buffer": "all",
+  "anti-slop-effect/no-network-in-transaction": "all",
   "anti-slop-effect/stream-large-files": "all",
   "anti-slop-martinfowler/global-data": "all",
   "anti-slop-martinfowler/long-function": "all",

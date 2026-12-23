@@ -24,6 +24,7 @@ import { streamLargeFilesRule } from "./rules/stream-large-files.ts";
 import { throwInEffectGenRule } from "./rules/throw-in-effect-gen.ts";
 import { noRedactedTelemetry } from "./rules/no-redacted-telemetry.ts";
 import { noDetachedFiber, noUnboundedBuffer } from "./rules/resource-lifetime.ts";
+import { noNetworkInTransaction } from "./rules/no-network-in-transaction.ts";
 import { withModes } from "../modes/wrap.ts";
 
 /** Opt-in Oxlint rules for Effect service and Layer architecture. */
@@ -54,6 +55,7 @@ const antiSlopEffectPlugin = eslintCompatPlugin({
 		"no-redacted-telemetry": noRedactedTelemetry,
 		"no-detached-fiber": noDetachedFiber,
 		"no-unbounded-buffer": noUnboundedBuffer,
+		"no-network-in-transaction": noNetworkInTransaction,
 		"stream-large-files": streamLargeFilesRule,
 		"throw-in-effect-gen": throwInEffectGenRule,
 	},

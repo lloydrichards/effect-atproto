@@ -178,6 +178,8 @@ Keep `Redacted.value` out of Effect logs and spans. `no-redacted-telemetry` foll
 
 Use `Effect.forkScoped`, `forkIn` or `forkChild` to tie a worker to its owner. `no-detached-fiber` covers direct calls and bare callback or pipe steps. `no-unbounded-buffer` rejects unbounded queues and PubSubs, including `Queue.make()` without a capacity, and explicitly unbounded stream, channel and replay buffers. Set a finite `bufferSize` for `Stream.callback`, `Channel.callback`, `Channel.callbackArray` and `Stream.fromEventListener`. Review dynamic capacities and overflow strategies at the call site.
 
+Keep HTTP and XRPC operations outside `sql.withTransaction`. The `no-network-in-transaction` rule follows direct calls, pipe steps and `Effect.fn` decorators on recognized SQL clients. It checks inline work, local Effect values and recovery handlers. Returning a request as a value with `Effect.as` does not execute it. Only `afterCommit` on the same SQL client defers a request past the write. Review helper implementations and indirect network access separately.
+
 ### Additional Effect TS-Go checks
 
 The ratchet exercises each additional native rule with a rejected example and a passing alternative under the installed Effect version. These checks cover do notation, loops accumulating yielded values, nested generators, schema type access, merged layers passed to `Effect.provide` and service class declarations.
