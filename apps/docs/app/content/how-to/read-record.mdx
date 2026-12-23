@@ -22,7 +22,21 @@ Here's how to split a fictional URI, `at://did:web:birds.example/app.bsky.feed.p
 
 ## Locate the account's PDS
 
-Save this as `record.mts`. The program looks up the DID document for the account in the URI. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the server address from that document.
+The DID does two jobs. It identifies the repository in the request and lets you find the server that hosts it. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the server address from the DID document.
+
+```mermaid
+flowchart TD
+    accTitle: How an AT URI becomes a record query
+    accDescr: Split the AT URI into the DID, collection and record key. Resolve the DID document to find the PDS origin. Send the three URI parts as query parameters to getRecord on that PDS.
+    U[AT URI] -->|Split| P[repo, collection, rkey]
+    P -->|Resolve the DID| D[DID document]
+    D -->|origin| Q[getRecord on the PDS]
+    P -->|params| Q
+    class U consumer
+    class Q service
+```
+
+Save this as `record.mts`.
 
 ```ts file="record.mts"
 import { Console, Effect, Layer, Option, Schema } from "effect";

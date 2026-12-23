@@ -654,6 +654,69 @@ test("the flowchart fits a phone and follows the theme", ({ page }) => {
     );
 });
 
+for (const [path, title] of [
+  ["explanation/xrpc", "When a profile query sends a request"],
+  [
+    "how-to/resolve-handle",
+    "Check the provider's answer against the account's handle",
+  ],
+  ["how-to/read-record", "How an AT URI becomes a record query"],
+  [
+    "tutorials/verify-update",
+    "When a staged update replaces the saved snapshot",
+  ],
+] as const) {
+  test(`the diagram in ${path} fits a narrow phone`, ({ page }) => {
+    const diagram = page.getByRole("region", {
+      name: /Flowchart|Sequence diagram/u,
+    });
+
+    return page
+      .setViewportSize({ width: 320, height: 720 })
+      .then(() => page.goto("/docs/" + path))
+      .then(() => diagram.scrollIntoViewIfNeeded())
+      .then(() =>
+        expect(diagram.locator("svg title")).toHaveText(title, {
+          timeout: 12000,
+        }),
+      )
+      .then(() => expect(diagram.locator("svg desc")).not.toBeEmpty())
+      .then(() =>
+        diagram.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      )
+      .then((fits) => expect(fits).toBe(true));
+  });
+}
+
+test("the sequence keeps the caller and service distinct across themes", ({
+  page,
+}) => {
+  const diagram = page.getByRole("region", { name: "Sequence diagram" });
+  const caller = diagram.locator('rect.actor[name="App"]');
+  const service = diagram.locator('rect.actor[name="Service"]');
+  const reply = diagram.locator(".messageLine1").first();
+
+  return page
+    .emulateMedia({ colorScheme: "light" })
+    .then(() => page.goto("/docs/explanation/xrpc"))
+    .then(() => diagram.scrollIntoViewIfNeeded())
+    .then(() =>
+      expect(caller).toHaveCSS("fill", "rgb(225, 252, 87)", { timeout: 12000 }),
+    )
+    .then(() => expect(service).toHaveCSS("fill", "rgb(101, 237, 196)"))
+    .then(() => expect(reply).toHaveCSS("stroke", "rgb(69, 40, 170)"))
+    .then(() => page.getByRole("button", { name: "Dark mode" }).click())
+    .then(() => expect(reply).toHaveCSS("stroke", "rgb(200, 179, 255)"))
+    .then(() => expect(caller).toHaveCSS("fill", "rgb(225, 252, 87)"))
+    .then(() =>
+      expect(
+        diagram.locator("text.actor").filter({ hasText: "AppView" }),
+      ).toHaveCSS("fill", "rgb(22, 20, 28)"),
+    );
+});
+
 test("keyboard users can skip the sidebar without moving the toolbar", ({
   page,
 }) => {

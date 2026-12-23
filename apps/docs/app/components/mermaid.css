@@ -21,11 +21,35 @@
   margin-inline: auto;
 }
 .diagram:not([data-flowchart]) svg {
-  min-width: 43rem;
+  /* Override Mermaid's inline width so the same three lanes fit a phone. */
+  max-width: 27rem !important;
+}
+/* Sequence participant IDs carry the same roles as flowchart node classes. */
+.diagram .node.consumer,
+.diagram [data-et="participant"][data-id="App"] {
+  --node-fill: var(--color-marker);
+  --node-text: var(--color-ink);
+}
+.diagram .node.service,
+.diagram [data-et="participant"][data-id^="Service"] {
+  --node-fill: var(--color-mint);
+  --node-text: var(--color-ink);
 }
 .diagram rect.actor {
   rx: 0;
   ry: 0;
+  filter: drop-shadow(3px 3px var(--color-border));
+}
+.diagram .actor-line {
+  stroke: var(--color-muted-foreground) !important;
+  stroke-width: 1.5px !important;
+  stroke-dasharray: 5 4;
+}
+.diagram :is(rect.note, .messageLine0, .messageLine1) {
+  stroke-width: 2px !important;
+}
+.diagram .messageLine1 {
+  stroke-dasharray: 6 4 !important;
 }
 /* Mask lifelines behind the labels. Mermaid sets stroke:none with an SVG id. */
 .diagram .messageText,
@@ -35,27 +59,8 @@
   stroke-width: 5px;
   stroke-linejoin: round;
 }
-.diagram-hint {
-  display: none;
-}
-@container (width < calc(45rem + 4px)) {
-  .diagram-hint {
-    display: block;
-    font-size: var(--text-sm);
-    color: var(--color-muted-foreground);
-    margin-top: 0.5rem;
-  }
-}
-
-.diagram .node.service {
-  --node-fill: var(--color-mint);
-  --node-text: var(--color-ink);
-}
-.diagram .node.consumer {
-  --node-fill: var(--color-marker);
-  --node-text: var(--color-ink);
-}
-.diagram[data-flowchart] .node > rect {
+.diagram .node > rect,
+.diagram rect.actor {
   fill: var(--node-fill, var(--color-card)) !important;
   stroke: var(--color-border) !important;
   stroke-width: 2px !important;
@@ -64,7 +69,9 @@
   font-weight: 700;
 }
 .diagram[data-flowchart] text,
-.diagram[data-flowchart] tspan {
+.diagram[data-flowchart] tspan,
+.diagram text.actor,
+.diagram text.actor tspan {
   fill: var(--node-text, var(--color-foreground)) !important;
 }
 .diagram[data-flowchart] .edgeLabel rect {
@@ -80,7 +87,7 @@
   stroke: var(--color-primary) !important;
 }
 @container (width < 30rem) {
-  .diagram[data-flowchart] {
+  .diagram {
     padding: 0.3rem;
   }
 }

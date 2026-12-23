@@ -8,7 +8,25 @@ In the [profile tutorial](/docs/tutorials/profile), [`Xrpc.query`](/docs/referen
 
 The public operation has a [Lexicon](/docs/how-to/find-operation#find-the-operation-in-a-lexicon), a JSON document that defines its contract. The descriptor expresses the part your app uses in TypeScript. The server can implement the same contract in any language.
 
-Creating the descriptor sends nothing. [`XrpcClient.query(getProfile, { origin, params })`](/docs/reference/xrpcclient#query) returns an Effect. When the program runs that Effect, the client encodes the parameters in the URL and sends the request.
+Creating the descriptor sends nothing. Calling [`XrpcClient.query(getProfile, { origin, params })`](/docs/reference/xrpcclient#query) returns an Effect. The client sends the request when your program runs that Effect.
+
+```mermaid
+sequenceDiagram
+    accTitle: When a profile query sends a request
+    accDescr: The SDK returns an Effect to your app. When the app runs it, the SDK sends a GET request to the AppView, checks the JSON reply and returns the decoded profile.
+    participant App as Your app
+    participant SDK as SDK
+    participant Service as AppView
+    App->>SDK: query(…)
+    SDK-->>App: Effect
+    Note over App,Service: No HTTP request yet
+    App->>SDK: Run Effect
+    SDK->>Service: GET request
+    Service-->>SDK: JSON reply
+    SDK-->>App: Profile
+```
+
+The client encodes the parameters in the URL.
 
 ```http
 GET /xrpc/app.bsky.actor.getProfile?actor=bsky.app HTTP/1.1

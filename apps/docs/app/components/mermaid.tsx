@@ -29,14 +29,22 @@ const config: NonNullable<MermaidProps["config"]> = {
       actorLineColor: "var(--color-muted-foreground)",
       signalColor: "var(--color-primary)",
       signalTextColor: "var(--color-foreground)",
+      noteBkgColor: "var(--color-lavender)",
+      noteBorderColor: "var(--color-border)",
+      noteTextColor: "var(--color-ink)",
     },
     sequence: {
       actorFontFamily: "Inter Variable, sans-serif",
       actorFontWeight: 700,
       messageFontFamily: "Inter Variable, sans-serif",
-      width: 120,
-      height: 52,
-      actorMargin: 40,
+      noteFontFamily: "Inter Variable, sans-serif",
+      noteFontWeight: 700,
+      diagramMarginX: 8,
+      width: 92,
+      height: 44,
+      actorMargin: 22,
+      wrapPadding: 6,
+      mirrorActors: false,
     },
   },
 };
@@ -90,11 +98,6 @@ export function Mermaid({ chart }: MermaidProps) {
           </Suspense>
         )}
       </div>
-      {!flowchart && (
-        <figcaption className="diagram-hint">
-          Scroll horizontally to see the full diagram.
-        </figcaption>
-      )}
     </figure>
   );
 }
