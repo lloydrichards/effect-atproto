@@ -2,7 +2,7 @@ import { Mermaid } from "../components/mermaid";
 import { Array as Arr, Option, String as Text } from "effect";
 import { MDXProvider } from "@mdx-js/react";
 import type { ComponentProps } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { Link, Outlet, useLocation } from "react-router";
 import { ArrowLeft, ArrowRight, Menu } from "lucide-react";
 import { CodeBlock } from "../components/code-block";
 import { docsPages } from "../docs-pages";
@@ -18,9 +18,8 @@ const components = {
   ),
 };
 
-function Contents() {
-  const { pathname } = useLocation();
-  const readingApi = Text.startsWith(pathname, "/docs/reference");
+function Contents({ current }: { current: string }) {
+  const readingApi = Text.startsWith(current, "reference");
 
   const sections = readingApi
     ? ["Reference", "API modules"]
@@ -34,9 +33,13 @@ function Contents() {
           {Arr.map(
             Arr.filter(docsPages, (p) => p.section === section),
             ({ slug, title }) => (
-              <NavLink end key={slug} to={`/docs/${slug}`}>
+              <Link
+                aria-current={current === slug ? "page" : undefined}
+                key={slug}
+                to={`/docs/${slug}`}
+              >
                 {title}
-              </NavLink>
+              </Link>
             ),
           )}
         </section>
@@ -64,13 +67,13 @@ export default function Docs() {
     <div className="wrap docs-layout">
       <aside>
         <div className="desktop-menu">
-          <Contents />
+          <Contents current={docsPages[current]?.slug ?? ""} />
         </div>
         <details key={pathname} className="mobile-menu">
           <summary>
             <Menu size={18} /> Browse documentation
           </summary>
-          <Contents />
+          <Contents current={docsPages[current]?.slug ?? ""} />
         </details>
       </aside>
       <main id="main" tabIndex={-1} className="docs-article">

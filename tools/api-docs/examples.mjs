@@ -1,0 +1,87 @@
+import { BunFileSystem, BunRuntime } from "@effect/platform-bun";
+import {
+  Array as Arr,
+  Console,
+  Effect,
+  FileSystem,
+  String as Text,
+} from "effect";
+import ts from "typescript";
+
+const root = "apps/docs/app/content";
+
+const fence =
+  /^```(?:ts|typescript)(?:[ \t][^\n]*)?\r?\n([\s\S]*?)^```[ \t]*\r?$/gmu;
+
+function snippets(page, mdx) {
+  return Arr.map([...Text.matchAll(mdx, fence)], (match) => {
+    // Pad each snippet to preserve its original MDX line numbers.
+    const line = Text.split(Text.slice(mdx, 0, match.index), "\n").length;
+
+    return { page, code: Text.repeat("\n", line) + match[1] };
+  });
+}
+
+function check(examples) {
+  const options = {
+    target: ts.ScriptTarget.ESNext,
+    module: ts.ModuleKind.NodeNext,
+    strict: true,
+    skipLibCheck: true,
+    allowImportingTsExtensions: true,
+    noEmit: true,
+    types: ["node"],
+  };
+
+  const host = ts.createCompilerHost(options);
+  const read = host.readFile.bind(host);
+
+  host.readFile = (name) => examples.get(name)?.code ?? read(name);
+
+  const program = ts.createProgram([...examples.keys()], options, host);
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  let message = ts.formatDiagnostics(diagnostics, host);
+
+  for (const [name, { page }] of examples) {
+    message = Text.replaceAll(message, name, page);
+  }
+
+  return message;
+}
+
+const run = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+
+  const pages = yield* fs.glob(["tutorials/**/*.mdx", "how-to/**/*.mdx"], {
+    root,
+  });
+
+  const blocks = yield* Effect.forEach(pages, (path) => {
+    const page = root + "/" + path;
+
+    return fs
+      .readFileString(page)
+      .pipe(Effect.map((mdx) => snippets(page, mdx)));
+  });
+
+  // Virtual modules beside feed.ts resolve the same relative imports as the tutorial.
+  const examples = new Map(
+    Arr.map(Arr.flatten(blocks), (block, index) => [
+      "apps/docs/app/examples/snippet-" + index + ".mts",
+      block,
+    ]),
+  );
+
+  if (!examples.size)
+    return yield* Effect.fail("No TypeScript examples found in " + root);
+
+  const issues = check(examples);
+
+  if (issues) return yield* Effect.fail(issues);
+
+  return yield* Console.log(
+    `Checked ${examples.size} TypeScript examples in tutorials and how-to guides.`,
+  );
+});
+
+BunRuntime.runMain(run.pipe(Effect.provide(BunFileSystem.layer)));

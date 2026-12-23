@@ -39,7 +39,17 @@ jobs:
       - run: bun run test:fixtures
       - run: bun run --cwd apps/client playwright install --with-deps chromium
       - run: bun run test
+      - name: Check generated API pages and TypeScript examples
+        run: |
+          bun run --cwd tools/api-docs generate
+          git diff --exit-code -- apps/docs/app/content/reference/generated
+          test -z "$(git ls-files --others --exclude-standard -- apps/docs/app/content/reference/generated)"
+          bun tools/api-docs/examples.mjs
       - run: bun run build
+      - name: Check prerendered documentation and browser behavior
+        run: |
+          bun tools/api-docs/check.mjs
+          bun run --cwd apps/docs test
       - run: bun run --cwd packages/atproto pack:check
 
   interop:

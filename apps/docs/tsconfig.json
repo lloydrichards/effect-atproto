@@ -4,7 +4,8 @@
     "app/**/*",
     "scripts/**/*.ts",
     "*.config.ts",
-    ".react-router/types/**/*"
+    ".react-router/types/**/*",
+    "test/**/*.ts"
   ],
   "compilerOptions": {
     "noEmit": true,
