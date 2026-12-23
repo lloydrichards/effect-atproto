@@ -8,7 +8,15 @@ export interface Page {
   file?: string;
 }
 
+export const pagePath = (slug: string) => (slug ? `/docs/${slug}` : "/docs");
+
 export const docsPages: ReadonlyArray<Page> = [
+  {
+    slug: "",
+    title: "Get started",
+    section: "Overview",
+    file: "content/overview.mdx",
+  },
   {
     slug: "tutorials/profile",
     title: "Read a Bluesky profile",
@@ -57,13 +65,13 @@ export const docsPages: ReadonlyArray<Page> = [
   {
     slug: "reference",
     title: "API reference",
-    section: "Reference",
+    section: "API reference",
     file: "content/reference/index.mdx",
   },
   ...Arr.map(apiModules, ({ slug, title }) => ({
     slug,
     title,
-    section: "API modules",
+    section: "API reference",
     file: "content/reference/generated/" + Text.toLowerCase(title) + ".mdx",
   })),
 ];

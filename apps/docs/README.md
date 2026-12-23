@@ -8,7 +8,7 @@ Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` 
 
 1. Choose one purpose for the page. Write a tutorial, a how-to guide, a reference page or an explanation.
 2. Create an MDX file under `app/content/`. Use one level-one heading and level-two headings for the page outline.
-3. Register the slug, title and section in [docs-pages.ts](app/docs-pages.ts). The slug matches the path under `app/content/` without the extension.
+3. Register the slug, title and section in [docs-pages.ts](app/docs-pages.ts). The sidebar groups pages by section in reading order. The slug matches the path under `app/content/` without the extension unless you specify a file. The empty slug serves [the introduction](app/content/overview.mdx) at `/docs`.
 4. Open the page under `/docs/` and check its navigation and heading links.
 
 The [shared theme](../../packages/design-system/README.md) defines the colors and controls. The app owns article typography and layout.
@@ -27,7 +27,7 @@ Use `CodeExample`, `Terminal` and `ApiLink` from [example.tsx](app/components/ex
 
 ## Check the site
 
-Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the tutorials and guides, builds the site, checks internal links and anchors, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
+Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the introduction, tutorials and guides, builds the site, checks internal links and anchors, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
 
 Review the generated changes before you commit. CI fails when the checked-in reference differs from the SDK.
 

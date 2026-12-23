@@ -80,7 +80,7 @@ The docs use Inter Variable. The viewer uses the system sans serif. Article head
 
 ## Layout
 
-The homepage spans up to 69rem. Tutorial links stack at 55rem and the illustration moves below the heading at 46rem. The docs span up to 80rem. A 13.5rem sidebar gives way to a disclosure at 62rem. At 80rem and above, the page outline occupies a 13rem right column.
+The homepage spans up to 69rem. Tutorial links stack at 55rem and the illustration moves below the heading at 46rem. The docs use a 17.5rem sidebar with a fixed brand and footer. Articles and API modules share a scrollable list. Below 60rem the menu opens in a drawer. The toolbar stays visible while reading. At 80rem and above, the page outline occupies a 13rem right column.
 
 ## Elevation & Depth
 

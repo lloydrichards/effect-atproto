@@ -4,10 +4,13 @@ import { docsPages } from "./docs-pages";
 
 export default [
   index("routes/home.tsx"),
-  route("docs", "routes/docs.tsx", [
-    index("routes/start.tsx"),
-    ...Arr.map(docsPages, ({ slug, file }) =>
-      route(slug, file ?? `content/${slug}.mdx`),
-    ),
-  ]),
+  route(
+    "docs",
+    "routes/docs.tsx",
+    Arr.map(docsPages, ({ slug, file }) => {
+      const source = file ?? `content/${slug}.mdx`;
+
+      return slug ? route(slug, source) : index(source);
+    }),
+  ),
 ] satisfies RouteConfig;

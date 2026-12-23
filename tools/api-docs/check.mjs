@@ -7,7 +7,7 @@ import {
   String as Text,
 } from "effect";
 import { parse } from "parse5";
-import { docsPages } from "../../apps/docs/app/docs-pages.ts";
+import { docsPages, pagePath } from "../../apps/docs/app/docs-pages.ts";
 
 const root = "apps/docs/dist/client";
 const origin = "https://docs.invalid";
@@ -78,11 +78,7 @@ const run = Effect.gen(function* () {
     ),
   );
 
-  const routes = [
-    "/",
-    "/docs",
-    ...Arr.map(docsPages, ({ slug }) => "/docs/" + slug),
-  ];
+  const routes = ["/", ...Arr.map(docsPages, ({ slug }) => pagePath(slug))];
 
   const missing = Arr.filter(routes, (route) => !pages.has(route));
   const reference = pages.get("/docs/reference");

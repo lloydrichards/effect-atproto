@@ -1,0 +1,33 @@
+# Get started with effect-atproto
+
+Use `effect-atproto` to build AT Protocol clients and servers in TypeScript. You can check a Bluesky handle locally, look up the account behind it, and read posts from its repository.
+
+## Install the SDK
+
+In a Node.js 24 or later project, install the published SDK and its matching version of Effect.
+
+```sh
+npm install effect-atproto@0.1.1 effect@4.2.0
+```
+
+## Check a handle
+
+A Bluesky profile displays a handle like `@bsky.app`. AT Protocol accepts either a handle without the leading `@` or a decentralized identifier (DID). Save this example as `handle.mts`.
+
+```ts
+import { Schema } from "effect";
+import { Syntax } from "effect-atproto";
+
+const isIdentifier = Schema.is(Syntax.AtIdentifier);
+
+console.log(isIdentifier("bsky.app")); // true
+console.log(isIdentifier("@bsky.app")); // false
+```
+
+Run `node handle.mts`. The first check prints `true` and the second prints `false`. [Syntax.AtIdentifier](/docs/reference/syntax#atidentifier) checks the format locally. To find out which account owns a handle, [resolve it to a DID](/docs/how-to/resolve-handle).
+
+## Read and publish posts
+
+To read public data without signing in, [request a Bluesky profile](/docs/tutorials/profile) and then [fetch the account's latest posts](/docs/tutorials/feed).
+
+To publish your own posts locally, [run the two-PDS stack](/docs/tutorials/stack). You'll post as Alice and Bob on separate servers and see both posts in one timeline.

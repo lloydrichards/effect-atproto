@@ -59,8 +59,7 @@ summary {
   min-height: 44px;
   gap: 0.2rem;
 }
-.mast nav a:hover,
-.mast nav .active {
+.mast nav a:hover {
   color: var(--color-primary);
   text-decoration: underline;
   text-underline-offset: 5px;
@@ -129,7 +128,7 @@ summary {
   .mast nav a {
     min-height: 2.2rem;
   }
-  .theme {
+  .mast .theme {
     position: absolute;
     right: 0;
     top: 0.6rem;

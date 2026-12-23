@@ -45,7 +45,9 @@ test("the mobile menu reaches the diagram and the theme persists", ({
     .then(() => page.goto("/"))
     .then(() => page.getByRole("button", { name: "Dark mode" }).click())
     .then(() => page.getByRole("link", { name: /Use the SDK/u }).click())
-    .then(() => page.getByText("Browse documentation").click())
+    .then(() =>
+      page.getByRole("button", { name: "Browse documentation" }).click(),
+    )
     .then(() =>
       page
         .getByRole("link", { name: "How two servers share a timeline" })
@@ -174,4 +176,69 @@ test("a direct tutorial URL marks the active page and copies the shell command",
         "mkdir bluesky-profile\ncd bluesky-profile\nnpm init -y",
       ),
     );
+});
+
+test("the docs and API share one sidebar across articles and direct links", ({
+  page,
+}) => {
+  const menu = page.getByRole("navigation", {
+    name: "Documentation",
+    exact: true,
+  });
+
+  const toggle = page.getByRole("button", { name: "Toggle sidebar" });
+
+  const moduleLink = menu.getByRole("link", {
+    name: "XrpcClient",
+    exact: true,
+  });
+
+  const guide = menu.getByRole("link", { name: "Resolve a handle" });
+
+  return page
+    .goto("/docs")
+    .then(() =>
+      expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        "Get started with effect-atproto",
+      ),
+    )
+    .then(() =>
+      expect(menu.getByRole("link", { name: "Get started" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    )
+    .then(() => moduleLink.click())
+    .then(() => expect(page.locator("article h1")).toContainText("XrpcClient"))
+    .then(() => page.reload())
+    .then(() => expect(moduleLink).toHaveAttribute("aria-current", "page"))
+    .then(() => expect(moduleLink).toBeInViewport())
+    .then(() => toggle.click())
+    .then(() => expect(menu).not.toBeVisible())
+    .then(() => toggle.click())
+    .then(() => guide.click())
+    .then(() => expect(guide).toHaveAttribute("aria-current", "page"))
+    .then(() => menu.getByRole("link", { name: "Search all symbols" }).click())
+    .then(() => expect(page.getByRole("searchbox")).toBeVisible());
+});
+
+test("the mobile drawer restores focus on Escape and closes on navigation", ({
+  page,
+}) => {
+  const trigger = page.getByRole("button", { name: "Browse documentation" });
+  const dialog = page.getByRole("dialog");
+
+  return page
+    .setViewportSize({ width: 360, height: 680 })
+    .then(() => page.goto("/docs/reference/xrpcclient#query"))
+    .then(() => trigger.click())
+    .then(() =>
+      expect(dialog.locator('[aria-current="page"]')).toBeInViewport(),
+    )
+    .then(() => page.keyboard.press("Escape"))
+    .then(() => expect(trigger).toBeFocused())
+    .then(() => trigger.click())
+    .then(() => dialog.getByRole("link", { name: "Get started" }).click())
+    .then(() => expect(dialog).not.toBeVisible())
+    .then(() => expect(page).toHaveURL(/\/docs\/?$/u));
 });
