@@ -124,6 +124,16 @@ function page(definition, modules, types) {
   const declaration = ts.createSourceFile(file, types, ts.ScriptTarget.Latest);
 
   const { overview, sections } = getModule(modules, name + ".ts");
+
+  // An overview attached to an implementation-only import disappears with it.
+  if (
+    Text.includes(overview, "## Quickstart") &&
+    !Text.includes(types, "## Quickstart")
+  )
+    throw new Error(
+      `Missing overview in ${file}. Leave a blank line before the first import in ${name}.ts.`,
+    );
+
   const direct = Arr.map(imports, (item) => Text.replace(item, /^type /u, ""));
   const symbols = publicSymbols(source, definition, sections, direct);
   const owners = new Set([source]);

@@ -17,11 +17,25 @@ function snippets(page, mdx) {
   const blocks = [...Text.matchAll(mdx, fence)];
 
   // The reference also has fenced signatures. Only examples are programs.
-  const examples = Text.includes(page, "/reference/generated/")
+  const reference = Text.includes(page, "/reference/generated/");
+
+  const examples = reference
     ? Arr.filter(blocks, (match) =>
         /\*\*Example\*\*[^\n]*\n+$/u.test(Text.slice(mdx, 0, match.index)),
       )
     : blocks;
+
+  if (reference) {
+    const hasQuickstart = Arr.some(
+      Text.split(mdx, /^## /mu),
+      (section) =>
+        Text.startsWith(section, "Quickstart\n") &&
+        Arr.some(examples, (match) => Text.includes(section, match[0])),
+    );
+
+    if (!hasQuickstart)
+      throw new Error(`Missing TypeScript quickstart example in ${page}`);
+  }
 
   return Arr.map(examples, (match) => {
     // Pad each snippet to preserve its original MDX line numbers.

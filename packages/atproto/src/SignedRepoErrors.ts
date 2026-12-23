@@ -4,8 +4,15 @@
 import { Data } from "effect";
 
 /**
- * A repository could not be opened, read, staged, or verified. Inspect
- * `operation` and `cause` for the failed boundary.
+ * A signed repository operation failed. The `operation` field identifies
+ * the failing step (`open`, `read`, `stage` or `verify`). The optional
+ * `cause` holds the underlying failure.
+ *
+ * **Details**
+ *
+ * During verification, `reason: "continuity"` means the event does not
+ * extend the saved head. Keep the last verified state and use
+ * {@link SignedRepo.Repository.recover} with a full snapshot to catch up.
  */
 export class RepositoryError extends Data.TaggedError("SignedRepositoryError")<{
   readonly operation: "open" | "read" | "stage" | "verify";
@@ -15,7 +22,8 @@ export class RepositoryError extends Data.TaggedError("SignedRepositoryError")<{
 }> {}
 
 /**
- * A create attempted to replace an existing record at `path`.
+ * `stageCreate` found an existing record at `path` (`collection/rkey`).
+ * Choose another key or use `stageUpdate` to replace that record.
  */
 export class RecordAlreadyExists extends Data.TaggedError(
   "SignedRecordAlreadyExists",
@@ -24,7 +32,9 @@ export class RecordAlreadyExists extends Data.TaggedError(
 }> {}
 
 /**
- * An update could not find the record at `path`.
+ * `stageUpdate` found no record at `path` (`collection/rkey`). Use
+ * `stageCreate` to add a new record. Deleting a missing record instead
+ * returns `Option.none()`.
  */
 export class RecordNotFound extends Data.TaggedError("SignedRecordNotFound")<{
   readonly path: string;

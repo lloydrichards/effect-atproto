@@ -1,13 +1,46 @@
 /**
- * Defines shared XRPC contracts. Use {@link query} for GET, {@link procedure}
- * for POST, and {@link subscription} for WebSocket event streams.
+ * Define an XRPC endpoint once and share its descriptor between client
+ * and server. Use {@link query} for GET, {@link procedure} for POST, and
+ * {@link subscription} for a WebSocket event stream.
+ *
+ * A descriptor names the operation by NSID and carries its schemas.
+ * Pass it to {@link XrpcClient} to call a server or to {@link XrpcGroup.make}
+ * to register it with your own handlers.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Read a profile with a custom response schema)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+ *
+ * const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
+ *   params: Schema.Struct({ actor: Schema.String }),
+ *   output: XrpcBody.json(Schema.Struct({
+ *     handle: Schema.String,
+ *     followersCount: Schema.optionalKey(Schema.Int),
+ *   })),
+ * });
+ *
+ * const profile = (actor: string) =>
+ *   XrpcClient.use((client) =>
+ *     client.query(getProfile, {
+ *       origin: "https://public.api.bsky.app",
+ *       params: { actor },
+ *     }),
+ *   );
+ * ```
  */
+
 import { invalidDefinition } from "./internal/definition.js";
 import { Data, Record as Rec, type Schema, type Types } from "effect";
 import type * as XrpcBody from "./XrpcBody.js";
 
 /**
- * The schemas and named failures of a unary XRPC query.
+ * The URL parameters, success body and declared error names of a GET
+ * request. Use `satisfies Xrpc.QueryOptions` on a reusable object to
+ * keep its concrete schemas available to {@link query}.
  */
 export interface QueryOptions<
   P extends Schema.Top = Schema.Top,
@@ -23,7 +56,9 @@ export interface QueryOptions<
 }
 
 /**
- * The request, response, and failure schemas of a unary XRPC procedure.
+ * The URL parameters, request body, success body and declared error names
+ * of a POST request. {@link procedure} accepts `params` and `input` together
+ * when the endpoint takes both query parameters and a body.
  */
 export interface ProcedureOptions<
   P extends Schema.Top = Schema.Top,
@@ -35,7 +70,9 @@ export interface ProcedureOptions<
 }
 
 /**
- * The parameters, message schemas, and named failures of an XRPC event stream.
+ * The opening request's URL parameters, message schemas and declared
+ * terminal errors for a WebSocket stream. Each key in `message` identifies
+ * one kind of event that {@link subscription} can decode.
  */
 export interface SubscriptionOptions<
   P extends Schema.Top = Schema.Top,
@@ -52,7 +89,9 @@ type Descriptor<Options, Fields> = Options & {
 };
 
 /**
- * A GET operation shared by the XRPC client and server.
+ * A GET descriptor created by {@link query}. Its `params` schema determines
+ * the query arguments and its `output` determines the result of
+ * {@link XrpcClient.query}.
  */
 export type Query<
   Nsid extends string = string,
@@ -61,7 +100,9 @@ export type Query<
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Query">;
 
 /**
- * A POST operation shared by the XRPC client and server.
+ * A POST descriptor created by {@link procedure}. Its `input` and `output`
+ * independently describe the request and response bodies for
+ * {@link XrpcClient.procedure}.
  */
 export type Procedure<
   Nsid extends string = string,
@@ -70,7 +111,9 @@ export type Procedure<
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Procedure">;
 
 /**
- * A WebSocket operation shared by the XRPC client and server.
+ * A WebSocket descriptor created by {@link subscription}. Use its type
+ * with {@link SubscriptionMessage} to describe an event received from
+ * {@link XrpcClient.subscribe} or produced by a server handler.
  */
 export type Subscription<
   Nsid extends string = string,
@@ -79,7 +122,27 @@ export type Subscription<
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Subscription">;
 
 /**
- * A decoded subscription message. `_tag` selects the corresponding payload type.
+ * A decoded event from a subscription's message map. Narrow on `_tag` to
+ * select the matching `payload` type. The tag includes the leading `#`.
+ *
+ * **Example** (Distinguish a new note from a deletion)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Xrpc } from "effect-atproto";
+ *
+ * const events = Xrpc.subscription("com.example.notes.events", {
+ *   message: {
+ *     "#created": Schema.Struct({ text: Schema.String }),
+ *     "#deleted": Schema.Struct({ id: Schema.String }),
+ *   },
+ * });
+ *
+ * const describe = (event: Xrpc.SubscriptionMessage<typeof events>) =>
+ *   event._tag === "#created"
+ *     ? event.payload.text
+ *     : `Deleted note ${event.payload.id}`;
+ * ```
  */
 export type SubscriptionMessage<D extends Subscription> = D extends Subscription
   ? {
@@ -119,8 +182,35 @@ type ConcreteOptions<Options> = true extends
   : Options;
 
 /**
- * Define a GET operation with a literal NSID and concrete schemas.
- * For reusable options, use `satisfies QueryOptions` to preserve the body kind.
+ * Define a GET request for a literal NSID. Use a flat `params` struct
+ * for URL fields and {@link XrpcBody.json} or {@link XrpcBody.bytes} for the
+ * response. Omit `output` for an empty response.
+ *
+ * **Details**
+ *
+ * The encoded fields can be strings, booleans, integers or nonempty
+ * arrays of one of those kinds. Each array element gets its own URL key.
+ *
+ * **Gotchas**
+ *
+ * An empty parameter array fails before dispatch. Make the field optional
+ * and omit it when no filter applies.
+ *
+ * **Example** (Search by repeated tags)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Xrpc, XrpcBody } from "effect-atproto";
+ *
+ * const options = {
+ *   params: Schema.Struct({
+ *     tag: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+ *   }),
+ *   output: XrpcBody.json(Schema.Struct({ ids: Schema.Array(Schema.String) })),
+ * } satisfies Xrpc.QueryOptions;
+ *
+ * const search = Xrpc.query("com.example.notes.search", options);
+ * ```
  */
 export const query = <
   const Nsid extends string,
@@ -131,8 +221,30 @@ export const query = <
 ): Query<Nsid, Options> => ({ ...options, ...queryIdentity({ nsid }) });
 
 /**
- * Define a POST operation with a literal NSID and concrete schemas.
- * For reusable options, use `satisfies ProcedureOptions` to preserve both body kinds.
+ * Define a POST request for a literal NSID. Omit `input` for a bodyless
+ * request or `output` for an empty success response. Supply `errors` to
+ * declare failures that {@link XrpcServer.handlers} maps to HTTP statuses.
+ *
+ * **Gotchas**
+ *
+ * Choose between complete descriptors when the body kind varies.
+ * A union of JSON and byte descriptors in a single field leaves the
+ * client and server without a definite codec.
+ *
+ * **Example** (Declare a JSON request with an empty success response)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Xrpc, XrpcBody } from "effect-atproto";
+ *
+ * const createNote = Xrpc.procedure("com.example.notes.create", {
+ *   input: XrpcBody.json(Schema.Struct({
+ *     id: Schema.String,
+ *     text: Schema.String,
+ *   })),
+ *   errors: ["NoteAlreadyExists"],
+ * });
+ * ```
  */
 export const procedure = <
   const Nsid extends string,
@@ -146,8 +258,33 @@ export const procedure = <
 });
 
 /**
- * Define a WebSocket subscription with one concrete map of wire tags to schemas.
- * Choose between complete subscriptions when the map varies at runtime.
+ * Define a WebSocket event stream with one map from wire tags to payload
+ * schemas. Pass the descriptor to {@link XrpcClient.subscribe} to receive
+ * a stream of {@link SubscriptionMessage} values.
+ *
+ * **Gotchas**
+ *
+ * A tag must start with `#` followed by at least one character. Whitespace
+ * and additional `#` characters are invalid. The constructor throws a
+ * `TypeError` for malformed tags. If the map varies at runtime, choose
+ * between complete subscriptions.
+ *
+ * **Example** (Subscribe after a saved sequence number)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Xrpc, XrpcClient } from "effect-atproto";
+ *
+ * const events = Xrpc.subscription("com.example.notes.events", {
+ *   params: Schema.Struct({ cursor: Schema.Int }),
+ *   message: {
+ *     "#created": Schema.Struct({ seq: Schema.Int, text: Schema.String }),
+ *   },
+ * });
+ *
+ * const resume = (client: XrpcClient["Service"], origin: string, cursor: number) =>
+ *   client.subscribe(events, { origin, params: { cursor } });
+ * ```
  */
 export const subscription = <
   const Nsid extends string,

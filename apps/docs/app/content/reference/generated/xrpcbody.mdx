@@ -1,7 +1,11 @@
 # XrpcBody
 
-Defines body descriptors for shared XRPC contracts. Use [`json`](#json) for
-schema-validated JSON and [`bytes`](#bytes) for a stream of byte chunks.
+Describe the HTTP bodies exchanged by an XRPC client and server.
+Use [`json`](#json) for a schema-validated JSON value or [`bytes`](#bytes) to
+transfer a stream of byte chunks.
+
+A procedure can accept one body kind and return another. Omit `input`
+or `output` on the endpoint when that side of the exchange has no body.
 
 ```ts
 import {
@@ -12,12 +16,64 @@ import {
 } from "effect-atproto";
 ```
 
+## Quickstart
+
+**Example** (Upload a PNG and decode the server's receipt)
+
+```ts
+import { Schema, Stream } from "effect"
+import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto"
+
+const upload = Xrpc.procedure("com.example.images.upload", {
+  input: XrpcBody.bytes("image/png"),
+  output: XrpcBody.json(Schema.Struct({ id: Schema.String }))
+})
+
+const send = (origin: string, png: Uint8Array) =>
+  XrpcClient.use((client) =>
+    client.procedure(upload, {
+      origin,
+      input: { body: Stream.make(png), contentLength: png.byteLength }
+    })
+  )
+```
+
 ## Byte streams
 
 ### bytes
 
-Describe a byte stream and the media type it accepts. An outgoing wildcard
-body supplies a concrete type at the call or handler boundary.
+Describe a byte stream by media type. Accept one type such as `image/png`,
+a range such as `image/*`, or a wildcard for both type and subtype.
+An invalid pattern throws a `TypeError` when the descriptor is created.
+
+**Details**
+
+The receiver compares the type and subtype without regard to case or
+media type parameters. A matching header describes the bytes. Validate
+the file contents separately if your application depends on their format.
+
+**Gotchas**
+
+With a wildcard, include a matching concrete `contentType` alongside
+the outgoing `body`. With a fixed type, omit `contentType` and the SDK
+uses the descriptor's value.
+
+**Example** (Return a JPEG from an endpoint that accepts any image type)
+
+```ts
+import { Effect, Stream } from "effect"
+import { Xrpc, XrpcBody, XrpcGroup, XrpcServer } from "effect-atproto"
+
+const avatar = Xrpc.query("com.example.images.avatar", {
+  output: XrpcBody.bytes("image/*")
+})
+const images = XrpcGroup.make("images", avatar)
+
+const serveAvatar = (jpeg: Uint8Array) =>
+  XrpcServer.handlers(images, (builder) =>
+    builder.handle(avatar, () => Effect.succeed({ contentType: "image/jpeg", body: Stream.make(jpeg) }))
+  )
+```
 
 **Signature**
 
@@ -25,12 +81,13 @@ body supplies a concrete type at the call or handler boundary.
 declare const bytes: <const MediaType extends string>(mediaType: MediaType) => Bytes<MediaType>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L44)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L127)
 
 ### Bytes (interface)
 
-A byte body with an exact media type, a type wildcard such as `image/*`,
-or the all-types wildcard.
+A byte stream descriptor created by [`bytes`](#bytes). Its `mediaType`
+sets the accepted HTTP content type. A wildcard lets the sender choose
+a concrete type for each request or response.
 
 **Signature**
 
@@ -42,12 +99,32 @@ export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L34)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L85)
 
 ### ByteBody (interface)
 
-An opened byte body together with its actual Content-Type and optional
-reported Content-Length. Consume the body once within its owning scope.
+A received upload or download with its byte stream, actual `Content-Type`
+and optional reported `Content-Length`. Consume the stream once within
+its owning scope.
+
+**Gotchas**
+
+A sender can omit the length header. To measure the transfer, count
+the bytes you consume.
+
+**Example** (Count bytes without buffering the body)
+
+```ts
+import { Stream } from "effect"
+import type { ByteBody } from "effect-atproto"
+
+const countBytes = <E, R>(input: ByteBody<E, R>) =>
+  Stream.runFold(
+    input.body,
+    () => 0,
+    (total, chunk) => total + chunk.byteLength
+  )
+```
 
 **Signature**
 
@@ -59,13 +136,37 @@ export interface ByteBody<E = never, R = never> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L57)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L156)
 
 ## JSON bodies
 
 ### json
 
-Describe a JSON body that the client and server validate using the same schema.
+Describe an `application/json` request or response with an Effect schema.
+The sender encodes a value and the receiver decodes the JSON using the
+same schema.
+
+**Details**
+
+The SDK derives the wire codec with `Schema.toCodecJson`. The client
+call needs any services used to encode requests or decode responses.
+Supply the services for the opposite directions to [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers).
+
+**Example** (Read a numeric value sent as a string)
+
+```ts
+import { Schema } from "effect"
+import { XrpcBody } from "effect-atproto"
+
+const receipt = XrpcBody.json(
+  Schema.Struct({
+    size: Schema.FiniteFromString
+  })
+)
+
+const { size } = Schema.decodeUnknownSync(receipt.schema)({ size: "42" })
+// size is the number 42
+```
 
 **Signature**
 
@@ -73,11 +174,12 @@ Describe a JSON body that the client and server validate using the same schema.
 declare const json: <S extends Schema.Top>(schema: S) => Json<S>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L27)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L77)
 
 ### Json (interface)
 
-A JSON body with its concrete Effect schema.
+A JSON body descriptor that retains the schema passed to [`json`](#json).
+Its decoded type determines the value a client or handler works with.
 
 **Signature**
 
@@ -89,4 +191,9 @@ export interface Json<S extends Schema.Top> extends Data.TaggedEnum<{
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L12)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L40)
+
+## Related guides
+
+- [How XRPC descriptors work](/docs/explanation/xrpc)
+- [Read a Bluesky feed](/docs/tutorials/feed)

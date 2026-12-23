@@ -110,20 +110,39 @@ const groups = {
   },
 };
 
+const profile = ["Read a Bluesky profile", "/docs/tutorials/profile"];
+const feed = ["Read a Bluesky feed", "/docs/tutorials/feed"];
+const stack = ["Run the two-PDS stack", "/docs/tutorials/stack"];
+const resolve = ["Resolve a handle", "/docs/how-to/resolve-handle"];
+const record = ["Read a repository record", "/docs/how-to/read-record"];
+const trace = ["Trace a local write", "/docs/how-to/trace-write"];
+const errors = ["Handle XRPC errors", "/docs/how-to/xrpc-errors"];
+const descriptors = ["How XRPC descriptors work", "/docs/explanation/xrpc"];
+
+const timeline = [
+  "How two servers share a timeline",
+  "/docs/explanation/timeline",
+];
+
 const guides = {
-  XrpcClient: [
-    ["Read a Bluesky profile", "/docs/tutorials/profile"],
-    ["Handle XRPC errors", "/docs/how-to/xrpc-errors"],
-    ["How XRPC descriptors work", "/docs/explanation/xrpc"],
-  ],
-  Repo: [
-    ["Read a repository record", "/docs/how-to/read-record"],
-    ["Trace a local write", "/docs/how-to/trace-write"],
-  ],
-  Syntax: [
-    ["Resolve a handle", "/docs/how-to/resolve-handle"],
-    ["Read a repository record", "/docs/how-to/read-record"],
-  ],
+  Car: [timeline],
+  Collection: [record, trace],
+  Identity: [resolve, record],
+  LexCbor: [timeline],
+  Lexicon: [record, feed],
+  LexiconJson: [record, descriptors],
+  Repo: [record, trace],
+  RequireAccount: [descriptors, trace],
+  SignedRepo: [timeline, trace],
+  Sync: [timeline, stack],
+  Syntax: [resolve, record],
+  Tid: [record],
+  Xrpc: [descriptors, profile, feed],
+  XrpcBody: [descriptors, feed],
+  XrpcClient: [profile, errors, descriptors],
+  XrpcGroup: [descriptors],
+  XrpcServer: [descriptors, errors],
+  XrpcSession: [errors, trace],
 };
 
 function orderSections(name, sections) {

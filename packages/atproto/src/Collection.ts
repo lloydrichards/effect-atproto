@@ -1,7 +1,31 @@
 /**
- * Define a repository record once with {@link make}. Use its record schema for
- * projections and pass the definition to Repo.collection for XRPC operations.
+ * Define a repository collection with a name, a record key rule and a
+ * record schema. Use {@link make} to check records locally and pass the
+ * same definition to {@link Repo.collection} for typed XRPC operations.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Edit a note without dropping fields from a newer client)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Collection, Tid } from "effect-atproto";
+ *
+ * const notes = Collection.make("com.example.note", {
+ *   key: Tid.Tid,
+ *   fields: { text: Schema.String },
+ * });
+ *
+ * const note = Schema.decodeUnknownSync(notes.record)({
+ *   $type: notes.nsid,
+ *   text: "Draft",
+ *   color: "blue",
+ * });
+ * const edited = Schema.encodeSync(notes.record)({ ...note, text: "Ready" });
+ * console.log(edited["color"]); // blue
+ * ```
  */
+
 import { invalidDefinition } from "./internal/definition.js";
 import { Schema } from "effect";
 import { typedObject } from "./Lexicon.js";
@@ -9,22 +33,29 @@ import { Tid } from "./Tid.js";
 import { Nsid, RecordKey } from "./Syntax.js";
 
 /**
- * Bind a collection NSID to a key rule and a record with a required `$type`.
- * Extra fields survive decoding and encoding so edits can retain extensions.
- * The JSON or CBOR transport validates the surrounding AT data model.
+ * Bind a collection NSID to a key rule and a record with a required
+ * `$type`. The record schema uses {@link Lexicon.typedObject} to preserve
+ * extra fields when you decode and encode a record.
  *
  * **Details**
  *
- * Use `Tid.Tid`, `Syntax.Nsid`, `Syntax.RecordKey` or a literal such as
- * `Schema.Literal("self")`. All keys must also satisfy repository key syntax.
- * Only the built-in TID and unrestricted rules allow PDS-generated keys.
- * Invalid NSIDs and attempts to redefine `$type` throw at definition time.
+ * The `key` schema checks {@link Syntax.RecordKey} before applying your
+ * rule. For {@link Repo.collection}, using {@link Tid.Tid},
+ * {@link Syntax.RecordKey} or `Schema.String` directly lets a create
+ * request omit `rkey`. Pass an explicit key for other rules, including
+ * {@link Syntax.Nsid} and `Schema.Literal("self")`.
+ *
+ * **Gotchas**
+ *
+ * An invalid NSID or a `$type` field in `fields` throws when you define the
+ * collection. Supply the discriminator as `$type: definition.nsid` on each
+ * record. The JSON or CBOR transport validates the surrounding AT data model.
  *
  * **Example** (Define a singleton profile)
  *
  * ```ts
- * import { Collection, Repo } from "effect-atproto";
  * import { Schema } from "effect";
+ * import { Collection, Repo } from "effect-atproto";
  *
  * const profile = Collection.make("app.bsky.actor.profile", {
  *   key: Schema.Literal("self"),

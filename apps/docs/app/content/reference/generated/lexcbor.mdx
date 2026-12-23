@@ -1,9 +1,27 @@
 # LexCbor
 
-Compose AT Protocol DRISL-CBOR bytes with an Effect Schema using [`from`](#from).
+Encode and decode AT Protocol DRISL-CBOR blocks with Effect Schema.
+[`from`](#from) turns a schema into a codec for bytes. Use [`CidLink`](#cidlink)
+for native links in a block and [`CidLinkFromString`](#cidlinkfromstring) to convert
+between links and CID strings.
 
 ```ts
 import { LexCbor, type CidLink } from "effect-atproto";
+```
+
+## Quickstart
+
+**Example** (Encode a reference to a record and read its CID back)
+
+```ts
+import { Schema } from "effect"
+import { LexCbor } from "effect-atproto"
+
+const Reference = LexCbor.from(Schema.Struct({ ref: LexCbor.CidLink }))
+const ref = Schema.decodeSync(LexCbor.CidLinkFromString)("bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4")
+const bytes = Schema.encodeSync(Reference)({ ref })
+const decoded = Schema.decodeSync(Reference)(bytes)
+console.log(decoded.ref.equals(ref)) // true
 ```
 
 ## Codec
@@ -12,20 +30,29 @@ import { LexCbor, type CidLink } from "effect-atproto";
 
 Decode one DRISL-CBOR value before applying `schema`. Encoding runs the
 schema encoder first, then serializes its wire value as DRISL-CBOR.
-Invalid binary data, unsupported values, and schema mismatches surface as
-schema issues. CID links and byte strings retain their native types. Signed
-64-bit integers outside the safe number range decode as `bigint`. Encoding
-still requires integers in JavaScript's safe range.
+
+**Details**
+
+CID links and byte strings retain their native types. Invalid bytes,
+trailing values, unsupported inputs and schema mismatches surface as
+schema issues.
+
+**Gotchas**
+
+Signed 64-bit integers outside the safe JavaScript number range decode
+as `bigint`. Encoding requires integers in the safe number range, so a
+large integer can decode successfully and fail to encode.
 
 **Example** (Read a record block)
 
 ```ts
-import { LexCbor } from "effect-atproto"
 import { Schema } from "effect"
+import { LexCbor } from "effect-atproto"
 
 const RecordBlock = LexCbor.from(Schema.Struct({ text: Schema.String }))
 const bytes = Schema.encodeSync(RecordBlock)({ text: "Hello" })
 const record = Schema.decodeSync(RecordBlock)(bytes)
+console.log(record.text) // Hello
 ```
 
 **Signature**
@@ -34,14 +61,32 @@ const record = Schema.decodeSync(RecordBlock)(bytes)
 declare const from: <S extends Schema.Constraint>(schema: S) => Schema.decodeTo<S, Schema.Uint8Array>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L91)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L156)
 
 ## CID links
 
 ### CidLink
 
-Validate a raw or DAG-CBOR CIDv1 link with a SHA-256 digest. Restore the
-native methods of links copied by `structuredClone`.
+Validate a raw or DAG-CBOR CIDv1 link with a SHA-256 digest. This is the
+link representation used by [`Car.read`](/docs/reference/car#read) and [`from`](#from).
+
+**Gotchas**
+
+A structured clone of a native link loses its methods. Decode the clone
+to restore them. The `Schema.is` guard only accepts a link that already
+has the methods.
+
+**Example** (Recover a link after copying it between workers)
+
+```ts
+import { Schema } from "effect"
+import { LexCbor } from "effect-atproto"
+
+const link = Schema.decodeSync(LexCbor.CidLinkFromString)("bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe")
+const copy = structuredClone(link)
+const restored = Schema.decodeUnknownSync(LexCbor.CidLink)(copy)
+console.log(restored.equals(link)) // true
+```
 
 **Signature**
 
@@ -49,11 +94,12 @@ native methods of links copied by `structuredClone`.
 declare const CidLink: Schema.Codec<CidLink, CidLink, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L39)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L81)
 
 ### CidLink (interface)
 
-A native content identifier validated by [`CidLink`](#cidlink) for CBOR links and repository blocks.
+The native content identifier checked by [`CidLink`](#cidlink). Use `equals`
+to compare links and `toString` to obtain the CID for a request.
 
 **Signature**
 
@@ -68,12 +114,26 @@ export interface CidLink {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L19)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L41)
 
 ### CidLinkFromString
 
-Decode a lowercase base32 CID into a native link for CBOR or CAR values.
+Decode a lowercase base32 CID string into a native [`CidLink`](#cidlink).
 Encoding returns the canonical string derived from the link bytes.
+Use [`Syntax.Cid`](/docs/reference/syntax#cid) when you want to keep the validated string.
+
+**Example** (Read a link from its JSON wire representation)
+
+```ts
+import { Schema } from "effect"
+import { LexCbor } from "effect-atproto"
+
+const Link = Schema.Struct({ $link: LexCbor.CidLinkFromString })
+const { $link } = Schema.decodeUnknownSync(Link)({
+  $link: "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4"
+})
+console.log($link.bytes.length) // 36
+```
 
 **Signature**
 
@@ -86,4 +146,8 @@ declare const CidLinkFromString: Schema.decodeTo<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L60)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L116)
+
+## Related guides
+
+- [How two servers share a timeline](/docs/explanation/timeline)

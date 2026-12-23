@@ -1,18 +1,77 @@
 # Xrpc
 
-Defines shared XRPC contracts. Use [`query`](#query) for GET, [`procedure`](#procedure)
-for POST, and [`subscription`](#subscription) for WebSocket event streams.
+Define an XRPC endpoint once and share its descriptor between client
+and server. Use [`query`](#query) for GET, [`procedure`](#procedure) for POST, and
+[`subscription`](#subscription) for a WebSocket event stream.
+
+A descriptor names the operation by NSID and carries its schemas.
+Pass it to [`XrpcClient`](/docs/reference/xrpcclient#xrpcclient-class) to call a server or to [`XrpcGroup.make`](/docs/reference/xrpcgroup#make)
+to register it with your own handlers.
 
 ```ts
 import { Xrpc, type Query } from "effect-atproto";
+```
+
+## Quickstart
+
+**Example** (Read a profile with a custom response schema)
+
+```ts
+import { Schema } from "effect"
+import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto"
+
+const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
+  params: Schema.Struct({ actor: Schema.String }),
+  output: XrpcBody.json(
+    Schema.Struct({
+      handle: Schema.String,
+      followersCount: Schema.optionalKey(Schema.Int)
+    })
+  )
+})
+
+const profile = (actor: string) =>
+  XrpcClient.use((client) =>
+    client.query(getProfile, {
+      origin: "https://public.api.bsky.app",
+      params: { actor }
+    })
+  )
 ```
 
 ## Queries
 
 ### query
 
-Define a GET operation with a literal NSID and concrete schemas.
-For reusable options, use `satisfies QueryOptions` to preserve the body kind.
+Define a GET request for a literal NSID. Use a flat `params` struct
+for URL fields and [`XrpcBody.json`](/docs/reference/xrpcbody#json) or [`XrpcBody.bytes`](/docs/reference/xrpcbody#bytes) for the
+response. Omit `output` for an empty response.
+
+**Details**
+
+The encoded fields can be strings, booleans, integers or nonempty
+arrays of one of those kinds. Each array element gets its own URL key.
+
+**Gotchas**
+
+An empty parameter array fails before dispatch. Make the field optional
+and omit it when no filter applies.
+
+**Example** (Search by repeated tags)
+
+```ts
+import { Schema } from "effect"
+import { Xrpc, XrpcBody } from "effect-atproto"
+
+const options = {
+  params: Schema.Struct({
+    tag: Schema.optionalKey(Schema.NonEmptyArray(Schema.String))
+  }),
+  output: XrpcBody.json(Schema.Struct({ ids: Schema.Array(Schema.String) }))
+} satisfies Xrpc.QueryOptions
+
+const search = Xrpc.query("com.example.notes.search", options)
+```
 
 **Signature**
 
@@ -23,11 +82,13 @@ declare const query: <const Nsid extends string, const Options extends QueryOpti
 ) => Query<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L125)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L215)
 
 ### Query (type alias)
 
-A GET operation shared by the XRPC client and server.
+A GET descriptor created by [`query`](#query). Its `params` schema determines
+the query arguments and its `output` determines the result of
+[`XrpcClient.query`](/docs/reference/xrpcclient#query).
 
 **Signature**
 
@@ -39,11 +100,13 @@ type Query<Nsid extends string = string, Options extends QueryOptions = QueryOpt
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Query">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L57)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L96)
 
 ### QueryOptions (interface)
 
-The schemas and named failures of a unary XRPC query.
+The URL parameters, success body and declared error names of a GET
+request. Use `satisfies Xrpc.QueryOptions` on a reusable object to
+keep its concrete schemas available to [`query`](#query).
 
 **Signature**
 
@@ -59,14 +122,38 @@ export interface QueryOptions<P extends Schema.Top = Schema.Top, O extends Schem
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L12)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L45)
 
 ## Procedures
 
 ### procedure
 
-Define a POST operation with a literal NSID and concrete schemas.
-For reusable options, use `satisfies ProcedureOptions` to preserve both body kinds.
+Define a POST request for a literal NSID. Omit `input` for a bodyless
+request or `output` for an empty success response. Supply `errors` to
+declare failures that [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers) maps to HTTP statuses.
+
+**Gotchas**
+
+Choose between complete descriptors when the body kind varies.
+A union of JSON and byte descriptors in a single field leaves the
+client and server without a definite codec.
+
+**Example** (Declare a JSON request with an empty success response)
+
+```ts
+import { Schema } from "effect"
+import { Xrpc, XrpcBody } from "effect-atproto"
+
+const createNote = Xrpc.procedure("com.example.notes.create", {
+  input: XrpcBody.json(
+    Schema.Struct({
+      id: Schema.String,
+      text: Schema.String
+    })
+  ),
+  errors: ["NoteAlreadyExists"]
+})
+```
 
 **Signature**
 
@@ -77,11 +164,13 @@ declare const procedure: <const Nsid extends string, const Options extends Proce
 ) => Procedure<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L137)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L249)
 
 ### Procedure (type alias)
 
-A POST operation shared by the XRPC client and server.
+A POST descriptor created by [`procedure`](#procedure). Its `input` and `output`
+independently describe the request and response bodies for
+[`XrpcClient.procedure`](/docs/reference/xrpcclient#procedure).
 
 **Signature**
 
@@ -93,11 +182,13 @@ type Procedure<Nsid extends string = string, Options extends ProcedureOptions = 
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Procedure">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L66)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L107)
 
 ### ProcedureOptions (interface)
 
-The request, response, and failure schemas of a unary XRPC procedure.
+The URL parameters, request body, success body and declared error names
+of a POST request. [`procedure`](#procedure) accepts `params` and `input` together
+when the endpoint takes both query parameters and a body.
 
 **Signature**
 
@@ -112,14 +203,39 @@ export interface ProcedureOptions<
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L28)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L63)
 
 ## Subscriptions
 
 ### subscription
 
-Define a WebSocket subscription with one concrete map of wire tags to schemas.
-Choose between complete subscriptions when the map varies at runtime.
+Define a WebSocket event stream with one map from wire tags to payload
+schemas. Pass the descriptor to [`XrpcClient.subscribe`](/docs/reference/xrpcclient#subscribe) to receive
+a stream of [`SubscriptionMessage`](#subscriptionmessage-type-alias) values.
+
+**Gotchas**
+
+A tag must start with `#` followed by at least one character. Whitespace
+and additional `#` characters are invalid. The constructor throws a
+`TypeError` for malformed tags. If the map varies at runtime, choose
+between complete subscriptions.
+
+**Example** (Subscribe after a saved sequence number)
+
+```ts
+import { Schema } from "effect"
+import { Xrpc, XrpcClient } from "effect-atproto"
+
+const events = Xrpc.subscription("com.example.notes.events", {
+  params: Schema.Struct({ cursor: Schema.Int }),
+  message: {
+    "#created": Schema.Struct({ seq: Schema.Int, text: Schema.String })
+  }
+})
+
+const resume = (client: XrpcClient["Service"], origin: string, cursor: number) =>
+  client.subscribe(events, { origin, params: { cursor } })
+```
 
 **Signature**
 
@@ -130,11 +246,13 @@ declare const subscription: <const Nsid extends string, const Options extends Su
 ) => Subscription<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L152)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L289)
 
 ### Subscription (type alias)
 
-A WebSocket operation shared by the XRPC client and server.
+A WebSocket descriptor created by [`subscription`](#subscription). Use its type
+with [`SubscriptionMessage`](#subscriptionmessage-type-alias) to describe an event received from
+[`XrpcClient.subscribe`](/docs/reference/xrpcclient#subscribe) or produced by a server handler.
 
 **Signature**
 
@@ -146,11 +264,13 @@ type Subscription<Nsid extends string = string, Options extends SubscriptionOpti
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Subscription">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L75)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L118)
 
 ### SubscriptionOptions (interface)
 
-The parameters, message schemas, and named failures of an XRPC event stream.
+The opening request's URL parameters, message schemas and declared
+terminal errors for a WebSocket stream. Each key in `message` identifies
+one kind of event that [`subscription`](#subscription) can decode.
 
 **Signature**
 
@@ -164,11 +284,29 @@ export interface SubscriptionOptions<P extends Schema.Top = Schema.Top, M extend
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L40)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L77)
 
 ### SubscriptionMessage (type alias)
 
-A decoded subscription message. `_tag` selects the corresponding payload type.
+A decoded event from a subscription's message map. Narrow on `_tag` to
+select the matching `payload` type. The tag includes the leading `#`.
+
+**Example** (Distinguish a new note from a deletion)
+
+```ts
+import { Schema } from "effect"
+import { Xrpc } from "effect-atproto"
+
+const events = Xrpc.subscription("com.example.notes.events", {
+  message: {
+    "#created": Schema.Struct({ text: Schema.String }),
+    "#deleted": Schema.Struct({ id: Schema.String })
+  }
+})
+
+const describe = (event: Xrpc.SubscriptionMessage<typeof events>) =>
+  event._tag === "#created" ? event.payload.text : `Deleted note ${event.payload.id}`
+```
 
 **Signature**
 
@@ -183,4 +321,10 @@ type SubscriptionMessage<D extends Subscription> = D extends Subscription
   : never
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L84)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L147)
+
+## Related guides
+
+- [How XRPC descriptors work](/docs/explanation/xrpc)
+- [Read a Bluesky profile](/docs/tutorials/profile)
+- [Read a Bluesky feed](/docs/tutorials/feed)

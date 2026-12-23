@@ -61,7 +61,7 @@ declare const AtIdentifier: Schema.Union<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L188)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L189)
 
 ### AtUri
 
@@ -90,7 +90,7 @@ const uri = Schema.decodeUnknownSync(Syntax.AtUri)("at://bsky.app/app.bsky.actor
 declare const AtUri: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L226)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L227)
 
 ### Cid
 
@@ -113,7 +113,7 @@ const cid = Schema.decodeUnknownSync(Syntax.Cid)("bafyreif2pall7dybz7vecqka3zo24
 declare const Cid: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L261)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L262)
 
 ### Datetime
 
@@ -144,7 +144,7 @@ console.log(encoded === wire) // true
 declare const Datetime: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L301)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L302)
 
 ### Did
 
@@ -172,7 +172,7 @@ const did = Schema.decodeUnknownSync(Syntax.Did)("did:web:alice.example.com")
 declare const Did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L94)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L95)
 
 ### Handle
 
@@ -201,7 +201,7 @@ console.log(handle) // Alice.example.com
 declare const Handle: Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L59)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L60)
 
 ### Nsid
 
@@ -227,7 +227,7 @@ const method = Schema.decodeUnknownSync(Syntax.Nsid)("com.atproto.repo.getRecord
 declare const Nsid: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L161)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L162)
 
 ### RecordKey
 
@@ -257,7 +257,7 @@ const path = `app.bsky.actor.profile/${key}`
 declare const RecordKey: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L130)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L131)
 
 ## Decoded types
 
@@ -272,7 +272,7 @@ the caller's choice of handle or DID.
 type AtIdentifier = `did:${string}:${string}` | `${string}.${string}`
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L194)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L195)
 
 ### AtUri (type alias)
 
@@ -284,7 +284,7 @@ An [`AtUri`](#aturi) string addressing a repository, collection, or record.
 type AtUri = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L243)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L244)
 
 ### Cid (type alias)
 
@@ -296,7 +296,7 @@ A [`Cid`](#cid) string suitable for a JSON field or a query parameter.
 type Cid = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L268)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L269)
 
 ### Datetime (type alias)
 
@@ -308,7 +308,7 @@ A timestamp string decoded by [`Datetime`](#datetime) in its original wire forma
 type Datetime = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L323)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L324)
 
 ### Did (type alias)
 
@@ -320,7 +320,7 @@ A DID string accepted by [`Did`](#did), including the method prefix.
 type Did = `did:${string}:${string}`
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L107)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L108)
 
 ### Handle (type alias)
 
@@ -332,7 +332,7 @@ A handle string that passed [`Handle`](#handle), with its original casing.
 type Handle = `${string}.${string}`
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L73)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L74)
 
 ### Nsid (type alias)
 
@@ -345,7 +345,7 @@ and final name.
 type Nsid = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L171)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L172)
 
 ### RecordKey (type alias)
 
@@ -357,7 +357,7 @@ A [`RecordKey`](#recordkey) string that identifies a record within a collection.
 type RecordKey = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L140)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L141)
 
 ## Related guides
 

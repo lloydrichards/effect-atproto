@@ -67,7 +67,14 @@ test("reference search finds categories, module descriptions and individual oper
       ).toBeVisible(),
     )
     .then(() => search.fill("  REPOSITORY HEADS  "))
-    .then(() => expect(article.locator("mark")).toHaveText("repository heads"))
+    .then(() =>
+      expect(
+        article
+          .getByRole("listitem")
+          .filter({ hasText: "listRepos" })
+          .locator("mark"),
+      ).toHaveText("repository heads"),
+    )
     .then(() =>
       article.getByRole("link", { name: "listRepos", exact: true }).click(),
     )

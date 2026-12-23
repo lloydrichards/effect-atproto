@@ -1,7 +1,45 @@
 /**
- * Implements a shared XRPC group in two layers. Use {@link handlers} to
- * register typed implementations and {@link layer} to mount them on an Effect router.
+ * Serve XRPC queries, procedures and subscriptions with an Effect HTTP
+ * router. Register each endpoint with {@link handlers}, then supply the
+ * resulting Layer to {@link layer} to mount the routes.
+ *
+ * Use the same descriptors for the client and server. The server decodes
+ * incoming fields, runs your handler and encodes the declared response.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Send a request to an in-process XRPC router)
+ *
+ * ```ts
+ * import { Effect, Layer, Schema } from "effect";
+ * import { HttpRouter, HttpServer } from "effect/http";
+ * import { Xrpc, XrpcBody, XrpcGroup, XrpcServer } from "effect-atproto";
+ *
+ * const greet = Xrpc.query("com.example.demo.greet", {
+ *   params: Schema.Struct({ name: Schema.String }),
+ *   output: XrpcBody.json(Schema.Struct({ message: Schema.String })),
+ * });
+ * const demo = XrpcGroup.make("demo", greet);
+ * const handlers = XrpcServer.handlers(demo, (builder) =>
+ *   builder.handle(greet, ({ params }) =>
+ *     Effect.succeed({ message: `Hello, ${params.name}!` }),
+ *   ),
+ * );
+ *
+ * const app = HttpRouter.toWebHandler(
+ *   XrpcServer.layer(demo).pipe(Layer.provide([handlers, HttpServer.layerServices])),
+ * );
+ *
+ * try {
+ *   const url = `https://demo.test/xrpc/${greet.nsid}?name=Ada`;
+ *   const response = await app.handler(new Request(url));
+ *   console.log(await response.json());
+ * } finally {
+ *   await app.dispose();
+ * }
+ * ```
  */
+
 import {
   Array as Arr,
   Cause,
@@ -54,8 +92,9 @@ import {
 } from "./internal/xrpc.js";
 
 /**
- * A declared endpoint failure produced by a handler. The server binding
- * supplies the HTTP status for this code.
+ * A handler failure created by {@link error}. The `code` identifies an
+ * error declared by the endpoint. The optional `message` is visible to
+ * the remote caller.
  */
 export interface DeclaredError<Code extends string> extends Data.TaggedEnum<{
   XrpcDeclaredError: object;
@@ -71,8 +110,38 @@ interface DeclaredErrorConstructor extends Data.TaggedEnum.WithGenerics<1> {
 const { XrpcDeclaredError } = Data.taggedEnum<DeclaredErrorConstructor>();
 
 /**
- * Construct a failure value for a code declared by the endpoint. Return it
- * from the handler with `Effect.fail`.
+ * Create a declared XRPC failure. Pass it to `Effect.fail` in a query
+ * or procedure, or to `Stream.fail` to end a subscription with an error
+ * frame.
+ *
+ * **Details**
+ *
+ * Declare the code in the descriptor's `errors` array. For a query or
+ * procedure, supply an integer HTTP status from 400 to 599 for every
+ * declared code when registering the handler.
+ *
+ * **Example** (Return HTTP 404 for a missing note)
+ *
+ * ```ts
+ * import { Effect, Schema } from "effect";
+ * import { Xrpc, XrpcBody, XrpcGroup, XrpcServer } from "effect-atproto";
+ *
+ * const read = Xrpc.query("com.example.notes.read", {
+ *   params: Schema.Struct({ id: Schema.String }),
+ *   output: XrpcBody.json(Schema.Struct({ text: Schema.String })),
+ *   errors: ["NoteNotFound"],
+ * });
+ * const notes = XrpcGroup.make("notes", read);
+ *
+ * const handlers = XrpcServer.handlers(notes, (builder) =>
+ *   builder.handle(read, ({ params }) =>
+ *     params.id === "welcome"
+ *       ? Effect.succeed({ text: "Welcome!" })
+ *       : Effect.fail(XrpcServer.error("NoteNotFound")),
+ *     { errorStatus: { NoteNotFound: 404 } },
+ *   ),
+ * );
+ * ```
  */
 export const error = <const Code extends string>(
   code: Code,
@@ -312,12 +381,46 @@ function validateGroup(
 }
 
 /**
- * Provide a group's implementations. Chain `.handle` until every descriptor is
- * implemented, then provide the Layer to {@link layer}. Handler and schema
- * services are supplied to this Layer, while each request owns its own scope.
- * Narrow the group before registration if its protection policy varies at runtime.
- * Invalid status mappings or inconsistent bindings are configuration defects
- * reported when the Layer is built.
+ * Build a Layer of typed handlers for a group. Chain `.handle` once per
+ * endpoint, passing the original descriptor and a function that receives
+ * the decoded `params` and `input` fields the endpoint declares.
+ *
+ * **Details**
+ *
+ * Return an `Effect` from a query or procedure and a `Stream` of
+ * {@link Xrpc.SubscriptionMessage} values from a subscription. Use
+ * {@link error} for declared failures. A subscription can also take a
+ * `traceFrame` callback to select tracing metadata for each event.
+ *
+ * Supply handler and schema dependencies to this Layer. Each request
+ * gets its own scope. A handler or codec that uses {@link CurrentAccount}
+ * requires account middleware on that endpoint.
+ *
+ * **Gotchas**
+ *
+ * Choose a concrete group and its protection policy before registration.
+ * Missing handlers, duplicate NSIDs and invalid status mappings cause
+ * defects when the Layer builds.
+ *
+ * **Example** (Send a ready event when a subscriber connects)
+ *
+ * ```ts
+ * import { Schema, Stream } from "effect";
+ * import { Xrpc, XrpcGroup, XrpcServer } from "effect-atproto";
+ *
+ * const events = Xrpc.subscription("com.example.demo.events", {
+ *   message: { "#ready": Schema.Struct({ version: Schema.Int }) },
+ * });
+ * const demo = XrpcGroup.make("demo", events);
+ * const ready: Xrpc.SubscriptionMessage<typeof events> = {
+ *   _tag: "#ready",
+ *   payload: { version: 1 },
+ * };
+ *
+ * const handlers = XrpcServer.handlers(demo, (builder) =>
+ *   builder.handle(events, () => Stream.make(ready)),
+ * );
+ * ```
  */
 export const handlers = <G extends Group, R>(
   group: G & (Types.IsUnion<G> extends true ? never : G),
@@ -371,9 +474,44 @@ export const handlers = <G extends Group, R>(
 const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
 
 /**
- * Mount a group's unary and WebSocket paths on the application's Effect
- * `HttpRouter`. Provide the implementation created with {@link handlers}.
- * Mounting the same NSID twice on one router is a configuration defect.
+ * Mount a group's endpoints under `/xrpc/` on an Effect `HttpRouter`.
+ * Provide the Layer from {@link handlers} for the same group object.
+ * Subscriptions require an HTTP adapter that supports WebSocket upgrades.
+ *
+ * **Details**
+ *
+ * For groups with protected routes, also supply {@link RequireAccount.layer}
+ * with an {@link AccountVerifier} for the deployment.
+ *
+ * **Gotchas**
+ *
+ * Each NSID can appear only once on a router, even across groups. Trying
+ * to mount a duplicate route causes a defect during Layer construction.
+ *
+ * **Example** (Mount a query that reads the authenticated account)
+ *
+ * ```ts
+ * import { Effect, Layer, Schema } from "effect";
+ * import {
+ *   CurrentAccount, RequireAccount, Xrpc, XrpcBody, XrpcGroup, XrpcServer,
+ * } from "effect-atproto";
+ *
+ * const account = Xrpc.query("com.example.account.whoAmI", {
+ *   output: XrpcBody.json(Schema.Struct({ did: Schema.String })),
+ * });
+ * const api = XrpcGroup.make("account", account)
+ *   .middleware(account, RequireAccount);
+ * const handlers = XrpcServer.handlers(api, (builder) =>
+ *   builder.handle(account, () =>
+ *     Effect.map(CurrentAccount, ({ did }) => ({ did })),
+ *   ),
+ * );
+ *
+ * const routes = XrpcServer.layer(api).pipe(
+ *   Layer.provide([handlers, RequireAccount.layer]),
+ * );
+ * // The application provides HttpRouter and AccountVerifier.
+ * ```
  */
 export const layer = <G extends Group>(
   group: G,

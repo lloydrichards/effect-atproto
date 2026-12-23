@@ -1,8 +1,12 @@
 # RequireAccount
 
-Verifies account credentials before protected XRPC requests are decoded.
-Attach [`RequireAccount`](#requireaccount-class) to an endpoint and yield [`CurrentAccount`](#currentaccount-class)
-from its handler. Provide the deployment's [`AccountVerifier`](#accountverifier-class) to the middleware Layer.
+Authenticate an XRPC query or procedure before decoding the request.
+[`RequireAccount`](#requireaccount-class) asks the application's [`AccountVerifier`](#accountverifier-class)
+to check the credentials and supplies [`CurrentAccount`](#currentaccount-class) to
+the protected handler.
+
+The handler decides whether the account's grants allow the operation.
+Attach the middleware to the same descriptor you register with the group.
 
 ```ts
 import {
@@ -17,12 +21,41 @@ import {
 } from "effect-atproto";
 ```
 
+## Quickstart
+
+**Example** (Return the signed-in account's DID)
+
+```ts
+import { Effect, Layer, Schema } from "effect"
+import { AccountVerifier, CurrentAccount, RequireAccount, Xrpc, XrpcBody, XrpcGroup, XrpcServer } from "effect-atproto"
+
+const whoAmI = Xrpc.query("com.example.account.whoAmI", {
+  output: XrpcBody.json(Schema.Struct({ did: Schema.String }))
+})
+const api = XrpcGroup.make("account", whoAmI).middleware(whoAmI, RequireAccount)
+const handlers = XrpcServer.handlers(api, (routes) =>
+  routes.handle(whoAmI, () => Effect.map(CurrentAccount, ({ did }) => ({ did })))
+)
+
+const routes = (verifier: AccountVerifier["Service"]) => {
+  const auth = RequireAccount.layer.pipe(Layer.provide(Layer.succeed(AccountVerifier, verifier)))
+  return XrpcServer.layer(api).pipe(Layer.provide([handlers, auth]))
+}
+```
+
 ## Middleware
 
 ### RequireAccount (class)
 
-Built-in middleware for unary XRPC endpoints that require an account.
-Attach it with `group.middleware(endpoint, RequireAccount)`.
+Account middleware for individual XRPC queries and procedures.
+Attach it with `group.middleware(endpoint, RequireAccount)`. Register
+the handlers and routes against the returned group.
+
+**Gotchas**
+
+The group checks descriptor identity. Recreating an endpoint with
+the same NSID fails registration. Keep the descriptor passed to
+[`XrpcGroup.make`](/docs/reference/xrpcgroup#make) and reuse it for the middleware and handler.
 
 **Signature**
 
@@ -30,11 +63,14 @@ Attach it with `group.middleware(endpoint, RequireAccount)`.
 declare class RequireAccount
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L124)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L207)
 
 #### protect
 
-Authenticate and supply the request account to the route's suspended effect.
+Run the verifier before the protected route. On success, run `next`
+with [`CurrentAccount`](#currentaccount-class) and set the response nonce and
+`Cache-Control: no-store`. Verification failures skip `next` and
+produce a challenge or a server error.
 
 **Signature**
 
@@ -49,11 +85,24 @@ readonly protect: <R>(
 >;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L130)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L216)
 
 #### layer
 
-Provide the built-in middleware using the application's verifier.
+Build the middleware with an application-supplied [`AccountVerifier`](#accountverifier-class).
+Provide it alongside the handlers to [`XrpcServer.layer`](/docs/reference/xrpcserver#layer).
+
+**Example** (Connect a verification function to the middleware)
+
+```ts
+import { Layer } from "effect";
+import { AccountVerifier, RequireAccount } from "effect-atproto";
+
+const middleware = (verify: AccountVerifier["Service"]["verify"]) =>
+  RequireAccount.layer.pipe(
+    Layer.provide(Layer.succeed(AccountVerifier, { verify })),
+  );
+```
 
 **Signature**
 
@@ -61,12 +110,25 @@ Provide the built-in middleware using the application's verifier.
 static readonly layer: Layer.Layer<RequireAccount, never, AccountVerifier>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L173)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L272)
 
 ### CurrentAccount (class)
 
-The authenticated account of the current request. A protected route provides
-this service for request decoding, the handler, and response encoding.
+The authenticated account for one request. [`RequireAccount`](#requireaccount-class)
+provides this service during request decoding, handler execution and
+response encoding.
+
+**Example** (Read the account inside a protected handler)
+
+```ts
+import { Effect } from "effect"
+import { CurrentAccount } from "effect-atproto"
+
+const caller = Effect.gen(function* () {
+  const { did, scopes } = yield* CurrentAccount
+  return { did, grantCount: scopes.length }
+})
+```
 
 **Signature**
 
@@ -74,9 +136,11 @@ this service for request decoding, the handler, and response encoding.
 declare class CurrentAccount
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L22)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L75)
 
 #### did
+
+The verified account DID for this request.
 
 **Signature**
 
@@ -84,9 +148,12 @@ declare class CurrentAccount
 readonly did: string;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L14)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L49)
 
 #### scopes
+
+The OAuth scopes granted to the caller. The handler checks the grants
+required for the requested operation.
 
 **Signature**
 
@@ -94,14 +161,15 @@ readonly did: string;
 readonly scopes: ReadonlyArray<string>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L15)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L55)
 
 ## Verification
 
 ### AccountVerifier (class)
 
-Deployment-supplied verifier for DPoP credentials. Verify the request for
-the configured server audience and origin before returning an account.
+The application's service for verifying DPoP credentials against the
+configured server audience and origin. [`RequireAccount.layer`](#layer)
+uses this service for every protected request.
 
 **Signature**
 
@@ -109,11 +177,14 @@ the configured server audience and origin before returning an account.
 declare class AccountVerifier
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L70)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L143)
 
 #### verify
 
-Verify credentials, or fail with a challenge for this request.
+Check the request metadata and return the verified account and a
+resource-server nonce. Fail with [`AccountChallenge`](#accountchallenge-class) for a
+credential rejection or [`AccountVerifierUnavailable`](#accountverifierunavailable-class) when
+verification cannot complete.
 
 **Signature**
 
@@ -126,13 +197,13 @@ readonly verify: (
 >;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L76)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L152)
 
 ### AccountRequest (interface)
 
-Request metadata available to a verifier before XRPC reads the body.
-Resolve the request target against the deployment's trusted public origin
-when verifying a DPoP proof.
+Request metadata passed to [`AccountVerifier.verify`](#verify) before XRPC
+reads the body. The verifier resolves `target` against the deployment's
+trusted public origin when checking the DPoP proof.
 
 **Signature**
 
@@ -144,27 +215,37 @@ export interface AccountRequest {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L32)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L85)
 
 ### VerifiedAccount (interface)
 
-The verified account DID and granted OAuth scopes available to the handler.
-The handler uses these grants to authorize the operation it is about to perform.
+The account identity and OAuth scopes returned by [`AccountVerifier`](#accountverifier-class).
+A protected handler reads these values through [`CurrentAccount`](#currentaccount-class).
 
 **Signature**
 
 ```ts
 export interface VerifiedAccount {
+  /**
+   * The verified account DID for this request.
+   */
   readonly did: string
+
+  /**
+   * The OAuth scopes granted to the caller. The handler checks the grants
+   * required for the requested operation.
+   */
   readonly scopes: ReadonlyArray<string>
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L13)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L45)
 
 ### VerifiedAccountRequest (interface)
 
-A verified account and the resource-server nonce to send with its response.
+A successful verification result. The middleware provides `account` as
+[`CurrentAccount`](#currentaccount-class) and sends `nonce` in the response's `DPoP-Nonce`
+header.
 
 **Signature**
 
@@ -175,14 +256,29 @@ export interface VerifiedAccountRequest {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L41)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L96)
 
 ## Errors
 
 ### AccountChallenge (class)
 
-An expected authentication rejection. The middleware uses the reason to
-render the HTTP challenge and sends the verifier's resource-server nonce.
+A credential challenge that ends the request with HTTP 401.
+The middleware sends the verifier's nonce and a `WWW-Authenticate`
+challenge. The handler does not run.
+
+**Details**
+
+`MissingCredentials` produces `AuthenticationRequired`, `InvalidToken`
+produces `invalid_token` and `NonceRequired` produces `use_dpop_nonce`.
+
+**Example** (Request a new proof with a server-issued nonce)
+
+```ts
+import { Effect } from "effect"
+import { AccountChallenge } from "effect-atproto"
+
+const requireNonce = (nonce: string) => Effect.fail(new AccountChallenge({ reason: "NonceRequired", nonce }))
+```
 
 **Signature**
 
@@ -193,12 +289,13 @@ export class AccountChallenge extends Data.TaggedError("XrpcAccountChallenge")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L50)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L121)
 
 ### AccountVerifierUnavailable (class)
 
 The verifier could not establish an authentication result. The middleware
-returns a generic server error and sends a nonce when one is available.
+returns HTTP 500 with `InternalServerError` and includes the nonce if
+available. The optional `cause` stays on the server.
 
 **Signature**
 
@@ -211,4 +308,9 @@ export class AccountVerifierUnavailable extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L59)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L131)
+
+## Related guides
+
+- [How XRPC descriptors work](/docs/explanation/xrpc)
+- [Trace a local write](/docs/how-to/trace-write)

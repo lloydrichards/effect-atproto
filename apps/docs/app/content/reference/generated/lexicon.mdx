@@ -1,19 +1,60 @@
 # Lexicon
 
-Build record and union schemas with canonical Lexicon `$type` tags.
-Use [`typedObject`](#typedobject) for members and [`openUnion`](#openunion) for extensible sets.
+Build Effect schemas for records and unions identified by a Lexicon
+`$type`. Use [`typedObject`](#typedobject) to declare a variant and
+[`openUnion`](#openunion) to support variants that other clients may add.
 
 ```ts
 import { Lexicon } from "effect-atproto";
+```
+
+## Quickstart
+
+**Example** (Read a list containing a new kind of embed)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon } from "effect-atproto"
+
+const Image = Lexicon.typedObject("com.example.embed#image", {
+  alt: Schema.String
+})
+const Embeds = Schema.Array(Lexicon.openUnion([Image]))
+const embeds = Schema.decodeUnknownSync(Embeds)([
+  { $type: "com.example.embed#image", alt: "Sand dunes" },
+  { $type: "com.example.embed#audio", duration: 18 }
+])
+
+for (const embed of embeds) {
+  if (Schema.is(Image)(embed)) console.log(embed.alt)
+}
 ```
 
 ## Schemas
 
 ### openUnion
 
-Accept future typed objects while requiring known tags to satisfy their
-member schema. Use [`typedObject`](#typedobject) for members and `Schema.Union` for
-a closed set. The enclosing JSON or CBOR codec validates wire values.
+Accept future typed objects while requiring known tags to satisfy
+their member schemas. Use [`typedObject`](#typedobject) for the members and
+`Schema.Union` when you want to reject unknown tags.
+
+**Details**
+
+An unknown tag must still be a valid Lexicon discriminator. Its fields
+are preserved for the enclosing JSON or CBOR codec to validate.
+Duplicate tags throw when constructing the union.
+
+**Example** (Distinguish a new variant from a malformed known one)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon } from "effect-atproto"
+
+const Embed = Lexicon.openUnion([Lexicon.typedObject("com.example.embed#image", { alt: Schema.String })])
+const accepts = Schema.is(Embed)
+console.log(accepts({ $type: "com.example.embed#video" })) // true
+console.log(accepts({ $type: "com.example.embed#image" })) // false
+```
 
 **Signature**
 
@@ -31,13 +72,35 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L53)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L119)
 
 ### typedObject
 
-Require a literal discriminator and preserve additional fields in both
-directions. Use the bare NSID for a main definition. An invalid discriminator
-or a second `$type` declaration throws when defining the schema.
+Require a literal `$type` and preserve additional fields during decoding
+and encoding. Use the bare NSID for a main definition or append a
+fragment such as `#image` for a named definition.
+
+**Gotchas**
+
+The constructor throws if the discriminator is invalid, if it ends
+in `#main` or if `fields` declares its own `$type`. Pass the tag once
+as the first argument.
+
+**Example** (Keep an extension when editing a known field)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon } from "effect-atproto"
+
+const Link = Lexicon.typedObject("com.example.link", { url: Schema.String })
+const link = Schema.decodeUnknownSync(Link)({
+  $type: "com.example.link",
+  url: "https://example.com",
+  title: "News"
+})
+const edited = Schema.encodeSync(Link)({ ...link, url: "https://example.org" })
+console.log(edited["title"]) // News
+```
 
 **Signature**
 
@@ -51,4 +114,9 @@ declare const typedObject: <const Tag extends string, const Fields extends Schem
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L29)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L75)
+
+## Related guides
+
+- [Read a repository record](/docs/how-to/read-record)
+- [Read a Bluesky feed](/docs/tutorials/feed)

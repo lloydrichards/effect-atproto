@@ -1,17 +1,41 @@
 # SignedRepo
 
-Open account repository snapshots, stage signed writes, and verify
-incremental updates using [`Repository`](#repository-class).
+Read account repository snapshots, stage signed writes on a PDS and
+verify repository events on a Relay. [`Repository`](#repository-class) works with
+buffered CAR archives. Your application owns durable storage.
+
+Install the optional peer `@atproto/repo@0.13.0` for this checkout
+before providing [`Repository.layer`](#layer). Use [`Repository.open`](#open)
+for a trusted snapshot, [`Repository.verify`](#verify) for the next event
+and [`Repository.recover`](#recover) for a full snapshot after a gap.
 
 ```ts
 import { SignedRepo } from "effect-atproto";
+```
+
+## Quickstart
+
+**Example** (Read the first page of posts from a stored snapshot)
+
+```ts
+import { Effect, Option } from "effect"
+import { SignedRepo } from "effect-atproto"
+
+const posts = (did: string, bytes: Uint8Array, head: string) =>
+  Effect.gen(function* () {
+    const repository = yield* SignedRepo.Repository
+    const view = yield* repository.open(did, Option.some(bytes), Option.some(head))
+    return yield* view.listRecords("app.bsky.feed.post", 10)
+  }).pipe(Effect.provide(SignedRepo.Repository.layer))
 ```
 
 ## Services
 
 ### Repository (class)
 
-Opens signed-repository views for PDS writers or Relay consumers.
+Open committed snapshots, verify incremental updates and recover
+missing transitions. Provide [`Repository.layer`](#layer) once for the
+application and keep a separate [`Snapshot`](#snapshot-interface) for each account.
 
 **Signature**
 
@@ -19,14 +43,39 @@ Opens signed-repository views for PDS writers or Relay consumers.
 declare class Repository
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L193)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L288)
 
 #### open
 
-Open the account's committed CAR, or pass `Option.none()` for empty state. The
-supplied bytes must stay read-only for the lifetime of the view. Provide
-the persisted head CID in `Option.some(cid)` to check the CAR root.
-Pass `Option.none()` to require empty state. Omit the argument to skip the check.
+Open a stored CAR for an account DID, or pass `Option.none()`
+for an empty repository. Keep the supplied bytes read-only for
+the lifetime of the view.
+
+**Details**
+
+Omit `expectedCid` to skip the head check. Pass `Option.some(cid)`
+to require that commit as the first CAR root, or `Option.none()`
+to require empty state.
+
+**Gotchas**
+
+Opening a CAR checks block hashes and the account DID. Use
+[`Repository.recover`](#recover) to verify a downloaded snapshot's
+signature before relying on it.
+
+**Example** (Read a record only if its CID still matches)
+
+```ts
+import { Effect, Option } from "effect";
+import { SignedRepo } from "effect-atproto";
+
+const profile = (did: string, bytes: Uint8Array, recordCid: string) =>
+  Effect.gen(function* () {
+    const repository = yield* SignedRepo.Repository;
+    const view = yield* repository.open(did, Option.some(bytes));
+    return yield* view.getRecord("app.bsky.actor.profile", "self", recordCid);
+  });
+```
 
 **Signature**
 
@@ -38,13 +87,43 @@ readonly open: (
 ) => Effect.Effect<Snapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L202)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L322)
 
 #### verify
 
-Verify a diff against a committed snapshot and trusted
-signing key. Return the new snapshot after validating the signature,
-continuity, and advertised record operations. Pass None for the first commit.
+Verify a [`RepoDiff`](#repodiff-interface) against a trusted signing key and the last
+verified CAR. Return the new full snapshot. Pass `Option.none()`
+for the first commit.
+
+**Details**
+
+Supply the account DID separately from its trusted `did:key`.
+The verifier checks continuity, the commit signature, CID and
+revision, and matches advertised operations by path. Commit the
+returned CAR and the corresponding checkpoint together.
+
+**Gotchas**
+
+A [`RepositoryError`](#repositoryerror-class) with `reason: "continuity"` means the
+update does not follow the saved head. Keep the last verified
+state and use [`Repository.recover`](#recover) to bridge a gap.
+
+**Example** (Advance from a verified snapshot)
+
+```ts
+import { Option } from "effect";
+import { SignedRepo } from "effect-atproto";
+
+const advance = (
+  did: string,
+  signingKey: string,
+  previous: Uint8Array,
+  event: SignedRepo.RepoDiff,
+) =>
+  SignedRepo.Repository.use((repository) =>
+    repository.verify(did, signingKey, Option.some(previous), event),
+  );
+```
 
 **Signature**
 
@@ -57,14 +136,50 @@ readonly verify: (
 ) => Effect.Effect<Uint8Array, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L213)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L363)
 
 #### recover
 
-Verify a full snapshot and derive a diff against the last
-verified CAR, or None for an empty baseline. Callers must match the
-snapshot's commit CID and revision to an upstream event before using
+Verify a full snapshot and derive the net record changes from
+the last verified CAR. Pass `Option.none()` for an empty baseline.
+
+**Details**
+
+Request the full CAR with [`Sync.getRepo`](/docs/reference/sync#getrepo) without `since`.
+The snapshot must contain all required blocks and advance the
+previous revision. The derived diff must fit the event limits
+of 200 operations and 2,000,000 CAR bytes.
+
+**Gotchas**
+
+The download can race with new commits. Match the recovered
+commit CID and revision to the upstream event before saving
 its stream cursor.
+
+**Example** (Check whether a recovered head matches a stream event)
+
+```ts
+import { Effect, Option } from "effect";
+import { SignedRepo } from "effect-atproto";
+
+const recoverAt = (
+  did: string,
+  signingKey: string,
+  previous: Uint8Array,
+  snapshot: Uint8Array,
+  event: { commit: string; rev: string },
+) =>
+  Effect.gen(function* () {
+    const repository = yield* SignedRepo.Repository;
+    const state = yield* repository.recover(
+      did, signingKey, Option.some(previous), snapshot,
+    );
+    const { commit, rev } = state.diff;
+    return commit.toString() === event.commit && rev === event.rev
+      ? Option.some(state)
+      : Option.none();
+  });
+```
 
 **Signature**
 
@@ -77,13 +192,13 @@ readonly recover: (
 ) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L226)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L412)
 
 #### layer
 
-Load the optional `@atproto/repo` peer for MST changes, signing and proof
-verification. Install the peer before providing this layer. Each view uses
-an in-memory blockstore and Effect CAR framing.
+Load the optional `@atproto/repo` peer for tree changes, signing and
+verification. A missing backend fails with [`RepositoryError`](#repositoryerror-class)
+during layer construction. Each view uses an in-memory blockstore.
 
 **Signature**
 
@@ -91,15 +206,40 @@ an in-memory blockstore and Effect CAR framing.
 static readonly layer: Layer.Layer<Repository, RepositoryError, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L254)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L440)
 
 ## Snapshots
 
 ### Snapshot (interface)
 
-An account's immutable repository view, backed by a hash-checked CAR snapshot.
-The empty repository has no head. Stage and verify operations produce
-separate snapshots that the caller may commit to durable storage.
+An immutable view of one account's repository. Read individual records
+or pages and stage writes against this view. An empty repository has no
+head.
+
+**Details**
+
+Each staged write returns a separate CAR. To stage another change on
+top of it, reopen that CAR with [`Repository.open`](#open). A duplicate
+create fails with [`RecordAlreadyExists`](#recordalreadyexists-class), an update of a missing
+record fails with [`RecordNotFound`](#recordnotfound-class), and deleting a missing
+record returns `None` without creating a commit.
+
+**Example** (Stage a profile in an empty repository)
+
+```ts
+import { Effect, Option } from "effect"
+import { SignedRepo } from "effect-atproto"
+
+const firstProfile = (did: string, key: SignedRepo.SigningKey) =>
+  Effect.gen(function* () {
+    const repository = yield* SignedRepo.Repository
+    const empty = yield* repository.open(did, Option.none())
+    return yield* empty.stageCreate(key, "app.bsky.actor.profile", "self", {
+      $type: "app.bsky.actor.profile",
+      displayName: "Alice"
+    })
+  })
+```
 
 **Signature**
 
@@ -154,12 +294,12 @@ export interface Snapshot {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L141)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L234)
 
 ### RecoveredSnapshot (interface)
 
-A complete verified snapshot and its derived transition from
-the caller's last verified state.
+The verified full CAR from [`Repository.recover`](#recover) and a diff
+describing the net effect of changes since the previous snapshot.
 
 **Signature**
 
@@ -167,11 +307,13 @@ the caller's last verified state.
 export interface RecoveredSnapshot extends StagedWrite {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L134)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L202)
 
 ### Head (interface)
 
-A committed repository head. `data` identifies the root of its signed MST.
+The commit at the root of a [`Snapshot`](#snapshot-interface). Use `cid` to pin the
+commit when reopening the CAR. The `data` CID points to the root of
+the Merkle search tree (MST) at revision `rev`.
 
 **Signature**
 
@@ -183,12 +325,13 @@ export interface Head {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L36)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L65)
 
 ### RecordPage (interface)
 
-A page ordered by record key. Pass its cursor back with the same collection
-and direction to continue. The last page omits the cursor.
+One page of records ordered by record key. Pass the cursor to
+`listRecords` on the same [`Snapshot`](#snapshot-interface) with the same collection
+and direction. The last page omits the cursor.
 
 **Signature**
 
@@ -199,11 +342,29 @@ export interface RecordPage {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L53)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L100)
 
 ### StoredRecord (interface)
 
-Read-only CBOR bytes and the content identifier of a record at a repo path.
+A record stored at a `collection/rkey` path. Treat its CBOR bytes as
+read-only and use [`LexCbor.from`](/docs/reference/lexcbor#from) with the collection's schema
+to decode them.
+
+**Example** (Decode the text of a stored post)
+
+```ts
+import { Schema } from "effect"
+import { LexCbor, type SignedRepo } from "effect-atproto"
+
+const post = LexCbor.from(
+  Schema.Struct({
+    $type: Schema.Literal("app.bsky.feed.post"),
+    text: Schema.String
+  })
+)
+
+const decodePost = (record: SignedRepo.StoredRecord) => Schema.decodeEffect(post)(record.bytes)
+```
 
 **Signature**
 
@@ -213,14 +374,16 @@ export interface StoredRecord extends Car.Block {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L45)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L91)
 
 ## Writes
 
 ### SigningKey (interface)
 
-A repository key provider. Sign receives the canonical unsigned commit
-bytes and performs the AT Protocol signature operation.
+The account's repository signing key for staging writes on a
+[`SignedRepo.Snapshot`](#snapshot-interface). The repository peer passes the canonical
+unsigned commit bytes to `sign` and awaits the signature bytes.
+The key's `did()` identifies the key separately from the account DID.
 
 **Signature**
 
@@ -232,12 +395,13 @@ export interface SigningKey {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SigningKey.ts#L9)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SigningKey.ts#L11)
 
 ### StagedCreate (interface)
 
-The result of staging one record creation. Persist the full snapshot and
-its corresponding diff together before publishing the update.
+A staged creation with the new record CID and a [`CreateDiff`](#creatediff-interface).
+Use `recordCid` to identify the record and `diff.commit` to identify
+the repository commit.
 
 **Signature**
 
@@ -248,12 +412,12 @@ export interface StagedCreate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L109)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L175)
 
 ### StagedUpdate (interface)
 
-A replacement of an existing record, including its new content CID.
-An identical replacement yields a commit with an empty operation list.
+A staged replacement and the resulting record CID. Replacing a record
+with identical content produces a commit with an empty operation list.
 
 **Signature**
 
@@ -263,11 +427,13 @@ export interface StagedUpdate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L126)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L194)
 
 ### StagedWrite (interface)
 
-A signed change that can be persisted with its full snapshot.
+The full CAR after a write and the incremental [`RepoDiff`](#repodiff-interface).
+Persist them together before publishing the change. The original
+[`Snapshot`](#snapshot-interface) stays unchanged.
 
 **Signature**
 
@@ -278,14 +444,21 @@ export interface StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L117)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L185)
 
 ## Diffs
 
 ### RepoDiff (interface)
 
-The signed state and advertised operations of a repository event.
-`blocks` is the incremental CAR rooted at `commit`.
+The commit metadata and advertised record operations for one
+repository transition. The `blocks` field holds the incremental CAR
+rooted at `commit`.
+
+**Details**
+
+On the first commit, `since` is null and `prevData` is absent. For
+a continuation, [`Repository.verify`](#verify) compares `since` with the
+previous revision and `prevData` with the previous tree root.
 
 **Signature**
 
@@ -302,11 +475,12 @@ export interface RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L85)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L149)
 
 ### CreateDiff (interface)
 
-A repository diff whose operations are all record creations.
+A [`RepoDiff`](#repodiff-interface) containing only create operations. Every operation
+has a record CID.
 
 **Signature**
 
@@ -316,12 +490,22 @@ export interface CreateDiff extends RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L99)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L164)
 
 ### RecordOperation (type alias)
 
-A record operation in a signed repository diff. Updates and deletes can
-include the previous record CID. Deletes carry a null current CID.
+A create, update or delete at a record path in a [`RepoDiff`](#repodiff-interface).
+Updates and deletes can include the previous record CID in `prev`.
+A deletion has `cid: null`.
+
+**Example** (Read the CID of the affected record)
+
+```ts
+import type { SignedRepo } from "effect-atproto"
+
+const affectedCid = (op: SignedRepo.RecordOperation) =>
+  op.action === "delete" ? op.prev?.toString() : op.cid.toString()
+```
 
 **Signature**
 
@@ -346,14 +530,21 @@ type RecordOperation =
     }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L62)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L119)
 
 ## Errors
 
 ### RepositoryError (class)
 
-A repository could not be opened, read, staged, or verified. Inspect
-`operation` and `cause` for the failed boundary.
+A signed repository operation failed. The `operation` field identifies
+the failing step (`open`, `read`, `stage` or `verify`). The optional
+`cause` holds the underlying failure.
+
+**Details**
+
+During verification, `reason: "continuity"` means the event does not
+extend the saved head. Keep the last verified state and use
+[`SignedRepo.Repository.recover`](#recover) with a full snapshot to catch up.
 
 **Signature**
 
@@ -366,11 +557,12 @@ export class RepositoryError extends Data.TaggedError("SignedRepositoryError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L10)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L17)
 
 ### RecordAlreadyExists (class)
 
-A create attempted to replace an existing record at `path`.
+`stageCreate` found an existing record at `path` (`collection/rkey`).
+Choose another key or use `stageUpdate` to replace that record.
 
 **Signature**
 
@@ -382,11 +574,13 @@ export class RecordAlreadyExists extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L20)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L28)
 
 ### RecordNotFound (class)
 
-An update could not find the record at `path`.
+`stageUpdate` found no record at `path` (`collection/rkey`). Use
+`stageCreate` to add a new record. Deleting a missing record instead
+returns `Option.none()`.
 
 **Signature**
 
@@ -396,4 +590,9 @@ export class RecordNotFound extends Data.TaggedError("SignedRecordNotFound")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L29)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L39)
+
+## Related guides
+
+- [How two servers share a timeline](/docs/explanation/timeline)
+- [Trace a local write](/docs/how-to/trace-write)

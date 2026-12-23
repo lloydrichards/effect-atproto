@@ -3,8 +3,10 @@
  * Keep this module type-only so using a key does not load the peer.
  */
 /**
- * A repository key provider. Sign receives the canonical unsigned commit
- * bytes and performs the AT Protocol signature operation.
+ * The account's repository signing key for staging writes on a
+ * {@link SignedRepo.Snapshot}. The repository peer passes the canonical
+ * unsigned commit bytes to `sign` and awaits the signature bytes.
+ * The key's `did()` identifies the key separately from the account DID.
  */
 export interface SigningKey {
   readonly did: () => string;
