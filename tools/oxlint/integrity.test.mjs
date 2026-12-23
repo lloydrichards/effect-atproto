@@ -1,5 +1,6 @@
 import { String as Text } from "effect";
 import { expect, it } from "vitest";
+import { checkServiceKeys, serviceKeys } from "./service-keys.mjs";
 import { regressions } from "./integrity.mjs";
 
 const before = `export default defineConfig({
@@ -120,4 +121,87 @@ it("checks each workspace type-check task and duplicate suppressions", () => {
       '{"a":["entry","entry"]}',
     ),
   ).toHaveLength(1);
+});
+
+const keySource =
+  'import { Context as C } from "effect"; class Items extends C.Service<Items, string>()("app/Items") {}';
+
+it("reports a key collision across files, including references and aliases", () => {
+  const first = serviceKeys("a.ts", keySource);
+
+  const second = serviceKeys(
+    "b.ts",
+    'import { Reference as R } from "effect/Context"; class Other extends R<string>("app/Items", options) {}',
+  );
+
+  expect(checkServiceKeys([...first, ...second], [])).toEqual([
+    "b.ts:1: Duplicate Context key app/Items first used at a.ts:1",
+  ]);
+});
+
+it("checks the runtime key independently of import and class syntax", () => {
+  const first = serviceKeys("a.ts", keySource);
+
+  const next = serviceKeys(
+    "a.ts",
+    'import * as C from "effect/Context"; class Items extends C["Service"]<Items>()(`app/Updated`) {}',
+  );
+
+  expect(checkServiceKeys(next, first)).toEqual([
+    "a.ts:1: Preserve Context key app/Items for a.ts#Items",
+  ]);
+  expect(checkServiceKeys(first, first)).toEqual([]);
+  expect(checkServiceKeys([], first)).toEqual([]);
+});
+
+it("rejects blank and computed keys but ignores unrelated service factories", () => {
+  const keys = serviceKeys(
+    "test.ts",
+    `
+    import * as E from "effect";
+    class A extends E.Context.Service<A>()("  ") {}
+    class B extends E.Context.Service<B>()(key) {}
+    class C extends Other.Service<C>()("x") {}
+    function local(E) { return class extends E.Context.Service()("demo") {} }
+  `,
+  );
+
+  expect(keys).toHaveLength(2);
+  expect(checkServiceKeys(keys, [])).toHaveLength(2);
+});
+
+it("checks outer class bindings and reference values across the same namespace", () => {
+  const source = `
+    import { Context } from "effect";
+    export const Catalog = class Impl extends Context.Service<Impl, string>()("app/Items") {};
+    export const mode = Context.Reference("app/Items", { defaultValue: () => "read" });
+  `;
+
+  const originalKeys = serviceKeys("a.ts", source);
+
+  expect(checkServiceKeys(originalKeys, [])).toEqual([
+    "a.ts:4: Duplicate Context key app/Items first used at a.ts:3",
+  ]);
+
+  const after = serviceKeys(
+    "a.ts",
+    Text.replace(source, "app/Items", "app/Other"),
+  );
+
+  expect(checkServiceKeys(after, originalKeys)).toEqual([
+    "a.ts:3: Preserve Context key app/Items for a.ts#Catalog",
+  ]);
+});
+
+it("checks direct service values and leaves unapplied class factories alone", () => {
+  const keys = serviceKeys(
+    "a.ts",
+    `
+    import { Service as S } from "effect/Context";
+    const build = S<Self>();
+    const item = S<string>("app/Items");
+  `,
+  );
+
+  expect(keys).toMatchObject([{ owner: "a.ts#item", key: "app/Items" }]);
 });
