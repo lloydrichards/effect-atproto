@@ -1,7 +1,7 @@
 # Repo
 
 Specializes generated AT Protocol repository endpoints with caller-supplied
-record codecs. Use `streamRecords` to follow collection pages.
+record codecs. Use [`streamRecords`](#streamrecords) to follow collection pages.
 
 ```ts
 import { Repo } from "effect-atproto";
@@ -15,7 +15,9 @@ The cursor identifies the loop in the server's pagination.
 **Signature**
 
 ```ts
-declare class RepeatedCursor
+export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
+  readonly cursor: string;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L102)
@@ -595,7 +597,7 @@ Provide `XrpcClient` and any services required by the record codec.
 
 Each run starts at the supplied cursor, or at the first page when omitted.
 It fetches pages on demand, including through empty pages with a cursor,
-and fails with `RepeatedCursor` if the server cycles through cursors.
+and fails with [`RepeatedCursor`](#repeatedcursor-class) if the server cycles through cursors.
 
 **Signature**
 

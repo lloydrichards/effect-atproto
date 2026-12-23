@@ -1,7 +1,7 @@
 # XrpcSession
 
 Bind authenticated JSON XRPC calls to an account's verified PDS. Supply an
-AT Protocol OAuth resource transport to `client`.
+AT Protocol OAuth resource transport to [`client`](#client).
 
 ```ts
 import { XrpcSession } from "effect-atproto";
@@ -44,7 +44,9 @@ The session PDS URL must be an HTTPS origin or an HTTP loopback origin.
 **Signature**
 
 ```ts
-declare class OriginError
+export class OriginError extends Data.TaggedError("XrpcSessionOriginError")<{
+  readonly message: string;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcSession.ts#L79)
@@ -76,7 +78,17 @@ adapter failure, redirect, or missing resource-server nonce.
 **Signature**
 
 ```ts
-declare class TransportError
+export class TransportError extends Data.TaggedError(
+  "XrpcSessionTransportError",
+)<{
+  readonly reason:
+    | "destination"
+    | "request-body"
+    | "send"
+    | "redirect"
+    | "missing-nonce";
+  readonly cause?: unknown;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcSession.ts#L88)

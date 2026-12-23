@@ -7,3 +7,11 @@ The command builds the SDK and runs [@effect/docgen](../../packages/atproto/docg
 [pages.mjs](pages.mjs) reads public re-exports in [index.ts](../../packages/atproto/src/index.ts) and resolves them to the original docgen sections. [services.mjs](services.mjs) adds operations from the service type and inferred layer signatures from the emitted declarations. The module list, page links and search index come from the same headings.
 
 If the public exports change shape or docgen changes its Markdown format, check the resulting pages for missing symbols and update the conversion here.
+
+## Write an entry
+
+Start a public module with an overview. Use a level-two heading for a quickstart and keep examples self-contained. Put a fenced TypeScript block immediately after `**Example**` or `**Example** (Short description)`. Use `{@link getRecord}` for a symbol in this module or `{@link Repo.getRecord}` for another module. A schema and its decoded type have separate entries. A link to the shared name opens the schema.
+
+[markdown.mjs](markdown.mjs) reads the docgen headings and categories with remark. It keeps overview sections out of search and resolves references after every page has an anchor list. [signatures.mjs](signatures.mjs) restores tagged error fields from the declaring source and uses the TypeScript checker to expand decoded schema types. The service renderer explains helper types alongside each operation without adding private modules to the public index.
+
+Run `bun run --cwd tools/api-docs test` after generation to check the output. Run `bun run docs:check` to also compile the examples from the generated pages, check their links and test the site. The compiler checks service member examples even when docgen skips the nested JSDoc.

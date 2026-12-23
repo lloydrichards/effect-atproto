@@ -1,8 +1,8 @@
 # RequireAccount
 
 Verifies account credentials before protected XRPC requests are decoded.
-Attach `RequireAccount` to an endpoint and yield `CurrentAccount`
-from its handler. Provide the deployment's `AccountVerifier` to the middleware Layer.
+Attach [`RequireAccount`](#requireaccount-class) to an endpoint and yield [`CurrentAccount`](#currentaccount-class)
+from its handler. Provide the deployment's [`AccountVerifier`](#accountverifier-class) to the middleware Layer.
 
 ```ts
 import {
@@ -25,7 +25,10 @@ render the HTTP challenge and sends the verifier's resource-server nonce.
 **Signature**
 
 ```ts
-declare class AccountChallenge
+export class AccountChallenge extends Data.TaggedError("XrpcAccountChallenge")<{
+  readonly reason: "MissingCredentials" | "InvalidToken" | "NonceRequired";
+  readonly nonce: string;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L50)
@@ -65,6 +68,8 @@ declare class AccountVerifier
 
 Verify credentials, or fail with a challenge for this request.
 
+**Signature**
+
 ```ts
 readonly verify: (
   request: AccountRequest,
@@ -74,6 +79,8 @@ readonly verify: (
 >;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L76)
+
 ## AccountVerifierUnavailable (class)
 
 The verifier could not establish an authentication result. The middleware
@@ -82,7 +89,12 @@ returns a generic server error and sends a nonce when one is available.
 **Signature**
 
 ```ts
-declare class AccountVerifierUnavailable
+export class AccountVerifierUnavailable extends Data.TaggedError(
+  "XrpcAccountVerifierUnavailable",
+)<{
+  readonly nonce?: string;
+  readonly cause?: unknown;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L59)
@@ -102,15 +114,23 @@ declare class CurrentAccount
 
 ### did
 
+**Signature**
+
 ```ts
 readonly did: string;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L14)
+
 ### scopes
+
+**Signature**
 
 ```ts
 readonly scopes: ReadonlyArray<string>;
 ```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L15)
 
 ## RequireAccount (class)
 
@@ -129,6 +149,8 @@ declare class RequireAccount
 
 Authenticate and supply the request account to the route's suspended effect.
 
+**Signature**
+
 ```ts
 readonly protect: <R>(
   request: AccountRequest,
@@ -140,13 +162,19 @@ readonly protect: <R>(
 >;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L130)
+
 ### layer
 
 Provide the built-in middleware using the application's verifier.
 
+**Signature**
+
 ```ts
 static readonly layer: Layer.Layer<RequireAccount, never, AccountVerifier>;
 ```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/RequireAccount.ts#L173)
 
 ## VerifiedAccount (interface)
 

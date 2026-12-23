@@ -34,6 +34,8 @@ declare class XrpcClient
 Send a GET. Byte results open inside the caller's Scope and expose headers
 before the one-shot body is read.
 
+**Signature**
+
 ```ts
 readonly query: <D extends Xrpc.Query>(
   endpoint: D,
@@ -45,11 +47,22 @@ readonly query: <D extends Xrpc.Query>(
 >;
 ```
 
+**Types in this signature**
+
+- `CallOptions` — The destination, query parameters, and request body for a unary call.
+- `ClientOutput` — The result a unary client call returns, including any streaming body.
+- `ErrorCode` — The endpoint error codes declared in the descriptor.
+- `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L239)
+
 ### procedure
 
 Send a POST using the descriptor's request body. A byte input is sent
 as one attempt. The transport scopes the upload stream. The caller
 supplies its other services and scopes any byte response.
+
+**Signature**
 
 ```ts
 readonly procedure: <D extends Xrpc.Procedure, R>(
@@ -62,6 +75,15 @@ readonly procedure: <D extends Xrpc.Procedure, R>(
 >;
 ```
 
+**Types in this signature**
+
+- `CallOptions` — The destination, query parameters, and request body for a unary call.
+- `ClientOutput` — The result a unary client call returns, including any streaming body.
+- `ErrorCode` — The endpoint error codes declared in the descriptor.
+- `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L253)
+
 ### subscribe
 
 Open one WebSocket each time the returned stream runs. Stopping the
@@ -69,6 +91,8 @@ stream closes its connection. The stream scopes parameter encoding
 and message decoding. Pass the cursor in the endpoint's `params`
 on each attempt and reuse a saved cursor when reconnecting.
 Supply `traceFrame` to correlate decoded frames with their causal spans.
+
+**Signature**
 
 ```ts
 readonly subscribe: <D extends Xrpc.Subscription>(
@@ -81,19 +105,31 @@ readonly subscribe: <D extends Xrpc.Subscription>(
 >;
 ```
 
+**Types in this signature**
+
+- `SubscriptionOptions` — The destination, query parameters, and optional frame tracing for a WebSocket subscription.
+- `ErrorCode` — The endpoint error codes declared in the descriptor.
+- `SubscriptionClientServices` — Services needed to encode parameters and decode incoming messages. The subscription owns the scopes used by both codecs.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L269)
+
 ### layer
 
 Provide the XRPC client with an Effect HTTP client for unary calls. The
 HTTP transport exposes non-success responses for XRPC envelope decoding.
 
+**Signature**
+
 ```ts
 static readonly layer: Layer.Layer<XrpcClient, never, HttpClient.HttpClient>;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L287)
+
 ## XrpcError (type alias)
 
 Failures exposed by a unary client call. The type parameter narrows the codes
-in the declared branch of `XrpcRemoteError`.
+in the declared branch of [`XrpcRemoteError`](#xrpcremoteerror-class).
 
 **Signature**
 
@@ -115,7 +151,25 @@ available independently of the reason. Missing error messages and
 **Signature**
 
 ```ts
-declare class XrpcRemoteError<Code>
+export class XrpcRemoteError<
+  Code extends string = string,
+> extends Data.TaggedError("XrpcRemoteError")<
+  ResponseDetails & { readonly reason: RemoteReason<Code> }
+> {}
+
+interface ResponseDetails {
+  readonly nsid: string;
+  readonly status: number;
+  readonly retryAfter: Option.Option<string>;
+}
+
+type RemoteReason<Code extends string> = Data.TaggedEnum<{
+  Declared: { readonly code: Code; readonly message: Option.Option<string> };
+  Undeclared: {
+    readonly code: string;
+    readonly message: Option.Option<string>;
+  };
+}>;
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L107)
@@ -128,7 +182,12 @@ invalid origin, NSID, parameters, or input.
 **Signature**
 
 ```ts
-declare class XrpcRequestError
+export class XrpcRequestError extends Data.TaggedError("XrpcRequestError")<{
+  readonly nsid: string;
+  readonly reason: "origin" | "nsid" | "params" | "input";
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L68)
@@ -142,7 +201,19 @@ observed HTTP status. The media type is None if unavailable.
 **Signature**
 
 ```ts
-declare class XrpcResponseError
+export class XrpcResponseError extends Data.TaggedError("XrpcResponseError")<
+  ResponseDetails & {
+    readonly reason: "error-envelope" | "media-type" | "body" | "schema";
+    readonly mediaType: Option.Option<string>;
+    readonly cause?: unknown;
+  }
+> {}
+
+interface ResponseDetails {
+  readonly nsid: string;
+  readonly status: number;
+  readonly retryAfter: Option.Option<string>;
+}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L118)
@@ -158,7 +229,32 @@ remote messages are None.
 **Signature**
 
 ```ts
-declare class XrpcSubscriptionError<Code>
+export class XrpcSubscriptionError<
+  Code extends string = string,
+> extends Data.TaggedError("XrpcSubscriptionError")<{
+  readonly nsid: string;
+  readonly reason: SubscriptionReason<Code>;
+}> {}
+
+type SubscriptionReason<Code extends string> = Data.TaggedEnum<{
+  Open: { readonly cause: unknown };
+  Read: { readonly cause: unknown };
+  Frame: { readonly cause: unknown };
+  Closed: {
+    readonly code: number;
+    readonly closeReason: Option.Option<string>;
+  };
+  Message: { readonly type: string; readonly cause: unknown };
+  Remote: { readonly error: RemoteReason<Code> };
+}>;
+
+type RemoteReason<Code extends string> = Data.TaggedEnum<{
+  Declared: { readonly code: Code; readonly message: Option.Option<string> };
+  Undeclared: {
+    readonly code: string;
+    readonly message: Option.Option<string>;
+  };
+}>;
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L157)
@@ -171,7 +267,10 @@ the underlying transport failure.
 **Signature**
 
 ```ts
-declare class XrpcTransportError
+export class XrpcTransportError extends Data.TaggedError("XrpcTransportError")<{
+  readonly nsid: string;
+  readonly cause: unknown;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L79)

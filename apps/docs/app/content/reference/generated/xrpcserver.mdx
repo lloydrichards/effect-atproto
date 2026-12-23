@@ -1,7 +1,7 @@
 # XrpcServer
 
-Implements a shared XRPC group in two layers. Use `handlers` to
-register typed implementations and `layer` to mount them on an Effect router.
+Implements a shared XRPC group in two layers. Use [`handlers`](#handlers) to
+register typed implementations and [`layer`](#layer) to mount them on an Effect router.
 
 ```ts
 import { XrpcServer } from "effect-atproto";
@@ -44,7 +44,7 @@ declare const error: <const Code extends string>(
 ## handlers
 
 Provide a group's implementations. Chain `.handle` until every descriptor is
-implemented, then provide the Layer to `layer`. Handler and schema
+implemented, then provide the Layer to [`layer`](#layer). Handler and schema
 services are supplied to this Layer, while each request owns its own scope.
 Narrow the group before registration if its protection policy varies at runtime.
 Invalid status mappings or inconsistent bindings are configuration defects
@@ -66,7 +66,7 @@ declare const handlers: <G extends Group, R>(
 ## layer
 
 Mount a group's unary and WebSocket paths on the application's Effect
-`HttpRouter`. Provide the implementation created with `handlers`.
+`HttpRouter`. Provide the implementation created with [`handlers`](#handlers).
 Mounting the same NSID twice on one router is a configuration defect.
 
 **Signature**

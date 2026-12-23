@@ -1,7 +1,7 @@
 # Car
 
-Read and write buffered AT Protocol CAR v1 archives with `read` and
-`write`. Both operations validate the block hashes and declared roots.
+Read and write buffered AT Protocol CAR v1 archives with [`read`](#read) and
+[`write`](#write). Both operations validate the block hashes and declared roots.
 
 ```ts
 import { Car } from "effect-atproto";
@@ -58,7 +58,11 @@ of the header or block section that failed.
 **Signature**
 
 ```ts
-declare class DecodeError
+export class DecodeError extends Data.TaggedError("CarDecodeError")<{
+  readonly offset: number;
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L20)
@@ -71,7 +75,11 @@ the error is about a particular link.
 **Signature**
 
 ```ts
-declare class EncodeError
+export class EncodeError extends Data.TaggedError("CarEncodeError")<{
+  readonly message: string;
+  readonly cid?: string;
+  readonly cause?: unknown;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L30)
