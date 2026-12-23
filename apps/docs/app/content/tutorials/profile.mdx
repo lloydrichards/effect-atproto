@@ -1,12 +1,12 @@
 import { Terminal } from "../../components/example";
 
-# Read a Bluesky profile
+# Read a public Bluesky profile<span id="read-a-bluesky-profile" />
 
-Build a TypeScript client that prints a Bluesky account's handle and decentralized identifier (DID). We'll query the public Bluesky AppView without signing in.
+Write a TypeScript program that prints a Bluesky account's handle and decentralized identifier (DID) without signing in. You can use the DID to find the same account even if its handle changes.
 
 ## Install the SDK
 
-Use Node.js 24 or later and npm. Create a project and install the published SDK with its matching version of Effect.
+Use Node.js 24 or later and npm. In a terminal, create a project and install the published SDK with its matching version of Effect.
 
 ```sh
 mkdir bluesky-profile
@@ -15,11 +15,26 @@ npm init -y
 npm install --save-exact effect-atproto@0.1.1 effect@4.2.0
 ```
 
-Open `package.json`. Under `dependencies`, you'll see both packages and their versions.
-
 ## Request a profile
 
-Create `profile.mts` in the project directory. Paste in this code. The response schema selects the two fields we'll print.
+The public Bluesky AppView assembles profiles for apps. Your program asks it for the profile of `bsky.app` with this HTTP request.
+
+```http
+GET /xrpc/app.bsky.actor.getProfile?actor=bsky.app HTTP/1.1
+Host: public.api.bsky.app
+```
+
+Here's a shortened example of the JSON reply. The AppView can send extra fields such as `displayName`.
+
+```json
+{
+  "did": "did:plc:z72i7hdynmk6r22z27h6tvur",
+  "handle": "bsky.app",
+  "displayName": "Bluesky"
+}
+```
+
+Save this program as `profile.mts` in `bluesky-profile`. The `output` schema tells the client to read just `did` and `handle` as strings.
 
 ```ts
 import { Console, Effect, Layer, Schema } from "effect";
@@ -47,20 +62,34 @@ const program = Effect.gen(function* () {
 await Effect.runPromise(program.pipe(Effect.provide(layer)));
 ```
 
-Run the client.
+Run the program in the same terminal.
 
 ```sh
 node profile.mts
 ```
 
-The terminal prints `bsky.app` followed by its DID. Your output looks like this.
+The program prints the handle followed by the DID, then exits. Here's the output recorded with the example reply above.
 
-<Terminal>bsky.app did:plc:…</Terminal>
+<Terminal>bsky.app did:plc:z72i7hdynmk6r22z27h6tvur</Terminal>
+
+If the request fails, check that `origin` is exactly `https://public.api.bsky.app`. The client adds the `/xrpc/` path and operation name.
+
+## Find the network call
+
+`Xrpc.query` creates a query descriptor. It names the operation and describes its parameters and expected reply. Creating `getProfile` sends nothing.
+
+Inside `Effect.gen`, `yield* XrpcClient` asks for the client. When the program runs, `yield* client.query(getProfile, { origin, params })` sends the GET request. The `origin` picks the server and `params.actor` picks the account.
+
+What if the AppView returns only `{"handle":"bsky.app"}`? The client checks the reply against the output schema. Without `did`, the query fails with `XrpcResponseError` before the program can print a profile.
+
+`Layer.provide` connects the client to Node's Fetch implementation. `Effect.provide` gives the program that client. The final line starts the program with `Effect.runPromise` and uses `await` to wait for it to finish.
+
+Comment out the final line. Run `node profile.mts` again. Node defines the program but never starts it, so you get no request and no output. Restore the line before continuing.
 
 ## Find the same account by DID
 
-Copy the entire DID from the terminal. In `params`, replace `"bsky.app"` with the DID in quotes. Run `node profile.mts` again.
+Copy the full DID from your first run. In `params`, replace `"bsky.app"` with the DID in quotes. Run `node profile.mts` again. You should see the same handle and DID.
 
-You should see the same handle and DID. The endpoint accepts either identifier for the same account.
+Now set `actor` to another public Bluesky handle without the leading `@`. Run the program again and compare the two DIDs. Each account has its own DID.
 
-Next, [read a Bluesky feed](/docs/tutorials/feed). To publish a post with local test accounts, [run the two-PDS stack](/docs/tutorials/stack).
+Keep the `bluesky-profile` project to [fetch recent posts](/docs/tutorials/feed). For a closer look at the request and reply, see [how XRPC descriptors work](/docs/explanation/xrpc).

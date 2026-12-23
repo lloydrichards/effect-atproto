@@ -1,33 +1,37 @@
 # Get started with effect-atproto
 
-Use `effect-atproto` to build AT Protocol clients and servers in TypeScript. You can check a Bluesky handle locally, look up the account behind it, and read posts from its repository.
+Bob edits a post, changing the meeting time from noon to one. How does Alice's app know which post to update?
 
-## Install the SDK
+Bluesky uses AT Protocol, a set of rules that lets apps identify accounts, store posts and share changes. Alice and Bob can keep their accounts on separate servers and still see each other's posts in one timeline.
 
-In a Node.js 24 or later project, install the published SDK and its matching version of Effect.
+## Where to read Bob's edit
 
-```sh
-npm install effect-atproto@0.1.1 effect@4.2.0
-```
+Bob's personal data server (PDS) stores his post as a record. Its address, called an AT URI, stays the same when he edits the text. Ask Bob's PDS for the record to read the text he saved.
 
-## Check a handle
+To follow changes, subscribe to a Relay. It collects updates from many servers in one stream. When Bob's edit arrives, the AT URI tells Alice's app which post to update.
 
-A Bluesky profile displays a handle like `@bsky.app`. AT Protocol accepts either a handle without the leading `@` or a decentralized identifier (DID). Save this example as `handle.mts`.
+An AppView builds feeds from the stream. One AppView might include every post while another shows only replies. Ask the Bluesky AppView to [fetch up to five recent posts and replies](/docs/tutorials/feed).
 
-```ts
-import { Schema } from "effect";
-import { Syntax } from "effect-atproto";
+## How Effect helps
 
-const isIdentifier = Schema.is(Syntax.AtIdentifier);
+Effect is a TypeScript library for composing operations that can fail, such as fetching a feed. With `effect-atproto`, you describe the request, the reply you expect and how to handle errors.
 
-console.log(isIdentifier("bsky.app")); // true
-console.log(isIdentifier("@bsky.app")); // false
-```
+TypeScript checks your code before it runs. The SDK uses Effect Schema to check the JSON the server actually sends. In the feed example, `{"feed":[]}` means the request succeeded and returned no posts. If the reply omits `feed`, the SDK reports a decoding error. Your app can keep showing the last good result and offer to retry.
 
-Run `node handle.mts`. The first check prints `true` and the second prints `false`. [Syntax.AtIdentifier](/docs/reference/syntax#atidentifier) checks the format locally. To find out which account owns a handle, [resolve it to a DID](/docs/how-to/resolve-handle).
+Effect also lets you supply the HTTP client separately. You can run the same program against Bluesky in your app and a saved response in a test.
 
-## Read and publish posts
+## Read public Bluesky data<span id="read-and-publish-posts" /><span id="install-the-sdk" />
 
-To read public data without signing in, [request a Bluesky profile](/docs/tutorials/profile) and then [fetch the account's latest posts](/docs/tutorials/feed).
+[Read a public Bluesky profile](/docs/tutorials/profile) with Node.js 24 or
+later and npm. The tutorial shows how to install the SDK and print an account's
+handle and ID without signing in or running servers.
 
-To publish your own posts locally, [run the two-PDS stack](/docs/tutorials/stack). You'll post as Alice and Bob on separate servers and see both posts in one timeline.
+<span id="check-a-handle" />
+In the project checkout, you can also [look up the account behind a
+handle](/docs/how-to/resolve-handle).
+
+## Build a local network
+
+[Publish from two servers to one timeline](/docs/tutorials/stack). Clone the project and start the servers with Bun. Post as Alice and Bob, then check which server stored Bob's edit.
+
+For checkout and build instructions, see [Set up the workspace examples](/docs/how-to/workspace).

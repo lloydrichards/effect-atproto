@@ -1,10 +1,7 @@
 import { Card } from "~/components/atoms/card";
 import { ArrowRight, Terminal, Network } from "lucide-react";
 import { Link } from "react-router";
-import { CopyButton } from "../components/code-block";
 import "./home.css";
-
-const install = "npm i effect-atproto@0.1.1 effect@4.2.0";
 
 export default function Home() {
   return (
@@ -22,15 +19,12 @@ export default function Home() {
             AT Protocol
           </h1>
           <p>
-            Build AT Protocol clients and servers with Effect and TypeScript.
+            Use Effect and TypeScript to read Bluesky posts or build a timeline
+            that combines posts from different servers.
           </p>
-          <div className="install">
-            <code>
-              <span aria-hidden="true">$ </span>
-              {install}
-            </code>
-            <CopyButton text={() => install} />
-          </div>
+          <Link to="/docs" className="ds-button ds-button-primary">
+            How AT Protocol works <ArrowRight size={17} />
+          </Link>
         </div>
         <img src="/network.svg" alt="" width="500" height="350" />
       </section>
@@ -40,16 +34,22 @@ export default function Home() {
           <Card render={<Link to="/docs/tutorials/profile" />}>
             <Terminal />
             <div>
-              <h3>Use the SDK</h3>
-              <p>Read a public Bluesky profile without signing in.</p>
+              <h3>Read public Bluesky data</h3>
+              <p>
+                Read a profile with Node.js and npm, then fetch recent posts. No
+                sign-in required.
+              </p>
             </div>
             <ArrowRight />
           </Card>
           <Card render={<Link to="/docs/tutorials/stack" />}>
             <Network />
             <div>
-              <h3>Run the stack</h3>
-              <p>Publish from two local servers to one timeline.</p>
+              <h3>Build a local network</h3>
+              <p>
+                Clone the project and use Bun to publish and edit posts on two
+                servers.
+              </p>
             </div>
             <ArrowRight />
           </Card>
@@ -57,10 +57,10 @@ export default function Home() {
       </section>
       <nav aria-label="Explore the documentation" className="more">
         <Link className="ds-link" to="/docs/tutorials/feed">
-          Try the Bluesky feed <ArrowRight size={16} />
+          Fetch recent posts <ArrowRight size={16} />
         </Link>
         <Link className="ds-link" to="/docs/how-to/resolve-handle">
-          How-to guides <ArrowRight size={16} />
+          Resolve a handle <ArrowRight size={16} />
         </Link>
         <Link className="ds-link" to="/docs/explanation/timeline">
           How the timeline works <ArrowRight size={16} />

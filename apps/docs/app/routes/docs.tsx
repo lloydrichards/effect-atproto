@@ -17,6 +17,9 @@ const components = {
   table: Table,
 };
 
+const pageFor = (slug?: string) =>
+  Option.getOrUndefined(Arr.findFirst(docsPages, (page) => page.slug === slug));
+
 export default function Docs() {
   const { pathname } = useLocation();
 
@@ -29,30 +32,34 @@ export default function Docs() {
     () => -1,
   );
 
-  const next = docsPages[current + 1];
-  const previous = docsPages[current - 1];
+  const page = docsPages[current];
+  const reference = page?.section === "API reference";
+  const next = reference ? docsPages[current + 1] : pageFor(page?.next);
+  const previous = reference ? docsPages[current - 1] : pageFor(page?.previous);
 
   return (
-    <DocsNavigation current={docsPages[current]?.slug ?? ""}>
+    <DocsNavigation current={page?.slug ?? ""}>
       <main id="main" tabIndex={-1} className="docs-article">
-        <title>{`${docsPages[current]?.title ?? "Documentation"} | Effect × AT Protocol`}</title>
+        <title>{`${page?.title ?? "Documentation"} | Effect × AT Protocol`}</title>
         <MDXProvider components={components}>
           <Outlet />
         </MDXProvider>
-        <nav aria-label="Adjacent pages" className="adjacent">
-          {previous && (
-            <Link to={pagePath(previous.slug)}>
-              <ArrowLeft size={18} />
-              {previous.title}
-            </Link>
-          )}
-          {next && (
-            <Link to={pagePath(next.slug)}>
-              {next.title}
-              <ArrowRight size={18} />
-            </Link>
-          )}
-        </nav>
+        {(previous || next) && (
+          <nav aria-label="Adjacent pages" className="adjacent">
+            {previous && (
+              <Link to={pagePath(previous.slug)}>
+                <ArrowLeft size={18} />
+                {previous.title}
+              </Link>
+            )}
+            {next && (
+              <Link to={pagePath(next.slug)}>
+                {next.title}
+                <ArrowRight size={18} />
+              </Link>
+            )}
+          </nav>
+        )}
       </main>
     </DocsNavigation>
   );

@@ -72,31 +72,39 @@ function status(result: Result) {
 
   if (result.waiting) return snapshot ? "Refreshing posts…" : "Loading posts…";
 
-  if (!snapshot) return `${message(result)} Showing sample posts.`;
+  if (!snapshot) {
+    return `${message(result)} Showing fictional posts. Their addresses work only in this example.`;
+  }
 
   const time = new Intl.DateTimeFormat(undefined, {
     timeStyle: "medium",
   }).format(snapshot.timestamp);
 
-  return AsyncResult.isFailure(result)
-    ? `${message(result)} Last updated at ${time}.`
-    : `Updated at ${time}.`;
+  if (AsyncResult.isFailure(result)) {
+    return snapshot.value.length
+      ? `Refresh failed. Showing posts fetched at ${time}. ${message(result)}`
+      : `Refresh failed. The request at ${time} returned no posts. ${message(result)}`;
+  }
+
+  return snapshot.value.length
+    ? `Updated at ${time}.`
+    : `This request returned no posts. Updated at ${time}.`;
 }
 
 function Posts({ feed }: { feed: Feed }) {
-  if (!feed.length) return <p className="feed-empty">No posts returned.</p>;
-
   return (
     <>
-      {Arr.map(feed, ({ post }) => (
+      {Arr.map(feed, ({ post }, index) => (
         <article key={post.uri} className="feed-post">
           <p dir="auto">{post.record.text || "This post has no text."}</p>
           <details>
-            <summary>Inspect record</summary>
+            <summary aria-label={`Record details for post ${index + 1}`}>
+              Record details
+            </summary>
             <dl>
-              <dt>AT URI</dt>
+              <dt>Record address (AT URI)</dt>
               <dd>{post.uri}</dd>
-              <dt>CID</dt>
+              <dt>Content identifier (CID)</dt>
               <dd>{post.cid}</dd>
             </dl>
           </details>
@@ -128,7 +136,7 @@ export function BlueskyFeed() {
         </Button>
       </div>
       <details className="feed-request">
-        <summary>Inspect request</summary>
+        <summary>{failed ? "Last request" : "Inspect request"}</summary>
         <dl>
           <dt>GET</dt>
           <dd>

@@ -27,21 +27,6 @@
   line-height: 1.5;
   letter-spacing: -0.02em;
 }
-.install {
-  display: inline-flex;
-  align-items: center;
-  gap: 1rem;
-  border: var(--edge);
-  background: var(--color-card);
-  padding: 0.25rem 0.25rem 0.25rem 1rem;
-  font-size: var(--text-sm);
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.install span {
-  font-weight: bold;
-  color: var(--color-primary);
-}
 .intro img {
   width: 100%;
   height: auto;
@@ -109,10 +94,6 @@
   }
   .intro {
     gap: 1rem;
-  }
-  .install {
-    font-size: var(--text-meta);
-    gap: 0.4rem;
   }
   .starts p {
     max-width: none;

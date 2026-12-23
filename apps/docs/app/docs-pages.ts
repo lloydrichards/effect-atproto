@@ -6,6 +6,8 @@ export interface Page {
   title: string;
   section: string;
   file?: string;
+  previous?: string;
+  next?: string;
 }
 
 export const pagePath = (slug: string) => (slug ? `/docs/${slug}` : "/docs");
@@ -19,48 +21,70 @@ export const docsPages: ReadonlyArray<Page> = [
   },
   {
     slug: "tutorials/profile",
-    title: "Read a Bluesky profile",
+    title: "Read a public Bluesky profile",
     section: "Tutorials",
+    previous: "",
+    next: "tutorials/feed",
   },
   {
     slug: "tutorials/feed",
-    title: "Read a Bluesky feed",
+    title: "Fetch recent posts",
     section: "Tutorials",
+    previous: "tutorials/profile",
+    next: "how-to/read-record",
   },
   {
     slug: "tutorials/stack",
-    title: "Run the two-PDS stack",
+    title: "Publish from two servers to one timeline",
     section: "Tutorials",
+    previous: "",
+    next: "explanation/timeline",
+  },
+  {
+    slug: "how-to/workspace",
+    title: "Set up the workspace examples",
+    section: "How-to guides",
+    previous: "",
+    next: "how-to/resolve-handle",
   },
   {
     slug: "how-to/resolve-handle",
     title: "Resolve a handle",
     section: "How-to guides",
+    previous: "how-to/workspace",
+    next: "how-to/xrpc-errors",
   },
   {
     slug: "how-to/read-record",
     title: "Read a repository record",
     section: "How-to guides",
+    previous: "tutorials/feed",
   },
   {
     slug: "how-to/xrpc-errors",
     title: "Handle XRPC errors",
     section: "How-to guides",
+    previous: "how-to/resolve-handle",
   },
   {
     slug: "how-to/trace-write",
     title: "Trace a local write",
     section: "How-to guides",
+    previous: "explanation/timeline",
   },
   {
     slug: "explanation/timeline",
     title: "How two servers share a timeline",
     section: "Explanation",
+    previous: "tutorials/stack",
+    next: "how-to/trace-write",
   },
   {
     slug: "explanation/xrpc",
     title: "How XRPC descriptors work",
     section: "Explanation",
+    previous: "tutorials/profile",
+    next: "how-to/resolve-handle",
   },
   {
     slug: "reference",

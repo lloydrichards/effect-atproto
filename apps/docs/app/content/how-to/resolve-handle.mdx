@@ -4,10 +4,9 @@ Use [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) to ask 
 
 ## Query a provider
 
-Use the [workspace SDK](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto#install) with Effect 4.2.1. From the repository root, build the SDK and switch to its directory.
+[Set up the workspace examples](/docs/how-to/workspace). From the workspace root, open the SDK directory.
 
 ```sh
-bun run --cwd packages/atproto build
 cd packages/atproto
 ```
 
@@ -62,3 +61,19 @@ await Effect.runPromise(verify.pipe(Effect.provide(layer)));
 ```
 
 Run `node verify.mts`. The resolver fetches the DID document and checks that it claims the handle. If the resolver reports `handle-mismatch`, reject the binding.
+
+## Check the input before a lookup
+
+If you copy a handle from a profile, remove the leading `@`. You can check the format of a handle or DID locally with [`Syntax.AtIdentifier`](/docs/reference/syntax#atidentifier). Save this as `handle.mts` in `packages/atproto`.
+
+```ts
+import { Schema } from "effect";
+import { Syntax } from "effect-atproto";
+
+const isIdentifier = Schema.is(Syntax.AtIdentifier);
+
+console.log(isIdentifier("bsky.app")); // true
+console.log(isIdentifier("@bsky.app")); // false
+```
+
+Run `node handle.mts`. The two results tell you which string has a valid format. You still need a lookup to find out whether the provider knows that handle.
