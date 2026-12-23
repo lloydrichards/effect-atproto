@@ -1,5 +1,5 @@
 import type * as Reference from "@atproto/repo";
-import { isMap, prepareRecordValue } from "./cbor.js";
+import { isMap, prepareWrite } from "./cbor.js";
 import { equivalent, isCborCid, isDaslCid, type CborCid } from "./cid.js";
 import { Array as Arr, Effect, Option, Schema, String as Text } from "effect";
 import * as Car from "../Car.js";
@@ -366,7 +366,7 @@ const invalidRecord = (cause: unknown) =>
 // The peer accepts signed 64-bit integers even though its LexMap type
 // omits bigint. After checking every value, require a map at the root.
 const writableRecord = (record: RecordInput) =>
-  prepareRecordValue(record).pipe(
+  prepareWrite(record).pipe(
     Effect.mapError(invalidRecord),
     Effect.filterOrFail(
       (value): value is typeof value & Reference.RecordCreateOp["record"] =>

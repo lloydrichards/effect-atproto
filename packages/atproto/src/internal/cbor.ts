@@ -106,7 +106,7 @@ const checked = Effect.fnUntraced(function* <A>(run: () => Checked<A>) {
 // Capture each field once so encoding uses the same values we validated.
 interface Capture {
   readonly ancestors: Set<object>;
-  readonly record: boolean;
+  readonly mode: "cbor" | "record" | "write";
 }
 
 function capture(node: typeof Input.Type, state: Capture): Checked<Value> {
@@ -116,7 +116,9 @@ function capture(node: typeof Input.Type, state: Capture): Checked<Value> {
   // as a CID. Give ordinary byte fields distinct views without copying the data.
   if (Predicate.isUint8Array(node)) return node.subarray();
 
-  if (isLink(node) || (!state.record && isClonedLink(node))) {
+  // The RecordInput guard must only narrow links that already have methods.
+  // Encoding and staging can restore those methods on the captured copy.
+  if (isLink(node) || (state.mode !== "record" && isClonedLink(node))) {
     const cid = decodeCid(node.bytes);
 
     return Option.isSome(cid) ? cid.value : invalid("Expected a DASL CID.");
@@ -158,7 +160,7 @@ function captureMap(node: typeof ObjectInput.Type, state: Capture) {
   for (const [key, item] of Rec.toEntries(node)) {
     if (!isText(key)) return invalid("Invalid CBOR map key.");
 
-    if (state.record && (key === "$bytes" || key === "$link"))
+    if (state.mode !== "cbor" && (key === "$bytes" || key === "$link"))
       return invalid(
         "Expected native bytes or a CID link instead of a JSON wrapper.",
       );
@@ -178,31 +180,34 @@ function captureMap(node: typeof ObjectInput.Type, state: Capture) {
 const invalidInput = (issue: SchemaIssue.InvalidValue) =>
   new Schema.SchemaError(issue);
 
-const valueInput = (record: boolean) =>
+const valueInput = (mode: Capture["mode"]) =>
   flow(
     Schema.decodeUnknownEffect(Input),
     Effect.flatMap((value) =>
-      checked(() => capture(value, { ancestors: new Set(), record })).pipe(
+      checked(() => capture(value, { ancestors: new Set(), mode })).pipe(
         Effect.mapError(invalidInput),
       ),
     ),
   );
 
 /** @internal */
-export const prepareValue = valueInput(false);
+export const prepareValue = valueInput("cbor");
 
 /** @internal */
 export const prepareMap = flow(
   Schema.decodeUnknownEffect(ObjectInput),
   Effect.flatMap((value) =>
     checked(() =>
-      captureMap(value, { ancestors: new Set([value]), record: false }),
+      captureMap(value, { ancestors: new Set([value]), mode: "cbor" }),
     ).pipe(Effect.mapError(invalidInput)),
   ),
 );
 
 /** @internal */
-export const prepareRecordValue = valueInput(true);
+export const prepareRecordValue = valueInput("record");
+
+/** @internal */
+export const prepareWrite = valueInput("write");
 
 // DRISL uses the length of the UTF-8 encoding, then lexicographic byte order.
 function compareKeys(left: Uint8Array, right: Uint8Array) {
