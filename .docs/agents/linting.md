@@ -48,7 +48,9 @@ The JSON `metrics` object scores the labeled rule only. A missing, refused or am
 
 ### Advisory PR reviews
 
-The [JEV workflow](../../.github/workflows/jev.yml) runs when a same-repository PR opens, reopens or receives a push, including on drafts. It skips forks and Dependabot PRs. Pushes without an open PR do not trigger JEV. Findings and incomplete automatic reviews stay advisory. The normal CI check stays offline for JEV.
+The [JEV workflow](../../.github/workflows/jev.yml) starts alongside [CI](../../.github/workflows/ci.yml) when a same-repository PR opens, reopens or receives a push, including on drafts. It listens for GitHub's [`workflow_run` requested event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run). Rerunning CI does not start another paid review. Findings and incomplete automatic reviews stay advisory. The normal CI check stays offline for JEV.
+
+JEV skips pushes to the default branch, forks, Dependabot and runs without a single associated PR. If GitHub skips PR CI, for example because of a merge conflict, use [manual review](#manual-review). Changes to the trigger take effect once they reach the default branch.
 
 **Each eligible update can incur OpenAI charges.** JEV reviews the full PR against its immediate base, so later pushes can resend previously reviewed files. Each request includes the complete file, comments and path. Keep secrets out of source. Configure `OPENAI_API_KEY` as a repository Actions secret. Disable the workflow in Actions to pause paid reviews.
 
