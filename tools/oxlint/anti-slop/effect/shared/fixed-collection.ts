@@ -75,27 +75,30 @@ function growthBefore(source: SourceCode, id: ESTree.Node, read: ESTree.Node) {
 }
 
 /** Reject a formerly fixed input when a visible write could have grown it. */
-export function fixedCollection(source: SourceCode, input: ESTree.Argument | undefined, depth = 0): boolean {
+export function fixedCollection(source: SourceCode, input: ESTree.Argument | undefined, options: { record?: boolean; deferred?: boolean } = {}, depth = 0): boolean {
 	if (!input || input.type === "SpreadElement" || depth >= 16) return false;
 	const raw = unwrapExpression(input);
+	// Lazy streams retain their arrays, so growth after construction matters too.
+	const before = (id: ESTree.Node) => options.deferred ? source.ast.range[1] : growthBefore(source, id, raw);
 	if (raw.type === "Identifier") {
 		const binding = resolveIdentifier(source, raw)?.identifiers[0];
 		if (binding && fixedTuple(binding.typeAnnotation?.typeAnnotation))
-			return !memberWritten(source, binding, growthBefore(source, binding, raw), "size");
+			return !memberWritten(source, binding, before(binding), "size");
 	}
 
 	const value = resolveConst(source, raw);
 	const owner = wrapped(value).parent;
 	if (owner?.type === "VariableDeclarator" && owner.id.type === "Identifier" &&
-		memberWritten(source, owner.id, growthBefore(source, owner.id, raw), "size")) return false;
+		memberWritten(source, owner.id, before(owner.id), "size")) return false;
 
 	switch (value.type) {
 		case "ArrayExpression": return value.elements.every(element => element?.type !== "SpreadElement");
-		case "ObjectExpression": return value.properties.every(property => property.type !== "SpreadElement");
+		case "ObjectExpression": return !!options.record && value.properties.every(property =>
+			property.type !== "SpreadElement" && (!property.computed || property.key.type === "Literal"));
 		case "CallExpression": {
 			const receiver = mapReceiver(value);
 			// A map copies the current size. Later growth of its source is irrelevant.
-			return receiver ? fixedCollection(source, receiver, depth + 1) : cappedSlice(source, value);
+			return receiver ? fixedCollection(source, receiver, undefined, depth + 1) : cappedSlice(source, value);
 		}
 		default: return false;
 	}

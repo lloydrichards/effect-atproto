@@ -1,5 +1,5 @@
 import { memberWritten, resolveConst, wrapped } from "../shared/static-values.ts";
-import { fixedCollection, usesLengthOf } from "../shared/fixed-collection.ts";
+import { concurrencyRule } from "../shared/concurrency.ts";
 import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins";
 import { collectEffectModuleNames, keyName, moduleCallName, resolveIdentifier, unwrapExpression, type EffectModuleNames } from "../shared/effect-modules.ts";
 
@@ -89,28 +89,4 @@ export const reviewRetryFilter = defineRule({
 	},
 });
 
-export const noInputSizedConcurrency = defineRule({
-	meta: {
-		type: "problem",
-		messages: { unbounded: "Concurrency grows with the input. Use a fixed limit or omit concurrency for sequential work." },
-	},
-	create(context) {
-		const names = collectEffectModuleNames(context.sourceCode.ast);
-		return {
-			CallExpression(call) {
-				const method = importedCall(call, context.sourceCode, names, "Effect");
-				if (method !== "forEach" && method !== "all") return;
-				if (call.arguments.length !== (method === "forEach" ? 3 : 2)) return;
-				const first = call.arguments[0];
-				if (!first || first.type === "SpreadElement") return;
-				const source = context.sourceCode;
-				const options = staticOptions(call, source);
-				const value = options && option(source, options, "concurrency");
-				if (value?.type !== "MemberExpression" || value.computed || keyName(value.property) !== "length" ||
-					value.object.type === "Super") return;
-				if (!usesLengthOf(source, first, value.object) || fixedCollection(source, first)) return;
-				context.report({ node: call, messageId: "unbounded" });
-			},
-		};
-	},
-});
+export const noInputSizedConcurrency = concurrencyRule("input");

@@ -457,6 +457,74 @@ function checkCases(rule, invalid, valid) {
 }
 
 checkCases(
+  "effect/noUnboundedConcurrency",
+  [
+    'import {Effect} from "effect"; const defaults={}; const early={...defaults}; const late={...defaults}; defaults.concurrency=2; Effect.forEach(items,save,{concurrency:Infinity,...late,...early})',
+    'import {Stream,Effect} from "effect"; const jobs=[a]; const s=Stream.mergeAll(jobs,{concurrency:Infinity});jobs.push(...items);run(s)',
+    'import {Stream,Effect} from "effect"; Stream.mergeAll({*[Symbol.iterator](){yield* streams}}, {concurrency:Infinity})',
+    'import {Stream,Effect} from "effect"; Effect.all({*[Symbol.iterator](){yield* tasks}}, {concurrency:Infinity})',
+    'import {Stream,Effect} from "effect"; const defaults={discard:true}; Effect.forEach(items,run,{concurrency:Infinity,...defaults,...defaults})',
+    'import {Stream,Effect} from "effect"; const defaults={};const a={...defaults}; const b={...defaults}; Stream.mapEffect(s,run,{concurrency:Infinity,...a,...b})',
+    'import {Stream,Effect} from "effect"; const jobs=[a]; const s=Stream.fromIterable(jobs);jobs.push(...items);s.pipe(Stream.mapEffect(save,{concurrency: Infinity}))',
+    'import { Stream, pipe } from "effect"; Stream.mergeAll(items,{concurrency:"unbounded"})',
+    'import { Stream, pipe } from "effect"; pipe(items,Stream.mergeAll({concurrency:Infinity}))',
+    'import { Effect as E, Stream, pipe } from "effect"; pipe(tasks, E.forEach(run, { concurrency:"unbounded" }))',
+    'import { Effect as E, Stream, pipe } from "effect"; const opts={concurrency:"unbounded"}; E.forEach(items,run,{...opts,discard:true})',
+    'import { Effect as E, Stream, pipe } from "effect"; E.all(tasks,{concurrency:Infinity})',
+    'import { Effect as E, Stream, pipe } from "effect"; E.filter(items,include,{concurrency:"unbounded"})',
+    'import { Effect as E, Stream, pipe } from "effect"; E.partition(items, include, {concurrency:Number.POSITIVE_INFINITY})',
+    'import { Effect as E, Stream, pipe } from "effect"; events.pipe(Stream.mapEffect(load,{concurrency:"unbounded"}))',
+    'import { Effect as E, Stream, pipe } from "effect"; const {forEach} = E; forEach(items,run,{concurrency:"unbounded"})',
+    'import { Effect as E, Stream, pipe } from "effect"; E.validate(items,run,{concurrency:Infinity})',
+    'import { Effect as E, Stream, pipe } from "effect"; Stream.flatMap(events,emit,{concurrency:"unbounded"})',
+    'import { Effect as E, Stream, pipe } from "effect"; E.replicateEffect(job,count,{concurrency:"unbounded"})',
+    'import { Effect as E, Stream, pipe } from "effect"; E.forEach(run,{concurrency:`unbounded`})(items)',
+    'import { Effect as E, Stream, pipe } from "effect"; E.all(tasks,{[`concurrency`]:Infinity})',
+    'import { Effect as E, Stream, pipe } from "effect"; Stream.flatten({concurrency:Infinity})(events)',
+  ],
+  [
+    'import {Effect} from "effect"; const defaults={}; const early={...defaults}; defaults.concurrency=2; const late={...defaults}; Effect.forEach(items,save,{concurrency:Infinity,...late,...early})',
+    'import {Stream,Effect} from "effect"; Effect.all({a,b},{concurrency:Infinity})',
+    'import {Stream,Effect} from "effect"; const defaults={concurrency:2}; Effect.forEach(items,run,{concurrency:Infinity,...defaults,...defaults})',
+    'import {Stream,Effect} from "effect"; Stream.mapEffect(Stream.fromArray([a,b]),save,{concurrency:Infinity})',
+    'import {Stream,Effect} from "effect"; const jobs=[a];const s=Stream.fromIterable(jobs.map(build));jobs.push(...items);s.pipe(Stream.mapEffect(save,{concurrency:Infinity}))',
+    'import { Stream, pipe } from "effect"; Stream.mergeAll(items,{concurrency:4})',
+    'import { Stream, pipe } from "effect"; pipe([a,b],Stream.mergeAll({concurrency:Infinity}))',
+    'import { Effect as E, Stream, pipe } from "effect"; pipe([a,b], E.forEach(run, {concurrency:"unbounded"}))',
+    'import { Effect as E, Stream, pipe } from "effect"; const opts = {concurrency:Infinity}; E.forEach(tasks,run,{...opts,concurrency:4})',
+    'import { Effect as E, Stream, pipe } from "effect"; Stream.mapEffect(events, run, {concurrency:2})',
+    'import { Effect as E, Stream, pipe } from "effect"; function f(Stream){Stream.mapEffect(events,run,{concurrency:Infinity})}',
+    'import { Effect as E, Stream, pipe } from "effect"; function f(Infinity){E.all(items,{concurrency:Infinity})}',
+    'import { Effect as E, Stream, pipe } from "effect"; E.forEach(tasks,run,{concurrency:"unbounded", ...options})',
+    'import { Effect as E, Stream, pipe } from "effect"; E.forEach(run,{concurrency:Infinity})([a,b])',
+    'import { Effect as E, Stream, pipe } from "effect"; E.replicateEffect(3,{concurrency:Infinity})(job)',
+    'import { Effect as E, Stream, pipe } from "effect"; E.all({concurrency:"unbounded"})',
+  ],
+);
+
+checkCases(
+  "anti-slop-effect/no-input-sized-concurrency",
+  [
+    'import {Stream,Effect} from "effect"; Effect.replicateEffect(job,items.length,{concurrency:items.length})',
+    'import {Stream,Effect} from "effect"; const count=items.length; Effect.replicateEffect(count,{concurrency:count})(job)',
+    'import {Stream,Effect} from "effect"; Stream.mapEffect(Stream.fromArray(items),save,{concurrency:items.length})',
+    'import { Stream, pipe } from "effect"; Stream.mergeAll(items,{concurrency:items.length})',
+    'import { Stream, pipe } from "effect"; Stream.mapEffect(Stream.fromIterable(items),save,{concurrency:items.length})',
+    'import { Stream, pipe } from "effect"; const s=Stream.fromIterable(items); s.pipe(Stream.mapEffect(save,{concurrency:items.length}))',
+    'import { Effect as E, Stream, pipe } from "effect"; pipe(tasks, E.forEach(run,{concurrency:tasks.length}))',
+    'import { Effect as E, Stream, pipe } from "effect"; E.filter(tasks,run,{concurrency:tasks.length})',
+    'import { Effect as E, Stream, pipe } from "effect"; const opts={concurrency:tasks.length}; E.all(tasks,{...opts})',
+  ],
+  [
+    'import {Stream,Effect} from "effect"; Effect.replicateEffect(job,items.length,{concurrency:other.length})',
+    'import {Stream,Effect} from "effect"; const pair=[a,b]; Effect.replicateEffect(job,pair.length,{concurrency:pair.length})',
+    'import { Stream, pipe } from "effect"; Stream.mapEffect(Stream.fromIterable(items),save,{concurrency:other.length})',
+    'import { Effect as E, Stream, pipe } from "effect"; pipe(tasks, E.forEach(run,{concurrency:other.length}))',
+    'import { Effect as E, Stream, pipe } from "effect"; const tasks=[a,b]; pipe(tasks,E.forEach(run,{concurrency:tasks.length}))',
+  ],
+);
+
+checkCases(
   "anti-slop-effect/require-named-effect-fn",
   [
     'import { Effect } from "effect"; const Spans = {read: "read"} as const; Effect.fn(Spans.read)(body)',
