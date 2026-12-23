@@ -28,6 +28,10 @@ jobs:
       - run: bun run changeset status --since=origin/main --allow-no-changes
       - run: npm ci --prefix test/reference-pds --ignore-scripts
       - run: bash tools/demo/check-coolify.sh
+      - name: Check policy independently of the package scripts it protects
+        run: bun tools/oxlint/check-integrity.mjs
+        env:
+          ANTI_SLOP_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - run: bun run check
         env:
           ANTI_SLOP_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
