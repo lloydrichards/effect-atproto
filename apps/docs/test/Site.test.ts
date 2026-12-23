@@ -580,6 +580,32 @@ test("the navigation sheet closes when switching to the desktop sidebar", ({
     .then(() => expect(sheet).toBeHidden());
 });
 
+test("guide diagrams align with prose and API signatures have extra room", ({
+  page,
+}) => {
+  const paragraph = page.locator(".docs-prose > p").first();
+  const diagram = page.getByRole("region", { name: "Flowchart" });
+
+  return page
+    .setViewportSize({ width: 1440, height: 900 })
+    .then(() => page.goto("/docs"))
+    .then(() =>
+      paragraph.evaluate((element) => {
+        const { x, width } = element.getBoundingClientRect();
+
+        return { x, width };
+      }),
+    )
+    .then((prose) =>
+      diagram
+        .boundingBox()
+        .then((box) => expect(box).toMatchObject(prose))
+        .then(() => page.goto("/docs/reference/xrpcclient"))
+        .then(() => page.locator(".code-block").first().boundingBox())
+        .then((code) => expect(code?.width).toBeGreaterThan(prose.width)),
+    );
+});
+
 test("the flowchart fits a phone and follows the theme", ({ page }) => {
   const diagram = page.getByRole("region", { name: "Flowchart" });
   const signal = diagram.locator(".flowchart-link").first();

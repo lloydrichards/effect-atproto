@@ -17,6 +17,7 @@
   scroll-margin-top: 1rem;
 }
 .activity-empty {
+  text-wrap: pretty;
   margin: 0.5rem 0 0;
   color: var(--color-muted-foreground);
   line-height: 1.55;

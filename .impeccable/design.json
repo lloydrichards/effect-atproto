@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T23:31:38.312Z",
+  "title": "Effect × AT Protocol",
+  "extensions": {
+    "colorMeta": {
+      "marker": {
+        "displayName": "Marker",
+        "role": "primary",
+        "canonical": "#e1fc57",
+        "tonalRamp": [
+          "oklch(from #e1fc57 15% calc(c * 0.28) h)",
+          "oklch(from #e1fc57 26% calc(c * 0.48) h)",
+          "oklch(from #e1fc57 38% calc(c * 0.68) h)",
+          "oklch(from #e1fc57 50% calc(c * 0.85) h)",
+          "oklch(from #e1fc57 62% calc(c * 1) h)",
+          "oklch(from #e1fc57 74% calc(c * 0.88) h)",
+          "oklch(from #e1fc57 86% calc(c * 0.7) h)",
+          "oklch(from #e1fc57 95% calc(c * 0.42) h)"
+        ]
+      },
+      "ink": {
+        "displayName": "Ink",
+        "role": "neutral",
+        "canonical": "#16141c",
+        "tonalRamp": [
+          "oklch(from #16141c 15% calc(c * 0.28) h)",
+          "oklch(from #16141c 26% calc(c * 0.48) h)",
+          "oklch(from #16141c 38% calc(c * 0.68) h)",
+          "oklch(from #16141c 50% calc(c * 0.85) h)",
+          "oklch(from #16141c 62% calc(c * 1) h)",
+          "oklch(from #16141c 74% calc(c * 0.88) h)",
+          "oklch(from #16141c 86% calc(c * 0.7) h)",
+          "oklch(from #16141c 95% calc(c * 0.42) h)"
+        ]
+      },
+      "lavender": {
+        "displayName": "Lavender",
+        "role": "secondary",
+        "canonical": "#c6a6ff",
+        "tonalRamp": [
+          "oklch(from #c6a6ff 15% calc(c * 0.28) h)",
+          "oklch(from #c6a6ff 26% calc(c * 0.48) h)",
+          "oklch(from #c6a6ff 38% calc(c * 0.68) h)",
+          "oklch(from #c6a6ff 50% calc(c * 0.85) h)",
+          "oklch(from #c6a6ff 62% calc(c * 1) h)",
+          "oklch(from #c6a6ff 74% calc(c * 0.88) h)",
+          "oklch(from #c6a6ff 86% calc(c * 0.7) h)",
+          "oklch(from #c6a6ff 95% calc(c * 0.42) h)"
+        ]
+      },
+      "mint": {
+        "displayName": "Mint",
+        "role": "secondary",
+        "canonical": "#65edc4",
+        "tonalRamp": [
+          "oklch(from #65edc4 15% calc(c * 0.28) h)",
+          "oklch(from #65edc4 26% calc(c * 0.48) h)",
+          "oklch(from #65edc4 38% calc(c * 0.68) h)",
+          "oklch(from #65edc4 50% calc(c * 0.85) h)",
+          "oklch(from #65edc4 62% calc(c * 1) h)",
+          "oklch(from #65edc4 74% calc(c * 0.88) h)",
+          "oklch(from #65edc4 86% calc(c * 0.7) h)",
+          "oklch(from #65edc4 95% calc(c * 0.42) h)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "article": {
+        "displayName": "Article",
+        "purpose": "Docs body text."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow",
+        "value": "4px 4px 0 0 var(--border)",
+        "purpose": "Raised controls and panels."
+      }
+    ],
+    "motion": [
+      {
+        "name": "press",
+        "value": "150ms ease-out",
+        "purpose": "Move a raised control into its shadow unless reduced motion is requested."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "composer columns",
+        "value": "48rem"
+      },
+      {
+        "name": "docs sidebar",
+        "value": "60rem"
+      },
+      {
+        "name": "page outline",
+        "value": "80rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Use for the main action.",
+      "html": "<button type=\"button\" class=\"ds-button-primary\">Publish post</button>",
+      "css": ".ds-button-primary{border:2px solid var(--color-foreground, light-dark(#17151c, #f9f7ee));border-radius:0;box-shadow:4px 4px 0 var(--color-foreground, light-dark(#17151c, #f9f7ee));min-height:44px;padding:0 .75rem;cursor:pointer;font:750 .875rem system-ui;background:var(--color-marker, #e1fc57);color:var(--color-ink, #16141c);border-color:currentColor}.ds-button-primary:focus-visible{outline:3px solid var(--color-focus, light-dark(#4824de, #79f5ed));outline-offset:3px}.ds-button-primary:is(:hover,:active){box-shadow:none}@media(prefers-reduced-motion:no-preference){.ds-button-primary{transition:translate 150ms ease-out,box-shadow 150ms ease-out}.ds-button-primary:is(:hover,:active){translate:4px 4px}}"
+    },
+    {
+      "name": "Neutral button",
+      "kind": "button",
+      "refersTo": "button-neutral",
+      "description": "Use for a secondary action.",
+      "html": "<button type=\"button\" class=\"ds-button-neutral\">Inspect spans</button>",
+      "css": ".ds-button-neutral{border:2px solid var(--color-foreground, light-dark(#17151c, #f9f7ee));border-radius:0;box-shadow:4px 4px 0 var(--color-foreground, light-dark(#17151c, #f9f7ee));min-height:44px;padding:0 .75rem;cursor:pointer;font:750 .875rem system-ui;background:var(--color-card, light-dark(#fffef9, #212129));color:var(--color-foreground, light-dark(#17151c, #f9f7ee));border-color:currentColor}.ds-button-neutral:focus-visible{outline:3px solid var(--color-focus, light-dark(#4824de, #79f5ed));outline-offset:3px}.ds-button-neutral:is(:hover,:active){box-shadow:none}@media(prefers-reduced-motion:no-preference){.ds-button-neutral{transition:translate 150ms ease-out,box-shadow 150ms ease-out}.ds-button-neutral:is(:hover,:active){translate:4px 4px}}"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Filter the trace by span name.",
+      "html": "<input type=\"search\" aria-label=\"Search spans\" placeholder=\"Search spans\" class=\"ds-input\">",
+      "css": ".ds-input{border:2px solid var(--color-foreground, light-dark(#17151c, #f9f7ee));border-radius:0;box-sizing:border-box;width:100%;min-height:44px;padding:.5rem .75rem;background:var(--color-card, light-dark(#fffef9, #212129));color:var(--color-foreground, light-dark(#17151c, #f9f7ee));font:inherit}.ds-input:focus-visible{outline:2px solid var(--color-focus, light-dark(#4824de, #79f5ed));outline-offset:2px}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Frame the timeline or composer.",
+      "html": "<section class=\"ds-panel\"><strong>AppView timeline</strong></section>",
+      "css": ".ds-panel{border:2px solid var(--color-foreground, light-dark(#17151c, #f9f7ee));border-radius:0;box-shadow:4px 4px 0 var(--color-foreground, light-dark(#17151c, #f9f7ee));padding:1.25rem;color:var(--color-foreground, light-dark(#17151c, #f9f7ee));background:var(--color-card, light-dark(#fffef9, #212129));font:1rem system-ui}"
+    },
+    {
+      "name": "Product heading",
+      "kind": "custom",
+      "refersTo": "mark",
+      "description": "Set the multiplication sign between the two names.",
+      "html": "<div class=\"ds-heading\">Effect <span class=\"ds-mark\">×</span> AT Protocol</div>",
+      "css": ".ds-heading{font:900 1.5rem/1.15 system-ui;letter-spacing:-.04em;color:var(--color-foreground, light-dark(#17151c, #f9f7ee))}.ds-mark{box-sizing:border-box;display:inline-grid;place-items:center;vertical-align:.055em;width:1.04em;height:1.04em;font-size:.8em;letter-spacing:0;line-height:1;transform:rotate(-7deg);background:var(--color-marker, #e1fc57);color:var(--color-ink, #16141c);border:.055em solid currentColor}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Neobrutalism Lime",
+    "overview": "Use the [shared theme](packages/design-system/src/theme.css) in both apps.",
+    "keyCharacteristics": [
+      "Tilt the lime × between Effect and AT Protocol.",
+      "Keep dots behind diagrams and headers."
+    ],
+    "rules": [],
+    "dos": ["Wrap code at full height.", "Keep focus visible."],
+    "donts": ["Don't raise inputs.", "Don't duplicate the theme."]
+  }
+}
