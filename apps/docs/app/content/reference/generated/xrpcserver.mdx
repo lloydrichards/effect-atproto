@@ -1,0 +1,80 @@
+# XrpcServer
+
+Implements a shared XRPC group in two layers. Use `handlers` to
+register typed implementations and `layer` to mount them on an Effect router.
+
+```ts
+import { XrpcServer } from "effect-atproto";
+```
+
+## DeclaredError (interface)
+
+A declared endpoint failure produced by a handler. The server binding
+supplies the HTTP status for this code.
+
+**Signature**
+
+```ts
+export interface DeclaredError<Code extends string> extends Data.TaggedEnum<{
+  XrpcDeclaredError: object
+}> {
+  readonly code: Code
+  readonly message?: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L60)
+
+## error
+
+Construct a failure value for a code declared by the endpoint. Return it
+from the handler with `Effect.fail`.
+
+**Signature**
+
+```ts
+declare const error: <const Code extends string>(
+  code: Code,
+  options?: { readonly message?: string }
+) => DeclaredError<Code>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L77)
+
+## handlers
+
+Provide a group's implementations. Chain `.handle` until every descriptor is
+implemented, then provide the Layer to `layer`. Handler and schema
+services are supplied to this Layer, while each request owns its own scope.
+Narrow the group before registration if its protection policy varies at runtime.
+Invalid status mappings or inconsistent bindings are configuration defects
+reported when the Layer is built.
+
+**Signature**
+
+```ts
+declare const handlers: <G extends Group, R>(
+  group: G & (Types.IsUnion<G> extends true ? never : G),
+  build: (
+    builder: HandlerBuilder<G["endpoints"][number], Protected<G>, never>
+  ) => HandlerBuilder<never, Protected<G>, Exclude<R, Scope.Scope | CurrentAccount>>
+) => Layer.Layer<GroupHandlers<G>, never, Exclude<R, Scope.Scope>>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L322)
+
+## layer
+
+Mount a group's unary and WebSocket paths on the application's Effect
+`HttpRouter`. Provide the implementation created with `handlers`.
+Mounting the same NSID twice on one router is a configuration defect.
+
+**Signature**
+
+```ts
+declare const layer: <G extends Group>(
+  group: G
+) => Layer.Layer<never, never, GroupHandlers<G> | HttpRouter.HttpRouter | Middleware<G>>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L378)

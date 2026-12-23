@@ -1,0 +1,97 @@
+# XrpcSession
+
+Bind authenticated JSON XRPC calls to an account's verified PDS. Supply an
+AT Protocol OAuth resource transport to `client`.
+
+```ts
+import { XrpcSession } from "effect-atproto";
+```
+
+## Client (interface)
+
+A client for authenticated queries and procedures with JSON or empty bodies.
+Calls take the endpoint's typed parameters and input. The session supplies
+the destination.
+
+**Signature**
+
+```ts
+export interface Client {
+  /**
+   * Send a GET to the session's PDS and decode the endpoint result.
+   */
+  readonly query: <D extends BufferedQuery>(
+    endpoint: D,
+    options: EndpointOptions<D, never>
+  ) => Effect.Effect<ClientOutput<D, XrpcResponseError>, XrpcError<ErrorCode<D>>, ClientServices<D, never>>
+
+  /**
+   * Send a POST to the session's PDS with the endpoint's encoded JSON input.
+   */
+  readonly procedure: <D extends BufferedProcedure>(
+    endpoint: D,
+    options: EndpointOptions<D, never>
+  ) => Effect.Effect<ClientOutput<D, XrpcResponseError>, XrpcError<ErrorCode<D>>, ClientServices<D, never>>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcSession.ts#L50)
+
+## OriginError (class)
+
+The session PDS URL must be an HTTPS origin or an HTTP loopback origin.
+
+**Signature**
+
+```ts
+declare class OriginError
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcSession.ts#L79)
+
+## Session (interface)
+
+The resource transport of an established OAuth session. `origin` is the PDS
+origin verified by OAuth. `send` must honor the abort signal and redirect
+policy, add DPoP credentials for the absolute URL, and return HTTP error
+responses so XRPC can decode them. The transport owns refresh and replay.
+
+**Signature**
+
+```ts
+export interface Session<E> {
+  readonly origin: string
+  readonly send: (url: string, init: RequestInit) => Effect.Effect<Response, E>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcSession.ts#L40)
+
+## TransportError (class)
+
+A session transport failure reported as the HTTP transport cause of an
+XRPC request. `reason` distinguishes a blocked target, unsupported body,
+adapter failure, redirect, or missing resource-server nonce.
+
+**Signature**
+
+```ts
+declare class TransportError
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcSession.ts#L88)
+
+## client
+
+Create an XRPC client bound to the verified PDS in `session`. The client
+checks the final request URL, disables redirects and requires a DPoP nonce
+on the transport's response before XRPC decoding. Each call invokes the
+supplied transport once.
+
+**Signature**
+
+```ts
+declare const client: <E>(session: Session<E>) => Effect.Effect<Client, OriginError>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcSession.ts#L106)

@@ -1,0 +1,204 @@
+# Sync
+
+Discover hosted repositories, inspect their current heads, download
+blobs and snapshots, and follow repository events.
+
+```ts
+import { Sync } from "effect-atproto";
+```
+
+## getBlob
+
+Download a public blob from a PDS by account DID and blob CID. Inspect
+`contentType` and the optional `contentLength` before consuming `body`
+once within the caller's scope. The stream does not verify the CID.
+
+**Signature**
+
+```ts
+declare const getBlob: Query<
+  "com.atproto.sync.getBlob",
+  {
+    readonly params: Struct<{
+      readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
+      readonly cid: String
+    }>
+    readonly output: Bytes<"*/*">
+    readonly errors: readonly ["BlobNotFound", "RepoNotFound", "RepoTakendown", "RepoSuspended", "RepoDeactivated"]
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L12)
+
+## getLatestCommit
+
+Query a repository by DID for the current commit CID and revision.
+A host can reject this read for an inactive repository. Use
+`getRepoStatus` to check its hosting status.
+
+**Signature**
+
+```ts
+declare const getLatestCommit: Query<
+  "com.atproto.sync.getLatestCommit",
+  {
+    readonly params: Struct<{ readonly did: TemplateLiteral<readonly ["did:", String, ":", String]> }>
+    readonly output: Json<Struct<{ readonly cid: String; readonly rev: String }>>
+    readonly errors: readonly ["RepoNotFound", "RepoTakendown", "RepoSuspended", "RepoDeactivated"]
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L19)
+
+## getRepo
+
+Download a repository as a CAR byte stream. Supply the account DID and
+omit `since` for a full snapshot. Consume the body within its Effect scope.
+
+**Signature**
+
+```ts
+declare const getRepo: Query<
+  "com.atproto.sync.getRepo",
+  {
+    readonly params: Struct<{
+      readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
+      readonly since: optionalKey<String>
+    }>
+    readonly output: Bytes<"application/vnd.ipld.car">
+    readonly errors: readonly ["RepoNotFound", "RepoTakendown", "RepoSuspended", "RepoDeactivated"]
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L25)
+
+## getRepoStatus
+
+Ask a PDS or Relay whether it hosts an active repository for a DID.
+The host may omit the current revision or the reason for inactivity.
+
+**Signature**
+
+```ts
+declare const getRepoStatus: Query<
+  "com.atproto.sync.getRepoStatus",
+  {
+    readonly params: Struct<{ readonly did: TemplateLiteral<readonly ["did:", String, ":", String]> }>
+    readonly output: Json<
+      Struct<{
+        readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
+        readonly active: Boolean
+        readonly status: optionalKey<String>
+        readonly rev: optionalKey<String>
+      }>
+    >
+    readonly errors: readonly ["RepoNotFound"]
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L31)
+
+## listRepos
+
+Read one page of repository heads from a PDS or Relay. The default limit
+is 500 and the allowed range is 1 to 1000. Pass the returned `cursor`
+unchanged to request another page from the same host. Use a limit of at
+least 2 on Bluesky's Relay, which omits the cursor on single-item pages.
+
+**Signature**
+
+```ts
+declare const listRepos: Query<
+  "com.atproto.sync.listRepos",
+  {
+    readonly params: Struct<{
+      readonly limit: withConstructorDefault<withDecodingDefaultKey<Int, never>>
+      readonly cursor: optionalKey<String>
+    }>
+    readonly output: Json<
+      Struct<{
+        readonly cursor: optionalKey<String>
+        readonly repos: $Array<
+          Struct<{
+            readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
+            readonly head: String
+            readonly rev: String
+            readonly active: optionalKey<Boolean>
+            readonly status: optionalKey<String>
+          }>
+        >
+      }>
+    >
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L39)
+
+## subscribeRepos
+
+Follow a PDS or Relay's public repository event stream. Omit `cursor` to
+follow new events, or pass a saved sequence to request replay. Messages
+carry a `_tag` for commit, sync, identity, account, or info events.
+
+**Signature**
+
+```ts
+declare const subscribeRepos: Subscription<
+  "com.atproto.sync.subscribeRepos",
+  {
+    readonly params: Struct<{ readonly cursor: optionalKey<Int> }>
+    readonly message: {
+      readonly "#commit": Struct<{
+        readonly seq: Int
+        readonly rebase: Boolean
+        readonly tooBig: Boolean
+        readonly repo: TemplateLiteral<readonly ["did:", String, ":", String]>
+        readonly commit: Codec<CidLink, CidLink, never, never>
+        readonly rev: String
+        readonly since: NullOr<String>
+        readonly blocks: Uint8Array
+        readonly ops: $Array<
+          Struct<{
+            readonly action: String
+            readonly path: String
+            readonly cid: NullOr<Codec<CidLink, CidLink, never, never>>
+            readonly prev: optionalKey<Codec<CidLink, CidLink, never, never>>
+          }>
+        >
+        readonly blobs: $Array<Codec<CidLink, CidLink, never, never>>
+        readonly prevData: optionalKey<Codec<CidLink, CidLink, never, never>>
+        readonly time: String
+      }>
+      readonly "#sync": Struct<{
+        readonly seq: Int
+        readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
+        readonly blocks: Uint8Array
+        readonly rev: String
+        readonly time: String
+      }>
+      readonly "#identity": Struct<{
+        readonly seq: Int
+        readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
+        readonly time: String
+        readonly handle: optionalKey<TemplateLiteral<readonly [String, ".", String]>>
+      }>
+      readonly "#account": Struct<{
+        readonly seq: Int
+        readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
+        readonly time: String
+        readonly active: Boolean
+        readonly status: optionalKey<String>
+      }>
+      readonly "#info": Struct<{ readonly name: String; readonly message: optionalKey<String> }>
+    }
+    readonly errors: readonly ["FutureCursor", "ConsumerTooSlow"]
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L46)

@@ -1,0 +1,212 @@
+# Syntax
+
+Validates the wire representation of common AT Protocol Lexicon formats.
+
+```ts
+import { Syntax } from "effect-atproto";
+```
+
+## AtIdentifier
+
+Validate an account identifier in DID or handle syntax, preserving its
+original spelling. Resolution checks method support and handle ownership.
+
+**Signature**
+
+```ts
+declare const AtIdentifier: Schema.Union<
+  readonly [
+    Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
+    Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
+  ]
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L86)
+
+## AtIdentifier (type alias)
+
+An account identifier accepted by `AtIdentifier`.
+
+**Signature**
+
+```ts
+type AtIdentifier = typeof AtIdentifier.Type
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L91)
+
+## AtUri
+
+Validate a public-repository `at://` URI used in Lexicons and preserve its
+spelling. The URI may address the repository, a collection, or a record.
+When constructing a URI, use lowercase handles and collection authorities
+and uppercase hexadecimal escapes. The Lexicon form excludes query and fragment.
+
+**Signature**
+
+```ts
+declare const AtUri: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L107)
+
+## AtUri (type alias)
+
+An AT URI in the public-repository form accepted by `AtUri`.
+
+**Signature**
+
+```ts
+type AtUri = typeof AtUri.Type
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L124)
+
+## Cid
+
+Validates a DASL CID in the lowercase base32 wire representation.
+
+**Signature**
+
+```ts
+declare const Cid: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L129)
+
+## Cid (type alias)
+
+A decoded `Cid` string as carried in JSON or URL parameters.
+
+**Signature**
+
+```ts
+type Cid = typeof Cid.Type
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L136)
+
+## Datetime
+
+Validates a timezone-bearing Lexicon datetime and preserves its precision,
+timezone offset, and spelling when re-encoding signed data.
+
+**Signature**
+
+```ts
+declare const Datetime: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L151)
+
+## Datetime (type alias)
+
+A decoded `Datetime` with its original wire representation.
+
+**Signature**
+
+```ts
+type Datetime = typeof Datetime.Type
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L173)
+
+## Did
+
+Case-sensitive DID syntax for AT Protocol. Use `Identity.Resolver` to check
+method support and resolve an identifier to a document.
+
+**Signature**
+
+```ts
+declare const Did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L37)
+
+## Did (type alias)
+
+A syntactically valid `Did`.
+
+**Signature**
+
+```ts
+type Did = typeof Did.Type
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L50)
+
+## Handle
+
+AT Protocol handle syntax. Accepts ASCII case variants and retains the input
+spelling. Reserved domains are checked during resolution.
+
+**Signature**
+
+```ts
+declare const Handle: Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L17)
+
+## Handle (type alias)
+
+A syntactically valid `Handle`.
+
+**Signature**
+
+```ts
+type Handle = typeof Handle.Type
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L31)
+
+## Nsid
+
+Validates a namespaced Lexicon identifier and preserves its casing.
+
+**Signature**
+
+```ts
+declare const Nsid: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L71)
+
+## Nsid (type alias)
+
+A decoded `Nsid` identifying a Lexicon.
+
+**Signature**
+
+```ts
+type Nsid = typeof Nsid.Type
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L80)
+
+## RecordKey
+
+Validates a general repository key. A collection can require a narrower
+format, such as a TID or the literal `self`.
+
+**Signature**
+
+```ts
+declare const RecordKey: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L56)
+
+## RecordKey (type alias)
+
+A decoded `RecordKey` within a repository collection.
+
+**Signature**
+
+```ts
+type RecordKey = typeof RecordKey.Type
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L66)

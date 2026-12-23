@@ -1,0 +1,177 @@
+# XrpcClient
+
+Calls unary XRPC endpoints over Effect HTTP and opens XRPC event streams
+over WebSocket. Pass an explicit origin on each call.
+
+```ts
+import {
+  XrpcClient,
+  XrpcRemoteError,
+  XrpcRequestError,
+  XrpcResponseError,
+  XrpcSubscriptionError,
+  XrpcTransportError,
+  type XrpcError,
+} from "effect-atproto";
+```
+
+## XrpcClient (class)
+
+Effect service for typed XRPC queries, procedures, and subscriptions. The
+destination is an explicit HTTP(S) origin. Provide schema services and the
+subscription WebSocket constructor at the call site.
+
+**Signature**
+
+```ts
+declare class XrpcClient
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L232)
+
+### query
+
+Send a GET. Byte results open inside the caller's Scope and expose headers
+before the one-shot body is read.
+
+```ts
+readonly query: <D extends Xrpc.Query>(
+  endpoint: D,
+  options: CallOptions<D, never>,
+) => Effect.Effect<
+  ClientOutput<D, XrpcResponseError>,
+  XrpcError<ErrorCode<D>>,
+  ClientServices<D, never>
+>;
+```
+
+### procedure
+
+Send a POST using the descriptor's request body. A byte input is sent
+as one attempt. The transport scopes the upload stream. The caller
+supplies its other services and scopes any byte response.
+
+```ts
+readonly procedure: <D extends Xrpc.Procedure, R>(
+  endpoint: D,
+  options: CallOptions<D, R>,
+) => Effect.Effect<
+  ClientOutput<D, XrpcResponseError>,
+  XrpcError<ErrorCode<D>>,
+  ClientServices<D, R>
+>;
+```
+
+### subscribe
+
+Open one WebSocket each time the returned stream runs. Stopping the
+stream closes its connection. The stream scopes parameter encoding
+and message decoding. Pass the cursor in the endpoint's `params`
+on each attempt and reuse a saved cursor when reconnecting.
+Supply `traceFrame` to correlate decoded frames with their causal spans.
+
+```ts
+readonly subscribe: <D extends Xrpc.Subscription>(
+  endpoint: D,
+  options: SubscriptionOptions<D>,
+) => Stream.Stream<
+  Xrpc.SubscriptionMessage<D>,
+  XrpcRequestError | XrpcSubscriptionError<ErrorCode<D>>,
+  Socket.WebSocketConstructor | SubscriptionClientServices<D>
+>;
+```
+
+### layer
+
+Provide the XRPC client with an Effect HTTP client for unary calls. The
+HTTP transport exposes non-success responses for XRPC envelope decoding.
+
+```ts
+static readonly layer: Layer.Layer<XrpcClient, never, HttpClient.HttpClient>;
+```
+
+## XrpcError (type alias)
+
+Failures exposed by a unary client call. The type parameter narrows the codes
+in the declared branch of `XrpcRemoteError`.
+
+**Signature**
+
+```ts
+type XrpcError<Code extends string = string> =
+  XrpcRequestError | XrpcTransportError | XrpcRemoteError<Code> | XrpcResponseError
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L130)
+
+## XrpcRemoteError (class)
+
+A non-success HTTP response with an XRPC JSON error envelope. A `Declared`
+reason carries a code from the endpoint descriptor, while `Undeclared`
+preserves any other server code. HTTP status and raw `Retry-After` are
+available independently of the reason. Missing error messages and
+`Retry-After` headers are None.
+
+**Signature**
+
+```ts
+declare class XrpcRemoteError<Code>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L107)
+
+## XrpcRequestError (class)
+
+The call failed to construct a request. Inspect `reason` for the
+invalid origin, NSID, parameters, or input.
+
+**Signature**
+
+```ts
+declare class XrpcRequestError
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L68)
+
+## XrpcResponseError (class)
+
+The HTTP response could not be used as an XRPC result. Inspect `reason`
+for envelope, media type, body, or schema failures and `status` for the
+observed HTTP status. The media type is None if unavailable.
+
+**Signature**
+
+```ts
+declare class XrpcResponseError
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L118)
+
+## XrpcSubscriptionError (class)
+
+A subscription attempt failed. `reason` distinguishes an opening failure,
+socket read, peer close, wire framing, payload validation, and remote error.
+A peer close always preserves the WebSocket close code. A remote error frame
+preserves the XRPC code and optional message. Missing close reasons and
+remote messages are None.
+
+**Signature**
+
+```ts
+declare class XrpcSubscriptionError<Code>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L157)
+
+## XrpcTransportError (class)
+
+The HTTP client failed while obtaining a response. The `cause` contains
+the underlying transport failure.
+
+**Signature**
+
+```ts
+declare class XrpcTransportError
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L79)

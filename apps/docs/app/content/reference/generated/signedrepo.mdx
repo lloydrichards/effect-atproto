@@ -1,0 +1,362 @@
+# SignedRepo
+
+Open account repository snapshots, stage signed writes, and verify
+incremental updates using `Repository`.
+
+```ts
+import { SignedRepo } from "effect-atproto";
+```
+
+## CreateDiff (interface)
+
+A repository diff whose operations are all record creations.
+
+**Signature**
+
+```ts
+export interface CreateDiff extends RepoDiff {
+  readonly ops: ReadonlyArray<Extract<RecordOperation, { readonly action: "create" }>>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L99)
+
+## Head (interface)
+
+A committed repository head. `data` identifies the root of its signed MST.
+
+**Signature**
+
+```ts
+export interface Head {
+  readonly cid: LexCbor.CidLink
+  readonly rev: string
+  readonly data: LexCbor.CidLink
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L36)
+
+## RecordAlreadyExists (class)
+
+A create attempted to replace an existing record at `path`.
+
+**Signature**
+
+```ts
+declare class RecordAlreadyExists
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L20)
+
+## RecordNotFound (class)
+
+An update could not find the record at `path`.
+
+**Signature**
+
+```ts
+declare class RecordNotFound
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L29)
+
+## RecordOperation (type alias)
+
+A record operation in a signed repository diff. Updates and deletes can
+include the previous record CID. Deletes carry a null current CID.
+
+**Signature**
+
+```ts
+type RecordOperation =
+  | {
+      readonly action: "create"
+      readonly path: string
+      readonly cid: LexCbor.CidLink
+    }
+  | {
+      readonly action: "update"
+      readonly path: string
+      readonly cid: LexCbor.CidLink
+      readonly prev?: LexCbor.CidLink
+    }
+  | {
+      readonly action: "delete"
+      readonly path: string
+      readonly cid: null
+      readonly prev?: LexCbor.CidLink
+    }
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L62)
+
+## RecordPage (interface)
+
+A page ordered by record key. Pass its cursor back with the same collection
+and direction to continue. The last page omits the cursor.
+
+**Signature**
+
+```ts
+export interface RecordPage {
+  readonly records: ReadonlyArray<StoredRecord>
+  readonly cursor?: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L53)
+
+## RecoveredSnapshot (interface)
+
+A complete verified snapshot and its derived transition from
+the caller's last verified state.
+
+**Signature**
+
+```ts
+export interface RecoveredSnapshot extends StagedWrite {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L134)
+
+## RepoDiff (interface)
+
+The signed state and advertised operations of a repository event.
+`blocks` is the incremental CAR rooted at `commit`.
+
+**Signature**
+
+```ts
+export interface RepoDiff {
+  readonly repo: string
+  readonly commit: LexCbor.CidLink
+  readonly rev: string
+  /** The previous revision, or the protocol's explicit null on the first commit. */
+  readonly since: (typeof subscribeRepos.message)["#commit"]["Type"]["since"]
+  readonly prevData?: LexCbor.CidLink
+  readonly ops: ReadonlyArray<RecordOperation>
+  readonly blocks: Uint8Array
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L85)
+
+## Repository (class)
+
+Opens signed-repository views for PDS writers or Relay consumers.
+
+**Signature**
+
+```ts
+declare class Repository
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L193)
+
+### open
+
+Open the account's committed CAR, or pass `Option.none()` for empty state. The
+supplied bytes must stay read-only for the lifetime of the view. Provide
+the persisted head CID in `Option.some(cid)` to check the CAR root.
+Pass `Option.none()` to require empty state. Omit the argument to skip the check.
+
+```ts
+readonly open: (
+  did: string,
+  bytes: Option.Option<Uint8Array>,
+  expectedCid?: Option.Option<string>,
+) => Effect.Effect<Snapshot, RepositoryError>;
+```
+
+### verify
+
+Verify a diff against a committed snapshot and trusted
+signing key. Return the new snapshot after validating the signature,
+continuity, and advertised record operations. Pass None for the first commit.
+
+```ts
+readonly verify: (
+  did: string,
+  signingKey: string,
+  snapshot: Option.Option<Uint8Array>,
+  event: RepoDiff,
+) => Effect.Effect<Uint8Array, RepositoryError>;
+```
+
+### recover
+
+Verify a full snapshot and derive a diff against the last
+verified CAR, or None for an empty baseline. Callers must match the
+snapshot's commit CID and revision to an upstream event before using
+its stream cursor.
+
+```ts
+readonly recover: (
+  did: string,
+  signingKey: string,
+  previous: Option.Option<Uint8Array>,
+  snapshot: Uint8Array,
+) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
+```
+
+### layer
+
+Load the optional `@atproto/repo` peer for MST changes, signing and proof
+verification. Install the peer before providing this layer. Each view uses
+an in-memory blockstore and Effect CAR framing.
+
+```ts
+static readonly layer: Layer.Layer<Repository, RepositoryError, never>;
+```
+
+## RepositoryError (class)
+
+A repository could not be opened, read, staged, or verified. Inspect
+`operation` and `cause` for the failed boundary.
+
+**Signature**
+
+```ts
+declare class RepositoryError
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L10)
+
+## SigningKey (interface)
+
+A repository key provider. Sign receives the canonical unsigned commit
+bytes and performs the AT Protocol signature operation.
+
+**Signature**
+
+```ts
+export interface SigningKey {
+  readonly did: () => string
+  readonly jwtAlg: string
+  readonly sign: (bytes: Uint8Array) => Promise<Uint8Array>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SigningKey.ts#L9)
+
+## Snapshot (interface)
+
+An account's immutable repository view, backed by a hash-checked CAR snapshot.
+The empty repository has no head. Stage and verify operations produce
+separate snapshots that the caller may commit to durable storage.
+
+**Signature**
+
+```ts
+export interface Snapshot {
+  /** Commit metadata of this view, or None for an empty repository. */
+  readonly head: Option.Option<Head>
+
+  /** Read a record and optionally require its exact current CID. Return None for a missing record or a CID mismatch. */
+  readonly getRecord: (
+    collection: string,
+    rkey: string,
+    cid?: string
+  ) => Effect.Effect<Option.Option<StoredRecord>, RepositoryError>
+
+  /**
+   * Read a collection page. Keys are descending by default and ascending
+   * when `reverse` is true. A cursor is an exclusive bound.
+   */
+  readonly listRecords: (
+    collection: string,
+    limit: number,
+    cursor?: string,
+    reverse?: boolean
+  ) => Effect.Effect<RecordPage, RepositoryError>
+
+  /**
+   * Sign and stage a single creation at a collection and record key.
+   * The write takes a map of AT Protocol data values.
+   */
+  readonly stageCreate: (
+    key: SigningKey,
+    collection: string,
+    rkey: string,
+    record: LexMap
+  ) => Effect.Effect<StagedCreate, RepositoryError | RecordAlreadyExists>
+
+  /** Stage a replacement of an existing record at the same repository path. */
+  readonly stageUpdate: (
+    key: SigningKey,
+    collection: string,
+    rkey: string,
+    record: LexMap
+  ) => Effect.Effect<StagedUpdate, RepositoryError | RecordNotFound>
+
+  /** Stage removal of a record. An absent record returns None without a commit. */
+  readonly stageDelete: (
+    key: SigningKey,
+    collection: string,
+    rkey: string
+  ) => Effect.Effect<Option.Option<StagedWrite>, RepositoryError>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L141)
+
+## StagedCreate (interface)
+
+The result of staging one record creation. Persist the full snapshot and
+its corresponding diff together before publishing the update.
+
+**Signature**
+
+```ts
+export interface StagedCreate extends StagedWrite {
+  readonly diff: CreateDiff
+  readonly recordCid: LexCbor.CidLink
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L109)
+
+## StagedUpdate (interface)
+
+A replacement of an existing record, including its new content CID.
+An identical replacement yields a commit with an empty operation list.
+
+**Signature**
+
+```ts
+export interface StagedUpdate extends StagedWrite {
+  readonly recordCid: LexCbor.CidLink
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L126)
+
+## StagedWrite (interface)
+
+A signed change that can be persisted with its full snapshot.
+
+**Signature**
+
+```ts
+export interface StagedWrite {
+  readonly snapshot: Uint8Array
+  readonly diff: RepoDiff
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L117)
+
+## StoredRecord (interface)
+
+Read-only CBOR bytes and the content identifier of a record at a repo path.
+
+**Signature**
+
+```ts
+export interface StoredRecord extends Car.Block {
+  readonly path: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L45)

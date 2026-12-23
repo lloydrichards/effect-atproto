@@ -22,6 +22,8 @@
 !apps/client/index.html
 !apps/client/*.ts
 !tools/
+!tools/api-docs/
+!tools/api-docs/package.json
 !tools/demo/
 !infra/Presenter.ts
 !tools/demo/viewer.mjs

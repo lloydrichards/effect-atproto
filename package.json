@@ -42,7 +42,8 @@
     "prepare": "effect-tsgo patch --oxlint",
     "docs:dev": "bun run --cwd apps/docs dev",
     "docs:build": "bun run --cwd apps/docs build",
-    "docs:preview": "bun run --cwd apps/docs preview"
+    "docs:preview": "bun run --cwd apps/docs preview",
+    "docs:api": "bun run --cwd packages/atproto build && bun run --cwd tools/api-docs generate"
   },
   "devDependencies": {
     "@atproto/crypto": "0.5.9",
@@ -78,6 +79,7 @@
     "packages/atproto",
     "packages/config-typescript",
     "packages/design-system",
-    "packages/domain"
+    "packages/domain",
+    "tools/api-docs"
   ]
 }

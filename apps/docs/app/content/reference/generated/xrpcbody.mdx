@@ -1,0 +1,88 @@
+# XrpcBody
+
+Defines body descriptors for shared XRPC contracts. Use `json` for
+schema-validated JSON and `bytes` for a stream of byte chunks.
+
+```ts
+import {
+  XrpcBody,
+  type ByteBody,
+  type Bytes,
+  type Json,
+} from "effect-atproto";
+```
+
+## ByteBody (interface)
+
+An opened byte body together with its actual Content-Type and optional
+reported Content-Length. Consume the body once within its owning scope.
+
+**Signature**
+
+```ts
+export interface ByteBody<E = never, R = never> {
+  readonly body: Stream.Stream<Uint8Array, E, R>
+  readonly contentType: string
+  readonly contentLength?: number
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L57)
+
+## Bytes (interface)
+
+A byte body with an exact media type, a type wildcard such as `image/*`,
+or the all-types wildcard.
+
+**Signature**
+
+```ts
+export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
+  Bytes: object
+}> {
+  readonly mediaType: MediaType
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L34)
+
+## Json (interface)
+
+A JSON body with its concrete Effect schema.
+
+**Signature**
+
+```ts
+export interface Json<S extends Schema.Top> extends Data.TaggedEnum<{
+  Json: object
+}> {
+  readonly schema: S
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L12)
+
+## bytes
+
+Describe a byte stream and the media type it accepts. An outgoing wildcard
+body supplies a concrete type at the call or handler boundary.
+
+**Signature**
+
+```ts
+declare const bytes: <const MediaType extends string>(mediaType: MediaType) => Bytes<MediaType>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L44)
+
+## json
+
+Describe a JSON body that the client and server validate using the same schema.
+
+**Signature**
+
+```ts
+declare const json: <S extends Schema.Top>(schema: S) => Json<S>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L27)

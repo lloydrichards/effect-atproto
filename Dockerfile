@@ -12,6 +12,7 @@ COPY packages/atproto/package.json packages/atproto/
 COPY packages/config-typescript/package.json packages/config-typescript/
 COPY packages/design-system/package.json packages/design-system/
 COPY packages/domain/package.json packages/domain/
+COPY tools/api-docs/package.json tools/api-docs/
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY packages/ packages/
 COPY infra/ infra/

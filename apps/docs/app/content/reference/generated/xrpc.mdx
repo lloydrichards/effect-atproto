@@ -1,0 +1,180 @@
+# Xrpc
+
+Defines shared XRPC contracts. Use `query` for GET, `procedure`
+for POST, and `subscription` for WebSocket event streams.
+
+```ts
+import { Xrpc, type Query } from "effect-atproto";
+```
+
+## Procedure (type alias)
+
+A POST operation shared by the XRPC client and server.
+
+**Signature**
+
+```ts
+type Procedure<Nsid extends string = string, Options extends ProcedureOptions = ProcedureOptions> = Descriptor<
+  Options,
+  ProcedureOptions
+> &
+  Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Procedure">
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L66)
+
+## ProcedureOptions (interface)
+
+The request, response, and failure schemas of a unary XRPC procedure.
+
+**Signature**
+
+```ts
+export interface ProcedureOptions<
+  P extends Schema.Top = Schema.Top,
+  I extends Schema.Top = Schema.Top,
+  O extends Schema.Top = Schema.Top
+> extends Omit<QueryOptions<P, O>, "input"> {
+  /** The JSON or byte-stream request body. Omit it for a bodyless POST. */
+  readonly input?: XrpcBody.Json<I> | XrpcBody.Bytes<string>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L28)
+
+## Query (type alias)
+
+A GET operation shared by the XRPC client and server.
+
+**Signature**
+
+```ts
+type Query<Nsid extends string = string, Options extends QueryOptions = QueryOptions> = Descriptor<
+  Options,
+  QueryOptions
+> &
+  Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Query">
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L57)
+
+## QueryOptions (interface)
+
+The schemas and named failures of a unary XRPC query.
+
+**Signature**
+
+```ts
+export interface QueryOptions<P extends Schema.Top = Schema.Top, O extends Schema.Top = Schema.Top> {
+  /** A flat struct whose encoded fields are scalars or homogeneous arrays. */
+  readonly params?: P
+  /** The JSON or byte-stream success body. Omit it for a void result. */
+  readonly output?: XrpcBody.Json<O> | XrpcBody.Bytes<string>
+  /** The Lexicon error names callers can handle. */
+  readonly errors?: ReadonlyArray<string>
+  readonly input?: never
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L12)
+
+## Subscription (type alias)
+
+A WebSocket operation shared by the XRPC client and server.
+
+**Signature**
+
+```ts
+type Subscription<Nsid extends string = string, Options extends SubscriptionOptions = SubscriptionOptions> = Descriptor<
+  Options,
+  SubscriptionOptions
+> &
+  Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Subscription">
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L75)
+
+## SubscriptionMessage (type alias)
+
+A decoded subscription message. `_tag` selects the corresponding payload type.
+
+**Signature**
+
+```ts
+type SubscriptionMessage<D extends Subscription> = D extends Subscription
+  ? {
+      readonly [Tag in keyof D["message"] & `#${string}`]: Schema.TaggedStruct<
+        Tag,
+        { readonly payload: Schema.Schema<D["message"][Tag]["Type"]> }
+      >["Type"]
+    }[keyof D["message"] & `#${string}`]
+  : never
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L84)
+
+## SubscriptionOptions (interface)
+
+The parameters, message schemas, and named failures of an XRPC event stream.
+
+**Signature**
+
+```ts
+export interface SubscriptionOptions<P extends Schema.Top = Schema.Top, M extends Schema.Top = Schema.Top> extends Pick<
+  QueryOptions<P>,
+  "params" | "errors"
+> {
+  /** Maps wire fragments such as `#commit` to their payload schemas. */
+  readonly message: Readonly<Record<`#${string}`, M>>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L40)
+
+## procedure
+
+Define a POST operation with a literal NSID and concrete schemas.
+For reusable options, use `satisfies ProcedureOptions` to preserve both body kinds.
+
+**Signature**
+
+```ts
+declare const procedure: <const Nsid extends string, const Options extends ProcedureOptions>(
+  nsid: Nsid,
+  options: Options & ConcreteOptions<Options>
+) => Procedure<Nsid, Options>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L137)
+
+## query
+
+Define a GET operation with a literal NSID and concrete schemas.
+For reusable options, use `satisfies QueryOptions` to preserve the body kind.
+
+**Signature**
+
+```ts
+declare const query: <const Nsid extends string, const Options extends QueryOptions>(
+  nsid: Nsid,
+  options: Options & ConcreteOptions<Options>
+) => Query<Nsid, Options>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L125)
+
+## subscription
+
+Define a WebSocket subscription with one concrete map of wire tags to schemas.
+Choose between complete subscriptions when the map varies at runtime.
+
+**Signature**
+
+```ts
+declare const subscription: <const Nsid extends string, const Options extends SubscriptionOptions>(
+  nsid: Nsid,
+  options: Options & ConcreteOptions<Options>
+) => Subscription<Nsid, Options>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L152)

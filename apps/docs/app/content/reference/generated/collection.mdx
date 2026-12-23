@@ -1,0 +1,57 @@
+# Collection
+
+Define a repository record once with `make`. Use its record schema for
+projections and pass the definition to Repo.collection for XRPC operations.
+
+```ts
+import { Collection } from "effect-atproto";
+```
+
+## make
+
+Bind a collection NSID to a key rule and a record with a required `$type`.
+Extra fields survive decoding and encoding so edits can retain extensions.
+The JSON or CBOR transport validates the surrounding AT data model.
+
+**Details**
+
+Use `Tid.Tid`, `Syntax.Nsid`, `Syntax.RecordKey` or a literal such as
+`Schema.Literal("self")`. All keys must also satisfy repository key syntax.
+Only the built-in TID and unrestricted rules allow PDS-generated keys.
+Invalid NSIDs and attempts to redefine `$type` throw at definition time.
+
+**Example** (Define a singleton profile)
+
+```ts
+import { Collection, Repo } from "effect-atproto"
+import { Schema } from "effect"
+
+const profile = Collection.make("app.bsky.actor.profile", {
+  key: Schema.Literal("self"),
+  fields: { displayName: Schema.optionalKey(Schema.String) }
+})
+const { getRecord } = Repo.collection(profile)
+```
+
+**Signature**
+
+```ts
+declare const make: <
+  const Id extends string,
+  Key extends Schema.Codec<string, string>,
+  const Fields extends Schema.Struct.Fields
+>(
+  nsid: Id,
+  options: { readonly key: Key; readonly fields: Fields }
+) => {
+  readonly nsid: Id
+  readonly allowGeneratedKey: boolean
+  readonly key: Schema.compose<Key, Schema.String>
+  readonly record: Schema.StructWithRest<
+    Schema.Struct<Fields & { readonly $type: Schema.Literal<Id> }>,
+    readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+  >
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Collection.ts#L36)
