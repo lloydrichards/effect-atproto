@@ -1,0 +1,41 @@
+.diagram-figure {
+  container-type: inline-size;
+}
+.diagram {
+  overflow: auto;
+  padding: 1rem;
+  border: var(--edge);
+  background: var(--color-paper);
+  color: var(--color-foreground);
+}
+.diagram pre,
+.diagram .mermaid:not(:has(svg)) {
+  white-space: pre;
+  font: var(--text-sm)/1.6 var(--font-mono);
+}
+.diagram svg {
+  margin-inline: auto;
+  min-width: 43rem;
+}
+.diagram rect.actor {
+  rx: 0;
+  ry: 0;
+}
+/* Mask lifelines behind the labels. Mermaid sets stroke:none with an SVG id. */
+.diagram .messageText {
+  paint-order: stroke;
+  stroke: var(--color-paper) !important;
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.diagram-hint {
+  display: none;
+}
+@container (width < calc(45rem + 4px)) {
+  .diagram-hint {
+    display: block;
+    font-size: var(--text-sm);
+    color: var(--color-muted-foreground);
+    margin-top: 0.5rem;
+  }
+}

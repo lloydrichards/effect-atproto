@@ -20,7 +20,7 @@
 }
 .intro p {
   text-wrap: balance;
-  font-size: clamp(1.15rem, 1.75vw, 1.38rem);
+  font-size: var(--text-xl);
   max-width: 37ch;
   color: var(--color-muted-foreground);
   margin: 1.6rem 0;
@@ -34,7 +34,7 @@
   border: var(--edge);
   background: var(--color-card);
   padding: 0.25rem 0.25rem 0.25rem 1rem;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -52,7 +52,7 @@
 }
 .starts h2 {
   letter-spacing: -0.035em;
-  font-size: 1.7rem;
+  font-size: var(--text-section);
   font-weight: 800;
   line-height: 1.25;
   margin-bottom: 1.25rem;
@@ -91,13 +91,14 @@
 }
 .starts h3 {
   font-weight: 800;
-  font-size: 1.35rem;
+  font-size: var(--text-xl);
   letter-spacing: -0.025em;
 }
 .starts p {
   margin-top: 0.3rem;
   color: var(--color-muted-foreground);
   max-width: 32ch;
+  text-wrap: pretty;
 }
 .starts a svg:last-child {
   margin-left: auto;
@@ -110,7 +111,7 @@
     gap: 1rem;
   }
   .install {
-    font-size: 0.81rem;
+    font-size: var(--text-meta);
     gap: 0.4rem;
   }
   .starts p {
@@ -144,10 +145,10 @@
     padding: 0.4rem;
   }
   .starts p {
-    font-size: 0.94rem;
+    font-size: var(--text-label);
   }
   .starts h3 {
-    font-size: 1.16rem;
+    font-size: var(--text-xl);
   }
   .starts > div {
     gap: 1.1rem;

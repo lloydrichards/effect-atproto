@@ -31,6 +31,30 @@ typography:
     fontFamily: "Inter Variable, sans-serif"
     fontSize: "1.05rem"
     lineHeight: 1.75
+  section:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "1.65rem"
+  title:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "1.25rem"
+  brand:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "1.125rem"
+  base:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "1rem"
+  label:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "0.9375rem"
+  supporting:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "0.875rem"
+  meta:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "0.8125rem"
+  group:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "0.75rem"
 rounded:
   square: "0px"
 components:
@@ -76,7 +100,7 @@ The first value in each `light-dark()` pair applies in light mode. The second ap
 
 ## Typography
 
-The docs use Inter Variable. The viewer uses the system sans serif. Article headings step down to 1.65rem and 1.28rem. Keep code, commands and record identifiers in monospace.
+The docs use Inter Variable. The viewer uses the system sans serif. Article headings step down to 1.65rem and 1.25rem. Cap paragraphs and lists at 60ch. Leave the full column available for tables, examples and diagrams. Keep code, commands and record identifiers in monospace.
 
 ## Layout
 
@@ -88,15 +112,16 @@ Panels cast a 5px hard shadow down and right. Buttons and search use 2px. On hov
 
 ## Shapes
 
-Shared controls and panels have square corners and 2px borders. The lime × rotates by −7 degrees.
+Shared controls and panels have square corners and 2px borders. The lime × rotates by −7 degrees. Its 1.04em square includes the border in both apps.
 
 ## Components
 
-- The docs use shadcn Button, Input and Card components in [atoms](../app/components/atoms). The viewer uses the same theme through Effect UI.
+- The docs keep their shadcn components in [atoms](../app/components/atoms). The viewer uses the same theme through Effect UI.
 - Icon controls use a 44px square hit area. Shared buttons use a 44px minimum height. The primary button changes from lime to pale lavender on hover. Disabled buttons use 65% opacity.
-- The docs sidebar marks the current page with a lime fill and ink border. The API filter keeps the matching symbols under their module names.
-- The feed uses one shared panel. A paper header holds the account, update status and refresh button. Thin rules separate posts.
-- Code blocks scroll within the article. Terminal examples keep white text and a lime caption on ink in both themes.
+- Sidebar and Sheet share a ScrollArea with one set of grouped links. Mark the current page with lime and an ink border. At narrow widths the Wordmark keeps the logo and accessible link name.
+- Use InputGroup for API search, Tooltip for icon hints, Alert for callouts and Table for MDX tables.
+- The feed uses a Card and pairs the initial loading status with a Skeleton. A paper header holds the account, update status and refresh button. Thin rules separate posts.
+- Sequence diagrams use the paper surface and primary arrows. Code blocks scroll within the article. Syntax colors need at least 4.5:1 contrast on both card backgrounds. Terminal examples keep white text and a lime caption on ink in both themes.
 
 ## Do's and Don'ts
 

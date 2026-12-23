@@ -1,4 +1,5 @@
 import { Button } from "~/components/atoms/button";
+import { Skeleton } from "~/components/atoms/skeleton";
 import { Card } from "~/components/atoms/card";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react/Hooks";
 import {
@@ -141,6 +142,12 @@ export function BlueskyFeed() {
           <dd>{params.limit}</dd>
         </dl>
       </details>
+      {loading && !feed && (
+        <div className="feed-post space-y-3" aria-hidden="true">
+          <Skeleton className="h-4 w-11/12" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      )}
       {feed ? <Posts feed={feed} /> : failed && <Posts feed={samples} />}
     </Card>
   );

@@ -9,6 +9,8 @@ import {
   useRouteError,
 } from "react-router";
 import { ArrowUpRight } from "lucide-react";
+import { TooltipProvider } from "./components/atoms/tooltip";
+import { Wordmark } from "./components/atoms/wordmark";
 import { ThemeToggle } from "./components/theme-toggle";
 import "@fontsource-variable/inter/index.css";
 import "./app.css";
@@ -32,11 +34,13 @@ export const Layout = ({ children }: { children: React.ReactNode }) => (
       <Links />
     </head>
     <body className="ds-focus">
-      <a className="skip sr-only focus:not-sr-only" href="#main">
+      <a className="skip" href="#main">
         Skip to content
       </a>
-      <HomeHeader />
-      {children}
+      <TooltipProvider delay={450}>
+        <HomeHeader />
+        {children}
+      </TooltipProvider>
       <ScrollRestoration />
       <Scripts />
     </body>
@@ -51,10 +55,7 @@ function HomeHeader() {
   return (
     <header className="mast">
       <div className="wrap flex items-center justify-between">
-        <Link className="wordmark" to="/">
-          <img src="/mark.svg" width="34" height="34" alt="" />
-          effect-atproto
-        </Link>
+        <Wordmark size={34} />
         <nav aria-label="Main">
           <Link to="/docs">Docs</Link>
           <Link to="/docs/reference">API reference</Link>

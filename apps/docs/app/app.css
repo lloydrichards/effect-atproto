@@ -1,5 +1,17 @@
 @import "tailwindcss";
 @import "@repo/design-system/theme.css";
+@theme {
+  --color-sidebar: color-mix(
+    in srgb,
+    var(--color-paper) 66%,
+    var(--color-card)
+  );
+  --text-meta: 0.8125rem;
+  --text-label: 0.9375rem;
+  --text-brand: 1.125rem;
+  --text-section: 1.65rem;
+  --text-article: 1.05rem;
+}
 html {
   color-scheme: light dark;
   scroll-padding-top: 1.6rem;
@@ -42,15 +54,28 @@ summary {
   display: flex;
   align-items: center;
 }
+.mast .wrap,
+.docs-toolbar,
+[data-slot="sidebar-header"] {
+  container: brand / inline-size;
+}
+@container brand (width < 14rem) {
+  .wordmark span {
+    display: none;
+  }
+}
 .wordmark {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
   gap: 0.7rem;
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
   letter-spacing: -0.04em;
   font-weight: 820;
 }
 .mast nav {
   gap: 1.8rem;
-  font-size: 0.94rem;
+  font-size: var(--text-label);
   font-weight: 650;
 }
 .mast nav a {
@@ -77,13 +102,17 @@ summary {
 .theme[aria-pressed="true"] .sun {
   display: block;
 }
-.skip:focus {
+.skip {
+  transform: translateY(calc(-100% - 2rem));
   position: fixed;
   z-index: 2;
   top: 1rem;
   left: 1rem;
   padding: 0.6rem;
   background: var(--color-card);
+}
+.skip:focus {
+  transform: none;
 }
 @media (max-width: 48rem) {
   .wrap {
@@ -96,7 +125,7 @@ summary {
   }
   .mast nav {
     gap: 1rem;
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
   }
 }
 @media (max-width: 44rem) {

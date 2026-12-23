@@ -1,5 +1,9 @@
-import { Button } from "~/components/atoms/button";
-import { Input } from "~/components/atoms/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "~/components/atoms/input-group";
 import { Array as Arr, String as Text } from "effect";
 import { Search, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -33,10 +37,15 @@ export function ApiIndex() {
 
   return (
     <div className="api-index">
-      <div role="search" aria-label="API reference" className="api-filter">
-        <Search size={19} aria-hidden="true" />
-        <Input
-          className="pl-11 pr-14"
+      <InputGroup
+        role="search"
+        aria-label="API reference"
+        className="api-filter"
+      >
+        <InputGroupAddon>
+          <Search size={19} aria-hidden="true" />
+        </InputGroupAddon>
+        <InputGroupInput
           ref={input}
           type="search"
           aria-label="Search modules and symbols"
@@ -48,16 +57,11 @@ export function ApiIndex() {
           }}
         />
         {query && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Clear search"
-            onClick={clear}
-          >
+          <InputGroupButton aria-label="Clear search" onClick={clear}>
             <X size={18} aria-hidden="true" />
-          </Button>
+          </InputGroupButton>
         )}
-      </div>
+      </InputGroup>
       <p role="status" className="api-results">
         {matches.length === 0
           ? "No results. Try a module or symbol such as Repo.getRecord."

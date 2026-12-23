@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T15:53:44.510Z",
+  "generatedAt": "2026-12-23T16:05:23.827Z",
   "title": "Design System: Effect × AT Protocol",
   "extensions": {
     "colorMeta": {
@@ -197,6 +197,38 @@
       "body": {
         "displayName": "Body",
         "purpose": "Article paragraphs."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "Second-level headings and tutorial sections."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Third-level headings, module titles and feed names."
+      },
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "Sidebar and toolbar wordmark."
+      },
+      "base": {
+        "displayName": "Base",
+        "purpose": "Inputs, callouts and tables."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Toolbar links, search results and feed status."
+      },
+      "supporting": {
+        "displayName": "Supporting",
+        "purpose": "Navigation links, buttons and code blocks."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Record identifiers and sidebar footer."
+      },
+      "group": {
+        "displayName": "Group",
+        "purpose": "Uppercase sidebar group labels."
       }
     },
     "shadows": [

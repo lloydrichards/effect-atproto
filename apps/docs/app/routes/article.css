@@ -14,7 +14,7 @@
 .docs-outline a {
   display: block;
   color: var(--color-muted-foreground);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   padding: 0.45rem 0;
   overflow-wrap: anywhere;
 }
@@ -32,10 +32,15 @@
   margin: 3rem auto 6rem;
 }
 .docs-prose {
+  container-type: inline-size;
   grid-column: 1;
   line-height: 1.75;
   overflow-wrap: anywhere;
-  font-size: 1.05rem;
+  font-size: var(--text-article);
+}
+.docs-prose > :is(p, ul, ol, blockquote) {
+  max-inline-size: 60ch;
+  text-wrap: pretty;
 }
 .docs-prose > * + * {
   margin-top: 1.25rem;
@@ -44,6 +49,7 @@
 .docs-prose h2,
 .docs-prose h3,
 .docs-prose h4 {
+  text-wrap: balance;
   font-weight: 810;
   letter-spacing: -0.035em;
   line-height: 1.2;
@@ -52,10 +58,15 @@
   font-size: clamp(2.15rem, 3.6vw, 3.1rem);
 }
 .docs-prose h2 {
-  font-size: 1.65rem;
+  font-size: var(--text-section);
 }
 .docs-prose h3 {
-  font-size: 1.28rem;
+  font-size: var(--text-xl);
+}
+@container (width < 15rem) {
+  .docs-prose :is(h1, h2) {
+    font-size: var(--text-xl);
+  }
 }
 .linked-heading {
   display: flex;
@@ -92,23 +103,13 @@
   padding: 0.1em 0.22em;
   font-size: 0.9em;
 }
-.table-scroll,
 .code-block pre {
   overflow: auto;
-}
-.docs-prose td,
-.docs-prose th {
-  border: 1px solid var(--color-border);
-  padding: 0.6rem;
-  text-align: left;
-}
-.docs-prose th {
-  background: var(--color-paper);
 }
 .code-block {
   border: var(--edge);
   background: var(--color-card);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   line-height: 1.65;
 }
 .code-header {
@@ -139,7 +140,7 @@
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
-  font-size: 0.95rem;
+  font-size: var(--text-label);
 }
 .adjacent a {
   display: flex;
@@ -149,6 +150,10 @@
 }
 .adjacent a:last-child:has(svg:last-child) {
   margin-left: auto;
+}
+details.docs-outline a,
+.adjacent a {
+  min-height: 44px;
 }
 .docs-outline summary {
   font-weight: 700;
@@ -187,27 +192,10 @@
   border-top: 1px solid color-mix(in srgb, var(--color-border) 25%, transparent);
   padding-top: 1.6rem;
 }
-.callout,
-.diagram,
 .terminal {
   border: var(--edge);
   padding: 1rem 1.25rem;
-  background: var(--color-paper);
-  font-size: 0.965rem;
-}
-.callout p {
-  margin-block-start: 0.45rem;
-}
-.diagram {
-  background: #fffef9;
-  color: var(--color-ink);
-  overflow: auto;
-}
-.diagram svg {
-  margin-inline: auto;
-  min-width: 44rem;
-}
-.terminal {
+  font-size: var(--text-base);
   background: var(--color-ink);
   color: white;
 }
@@ -217,7 +205,7 @@
 }
 .terminal figcaption {
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   color: var(--color-marker);
   margin-bottom: 0.4rem;
 }
@@ -225,17 +213,5 @@
   .docs-article:not(:has(.docs-outline)) {
     grid-template-columns: 1fr;
     max-width: 54rem;
-  }
-}
-
-.diagram-hint {
-  display: none;
-}
-@media (max-width: 48rem) {
-  .diagram-hint {
-    display: block;
-    font-size: 0.875rem;
-    color: var(--color-muted-foreground);
-    margin-top: 0.5rem;
   }
 }

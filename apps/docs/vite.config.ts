@@ -5,6 +5,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { rehypePrettyCode } from "rehype-pretty-code";
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
+import githubDark from "shiki/themes/github-dark.mjs";
+import githubLight from "shiki/themes/github-light.mjs";
 import { defineConfig } from "vite";
 import { rehypeToc } from "./app/lib/rehype-toc.ts";
 
@@ -22,7 +24,17 @@ const configureMdx = (
       [
         rehypePrettyCode,
         {
-          theme: { light: "github-light", dark: "github-dark" },
+          // Keep parameter names and comments legible on the shared card surfaces.
+          theme: {
+            light: {
+              ...githubLight,
+              colorReplacements: { "#e36209": "#ad4607" },
+            },
+            dark: {
+              ...githubDark,
+              colorReplacements: { "#6a737d": "#a2aabd" },
+            },
+          },
           defaultColor: false,
           keepBackground: false,
         },

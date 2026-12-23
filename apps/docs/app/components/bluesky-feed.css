@@ -15,12 +15,12 @@
   flex: 1 1 13rem;
 }
 .feed-header strong {
-  font-size: 1.2rem;
+  font-size: var(--text-xl);
   letter-spacing: -0.02em;
   font-weight: 800;
 }
 .feed-header p {
-  font-size: 0.92rem;
+  font-size: var(--text-label);
   line-height: 1.5;
   color: var(--color-muted-foreground);
 }
@@ -34,13 +34,16 @@
   border-top: 1px solid var(--color-border);
 }
 .feed-post p {
+  max-inline-size: 56ch;
   white-space: pre-wrap;
+  text-wrap: pretty;
   line-height: 1.55;
 }
 .feed summary {
+  min-height: 44px;
   width: fit-content;
   color: var(--color-primary);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   font-weight: 700;
   padding-block: 0.5rem;
 }
@@ -53,7 +56,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.5rem 1rem;
   font-family: ui-monospace, monospace;
-  font-size: 0.83rem;
+  font-size: var(--text-meta);
   line-height: 1.55;
   padding-block: 0.25rem 0.75rem;
 }

@@ -1,3 +1,4 @@
+import { Tooltip } from "~/components/atoms/tooltip";
 import { Button } from "~/components/atoms/button";
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
@@ -45,17 +46,19 @@ export const ThemeToggle = () => {
   };
 
   return (
-    <Button
-      variant="outline"
-      size="icon"
-      className="theme"
-      ref={ref}
-      aria-label="Dark mode"
-      aria-pressed={dark}
-      onClick={toggleTheme}
-    >
-      <Moon className="moon" aria-hidden="true" />
-      <Sun className="sun" aria-hidden="true" />
-    </Button>
+    <Tooltip label={dark ? "Use light mode" : "Use dark mode"}>
+      <Button
+        variant="outline"
+        size="icon"
+        className="theme"
+        ref={ref}
+        aria-label="Dark mode"
+        aria-pressed={dark}
+        onClick={toggleTheme}
+      >
+        <Moon className="moon" aria-hidden="true" />
+        <Sun className="sun" aria-hidden="true" />
+      </Button>
+    </Tooltip>
   );
 };

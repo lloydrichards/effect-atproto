@@ -1,117 +1,43 @@
-html:has(.docs-layout) {
+html:has([data-slot="sidebar-wrapper"]) {
   scroll-padding-top: 5.5rem;
 }
-.docs-layout {
+[data-slot="sidebar-wrapper"] {
   --toolbar: 4rem;
-  --sidebar: 17.5rem;
-  display: flex;
-  align-items: start;
 }
-.docs-body {
-  flex: 1;
-  min-width: 0;
+:is([data-slot="sidebar-header"], .docs-toolbar) .wordmark {
+  overflow-wrap: anywhere;
+  font-size: var(--text-brand);
+  gap: 0.55rem;
 }
-.desktop-menu {
-  position: sticky;
-  top: 0;
-  flex: 0 0 var(--sidebar);
-  height: 100dvh;
+[data-slot="sidebar-footer"] {
+  font-size: var(--text-meta);
 }
-.docs-sidebar {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  border-right: var(--edge);
-  background: color-mix(in srgb, var(--color-paper) 66%, var(--color-card));
+[data-slot="scroll-area-viewport"]:focus-visible {
+  outline-offset: -3px;
 }
-.docs-toolbar,
-.sidebar-brand,
-.docs-sidebar footer {
+.docs-toolbar {
   display: flex;
   align-items: center;
   padding-inline: 1.25rem;
   gap: 1.25rem;
-}
-.sidebar-brand,
-.docs-toolbar {
   min-height: var(--toolbar);
   border-bottom: var(--edge);
-}
-.sidebar-brand,
-.docs-sidebar footer {
-  justify-content: space-between;
-}
-.docs-layout .wordmark {
-  overflow-wrap: anywhere;
-  font-size: 1.12rem;
-  gap: 0.55rem;
-}
-.docs-sidebar nav {
-  flex: 1;
-  padding: 1rem 0.75rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-muted-foreground) transparent;
-}
-.docs-sidebar section + section {
-  margin-top: 1.25rem;
-}
-.docs-sidebar h2 {
-  margin: 0 0.75rem 0.3rem;
-  font-weight: 780;
-  font-size: 0.75rem;
-  color: var(--color-muted-foreground);
-  letter-spacing: 0.055em;
-  text-transform: uppercase;
-}
-.docs-sidebar nav a {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  border: 2px solid transparent;
-  padding: 0.35rem 0.625rem;
-  min-height: 2.125rem;
-  font-size: 0.875rem;
-  line-height: 1.35;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  scroll-margin-block: 0.5rem;
-}
-.docs-sidebar nav a:hover {
-  background: var(--color-card);
-  border-color: currentColor;
-}
-.docs-sidebar nav a[aria-current="page"] {
-  background: var(--color-marker);
-  color: var(--color-ink);
-  font-weight: 700;
-  border-color: var(--color-ink);
-}
-.docs-sidebar footer {
-  gap: 0.5rem;
-  min-height: 3.5rem;
-  border-top: var(--edge);
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-.docs-toolbar {
   position: sticky;
   top: 0;
   z-index: 1;
   background: var(--color-card);
-  font-size: 0.9rem;
+  font-size: var(--text-label);
   font-weight: 650;
 }
 .docs-toolbar a:not(.wordmark),
-.docs-sidebar footer a {
+[data-slot="sidebar-footer"] a {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   min-height: 44px;
 }
 .docs-toolbar a:hover,
-.docs-sidebar footer a:hover {
+[data-slot="sidebar-footer"] a:hover {
   text-decoration: underline;
   text-underline-offset: 0.25rem;
 }
@@ -119,43 +45,18 @@ html:has(.docs-layout) {
   margin-left: auto;
 }
 .docs-toolbar button:hover,
-.sidebar-brand button:hover {
+[data-slot="sidebar-header"] button:hover {
   color: var(--color-primary);
 }
 .docs-toolbar .theme svg {
   width: 1.2rem;
 }
-.docs-drawer {
-  color: inherit;
-  margin: 0;
-  height: 100dvh;
-  max-height: none;
-  width: min(20rem, 90vw);
-}
-.docs-drawer::backdrop {
-  background: rgb(17 15 28 / 50%);
-}
-html:has(.docs-drawer[open]) {
-  overflow: hidden;
-}
 @media (min-width: 60rem) {
-  .docs-layout[data-collapsed="true"] .desktop-menu,
-  .docs-layout[data-collapsed="false"] .docs-toolbar .wordmark,
-  .docs-toolbar button.drawer-toggle {
+  [data-slot="sidebar-wrapper"][data-state="expanded"] .docs-toolbar .wordmark {
     display: none;
   }
 }
 @media (width < 60rem) {
-  .desktop-menu,
-  .docs-toolbar button.sidebar-toggle {
-    display: none;
-  }
-  .docs-sidebar footer {
-    padding-inline: 0.875rem;
-  }
-  .docs-sidebar nav a {
-    min-height: 44px;
-  }
   .docs-toolbar {
     gap: 0.75rem;
     padding-inline: 0.5rem 1rem;
@@ -167,11 +68,5 @@ html:has(.docs-drawer[open]) {
   }
   .docs-toolbar .theme {
     margin-left: auto;
-  }
-}
-@media (forced-colors: active) {
-  .docs-sidebar nav a[aria-current="page"] {
-    text-decoration: underline;
-    border-color: Highlight;
   }
 }
