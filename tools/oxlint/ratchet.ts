@@ -87,6 +87,7 @@ export const coverage = {
   "anti-slop-effect/require-cause-when-narrowing": "all",
   "anti-slop-effect/require-operation-span": "all",
   "anti-slop-effect/require-service-make-layer": "all",
+  "anti-slop-effect/no-redacted-telemetry": "all",
   "anti-slop-effect/stream-large-files": "all",
   "anti-slop-martinfowler/global-data": "all",
   "anti-slop-martinfowler/long-function": "all",
