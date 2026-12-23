@@ -23,7 +23,7 @@ const importedName = (specifier: ESTree.Node) => {
   return imported.type === "Literal" ? imported.value : imported.name;
 };
 
-const memberName = (member: ESTree.MemberExpression) => {
+export const memberName = (member: ESTree.MemberExpression) => {
   if (member.computed) {
     return isStringLiteral(member.property) ? member.property.value : undefined;
   }
@@ -31,21 +31,24 @@ const memberName = (member: ESTree.MemberExpression) => {
   return member.property.type === "Identifier" ? member.property.name : undefined;
 };
 
-const isEffectModule = (
+export const isEffectModule = (
   sourceCode: SourceCode,
   expression: ESTree.Expression,
   moduleName: string,
 ) => {
-  if (expression.type === "MemberExpression" && memberName(expression) === moduleName) {
+  const split = moduleName.lastIndexOf("/");
+  const barrel = split < 0 ? "effect" : "effect/" + moduleName.slice(0, split);
+  const name = moduleName.slice(split + 1);
+  if (expression.type === "MemberExpression" && memberName(expression) === name) {
     const binding = importBinding(sourceCode, expression.object);
 
-    return binding?.source === "effect" && binding.specifier.type === "ImportNamespaceSpecifier";
+    return binding?.source === barrel && binding.specifier.type === "ImportNamespaceSpecifier";
   }
 
   const binding = importBinding(sourceCode, expression);
 
   return (
-    (binding?.source === "effect" && importedName(binding.specifier) === moduleName) ||
+    (binding?.source === barrel && importedName(binding.specifier) === name) ||
     (binding?.source === `effect/${moduleName}` &&
       binding.specifier.type === "ImportNamespaceSpecifier")
   );
@@ -71,4 +74,9 @@ export function isEffectPipe(source: SourceCode, callee: ESTree.Expression) {
   const binding = importBinding(source, callee);
   return (binding?.source === "effect" && importedName(binding.specifier) === "pipe")
     || effectMethod(source, callee, "Function") === "pipe";
+}
+
+export function isXrpcClient(source: SourceCode, node: ESTree.Expression) {
+  const binding = importBinding(source, node);
+  return binding?.source === "effect-atproto" && importedName(binding.specifier) === "XrpcClient";
 }
