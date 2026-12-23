@@ -1,12 +1,17 @@
+import { effectMethod, isEffectPipe } from "../shared/effect-method.ts";
+import { resolveConst } from "../shared/static-values.ts";
+import { resolveValue, staticField } from "../shared/static-fields.ts";
+import { handlers, localFunction, narrowingOperators, parameterField, selectors } from "../shared/failures.ts";
 import { defineRule } from "@oxlint/plugins";
 
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 
 import {
 	collectEffectModuleNames,
+	pipeReceiver,
+	resolveIdentifier,
 	genFunction,
 	isFunction,
-	keyName,
 	moduleCallName,
 	moduleMemberName,
 	precedingSteps,
@@ -17,25 +22,13 @@ import {
 	type FunctionNode,
 } from "../shared/effect-modules.ts";
 
-const narrowingOperators: ReadonlySet<string> = new Set(["mapError", "catch", "catchAll", "catchCause", "orElse"]);
-const tapOperators: ReadonlySet<string> = new Set(["tapError", "tapErrorCause", "tapCause", "tapErrorTag"]);
+const tapOperators: ReadonlySet<string> = new Set(["tapError", "tapErrorCause", "tapCause"]);
 const effectModuleNamesList: readonly ("Context" | "Effect" | "Layer" | "ManagedRuntime")[] = [
 	"Context",
 	"Effect",
 	"Layer",
 	"ManagedRuntime",
 ];
-
-/** Whether the handler never reads the error it receives. */
-function ignoresError(handler: FunctionNode, sourceCode: SourceCode): boolean {
-	const [parameter] = handler.params;
-	if (parameter === undefined) { return true; }
-	if (parameter.type !== "Identifier") { return false; }
-	const variable = sourceCode
-		.getDeclaredVariables(handler)
-		.find((candidate) => candidate.identifiers.some((identifier) => identifier === parameter));
-	return variable !== undefined && variable.references.length === 0;
-}
 
 /** `new X(...)` or `X.make(...)` for a capitalized `X` that is not an Effect module. */
 function isErrorConstruction(node: ESTree.Node, names: EffectModuleNames): node is ESTree.NewExpression | ESTree.CallExpression {
@@ -56,17 +49,33 @@ function isErrorConstruction(node: ESTree.Node, names: EffectModuleNames): node 
 	return !effectModuleNamesList.some((module) => moduleMemberName(callee, names, module) !== null);
 }
 
-/** Whether any argument is an object literal with a `cause` property or a spread that may supply one. */
-function passesCause(node: ESTree.NewExpression | ESTree.CallExpression): boolean {
-	return node.arguments.some((argument) => {
-		const expression = unwrapNode(argument);
-		return (
-			expression.type === "ObjectExpression" &&
-			expression.properties.some(
-				(property) => property.type === "SpreadElement" || (!property.computed && keyName(property.key) === "cause"),
-			)
-		);
-	});
+/** Only the handler's own input, including a redacted copy, preserves the failure. */
+function passesCause(source: SourceCode, handler: FunctionNode, node: ESTree.NewExpression | ESTree.CallExpression): boolean {
+	const seen = new Set<ESTree.Node>();
+	const owner = node.callee.type === "MemberExpression" && resolveConst(source, node.callee.object);
+	const serialized = owner && owner.type === "CallExpression" && effectMethod(source, owner.callee, "Schema") === "TaggedStruct";
+	function preserves(arg: ESTree.Argument | undefined | null): boolean {
+		if (!arg || arg.type === "SpreadElement") return false;
+		const value = resolveValue(source, arg);
+		if (seen.has(value)) return false;
+		seen.add(value);
+		const field = parameterField(source, value, handler.params);
+		// A serialized query failure can retain its category without exposing the raw response.
+		if (field === "cause" || (serialized && field === "_tag")) return true;
+		if (value.type === "Identifier") {
+			const binding = resolveIdentifier(source, value);
+			return handler.params.some(p => p.type === "Identifier" && binding?.identifiers.includes(p));
+		}
+		if (value.type === "ObjectExpression") {
+			return preserves(staticField(source, value, "cause", node.range[0])) ||
+				preserves(staticField(source, value, "reason", node.range[0]));
+		}
+		if (value.type === "CallExpression" || value.type === "NewExpression") {
+			return value.arguments.some(preserves);
+		}
+		return false;
+	}
+	return node.arguments.some(preserves);
 }
 
 /** The constructed errors a handler produces without descending into nested functions. */
@@ -95,11 +104,32 @@ function constructedErrors(handler: FunctionNode, names: EffectModuleNames): rea
 	return [...new Set(found)];
 }
 
-/** Whether `node` is a call of a tap operator, or the operator itself. */
-function isTapStep(node: ESTree.Node, names: EffectModuleNames): boolean {
-	const expression = unwrapNode(node);
-	const member = moduleCallName(expression, names, "Effect") ?? moduleMemberName(expression, names, "Effect");
-	return member !== null && tapOperators.has(member);
+function noOp(source: SourceCode, arg: ESTree.Argument | undefined) {
+	const fn = localFunction(source, arg);
+	if (!fn?.body) return false;
+	const body = fn.body;
+	const result = body.type !== "BlockStatement" ? body :
+		body.body.length === 1 && body.body[0].type === "ReturnStatement" ? body.body[0].argument : undefined;
+	if (!result) return body.type === "BlockStatement" && !body.body.length;
+	const value = resolveConst(source, result);
+	if (value.type !== "CallExpression") return effectMethod(source, value) === "void";
+	if (effectMethod(source, resolveConst(source, value.callee)) !== "succeed") return false;
+	const [payload] = value.arguments;
+	return !payload || payload.type === "Literal" || payload.type === "Identifier";
+}
+
+function recorded(source: SourceCode, step: ESTree.Node, tags: string[]): boolean {
+	const node = unwrapNode(step);
+	if (node.type !== "CallExpression") return false;
+	const fn = resolveConst(source, node.callee);
+	const method = effectMethod(source, fn);
+	if (method === "tapErrorTag") {
+		const covered = selectors(source, node.arguments.at(-2));
+		return !!tags.length && tags.every(tag => covered.includes(tag)) && !noOp(source, node.arguments.at(-1));
+	}
+	if (method && tapOperators.has(method)) return !noOp(source, node.arguments.at(-1));
+	if (pipeReceiver(node) || isEffectPipe(source, fn)) return node.arguments.some(arg => recorded(source, arg, tags));
+	return false;
 }
 
 /** Require narrowing handlers that replace an error to keep the original as `cause`. */
@@ -108,7 +138,7 @@ export const requireCauseWhenNarrowingRule = defineRule({
 		type: "problem",
 		docs: {
 			description:
-				"Require Effect.mapError/catch/catchAll/catchCause/orElse handlers that construct a new error to keep the original error as `cause`.",
+				"Require Effect error mappers and recovery handlers that construct a new error to keep the original error as `cause`.",
 		},
 		messages: {
 			missingCause:
@@ -120,20 +150,19 @@ export const requireCauseWhenNarrowingRule = defineRule({
 
 		return {
 			CallExpression(node) {
-				const operator = moduleCallName(node, names, "Effect");
-				if (operator === null || !narrowingOperators.has(operator)) { return; }
-				const handler = node.arguments.at(-1);
-				if (handler === undefined || !isFunction(handler)) { return; }
-				if (!ignoresError(handler, context.sourceCode)) { return; }
-				const constructed = constructedErrors(handler, names).find((construction) => !passesCause(construction));
-				if (constructed === undefined) { return; }
-				const dataFirstSource = node.arguments.length > 1 ? node.arguments[0] : undefined;
-				const earlier = dataFirstSource === undefined ? precedingSteps(node) : [dataFirstSource];
-				if (earlier.some((step) => isTapStep(step, names))) { return; }
-				const callee = unwrapNode(constructed.callee);
-				const errorName =
-					callee.type === "MemberExpression" ? context.sourceCode.getText(callee.object) : context.sourceCode.getText(callee);
-				context.report({ node: constructed, messageId: "missingCause", data: { operator: `Effect.${operator}`, error: errorName } });
+				const source = context.sourceCode;
+				const operator = effectMethod(source, resolveConst(source, node.callee));
+				if (!operator || !narrowingOperators.has(operator)) return;
+				const earlier = [...precedingSteps(node), node.arguments[0]];
+				for (const {fn: handler, tags} of handlers(source, node, operator)) {
+					if (earlier.some(step => step && recorded(source, step, tags))) continue;
+					const constructed = constructedErrors(handler, names).find((construction) => !passesCause(source, handler, construction));
+					if (constructed === undefined) continue;
+					const callee = unwrapNode(constructed.callee);
+					const errorName =
+						callee.type === "MemberExpression" ? context.sourceCode.getText(callee.object) : context.sourceCode.getText(callee);
+					context.report({ node: constructed, messageId: "missingCause", data: { operator: `Effect.${operator}`, error: errorName } });
+				}
 			},
 		};
 	},

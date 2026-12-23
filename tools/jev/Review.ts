@@ -9,6 +9,7 @@ import {
   Option,
   Predicate,
   Record as Rec,
+  Redacted,
   Schema,
   Result,
   String as Text,
@@ -25,6 +26,7 @@ import { fowler, source, tests, type Rule } from "./Rules.ts";
 
 export class ReviewFailure extends Data.TaggedError("ReviewFailure")<{
   readonly message: string;
+  readonly cause?: Redacted.Redacted<unknown>;
   readonly code?: "key" | "git" | "blob" | "size" | "limit" | "manifest";
 }> {
   override get [CliError.userMessage]() {
@@ -260,6 +262,7 @@ export const review = Effect.fn("Jev.review")(function* (file: Review) {
     Effect.mapError(
       (error) =>
         new ReviewFailure({
+          cause: Redacted.make(error),
           message: `${file.path}: OpenAI decision failed (${Predicate.isTagged(error, "AiError") ? error.reason._tag : error._tag}).`,
         }),
     ),

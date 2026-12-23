@@ -5,8 +5,10 @@ import {
   type SourceCode,
 } from "@oxlint/plugins";
 import { Array as Arr } from "effect";
-import { effectMethod } from "./anti-slop/effect/shared/effect-method.ts";
-import { isStringLiteral } from "./anti-slop/effect/shared/tagged-values.ts";
+import {
+  failureValues,
+  stringFailure,
+} from "./anti-slop/effect/shared/failures.ts";
 import { resolveVariable } from "./anti-slop/shared/scope.ts";
 import {
   interopRule,
@@ -15,14 +17,6 @@ import {
 } from "./anti-slop/effect/shared/interop.ts";
 
 const interop = interopRule("boundary");
-
-const mappers = new Set([
-  "failSync",
-  "mapError",
-  "catch",
-  "catchTag",
-  "catchIf",
-]);
 
 function oauthException(
   sourceCode: SourceCode,
@@ -51,53 +45,6 @@ function oauthException(
       binding.node.imported.name,
     )
   );
-}
-
-function errorMapper(
-  source: SourceCode,
-  fn: ESTree.ArrowFunctionExpression | ESTree.Function,
-) {
-  const owner = fn.parent;
-
-  if (owner.type === "CallExpression")
-    return (
-      owner.arguments.at(-1) === fn &&
-      mappers.has(effectMethod(source, owner.callee) ?? "")
-    );
-
-  if (
-    owner.type !== "Property" ||
-    owner.value !== fn ||
-    owner.parent.type !== "ObjectExpression"
-  )
-    return false;
-
-  const key = owner.key;
-  const mapper = isStringLiteral(key) ? key.value : undefined;
-
-  if (
-    (key.type === "Identifier" && !owner.computed ? key.name : mapper) !==
-    "catch"
-  )
-    return false;
-
-  let options: ESTree.Expression = owner.parent;
-
-  while (
-    options.parent.type === "TSSatisfiesExpression" ||
-    options.parent.type === "TSAsExpression" ||
-    options.parent.type === "TSNonNullExpression"
-  )
-    options = options.parent;
-
-  const call = options.parent;
-
-  if (call.type !== "CallExpression" || call.arguments[0] !== options)
-    return false;
-
-  const method = effectMethod(source, call.callee);
-
-  return method === "try" || method === "tryPromise";
 }
 
 const typedFailure = defineRule({
@@ -154,41 +101,11 @@ const typedFailure = defineRule({
           context.report({ node, messageId: "exception", data: { operation } });
       },
       CallExpression(node) {
-        const value = node.arguments.at(0);
+        const source = context.sourceCode;
 
-        if (
-          (isStringLiteral(value) || value?.type === "TemplateLiteral") &&
-          effectMethod(context.sourceCode, node.callee) === "fail"
-        )
-          context.report({ node: value, messageId: "failure" });
-      },
-      ArrowFunctionExpression(node) {
-        if (
-          (isStringLiteral(node.body) ||
-            node.body.type === "TemplateLiteral") &&
-          errorMapper(context.sourceCode, node)
-        )
-          context.report({ node: node.body, messageId: "failure" });
-      },
-      ReturnStatement(node) {
-        const value = node.argument;
-
-        if (!isStringLiteral(value) && value?.type !== "TemplateLiteral")
-          return;
-
-        for (const fn of Arr.reverse(context.sourceCode.getAncestors(node))) {
-          if (fn.type === "FunctionDeclaration") return;
-
-          if (
-            fn.type !== "FunctionExpression" &&
-            fn.type !== "ArrowFunctionExpression"
-          )
-            continue;
-
-          if (errorMapper(context.sourceCode, fn))
+        for (const { value, parameters } of failureValues(source, node)) {
+          if (stringFailure(source, value, parameters))
             context.report({ node: value, messageId: "failure" });
-
-          return;
         }
       },
     };
