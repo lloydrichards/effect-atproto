@@ -9,6 +9,24 @@ const post = {
   record: { text: "Bluebird at the feeder." },
 };
 
+test("the primary link presses into its shadow and stays still with reduced motion", ({
+  page,
+}) => {
+  const action = page.getByRole("link", { name: "How AT Protocol works" });
+
+  return page
+    .emulateMedia({ reducedMotion: "no-preference" })
+    .then(() => page.goto("/"))
+    .then(() => expect(action).not.toHaveCSS("box-shadow", "none"))
+    .then(() => action.hover())
+    .then(() => expect(action).toHaveCSS("translate", "4px 4px"))
+    .then(() => expect(action).toHaveCSS("box-shadow", "none"))
+    .then(() => page.emulateMedia({ reducedMotion: "reduce" }))
+    .then(() => expect(action).toHaveCSS("translate", "none"))
+    .then(() => expect(action).toHaveCSS("box-shadow", "none"))
+    .then(() => expect(action).toHaveCSS("transition-duration", "0s"));
+});
+
 test("the API index finds a service operation and opens its signature", ({
   page,
 }) => {
