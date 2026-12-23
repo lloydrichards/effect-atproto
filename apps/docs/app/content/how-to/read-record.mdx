@@ -26,11 +26,11 @@ The DID does two jobs. It identifies the repository in the request and lets you 
 
 ```mermaid
 flowchart TD
-    accTitle: How an AT URI becomes a record query
+    accTitle: From AT URI to getRecord
     accDescr: Split the AT URI into the DID, collection and record key. Resolve the DID document to find the PDS origin. Send the three URI parts as query parameters to getRecord on that PDS.
-    U[AT URI] -->|Split| P[repo, collection, rkey]
-    P -->|Resolve the DID| D[DID document]
-    D -->|origin| Q[getRecord on the PDS]
+    U[AT URI] -->|Resolve the DID| D[DID document]
+    U -->|Split the URI| P["repo, collection, rkey"]
+    D -->|origin| Q[getRecord]
     P -->|params| Q
     class U consumer
     class Q service

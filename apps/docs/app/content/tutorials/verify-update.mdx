@@ -166,7 +166,7 @@ When you edit a record, keep its extra fields. Each [record value](/docs/referen
 
 ```mermaid
 flowchart TD
-    accTitle: When a staged update replaces the saved snapshot
+    accTitle: Verifying a staged update
     accDescr: The verifier checks the staged update against the trusted key and any previous snapshot. On success the program saves the new snapshot and head together. If verification fails, the saved state stays unchanged.
     U[Staged diff] --> V[Verify update]
     K[Trusted key and prior state] --> V

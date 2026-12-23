@@ -12,16 +12,16 @@ Creating the descriptor sends nothing. Calling [`XrpcClient.query(getProfile, { 
 
 ```mermaid
 sequenceDiagram
-    accTitle: When a profile query sends a request
+    accTitle: When getProfile runs
     accDescr: The SDK returns an Effect to your app. When the app runs it, the SDK sends a GET request to the AppView, checks the JSON reply and returns the decoded profile.
     participant App as Your app
     participant SDK as SDK
     participant Service as AppView
     App->>SDK: query(…)
     SDK-->>App: Effect
-    Note over App,Service: No HTTP request yet
-    App->>SDK: Run Effect
-    SDK->>Service: GET request
+    Note over App,SDK: No request yet
+    App->>SDK: Run the Effect
+    SDK->>Service: HTTP GET
     Service-->>SDK: JSON reply
     SDK-->>App: Profile
 ```

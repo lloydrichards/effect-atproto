@@ -655,16 +655,10 @@ test("the flowchart fits a phone and follows the theme", ({ page }) => {
 });
 
 for (const [path, title] of [
-  ["explanation/xrpc", "When a profile query sends a request"],
-  [
-    "how-to/resolve-handle",
-    "Check the provider's answer against the account's handle",
-  ],
-  ["how-to/read-record", "How an AT URI becomes a record query"],
-  [
-    "tutorials/verify-update",
-    "When a staged update replaces the saved snapshot",
-  ],
+  ["explanation/xrpc", "When getProfile runs"],
+  ["how-to/resolve-handle", "Verifying bsky.app"],
+  ["how-to/read-record", "From AT URI to getRecord"],
+  ["tutorials/verify-update", "Verifying a staged update"],
 ] as const) {
   test(`the diagram in ${path} fits a narrow phone`, ({ page }) => {
     const diagram = page.getByRole("region", {
@@ -689,6 +683,43 @@ for (const [path, title] of [
       .then((fits) => expect(fits).toBe(true));
   });
 }
+
+test("readers can switch to text, resize and return to a legible diagram", ({
+  page,
+}) => {
+  const diagram = page.getByRole("region", { name: "Sequence diagram" });
+  const read = page.getByRole("button", { name: "Read as text" });
+  const show = page.getByRole("button", { name: "Show diagram" });
+  const note = diagram.locator("rect.note");
+
+  return page
+    .setViewportSize({ width: 1440, height: 900 })
+    .then(() => page.goto("/docs/explanation/xrpc"))
+    .then(() => diagram.scrollIntoViewIfNeeded())
+    .then(() => expect(read).toBeVisible({ timeout: 12000 }))
+    .then(() => read.press("Enter"))
+    .then(() => expect(diagram.locator("p")).toBeVisible())
+    .then(() => expect(diagram.locator("svg")).toBeHidden())
+    .then(() => page.setViewportSize({ width: 320, height: 720 }))
+    .then(() =>
+      expect(diagram.locator("rect.actor").first()).toHaveAttribute(
+        "width",
+        "92",
+      ),
+    )
+    .then(() => show.press("Space"))
+    .then(() => expect(read).toBeFocused())
+    .then(() => expect(note).toBeVisible())
+    .then(() =>
+      note.evaluate((rect) => {
+        const label = rect.nextElementSibling?.getBoundingClientRect();
+        const box = rect.getBoundingClientRect();
+
+        return label && label.top >= box.top && label.bottom <= box.bottom;
+      }),
+    )
+    .then((fits) => expect(fits).toBe(true));
+});
 
 test("the sequence keeps the caller and service distinct across themes", ({
   page,
