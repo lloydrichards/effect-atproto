@@ -2,8 +2,9 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source("..");
 
-@theme {
-  --font-sans: system-ui, sans-serif;
+@import "@repo/design-system/theme.css";
+
+html:not(:has(.viewer)) {
   --color-background: light-dark(oklch(0.975 0.006 230), oklch(0.17 0.015 240));
   --color-foreground: light-dark(oklch(0.23 0.026 240), oklch(0.95 0.008 230));
   --color-card: light-dark(white, oklch(0.23 0.018 240));
@@ -50,6 +51,8 @@
 .surface {
   min-width: 0;
   padding: clamp(1rem, 3vw, 1.5rem);
+}
+.surface:not(.ds-panel) {
   border: 1px solid var(--color-border);
   border-radius: 0.875rem;
   background: var(--color-card);
@@ -139,7 +142,7 @@
   color: var(--color-primary);
   border-color: var(--color-border);
 }
-.surface :focus-visible {
+.workspace:not(.viewer) .surface :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;
 }
@@ -792,26 +795,11 @@
   }
 }
 
-html:has(.viewer) {
-  --color-background: light-dark(#f7f5ed, #14141a);
-  --color-foreground: light-dark(#17151c, #f9f7ee);
-  --color-card: light-dark(#fffef9, #212129);
-  --color-border: light-dark(#17151c, #f9f7ee);
-  --color-muted-foreground: light-dark(#494650, #c4c2ce);
-  --color-primary: light-dark(#4528aa, #c8b3ff);
-}
 .viewer {
-  --ink: #16141c;
-  --marker: #e1fc57;
-  --edge: 2px solid var(--color-border);
   width: min(100% - min(2.5rem, 40px), 54rem);
   margin-block: clamp(1.25rem, min(7vw, 5vh), 3.5rem);
   container: viewer / inline-size;
   overflow-wrap: anywhere;
-}
-.viewer :is(a, button, summary, [tabindex="-1"]):focus-visible {
-  outline: 3px solid light-dark(#4824de, #79f5ed);
-  outline-offset: 3px;
 }
 .demo-heading,
 .flow-info {
@@ -823,23 +811,6 @@ html:has(.viewer) {
 .demo-heading h1 {
   margin: 0;
   font-size: clamp(1.24rem, 5.7vw, 3.25rem);
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  line-height: 1.15;
-}
-.demo-heading h1 span {
-  display: inline-grid;
-  place-items: center;
-  vertical-align: 0.055em;
-  width: 1.04em;
-  height: 1.04em;
-  color: var(--ink);
-  background: var(--marker);
-  border: 0.055em solid var(--ink);
-  font-size: 0.8em;
-  line-height: 1;
-  letter-spacing: 0;
-  transform: rotate(-7deg);
 }
 .demo-header > p,
 .flow-info p,
@@ -848,25 +819,7 @@ html:has(.viewer) {
   line-height: 1.5;
   margin: 0.5rem 0 0;
 }
-.source-link,
-.record summary {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  gap: 0.35rem;
-  color: var(--color-primary);
-  font-size: 0.875rem;
-  font-weight: 700;
-  text-decoration: none;
-  text-underline-offset: 0.2em;
-  cursor: pointer;
-}
-.demo-heading .source-link:hover,
-.flow-info .source-link:hover,
-.record summary:hover {
-  text-decoration: underline;
-}
-.source-link svg {
+.ds-link svg {
   width: 1rem;
   height: 1rem;
 }
@@ -874,16 +827,8 @@ html:has(.viewer) {
   scroll-margin-top: 1rem;
   margin: 1.5rem 0;
 }
-.diagram,
-.viewer .surface {
-  border: var(--edge);
-  border-radius: 0;
-  box-shadow: 5px 5px var(--color-border);
-  background: var(--color-card);
-}
 .flow {
-  --paper: light-dark(#f0ebfd, #2c293b);
-  background: var(--paper);
+  background: var(--color-paper);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr) 8%) minmax(0, 1fr);
   align-items: center;
@@ -895,12 +840,12 @@ html:has(.viewer) {
   justify-content: center;
   gap: 0.5rem;
   min-height: 3.5rem;
-  color: var(--ink);
+  color: var(--color-ink);
   font: inherit;
   font-weight: 750;
   line-height: 1.2;
   background: #fffef9;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--color-ink);
   border-radius: 0;
   cursor: pointer;
   position: relative;
@@ -910,12 +855,12 @@ html:has(.viewer) {
   background: #e1d5fc;
 }
 .flow-node[aria-pressed="true"] {
-  background: var(--marker);
-  box-shadow: 3px 3px var(--ink);
+  background: var(--color-marker);
+  box-shadow: 3px 3px var(--color-ink);
 }
 .publishers {
   display: grid;
-  border: 2px solid var(--ink);
+  border: 2px solid var(--color-ink);
 }
 .publishers button {
   border: 0;
@@ -925,7 +870,7 @@ html:has(.viewer) {
   border-top: 1px solid #bab6c2;
 }
 .publishers button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1px var(--ink);
+  box-shadow: inset 0 0 0 1px var(--color-ink);
 }
 @media (forced-colors: active) {
   .flow .flow-node[aria-pressed="true"] {
@@ -942,7 +887,7 @@ html:has(.viewer) {
   height: 1.5rem;
 }
 .viewer .portrait {
-  border: 2px solid var(--ink);
+  border: 2px solid var(--color-ink);
   border-radius: 0.25rem;
   width: 2.375rem;
   height: 2.375rem;
@@ -952,12 +897,12 @@ html:has(.viewer) {
   height: 1.75rem;
 }
 .alice {
-  color: var(--ink);
-  background: #c6a6ff;
+  color: var(--color-ink);
+  background: var(--color-lavender);
 }
 .bob {
-  color: var(--ink);
-  background: #65edc4;
+  color: var(--color-ink);
+  background: var(--color-mint);
 }
 .flow-node small,
 .viewer .post-author small {
@@ -1010,7 +955,7 @@ html:has(.viewer) {
   font-weight: 650;
   text-align: center;
   padding: 0 0.625rem;
-  background: var(--paper);
+  background: var(--color-paper);
 }
 /* Each packet follows its own connector, including the return trip. */
 .flow-arrow {
@@ -1133,32 +1078,16 @@ html:has(.viewer) {
   font-size: 0.875rem;
 }
 .recording-bar button {
-  display: flex;
   flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  min-height: max(44px, 2.625rem);
-  padding: 0 0.75rem;
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 750;
-  cursor: pointer;
 }
 .recording-replay {
   min-width: 6.25rem;
-  background: var(--marker);
-  color: var(--ink);
-  border: 2px solid;
-  box-shadow: 2px 2px var(--color-border);
-}
-.recording-replay:hover {
-  background: #ebe3ff;
 }
 .recording-replay svg {
   fill: currentColor;
 }
-.recording-bar .recording-toggle {
+.recording-toggle {
+  box-shadow: none;
   color: var(--color-primary);
   background: transparent;
   border: none;
@@ -1643,7 +1572,7 @@ button.recording-row .recording-duration::after {
     flex-wrap: wrap;
     gap: 0.5rem;
   }
-  .demo-heading .source-link {
+  .demo-heading .ds-link {
     padding-inline: 0.375rem;
     font-size: 0.8125rem;
     gap: 0.125rem;

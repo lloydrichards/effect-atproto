@@ -1,0 +1,80 @@
+import {
+  Link,
+  Links,
+  NavLink,
+  Outlet,
+  Scripts,
+  ScrollRestoration,
+  isRouteErrorResponse,
+  useRouteError,
+} from "react-router";
+import { ArrowUpRight } from "lucide-react";
+import { ThemeToggle } from "./components/theme-toggle";
+import "@fontsource-variable/inter/index.css";
+import "./app.css";
+
+const themeScript = {
+  __html: `
+  try {
+    const theme = localStorage.getItem("docs-theme");
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  } catch {}
+`,
+};
+
+export const Layout = ({ children }: { children: React.ReactNode }) => (
+  <html lang="en" suppressHydrationWarning>
+    <head>
+      <meta charSet="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <script dangerouslySetInnerHTML={themeScript} />
+      <link rel="icon" href="/mark.svg" />
+      <Links />
+    </head>
+    <body className="ds-focus">
+      <a className="skip sr-only focus:not-sr-only" href="#main">
+        Skip to content
+      </a>
+      <header className="mast">
+        <div className="wrap flex items-center justify-between">
+          <Link className="wordmark" to="/">
+            <img src="/mark.svg" width="34" height="34" alt="" />
+            effect-atproto
+          </Link>
+          <nav aria-label="Main">
+            <NavLink to="/docs">Docs</NavLink>
+            <a href="https://atproto.lloydrichards.dev/">
+              Live demo <ArrowUpRight />
+            </a>
+            <a href="https://github.com/lloydrichards/effect-atproto">
+              GitHub <ArrowUpRight />
+            </a>
+            <ThemeToggle />
+          </nav>
+        </div>
+      </header>
+      {children}
+      <ScrollRestoration />
+      <Scripts />
+    </body>
+  </html>
+);
+
+export default Outlet;
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+
+  return (
+    <main id="main" className="wrap py-16">
+      <h1 className="text-3xl font-bold">
+        {isRouteErrorResponse(error) && error.status === 404
+          ? "Page not found"
+          : "Could not open this page"}
+      </h1>
+      <Link className="ds-link mt-6" to="/">
+        Return to the documentation home
+      </Link>
+    </main>
+  );
+}

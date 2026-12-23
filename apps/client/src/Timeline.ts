@@ -392,6 +392,7 @@ const TimelineComponent = Html.component({
 const inspectRecord = TimelineComponent.fragment((h, post: TimelinePost) =>
   h.details.class("record").children(
     h.summary
+      .class("ds-link")
       .on("focus", Message.RecordFocus({ uri: post.uri }))
       .on("blur", Message.RecordFocus({ uri: null }))
       .children("Inspect record"),

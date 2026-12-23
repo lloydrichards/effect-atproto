@@ -73,7 +73,7 @@ export const App = Html.component({
         ),
     },
     view: (h, model) =>
-      h.main.class(viewer ? "workspace viewer" : "workspace").children(
+      h.main.class(viewer ? "workspace viewer ds-focus" : "workspace").children(
         viewer
           ? PostFlow(h, {})
           : h.header
@@ -110,7 +110,7 @@ export const App = Html.component({
                 },
               }),
             h.section
-              .class("surface")
+              .class(viewer ? "surface ds-panel" : "surface")
               .attr("aria-labelledby", "timeline-title")
               .children(
                 h.h2

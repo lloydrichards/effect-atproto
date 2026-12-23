@@ -1,0 +1,111 @@
+@theme static {
+  --font-sans: system-ui, sans-serif;
+  --color-background: light-dark(#f7f5ed, #14141a);
+  --color-foreground: light-dark(#17151c, #f9f7ee);
+  --color-card: light-dark(#fffef9, #212129);
+  --color-border: light-dark(#17151c, #f9f7ee);
+  --color-muted-foreground: light-dark(#494650, #c4c2ce);
+  --color-primary: light-dark(#4528aa, #c8b3ff);
+  --color-focus: light-dark(#4824de, #79f5ed);
+  --color-paper: light-dark(#f0ebfd, #2c293b);
+  --color-ink: #16141c;
+  --color-marker: #e1fc57;
+  --color-lavender: #c6a6ff;
+  --color-mint: #65edc4;
+  --shadow-panel: 5px 5px var(--color-border);
+  --shadow-button: 2px 2px var(--color-border);
+}
+
+@layer components {
+  :root {
+    --edge: 2px solid var(--color-border);
+  }
+
+  .ds-focus :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+
+  .ds-heading {
+    font-weight: 900;
+    letter-spacing: -0.04em;
+    line-height: 1.15;
+  }
+
+  .ds-mark {
+    display: inline-grid;
+    place-items: center;
+    vertical-align: 0.055em;
+    width: 1.04em;
+    height: 1.04em;
+    color: var(--color-ink);
+    background: var(--color-marker);
+    border: 0.055em solid var(--color-ink);
+    font-size: 0.8em;
+    line-height: 1;
+    letter-spacing: 0;
+    transform: rotate(-7deg);
+  }
+
+  .ds-panel {
+    border: var(--edge);
+    border-radius: 0;
+    box-shadow: var(--shadow-panel);
+    background: var(--color-card);
+  }
+
+  .ds-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    gap: 0.35rem;
+    color: var(--color-primary);
+    font-size: 0.875rem;
+    font-weight: 700;
+    text-decoration: none;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+  }
+
+  .ds-link:hover {
+    text-decoration: underline;
+  }
+
+  .ds-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: max(44px, 2.625rem);
+    padding: 0 0.75rem;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 750;
+    color: var(--color-foreground);
+    background: var(--color-card);
+    border: var(--edge);
+    border-radius: 0;
+    box-shadow: var(--shadow-button);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .ds-button:hover {
+    background: var(--color-paper);
+  }
+
+  .ds-button-primary {
+    background: var(--color-marker);
+    color: var(--color-ink);
+    border-color: var(--color-ink);
+  }
+
+  .ds-button-primary:hover {
+    background: #ebe3ff;
+  }
+
+  .ds-button:disabled {
+    cursor: default;
+    opacity: 0.65;
+  }
+}

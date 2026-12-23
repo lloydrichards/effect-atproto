@@ -1,0 +1,14 @@
+# Effect × AT Protocol docs
+
+Run `bun run docs:dev` at the workspace root and open [the local docs](http://localhost:5175/). The site runs without the demo stack.
+
+Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` from a static host with directory indexes. To check the production build locally, run `bun run docs:preview` and open [the preview](http://127.0.0.1:4175/).
+
+## Add a page
+
+1. Choose one purpose for the page. Write a tutorial, a how-to guide, a reference page or an explanation.
+2. Create an MDX file under `app/content/`. Use one level-one heading and level-two headings for the page outline.
+3. Register the slug, title and section in [docs-pages.ts](app/docs-pages.ts). The slug matches the path under `app/content/` without the extension.
+4. Open the page under `/docs/` and check its navigation and heading links.
+
+The [shared theme](../../packages/design-system/README.md) defines the colors and controls. The app owns article typography and layout.
