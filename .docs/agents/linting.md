@@ -140,6 +140,14 @@ Declare each adapter by exact file, enclosing binding and operation. Review chan
 
 [Policy fixtures](../../tools/oxlint/fixtures) run in the same Oxlint invocation. Register each fixture in the [check script](../../tools/oxlint/check-policy.mjs). Put expected diagnostic codes on the offending line after `// expect `. Passing lines need no marker. An unexpected diagnostic or a missing expected code fails the check. Review inferred return types, indirect aliases and failure semantics separately.
 
+## Policy integrity
+
+`bun run lint:integrity` compares the working tree with the merge base of `HEAD` and `ANTI_SLOP_BASE` (default `HEAD`). Run `ANTI_SLOP_BASE=origin/main bun run lint:integrity` to include committed changes. CI supplies the immediate PR base, including for stacked branches. Both lint commands run this check. CI also invokes the comparator directly so changing a package script cannot skip it.
+
+The [comparison](../../tools/oxlint/integrity.mjs) parses the earlier files without running them. It checks literal rule settings, presets, plugins, ratchet coverage, ignores, operation permissions, the inline suppression baseline, root and workspace check commands, TypeScript project inputs and strictness. Removing permissions and adding errors are allowed. A change to an existing rule's options requires review even if it tightens the rule. Keep the original protection or update the comparison with a test that distinguishes the stronger setting.
+
+This checks declarations in the [listed files](../../tools/oxlint/check-integrity.mjs). Computed settings, plugin implementation changes and edits to CI itself still need review. The enforcement pass separately checks actual diagnostics against permitted operations.
+
 ## Lint suppressions
 
 New inline lint suppressions are forbidden in JavaScript and TypeScript. Both lint commands run `bun run lint:directives` before Oxlint. The check covers block and line comments, including the ESLint spellings that Oxlint accepts.
