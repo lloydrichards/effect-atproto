@@ -9,7 +9,7 @@ export default function Home() {
       <title>Effect × AT Protocol | Documentation</title>
       <meta
         name="description"
-        content="Build typed AT Protocol clients and servers with Effect. Read a public Bluesky profile or publish from two local servers."
+        content="Build typed AT Protocol clients and servers with Effect. Query Bluesky, follow repository changes, or serve a typed query."
       />
       <section className="intro">
         <div>
@@ -19,8 +19,8 @@ export default function Home() {
             AT Protocol
           </h1>
           <p>
-            Use effect-atproto with TypeScript to read Bluesky posts or build a
-            timeline that combines posts from different servers.
+            Build AT Protocol clients and servers in TypeScript with
+            effect-atproto.
           </p>
           <Link to="/docs" className="ds-button ds-button-primary">
             How AT Protocol works <ArrowRight size={17} />
@@ -42,13 +42,13 @@ export default function Home() {
             </div>
             <ArrowRight />
           </Card>
-          <Card render={<Link to="/docs/tutorials/stack" />}>
+          <Card render={<Link to="/docs/tutorials/serve-query" />}>
             <Network />
             <div>
-              <h3>Build a local network</h3>
+              <h3>Serve a typed query</h3>
               <p>
-                Use Node.js to combine updates from two servers and choose which
-                posts appear on your timeline.
+                Write a server handler in Node.js and call it from a TypeScript
+                client.
               </p>
             </div>
             <ArrowRight />
@@ -56,14 +56,14 @@ export default function Home() {
         </div>
       </section>
       <nav aria-label="Explore the documentation" className="more">
-        <Link className="ds-link" to="/docs/tutorials/feed">
-          Fetch recent posts <ArrowRight size={16} />
+        <Link className="ds-link" to="/docs/tutorials/subscribe">
+          Follow repository changes <ArrowRight size={16} />
         </Link>
         <Link className="ds-link" to="/docs/how-to/resolve-handle">
           Resolve a handle <ArrowRight size={16} />
         </Link>
-        <Link className="ds-link" to="/docs/explanation/timeline">
-          How the timeline works <ArrowRight size={16} />
+        <Link className="ds-link" to="/docs/how-to/find-operation">
+          Find and call an operation <ArrowRight size={16} />
         </Link>
         <Link className="ds-link" to="/docs/reference">
           API reference <ArrowRight size={16} />

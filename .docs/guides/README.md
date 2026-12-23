@@ -1,6 +1,10 @@
 # Guide roadmap
 
-**Bob edited his post. Where can Alice read it, and how will her app know it changed?** Follow that question from a public feed to a stored record, then from a local write to an independently built view.
+The [article purpose audit](purpose-audit.md) consolidated 18 articles into 15. The earlier phases below record what we tried. Use the current paths when planning new work.
+
+- **Client queries.** Start with a [profile](../../apps/docs/app/content/tutorials/profile.mdx) or [find another operation](../../apps/docs/app/content/how-to/find-operation.mdx). Compare feed entries with the [stored record](../../apps/docs/app/content/how-to/read-record.mdx).
+- **Client subscriptions.** [Follow changes](../../apps/docs/app/content/tutorials/subscribe.mdx), decode records, and save a checkpoint. Readers can start here with an empty project.
+- **Servers.** [Serve a query](../../apps/docs/app/content/tutorials/serve-query.mdx) or [verify signed updates](../../apps/docs/app/content/tutorials/verify-update.mdx). The [two-server example](../../apps/docs/app/content/tutorials/stack.mdx) shows custom subscriptions and their troubleshooting steps.
 
 [Phase 2.5 audit](phase-2-5.md) · [Client assignments](client.md) · [Server assignments](server.md) · [Original audit](audit.md)
 
@@ -23,20 +27,20 @@ Preserve existing slugs and linked fragments. Read [the docs app guide](../../ap
 
 Each guide has a separate writer and reviewer. C6–C9 share the `bluesky-profile` directory. S4 starts a separate project. S6 adds a timer to the four-file network and restores the original view at the end.
 
-| Brief                                                                   | Deliverable                                                                                       | Review gate                                                                      |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [C6](client.md#c6--find-the-account-behind-a-handle)                    | [Resolve a handle](../../apps/docs/app/content/how-to/resolve-handle.mdx)                         | Separate syntax, the provider's answer and the DID document's claim.             |
-| [C7](client.md#c7--read-the-record-behind-a-post)                       | [Read a repository record](../../apps/docs/app/content/how-to/read-record.mdx)                    | Diagnose changed and deleted records and a missing PDS entry.                    |
-| [C8](client.md#c8--handle-a-missing-account-without-hiding-failures)    | [Handle XRPC errors](../../apps/docs/app/content/how-to/xrpc-errors.mdx)                          | Only a declared missing account triggers the fallback.                           |
-| [C9](client.md#c9--apply-post-changes-to-a-local-view)                  | [Apply post changes to a local view](../../apps/docs/app/content/how-to/apply-posts.mdx)          | An edit replaces the correct row. A missing block stops the consumer.            |
-| [S4](server.md#s4--persist-and-verify-a-repository-update)              | [Persist and verify a repository update](../../apps/docs/app/content/tutorials/verify-update.mdx) | A restart preserves the verified state. A failed update leaves it intact.        |
-| [S6](server.md#s6--find-the-delay-between-publishing-and-seeing-a-post) | [Trace a local write](../../apps/docs/app/content/how-to/trace-write.mdx)                         | Distinguish time spent waiting for indexing from time until a reader asks again. |
+| Brief                                                                   | Deliverable                                                                                                                                                       | Review gate                                                                      |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [C6](client.md#c6--find-the-account-behind-a-handle)                    | [Resolve a handle](../../apps/docs/app/content/how-to/resolve-handle.mdx)                                                                                         | Separate syntax, the provider's answer and the DID document's claim.             |
+| [C7](client.md#c7--read-the-record-behind-a-post)                       | [Read a repository record](../../apps/docs/app/content/how-to/read-record.mdx)                                                                                    | Diagnose changed and deleted records and a missing PDS entry.                    |
+| [C8](client.md#c8--handle-a-missing-account-without-hiding-failures)    | [Handle XRPC errors](../../apps/docs/app/content/how-to/xrpc-errors.mdx)                                                                                          | Only a declared missing account triggers the fallback.                           |
+| [C9](client.md#c9--apply-post-changes-to-a-local-view)                  | [Apply post changes to a local view](../../apps/docs/app/content/how-to/apply-posts.mdx)                                                                          | An edit replaces the correct row. A missing block stops the consumer.            |
+| [S4](server.md#s4--persist-and-verify-a-repository-update)              | [Persist and verify a repository update](../../apps/docs/app/content/tutorials/verify-update.mdx)                                                                 | A restart preserves the verified state. A failed update leaves it intact.        |
+| [S6](server.md#s6--find-the-delay-between-publishing-and-seeing-a-post) | [Trace a local write](https://github.com/lloydrichards/effect-atproto/blob/c4aeaedae670c7826e8638c1bef6923c87e473f6/apps/docs/app/content/how-to/trace-write.mdx) | Distinguish time spent waiting for indexing from time until a reader asks again. |
 
 ## Phase 4. Recovery and adaptation
 
 [Resume a consumer after a disconnect](../../apps/docs/app/content/how-to/resume-consumer.mdx) stores one post and its checkpoint in `bob.json`. The `resume` replay repeats the saved event. The `changes` replay still starts at sequence 1. Test both when changing [the fixture](../../apps/docs/public/examples/replay.mjs).
 
-[Build a timeline that selects different posts](../../apps/docs/app/content/how-to/custom-timeline.mdx) adds `timeline.ts` and `delete.ts` to `signed-posts`. Each view stores its rule, head and rows in one file. A view can rebuild from the latest verified snapshot. The verifier still needs each update in order.
+[Build a timeline that selects different posts](https://github.com/lloydrichards/effect-atproto/blob/c4aeaedae670c7826e8638c1bef6923c87e473f6/apps/docs/app/content/how-to/custom-timeline.mdx) adds `timeline.ts` and `delete.ts` to `signed-posts`. Each view stores its rule, head and rows in one file. A view can rebuild from the latest verified snapshot. The verifier still needs each update in order.
 
 ### Reader walkthroughs
 
@@ -51,7 +55,7 @@ The examples ran on Node 24.24.0 with Effect 4.2.1 and the packed SDK. The migra
 
 ## Phase 5. Polling and filtering
 
-Three independent agent walkthroughs used the rendered [timeline explanation](../../apps/docs/app/content/explanation/timeline.mdx) with the answers withheld. All three predicted the old text at 100 ms and the edit at either 900 ms or 250 ms. They agreed that moving the second read leaves indexing at 168 ms. We kept the sequence diagram and added a table comparing the PDS, the AppView and Alice's screen. The [polling simulator](server.md#an-optional-experiment-with-polling) remains optional if future readers struggle with that distinction.
+Three independent agent walkthroughs used the rendered [timeline explanation](https://github.com/lloydrichards/effect-atproto/blob/c4aeaedae670c7826e8638c1bef6923c87e473f6/apps/docs/app/content/explanation/timeline.mdx) with the answers withheld. All three predicted the old text at 100 ms and the edit at either 900 ms or 250 ms. They agreed that moving the second read leaves indexing at 168 ms. We kept the sequence diagram and added a table comparing the PDS, the AppView and Alice's screen. The [polling simulator](server.md#an-optional-experiment-with-polling) remains optional if future readers struggle with that distinction.
 
 The initial question left the filter ambiguous. Does it exclude both versions or only the edit? The revised exercise separates two statements from a question edited into a statement. All three readers predicted the question at 100 ms and its absence at 250 ms before revealing the answer. The native disclosure also works without JavaScript.
 

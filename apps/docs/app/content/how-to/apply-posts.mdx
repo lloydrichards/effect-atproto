@@ -1,8 +1,8 @@
 import { Terminal } from "../../components/example";
 
-# Apply post changes to a local view
+# Decode post records from repository events
 
-Keep one row per post as Bob edits it. Use the full AT URI as the map key. Alice and Bob use the same record key, but their decentralized identifiers (DIDs) give them different URIs.
+Read the post text from a `#commit` on the [repository stream](/docs/tutorials/subscribe). Use the operation path to select posts and the content identifier (CID) to find each record in the commit's archive (CAR). A delete needs only the record address.
 
 ## Start the replay
 
@@ -24,7 +24,7 @@ Each connection gets five commits. Alice creates a post first. Bob creates a pos
 
 ## Check the records before updating the map
 
-Save the program as `apply-posts.mts`. Each run starts with an empty map. For each new or edited post, the program uses its content identifier (CID) to find the record block in the commit's archive (CAR). A delete needs only the URI.
+Save this program as `apply-posts.mts`. Key the map by the full AT URI. Two accounts can use the same record key, but their decentralized identifiers (DIDs) give them distinct URIs.
 
 A single commit can change several posts. The first loop collects changes in `pending`. The second loop updates the map only after every matching operation has passed its checks.
 
@@ -89,9 +89,8 @@ const program = Effect.gen(function* () {
         else posts.set(uri, text);
 
         const row = posts.get(uri);
-        const visible =
-          row === undefined ? "(deleted)" : row.trim() || "(hidden)";
-        yield* Console.log(seq, action, uri, visible);
+        const value = row === undefined ? "(deleted)" : JSON.stringify(row);
+        yield* Console.log(seq, action, uri, value);
       }
     }),
   );
@@ -112,7 +111,7 @@ await Effect.runPromise(
 
 [`Car.read`](/docs/reference/car#read) checks the hashes of the blocks in the archive. [`LexCbor.from`](/docs/reference/lexcbor#from) decodes the record. The schema checks the post type and requires strings for `text` and `createdAt`. It accepts any string for the date.
 
-The replay uses unsigned placeholder roots. To check who signed a commit, start with the separate [signed repository tutorial](/docs/tutorials/verify-update).
+The replay uses unsigned placeholder roots. [Verifying a signed update](/docs/tutorials/verify-update) requires a trusted key.
 
 ## Compare the rows after each edit
 
@@ -122,22 +121,12 @@ In the second terminal, run the consumer. It counts Alice's event toward the fiv
 node apply-posts.mts
 ```
 
-<Terminal>{`2 create at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b See you at noon
-3 update at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b See you at one
-4 update at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b (hidden)
+<Terminal>{`2 create at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b "See you at noon"
+3 update at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b "See you at one"
+4 update at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b ""
 5 delete at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b (deleted)`}</Terminal>
 
-At sequence 3 the URI stays the same, so `posts.set` replaces the text. To compare the CIDs, add `yield* Console.log(cid.toString());` on the line before `const block = archive.get(cid);`. Repeat the command. Each edit changes the CID.
-
-At sequence 4 the record contains an empty string. The map still holds Bob's post, but the view hides blank text. Only sequence 5 removes the key.
-
-Remove the extra CID log. Switch to Alice's DID. How many changes do you expect at the same record key?
-
-```sh
-node apply-posts.mts did:web:alice.example
-```
-
-<Terminal>{`1 create at://did:web:alice.example/app.bsky.feed.post/3ki5l7q2tr22b Coffee at noon?`}</Terminal>
+The edit at sequence 3 replaces the text at the same URI. At sequence 4 the map still holds the post with an empty string. Only the delete at sequence 5 removes the key.
 
 ## Stop on a missing block
 
@@ -147,7 +136,7 @@ Press **Ctrl+C** in the first terminal. Start the replay with Alice's post block
 node replay.mjs broken
 ```
 
-Repeat the command for Alice in the second terminal. This replay has no events for Bob.
+In the second terminal, select Alice's DID. This replay has no events for Bob.
 
 ```sh
 node apply-posts.mts did:web:alice.example
@@ -155,6 +144,6 @@ node apply-posts.mts did:web:alice.example
 
 <Terminal>{`Missing block for at://did:web:alice.example/app.bsky.feed.post/3ki5l7q2tr22b`}</Terminal>
 
-The consumer exits with status 1. A missing block leaves the text unknown. Treating it as blank could hide a post that still has text. The program checks every post operation before applying any change from that commit.
+The consumer exits with status 1. A missing block leaves the text unknown. Keep the last value until you can recover the record. The program checks every post operation before applying any change from that commit.
 
-Press **Ctrl+C** in the first terminal to stop the replay. This consumer loses its map when it exits. To keep the rows and pick up at the last saved change, [resume a consumer after a disconnect](/docs/how-to/resume-consumer).
+Press **Ctrl+C** in the first terminal to stop the replay. This consumer loses its map when it exits. To save one post and its checkpoint together, [resume a consumer after a disconnect](/docs/how-to/resume-consumer).

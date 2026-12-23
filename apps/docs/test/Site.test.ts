@@ -164,7 +164,7 @@ test("the mobile menu reaches the diagram and the theme persists", ({
     .then(() =>
       page
         .getByRole("link", {
-          name: "Why a post can be missing from the timeline",
+          name: "Get started",
         })
         .click(),
     )
@@ -439,7 +439,7 @@ test("the sequence diagram renders on approach and follows the theme", ({
   return page
     .setViewportSize({ width: 375, height: 600 })
     .then(() => page.emulateMedia({ colorScheme: "light" }))
-    .then(() => page.goto("/docs/explanation/timeline"))
+    .then(() => page.goto("/docs"))
     .then(() => expect(diagram.locator("pre")).toBeAttached())
     .then(() => expect(diagram.locator("svg")).toHaveCount(0))
     .then(() => diagram.scrollIntoViewIfNeeded())
@@ -505,7 +505,7 @@ test("the mobile outline reaches a grouped service operation and its related gui
     .then(() => expect(page).toHaveURL(/\/docs\/how-to\/xrpc-errors\/?$/u));
 });
 
-test("readers can continue from a public profile to recent posts and repository changes", ({
+test("readers can continue from a public profile to a feed and its stored records", ({
   page,
 }) => {
   const next = page.getByRole("navigation", { name: "Adjacent pages" });
@@ -526,8 +526,8 @@ test("readers can continue from a public profile to recent posts and repository 
     .then(() => expect(page).toHaveURL(/\/docs\/tutorials\/feed\/?$/u))
     .then(() =>
       expect(
-        next.getByRole("link", { name: "Follow repository changes" }),
-      ).toHaveAttribute("href", "/docs/tutorials/subscribe"),
+        next.getByRole("link", { name: "Read a repository record" }),
+      ).toHaveAttribute("href", "/docs/how-to/read-record"),
     );
 });
 
@@ -571,15 +571,15 @@ test("the feed hands a live post address to the record guide", ({ page }) => {
     .then(() => expect(article).toContainText("record.cid"));
 });
 
-test("the local network tutorial includes all four files and links to the timeline explanation", ({
+test("the optional network example includes four files and its own troubleshooting steps", ({
   page,
 }) => {
   const content = page.locator(".docs-prose");
 
   return page
-    .goto("/")
+    .goto("/docs")
     .then(() =>
-      page.getByRole("link", { name: /Build a local network/u }).click(),
+      content.getByRole("link", { name: "two-server example" }).click(),
     )
     .then(() => expect(content).toContainText("effect-atproto@latest"))
     .then(() =>
@@ -595,11 +595,7 @@ test("the local network tutorial includes all four files and links to the timeli
     .then(() => expect(content).toContainText("Stream.merge"))
     .then(() => expect(content).toContainText("index.set"))
     .then(() =>
-      expect(
-        page.locator(".adjacent").getByRole("link", {
-          name: "Why a post can be missing from the timeline",
-        }),
-      ).toHaveAttribute("href", "/docs/explanation/timeline"),
+      expect(content.locator("#troubleshoot-the-network")).toBeVisible(),
     );
 });
 
@@ -609,11 +605,16 @@ test("the subscription leads to a runnable consumer for the same replay", ({
   const article = page.locator(".docs-prose");
 
   return page
-    .goto("/docs/tutorials/subscribe")
+    .goto("/")
+    .then(() =>
+      page.getByRole("link", { name: "Follow repository changes" }).click(),
+    )
     .then(() =>
       page
         .locator(".adjacent")
-        .getByRole("link", { name: "Apply post changes to a local view" })
+        .getByRole("link", {
+          name: "Decode post records from repository events",
+        })
         .click(),
     )
     .then(() =>
@@ -628,19 +629,53 @@ test("the subscription leads to a runnable consumer for the same replay", ({
     );
 });
 
-test("the timeline explanation leads to a separate signed repository project", ({
+test("server readers start with a handler and can use the same query from a client", ({
   page,
 }) => {
   const article = page.locator(".docs-prose");
 
   return page
-    .goto("/docs/explanation/timeline")
+    .goto("/")
+    .then(() =>
+      page.getByRole("link", { name: /Serve a typed query/u }).click(),
+    )
+    .then(() =>
+      expect(article.locator(".code-header span.text-pretty")).toHaveText([
+        "query.ts",
+        "server.ts",
+        "client.ts",
+      ]),
+    )
     .then(() =>
       page
         .locator(".adjacent")
-        .getByRole("link", { name: "Persist and verify a repository update" })
+        .getByRole("link", { name: "How a client and server share a query" })
         .click(),
     )
+    .then(() => expect(article).toContainText("client.query"))
+    .then(() =>
+      page
+        .locator(".adjacent")
+        .getByRole("link", { name: "Find and call an operation" })
+        .click(),
+    )
+    .then(() => expect(article).toContainText("Repo.listRecords"));
+});
+
+test("the signed repository tutorial starts independently and covers pagination and deletion", ({
+  page,
+}) => {
+  const article = page.locator(".docs-prose");
+
+  return page
+    .goto("/docs")
+    .then(() =>
+      article
+        .getByRole("link", { name: "persist and verify a signed update" })
+        .click(),
+    )
+    .then(() => expect(article).toContainText("stageDelete"))
+    .then(() => expect(article).toContainText("cursor"))
     .then(() => expect(article).toContainText("mkdir signed-posts"))
     .then(() =>
       expect(article.locator(".code-header span.text-pretty")).toHaveText([
@@ -679,73 +714,28 @@ test("the replay guide links to the checkpoint exercise and its downloadable ser
     .then(() => expect(article).toContainText("node replay.mjs resume"));
 });
 
-test("readers can continue from the saved repository before removing the key", ({
-  page,
-}) => {
-  const article = page.locator(".docs-prose");
+test.describe("bookmarks to retired guides", () => {
+  test.use({ javaScriptEnabled: false });
 
-  return page
-    .goto("/docs/tutorials/verify-update#reuse-the-snapshot-or-clean-up")
-    .then(() =>
-      article
-        .getByRole("link", {
-          name: "build two timelines from the same verified posts",
-        })
-        .click(),
-    )
-    .then(() =>
-      expect(article.locator(".code-header span.text-pretty")).toHaveText([
-        "timeline.ts",
-        "delete.ts",
-      ]),
-    )
-    .then(() =>
-      expect(
-        article.getByRole("link", {
-          name: "cleaning up the repository and key",
-        }),
-      ).toHaveAttribute(
-        "href",
-        "/docs/tutorials/verify-update#reuse-the-snapshot-or-clean-up",
-      ),
-    );
-});
-
-test.describe("the polling exercise without JavaScript", () => {
-  test.use({ javaScriptEnabled: false, reducedMotion: "reduce" });
-
-  test("readers can compare the saved, indexed and displayed text and check the filter", ({
-    page,
-  }) => {
-    const article = page.locator(".docs-prose");
-    const indexed = article.getByRole("row").filter({ hasText: "168 ms" });
-
-    const summary = article.locator("summary", {
-      hasText: "Check your prediction",
-    });
-
-    const answer = article.getByText(
-      /Bob's post disappears from Alice's screen/u,
-    );
-
-    return page
-      .setViewportSize({ width: 320, height: 760 })
-      .then(() =>
-        page.goto("/docs/explanation/timeline#why-the-timeline-can-lag"),
-      )
-      .then(() =>
-        expect(indexed.getByRole("cell")).toHaveText([
-          "168 ms",
-          "one",
-          "one",
-          "noon",
-        ]),
-      )
-      .then(() => expect(answer).toBeHidden())
-      .then(() => summary.press("Enter"))
-      .then(() => expect(answer).toBeVisible())
-      .then(() => expect(summary).toBeFocused())
-      .then(() => summary.press("Space"))
-      .then(() => expect(answer).toBeHidden());
-  });
+  for (const [from, to] of [
+    [
+      "explanation/timeline#why-the-timeline-can-lag",
+      "how-to/read-record#compare-the-versions",
+    ],
+    ["how-to/trace-write", "tutorials/stack#troubleshoot-the-network"],
+    [
+      "how-to/custom-timeline",
+      "tutorials/verify-update#read-the-verified-records",
+    ],
+  ]) {
+    test(`/docs/${from} reaches the corresponding section without JavaScript`, ({
+      page,
+    }) =>
+      page
+        .goto("/docs/" + from)
+        .then(() => expect(page).toHaveURL("/docs/" + to))
+        .then(() =>
+          expect(page.locator(new URL(page.url()).hash)).toBeInViewport(),
+        ));
+  }
 });

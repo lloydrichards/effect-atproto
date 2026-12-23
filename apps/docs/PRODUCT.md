@@ -8,7 +8,7 @@ web
 
 ## Readers
 
-Developers come here to use the TypeScript SDK or run the two-PDS demo. Give them separate tutorials and one searchable API reference. A first-time reader can see a public Bluesky response without credentials. A developer running the stack can follow a local write to the shared timeline.
+Client developers want to query public data or follow repository changes. Give them a direct start for each task. Server developers need to see a request reach their handler and understand how to verify repository updates. Keep the multi-server example optional. Both audiences use the same searchable API reference.
 
 ## Stack
 

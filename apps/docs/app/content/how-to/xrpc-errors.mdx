@@ -2,52 +2,76 @@ import { Terminal } from "../../components/example";
 
 # Handle XRPC errors
 
-Both `HandleNotFound` and `ServerBusy` can arrive with HTTP 400. Show a missing-account message only for `HandleNotFound` and let the caller handle other failures.
+When a handle lookup fails, show a missing-account message only if the provider reports `HandleNotFound`. Pass other failures to the caller so it can decide whether to retry or report an error.
 
 ## Catch the declared error
 
-Open `bluesky-profile` or [set up a Node.js project](/docs/how-to/workspace). Save this program as `lookup.mts`. The fixture replaces Fetch, so you can test each failure offline.
+Use `Effect.catchTag` to handle [`XrpcRemoteError`](/docs/reference/xrpcclient#xrpcremoteerror-class). Check `reason._tag` before reading the error code. `Declared` means the operation lists this code among its expected failures.
+
+Save this function as `lookup.mts` in [your Node.js project](/docs/how-to/workspace).
 
 ```ts file="lookup.mts"
-import { Console, Effect, Layer, Result } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Console, Effect } from "effect";
 import { Identity, XrpcClient } from "effect-atproto";
 
-const scenario = process.argv[2] ?? "missing";
-const cases = ["missing", "unexpected", "unreachable", "html", "json", "local"];
-if (!cases.includes(scenario)) throw new Error("Choose " + cases.join(", "));
+export const lookup = (origin: string) =>
+  XrpcClient.use((client) =>
+    client.query(Identity.resolveHandle, {
+      origin,
+      params: { handle: "bsky.app" },
+    }),
+  ).pipe(
+    Effect.flatMap(({ did }) => Console.log(did)),
+    Effect.catchTag("XrpcRemoteError", (error) => {
+      const { reason } = error;
+      if (reason._tag === "Declared" && reason.code === "HandleNotFound") {
+        return Console.log("This server does not know that handle.");
+      }
+      return Effect.fail(error);
+    }),
+  );
+```
 
+These two example responses both have HTTP status 400.
+
+| Response body                | What the program does                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `{"error":"HandleNotFound"}` | [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) declares this code. The program prints the message and succeeds. |
+| `{"error":"ServerBusy"}`     | The operation doesn't declare this code. `Effect.fail(error)` passes the original failure to the caller.                              |
+
+## Diagnose other failures
+
+Inspect the [error tag](/docs/reference/xrpcclient#xrpcerror-type-alias) first. The same status can mean different things depending on what the server returned.
+
+| Diagnostic                             | What to check                                                                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `XrpcRequestError origin`              | Remove `/xrpc` from the origin. The client rejects the address before calling Fetch.                                   |
+| `XrpcTransportError`                   | Fetch failed without a response. Inspect `error.cause` and check connectivity.                                         |
+| `XrpcResponseError 502 error-envelope` | Check whether a gateway returned HTML instead of a JSON error.                                                         |
+| `XrpcResponseError 200 body`           | Check for truncated JSON in a successful response.                                                                     |
+| `XrpcResponseError 200 schema`         | Compare the parsed JSON with the [query descriptor](/docs/explanation/xrpc). A reply of `{}` lacks the required `did`. |
+
+A transport failure leaves the outcome of a write uncertain. Check whether the server applied the write before retrying it.
+
+## Test the handler offline
+
+<details className="border-2 border-border bg-card">
+  <summary className="min-h-11 bg-paper px-4 py-2.5 font-semibold hover:underline">
+    Run the lookup with simulated responses
+  </summary>
+  <div className="space-y-5 p-4">
+
+Save this as `test-lookup.mts` beside `lookup.mts`. `Effect.provideService` replaces Fetch with a function that returns the response you choose.
+
+```ts file="test-lookup.mts"
+import { Effect, Layer, Result } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { XrpcClient } from "effect-atproto";
+import { lookup } from "./lookup.mts";
+
+const scenario = process.argv[2] ?? "missing";
 const origin = "https://public.api.bsky.app";
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
-
-const lookup = XrpcClient.use((client) =>
-  client.query(Identity.resolveHandle, {
-    origin: scenario === "local" ? origin + "/xrpc" : origin,
-    params: { handle: "bsky.app" },
-  }),
-).pipe(
-  Effect.map(({ did }) => did),
-  Effect.tapError((error) => {
-    if (error._tag === "XrpcRemoteError") {
-      const { reason } = error;
-      return Console.log(error._tag, error.status, reason._tag, reason.code);
-    }
-    if (error._tag === "XrpcResponseError") {
-      return Console.log(error._tag, error.status, error.reason);
-    }
-    if (error._tag === "XrpcRequestError") {
-      return Console.log(error._tag, error.reason);
-    }
-    return Console.log(error._tag);
-  }),
-  Effect.catchTag("XrpcRemoteError", (error) => {
-    const { reason } = error;
-    if (reason._tag === "Declared" && reason.code === "HandleNotFound") {
-      return Effect.succeed("This server does not know that handle.");
-    }
-    return Effect.fail(error);
-  }),
-);
 
 const fixture = async () => {
   console.log("Fetch called");
@@ -64,13 +88,19 @@ const fixture = async () => {
         status: 200,
         headers: { "content-type": "application/json" },
       });
+    case "schema":
+      return Response.json({});
+    case "missing":
+      return Response.json({ error: "HandleNotFound" }, { status: 400 });
+    case "unexpected":
+      return Response.json({ error: "ServerBusy" }, { status: 400 });
+    default:
+      throw new Error("Unknown scenario");
   }
-  const error = scenario === "unexpected" ? "ServerBusy" : "HandleNotFound";
-  return Response.json({ error }, { status: 400 });
 };
 
 const result = await Effect.runPromise(
-  lookup.pipe(
+  lookup(scenario === "local" ? origin + "/xrpc" : origin).pipe(
     Effect.provide(layer),
     Effect.provideService(FetchHttpClient.Fetch, fixture),
     Effect.result,
@@ -79,51 +109,35 @@ const result = await Effect.runPromise(
 
 if (Result.isFailure(result)) {
   process.exitCode = 1;
-} else {
-  console.log(result.success);
+  const error = result.failure;
+  if (error._tag === "XrpcRemoteError") {
+    const { reason } = error;
+    console.error(error._tag, error.status, reason._tag, reason.code);
+  } else if (error._tag === "XrpcResponseError") {
+    console.error(error._tag, error.status, error.reason);
+  } else if (error._tag === "XrpcRequestError") {
+    console.error(error._tag, error.reason);
+  } else {
+    console.error(error._tag);
+  }
 }
 ```
 
-Run the lookup with the missing-account response.
-
-```sh
-node lookup.mts missing
-```
+Run `node test-lookup.mts missing`. The handler recovers from this failure.
 
 <Terminal>{`Fetch called
-XrpcRemoteError 400 Declared HandleNotFound
 This server does not know that handle.`}</Terminal>
 
-`Effect.tapError` prints the failure before the handler runs. `Effect.catchTag` checks the [outer tag](/docs/reference/xrpcclient#xrpcerror-type-alias) and handles only [`XrpcRemoteError`](/docs/reference/xrpcclient#xrpcremoteerror-class). Within that branch, `reason._tag === "Declared"` narrows `reason.code` to the codes listed by the operation. [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) lists only `HandleNotFound`.
-
-Keep the status at 400 and change only the code.
-
-```sh
-node lookup.mts unexpected
-```
+Run `node test-lookup.mts unexpected`. The caller receives the failure through `Effect.result` and exits with status 1.
 
 <Terminal>{`Fetch called
 XrpcRemoteError 400 Undeclared ServerBusy`}</Terminal>
 
-`Effect.fail(error)` passes the original error to the caller. The command uses `Effect.result` to inspect the outcome and exits with status 1 for every unhandled failure.
+To reproduce the diagnostics in the table, replace `unexpected` with `local`, `unreachable`, `html`, `json`, or `schema`, respectively. Only `local` fails before Fetch runs.
 
-## Diagnose other failures
+<span id="try-a-public-account" />
 
-Run `node lookup.mts local` first. The client rejects the origin before Fetch runs. Repeat the command with each of the other arguments.
+To [resolve a real handle](/docs/how-to/resolve-handle), remove the `Effect.provideService(FetchHttpClient.Fetch, fixture)` line. Run `node test-lookup.mts`. On success, the program prints the DID for `bsky.app`.
 
-| Argument      | Fetch called? | Diagnostic                             | What to check                                                                  |
-| ------------- | ------------- | -------------------------------------- | ------------------------------------------------------------------------------ |
-| `local`       | No            | `XrpcRequestError origin`              | Remove `/xrpc` from the origin. The client adds the path.                      |
-| `unreachable` | Yes           | `XrpcTransportError`                   | Fetch failed without a response. Inspect `error.cause` and check connectivity. |
-| `html`        | Yes           | `XrpcResponseError 502 error-envelope` | The gateway sent HTML where the client expected a JSON error.                  |
-| `json`        | Yes           | `XrpcResponseError 200 body`           | The response ends after the opening brace. Check for truncated JSON.           |
-
-To inspect a transport failure, temporarily replace `Console.log(error._tag)` in `Effect.tapError` with `Console.log(error._tag, error.cause)`. Run `node lookup.mts unreachable` and look for `TypeError: Host unreachable`. Restore the shorter log before you try a public account.
-
-On a live request, a Fetch call alone can't tell you whether the server received it. Before retrying a write after a transport failure, check whether the server applied it. To compare a local rejection with a server's HTTP 400, [send an invalid limit](/docs/tutorials/serve-query#find-out-which-requests-reach-the-handler).
-
-Change `"{"` to `"{}"` in the `json` case. Run `node lookup.mts json` again. The reason changes to `schema` because the JSON now parses but lacks the `did` required by the [query descriptor](/docs/explanation/xrpc).
-
-## Try a public account
-
-Remove the `Effect.provideService(FetchHttpClient.Fetch, fixture)` line. Run `node lookup.mts` without an argument to [resolve the handle](/docs/how-to/resolve-handle) with the public AppView. On success, the program prints the DID for `bsky.app` and exits. Only the fixture prints `Fetch called`.
+  </div>
+</details>

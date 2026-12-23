@@ -110,39 +110,59 @@ const groups = {
   },
 };
 
-const profile = ["Read a Bluesky profile", "/docs/tutorials/profile"];
-const feed = ["Read a Bluesky feed", "/docs/tutorials/feed"];
+const profile = ["Read a public Bluesky profile", "/docs/tutorials/profile"];
+const feed = ["Fetch recent posts", "/docs/tutorials/feed"];
 const subscribe = ["Follow repository changes", "/docs/tutorials/subscribe"];
 const resolve = ["Resolve a handle", "/docs/how-to/resolve-handle"];
 const record = ["Read a repository record", "/docs/how-to/read-record"];
-const trace = ["Trace a local write", "/docs/how-to/trace-write"];
-const errors = ["Handle XRPC errors", "/docs/how-to/xrpc-errors"];
-const descriptors = ["How XRPC descriptors work", "/docs/explanation/xrpc"];
+const find = ["Find and call an operation", "/docs/how-to/find-operation"];
 
-const timeline = [
-  "How two servers share a timeline",
-  "/docs/explanation/timeline",
+const serve = [
+  "Serve a typed query of your own",
+  "/docs/tutorials/serve-query",
+];
+
+const decode = [
+  "Decode post records from repository events",
+  "/docs/how-to/apply-posts",
+];
+
+const resume = [
+  "Resume a consumer after a disconnect",
+  "/docs/how-to/resume-consumer",
+];
+
+const verify = [
+  "Persist and verify a repository update",
+  "/docs/tutorials/verify-update",
+];
+
+const errors = ["Handle XRPC errors", "/docs/how-to/xrpc-errors"];
+
+const descriptors = [
+  "How a client and server share a query",
+  "/docs/explanation/xrpc",
 ];
 
 const guides = {
-  Car: [timeline],
-  Collection: [record, trace],
+  Car: [decode],
+  Collection: [record],
   Identity: [resolve, record],
-  LexCbor: [timeline],
+  LexCbor: [decode],
   Lexicon: [record, feed],
   LexiconJson: [record, descriptors],
-  Repo: [record, trace],
-  RequireAccount: [descriptors, trace],
-  SignedRepo: [timeline, trace],
-  Sync: [timeline, subscribe],
+  Repo: [record, find],
+  RequireAccount: [descriptors],
+  SignedRepo: [verify],
+  Sync: [subscribe, resume],
   Syntax: [resolve, record],
   Tid: [record],
   Xrpc: [descriptors, profile, feed],
   XrpcBody: [descriptors, feed],
-  XrpcClient: [profile, errors, descriptors],
-  XrpcGroup: [descriptors],
-  XrpcServer: [descriptors, errors],
-  XrpcSession: [errors, trace],
+  XrpcClient: [profile, find, errors, descriptors],
+  XrpcGroup: [serve, descriptors],
+  XrpcServer: [serve, descriptors, errors],
+  XrpcSession: [errors, find],
 };
 
 function orderSections(name, sections) {

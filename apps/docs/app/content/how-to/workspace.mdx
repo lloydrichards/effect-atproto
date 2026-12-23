@@ -1,12 +1,12 @@
 import { Terminal } from "../../components/example";
 
-# Set up a Node.js project<span id="set-up-the-workspace-examples" />
+# Set up a Node.js project<span id="set-up-the-workspace-examples" /><span id="choose-a-starting-point" />
 
 Use Node.js 24 or later and npm. If you've already [read a public profile](/docs/tutorials/profile), open `bluesky-profile` and skip to [Check the import](#check-the-import).
 
 ## Install the SDK
 
-In a new directory, install the latest SDK and its matching Effect peer. The `type` setting lets you import one TypeScript file from another with `import`.
+Create a project and install the latest SDK with the exact version of Effect it requires. Set `type` to `module` so Node loads `.ts` files as ES modules.
 
 ```sh
 mkdir bluesky-profile
@@ -32,19 +32,13 @@ This check reads the name of the operation without making a network request. If 
 
 ## Check types
 
-Node runs these examples without type-checking them. To check [`profile.mts`](/docs/tutorials/profile#request-a-profile), save the file first and run these commands in the same directory.
+Node strips TypeScript annotations without checking types. This step is optional. To check [`profile.mts`](/docs/tutorials/profile#request-a-profile), save the file first and run these commands in the same directory.
 
 ```sh
 npm install --save-dev typescript@6 @types/node@24
 npx tsc --noEmit --skipLibCheck --allowImportingTsExtensions --types node --module nodenext profile.mts
 ```
 
-The compiler exits silently on success. Change `profile.handle` to `profile.name` in the log statement and repeat the second command. TypeScript reports that `name` is missing from the decoded profile. Restore `handle` before running the example again.
+The compiler exits silently on success.
 
 To check another program, replace `profile.mts` with its filename. The `--types node` flag makes Node globals such as `process.argv` available to the type checker.
-
-## Choose a starting point
-
-[Resolve a handle](/docs/how-to/resolve-handle) with a public provider, [read a record](/docs/how-to/read-record) from an account's server or [listen for changes](/docs/tutorials/subscribe).
-
-To accept requests, [serve a typed query](/docs/tutorials/serve-query) or [build a timeline](/docs/tutorials/stack). Each tutorial includes the Node HTTP adapter and its own install command.

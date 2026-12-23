@@ -12,16 +12,17 @@ Use Node.js 24 or later and npm. In a terminal, create a project and install the
 mkdir bluesky-profile
 cd bluesky-profile
 npm init -y
+npm pkg set type=module
 npm install --save-exact effect-atproto@latest effect@4.2.1
 ```
 
 ## Request a profile
 
-The public Bluesky AppView assembles profile information for apps. Ask it for the account behind the handle `bsky.app`.
+The `origin` selects the public Bluesky AppView, which assembles profiles for apps. The `params.actor` parameter tells it which account to look up.
 
 Save this program as `profile.mts` in `bluesky-profile`. The `output` schema tells the client to read just `did` and `handle` as strings.
 
-```ts
+```ts file="profile.mts"
 import { Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
@@ -57,19 +58,15 @@ The program prints the handle followed by the DID, then exits. Here's an example
 
 <Terminal>bsky.app did:plc:z72i7hdynmk6r22z27h6tvur</Terminal>
 
-If the request fails, check that `origin` is exactly `https://public.api.bsky.app`. The client adds the `/xrpc/` path and operation name. Node runs `.mts` files by stripping the TypeScript annotations. To check types too, [run the compiler](/docs/how-to/workspace#check-types).
+If the request fails, check that `origin` is exactly `https://public.api.bsky.app`. To check the program's types, [run the compiler](/docs/how-to/workspace#check-types).
 
 ## Find the network call
 
-`Xrpc.query` creates a query descriptor. It names the operation and describes its parameters and expected reply. Creating `getProfile` sends nothing.
+Comment out the final line. Run `node profile.mts` again. Node defines the program but never starts it, so you get no request and no output.
 
-Inside `Effect.gen`, `yield* XrpcClient` asks Effect for a service, the client this program needs to run. When the program runs, `yield* client.query(getProfile, { origin, params })` sends the GET request. The `origin` picks the server and `params.actor` picks the account.
+Restore the line. `Effect.runPromise` starts the program with the client supplied by `Effect.provide`. The layer connects that client to Node's Fetch implementation.
 
-What if the AppView returns only `{"handle":"bsky.app"}`? The client checks the reply against the output schema. Without `did`, the query fails with `XrpcResponseError` before the program can print a profile.
-
-A layer describes how to build a service. `Layer.provide` connects the client to Node's Fetch implementation. `Effect.provide` gives the program that client. The final line starts the program with `Effect.runPromise` and uses `await` to wait for it to finish.
-
-Comment out the final line. Run `node profile.mts` again. Node defines the program but never starts it, so you get no request and no output. Restore the line before continuing.
+Inside the program, `yield* XrpcClient` gets the client. `yield* client.query(getProfile, …)` runs the request. The first argument is a descriptor made with `Xrpc.query`. It names the operation and describes the parameters and reply. If the reply lacks `did`, the query fails with `XrpcResponseError` before the program can print a profile.
 
 ## Find the same account by DID
 
@@ -77,6 +74,6 @@ Copy the full DID from your first run. In `params`, replace `"bsky.app"` with th
 
 Now set `actor` to another public Bluesky handle without the leading `@`. Run the program again and compare the two DIDs. Each account has its own DID.
 
-Keep the `bluesky-profile` project to [fetch recent posts](/docs/tutorials/feed). For a closer look at the request and reply, see [how a client and server share a query](/docs/explanation/xrpc).
+To try another operation, [find its descriptor and client method](/docs/how-to/find-operation). For the HTTP request and reply behind this call, see [how a client and server share a query](/docs/explanation/xrpc).
 
-To choose another endpoint, [find and call an operation](/docs/how-to/find-operation).
+Keep the `bluesky-profile` project if you want to [fetch recent posts](/docs/tutorials/feed).
