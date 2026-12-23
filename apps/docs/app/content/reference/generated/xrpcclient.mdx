@@ -65,7 +65,7 @@ any services its schemas use. Subscriptions require a WebSocket constructor.
 declare class XrpcClient
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L311)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L312)
 
 #### query
 
@@ -125,7 +125,7 @@ readonly query: <D extends Xrpc.Query>(
 - `ErrorCode` — The endpoint error codes declared in the descriptor.
 - `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L351)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L352)
 
 #### procedure
 
@@ -181,7 +181,7 @@ readonly procedure: <D extends Xrpc.Procedure, R>(
 - `ErrorCode` — The endpoint error codes declared in the descriptor.
 - `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L393)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L394)
 
 #### subscribe
 
@@ -237,7 +237,7 @@ readonly subscribe: <D extends Xrpc.Subscription>(
 - `ErrorCode` — The endpoint error codes declared in the descriptor.
 - `SubscriptionClientServices` — Services needed to encode parameters and decode incoming messages. The subscription owns the scopes used by both codecs.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L436)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L437)
 
 #### layer
 
@@ -264,7 +264,7 @@ const clientLayer = Layer.merge(
 static readonly layer: Layer.Layer<XrpcClient, never, HttpClient.HttpClient>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L468)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L469)
 
 ## Errors
 
@@ -285,7 +285,7 @@ export class XrpcRequestError extends Data.TaggedError("XrpcRequestError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L96)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L97)
 
 ### XrpcTransportError (class)
 
@@ -302,7 +302,7 @@ export class XrpcTransportError extends Data.TaggedError("XrpcTransportError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L108)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L109)
 
 ### XrpcRemoteError (class)
 
@@ -367,7 +367,7 @@ type RemoteReason<Code extends string> = Data.TaggedEnum<{
 }>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L167)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L168)
 
 ### XrpcResponseError (class)
 
@@ -397,7 +397,7 @@ interface ResponseDetails {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L182)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L183)
 
 ### XrpcSubscriptionError (class)
 
@@ -443,7 +443,7 @@ type RemoteReason<Code extends string> = Data.TaggedEnum<{
 }>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L227)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L228)
 
 ## Types
 
@@ -460,7 +460,7 @@ type XrpcError<Code extends string = string> =
   XrpcRequestError | XrpcTransportError | XrpcRemoteError<Code> | XrpcResponseError
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L195)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L196)
 
 ## Related guides
 

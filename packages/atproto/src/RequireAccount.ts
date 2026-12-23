@@ -1,23 +1,76 @@
 /**
- * Verifies account credentials before protected XRPC requests are decoded.
- * Attach {@link RequireAccount} to an endpoint and yield {@link CurrentAccount}
- * from its handler. Provide the deployment's {@link AccountVerifier} to the middleware Layer.
+ * Authenticate an XRPC query or procedure before decoding the request.
+ * {@link RequireAccount} asks the application's {@link AccountVerifier}
+ * to check the credentials and supplies {@link CurrentAccount} to
+ * the protected handler.
+ *
+ * The handler decides whether the account's grants allow the operation.
+ * Attach the middleware to the same descriptor you register with the group.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Return the signed-in account's DID)
+ *
+ * ```ts
+ * import { Effect, Layer, Schema } from "effect";
+ * import {
+ *   AccountVerifier, CurrentAccount, RequireAccount, Xrpc,
+ *   XrpcBody, XrpcGroup, XrpcServer,
+ * } from "effect-atproto";
+ *
+ * const whoAmI = Xrpc.query("com.example.account.whoAmI", {
+ *   output: XrpcBody.json(Schema.Struct({ did: Schema.String })),
+ * });
+ * const api = XrpcGroup.make("account", whoAmI).middleware(whoAmI, RequireAccount);
+ * const handlers = XrpcServer.handlers(api, (routes) =>
+ *   routes.handle(whoAmI, () => Effect.map(CurrentAccount, ({ did }) => ({ did }))),
+ * );
+ *
+ * const routes = (verifier: AccountVerifier["Service"]) => {
+ *   const auth = RequireAccount.layer.pipe(
+ *     Layer.provide(Layer.succeed(AccountVerifier, verifier)),
+ *   );
+ *   return XrpcServer.layer(api).pipe(Layer.provide([handlers, auth]));
+ * };
+ * ```
  */
+
 import { Context, Data, Effect, Layer, Predicate } from "effect";
 import { HttpServerResponse } from "effect/http";
 
 /**
- * The verified account DID and granted OAuth scopes available to the handler.
- * The handler uses these grants to authorize the operation it is about to perform.
+ * The account identity and OAuth scopes returned by {@link AccountVerifier}.
+ * A protected handler reads these values through {@link CurrentAccount}.
  */
 export interface VerifiedAccount {
+  /**
+   * The verified account DID for this request.
+   */
   readonly did: string;
+
+  /**
+   * The OAuth scopes granted to the caller. The handler checks the grants
+   * required for the requested operation.
+   */
   readonly scopes: ReadonlyArray<string>;
 }
 
 /**
- * The authenticated account of the current request. A protected route provides
- * this service for request decoding, the handler, and response encoding.
+ * The authenticated account for one request. {@link RequireAccount}
+ * provides this service during request decoding, handler execution and
+ * response encoding.
+ *
+ * **Example** (Read the account inside a protected handler)
+ *
+ * ```ts
+ * import { Effect } from "effect";
+ * import { CurrentAccount } from "effect-atproto";
+ *
+ * const caller = Effect.gen(function* () {
+ *   const { did, scopes } = yield* CurrentAccount;
+ *   return { did, grantCount: scopes.length };
+ * });
+ * ```
  */
 export class CurrentAccount extends Context.Service<
   CurrentAccount,
@@ -25,9 +78,9 @@ export class CurrentAccount extends Context.Service<
 >()("effect-atproto/CurrentAccount") {}
 
 /**
- * Request metadata available to a verifier before XRPC reads the body.
- * Resolve the request target against the deployment's trusted public origin
- * when verifying a DPoP proof.
+ * Request metadata passed to {@link AccountVerifier.verify} before XRPC
+ * reads the body. The verifier resolves `target` against the deployment's
+ * trusted public origin when checking the DPoP proof.
  */
 export interface AccountRequest {
   readonly method: string;
@@ -36,7 +89,9 @@ export interface AccountRequest {
 }
 
 /**
- * A verified account and the resource-server nonce to send with its response.
+ * A successful verification result. The middleware provides `account` as
+ * {@link CurrentAccount} and sends `nonce` in the response's `DPoP-Nonce`
+ * header.
  */
 export interface VerifiedAccountRequest {
   readonly account: VerifiedAccount;
@@ -44,8 +99,24 @@ export interface VerifiedAccountRequest {
 }
 
 /**
- * An expected authentication rejection. The middleware uses the reason to
- * render the HTTP challenge and sends the verifier's resource-server nonce.
+ * A credential challenge that ends the request with HTTP 401.
+ * The middleware sends the verifier's nonce and a `WWW-Authenticate`
+ * challenge. The handler does not run.
+ *
+ * **Details**
+ *
+ * `MissingCredentials` produces `AuthenticationRequired`, `InvalidToken`
+ * produces `invalid_token` and `NonceRequired` produces `use_dpop_nonce`.
+ *
+ * **Example** (Request a new proof with a server-issued nonce)
+ *
+ * ```ts
+ * import { Effect } from "effect";
+ * import { AccountChallenge } from "effect-atproto";
+ *
+ * const requireNonce = (nonce: string) =>
+ *   Effect.fail(new AccountChallenge({ reason: "NonceRequired", nonce }));
+ * ```
  */
 export class AccountChallenge extends Data.TaggedError("XrpcAccountChallenge")<{
   readonly reason: "MissingCredentials" | "InvalidToken" | "NonceRequired";
@@ -54,7 +125,8 @@ export class AccountChallenge extends Data.TaggedError("XrpcAccountChallenge")<{
 
 /**
  * The verifier could not establish an authentication result. The middleware
- * returns a generic server error and sends a nonce when one is available.
+ * returns HTTP 500 with `InternalServerError` and includes the nonce if
+ * available. The optional `cause` stays on the server.
  */
 export class AccountVerifierUnavailable extends Data.TaggedError(
   "XrpcAccountVerifierUnavailable",
@@ -64,14 +136,18 @@ export class AccountVerifierUnavailable extends Data.TaggedError(
 }> {}
 
 /**
- * Deployment-supplied verifier for DPoP credentials. Verify the request for
- * the configured server audience and origin before returning an account.
+ * The application's service for verifying DPoP credentials against the
+ * configured server audience and origin. {@link RequireAccount.layer}
+ * uses this service for every protected request.
  */
 export class AccountVerifier extends Context.Service<
   AccountVerifier,
   {
     /**
-     * Verify credentials, or fail with a challenge for this request.
+     * Check the request metadata and return the verified account and a
+     * resource-server nonce. Fail with {@link AccountChallenge} for a
+     * credential rejection or {@link AccountVerifierUnavailable} when
+     * verification cannot complete.
      */
     readonly verify: (
       request: AccountRequest,
@@ -118,14 +194,24 @@ function renderChallenge(challenge: AccountChallenge) {
 }
 
 /**
- * Built-in middleware for unary XRPC endpoints that require an account.
- * Attach it with `group.middleware(endpoint, RequireAccount)`.
+ * Account middleware for individual XRPC queries and procedures.
+ * Attach it with `group.middleware(endpoint, RequireAccount)`. Register
+ * the handlers and routes against the returned group.
+ *
+ * **Gotchas**
+ *
+ * The group checks descriptor identity. Recreating an endpoint with
+ * the same NSID fails registration. Keep the descriptor passed to
+ * {@link XrpcGroup.make} and reuse it for the middleware and handler.
  */
 export class RequireAccount extends Context.Service<
   RequireAccount,
   {
     /**
-     * Authenticate and supply the request account to the route's suspended effect.
+     * Run the verifier before the protected route. On success, run `next`
+     * with {@link CurrentAccount} and set the response nonce and
+     * `Cache-Control: no-store`. Verification failures skip `next` and
+     * produce a challenge or a server error.
      */
     readonly protect: <R>(
       request: AccountRequest,
@@ -168,7 +254,20 @@ export class RequireAccount extends Context.Service<
   });
 
   /**
-   * Provide the built-in middleware using the application's verifier.
+   * Build the middleware with an application-supplied {@link AccountVerifier}.
+   * Provide it alongside the handlers to {@link XrpcServer.layer}.
+   *
+   * **Example** (Connect a verification function to the middleware)
+   *
+   * ```ts
+   * import { Layer } from "effect";
+   * import { AccountVerifier, RequireAccount } from "effect-atproto";
+   *
+   * const middleware = (verify: AccountVerifier["Service"]["verify"]) =>
+   *   RequireAccount.layer.pipe(
+   *     Layer.provide(Layer.succeed(AccountVerifier, { verify })),
+   *   );
+   * ```
    */
   static readonly layer = Layer.effect(this, this.make);
 }

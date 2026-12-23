@@ -7,6 +7,7 @@ import {
   String as Text,
 } from "effect";
 import { parse } from "parse5";
+import modules from "../../apps/docs/app/content/reference/generated/index.json" with { type: "json" };
 import { docsPages, pagePath } from "../../apps/docs/app/docs-pages.ts";
 
 const root = "apps/docs/dist/client";
@@ -148,9 +149,8 @@ const run = Effect.gen(function* () {
   const missing = Arr.filter(routes, (route) => !pages.has(route));
   const reference = pages.get("/docs/reference");
 
-  const members = Arr.map(
-    ["query", "procedure", "subscribe", "layer"],
-    (member) => "/docs/reference/xrpcclient#" + member,
+  const members = Arr.flatMap(modules, ({ slug, symbols }) =>
+    Arr.map(symbols, ({ id }) => pagePath(slug) + "#" + id),
   );
 
   const missingMembers = Arr.filter(

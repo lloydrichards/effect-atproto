@@ -1,8 +1,30 @@
 /**
- * Validates AT Protocol timestamp identifiers and generates them from the
- * Effect clock. Use {@link PartsFromString} to read or construct wire values
- * and {@link Generator} to allocate keys in ascending order.
+ * Validate AT Protocol timestamp identifiers (TIDs) and allocate sortable
+ * record keys or repository revisions. Use {@link Generator} for new
+ * identifiers and {@link PartsFromString} to inspect an existing one.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Allocate two record keys in ascending order)
+ *
+ * ```ts
+ * import { Effect } from "effect";
+ * import { Tid } from "effect-atproto";
+ *
+ * const keys = Effect.gen(function* () {
+ *   const generator = yield* Tid.Generator;
+ *   const first = yield* generator.next();
+ *   const second = yield* generator.next();
+ *   return [first, second] as const;
+ * });
+ *
+ * const [first, second] = await Effect.runPromise(
+ *   keys.pipe(Effect.provide(Tid.Generator.layer)),
+ * );
+ * console.log(first < second); // true
+ * ```
  */
+
 import {
   Clock,
   Context,
@@ -23,7 +45,23 @@ const maxClockId = 1023;
 const length = 13;
 
 /**
- * Validates a canonical, 13-character timestamp identifier on the wire.
+ * Check that a TID has 13 characters in the sortable base32 alphabet
+ * and a valid first digit. Decoding preserves the string. Use
+ * {@link PartsFromString} to check the reserved bit and read the timestamp.
+ *
+ * **Example** (Use a timestamp identifier as a key rule)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Collection, Tid } from "effect-atproto";
+ *
+ * const notes = Collection.make("com.example.note", {
+ *   key: Tid.Tid,
+ *   fields: { text: Schema.String },
+ * });
+ * console.log(Schema.is(notes.key)("3jzfcijpj2z2a")); // true
+ * console.log(Schema.is(notes.key)("self")); // false
+ * ```
  */
 export const Tid = Schema.String.check(
   Schema.isPattern(/^[2-7a-j][2-7a-z]{12}$/),
@@ -44,9 +82,25 @@ const Parts = Schema.Struct({
 });
 
 /**
- * Decodes a TID into microseconds since the Unix epoch and its 10-bit clock
- * identifier. The reserved high bit must be zero. Encoding produces the
- * canonical sortable string.
+ * Decode a TID into its timestamp in microseconds since the Unix epoch
+ * and its clock identifier. Encode the parts to get the sortable string.
+ *
+ * **Details**
+ *
+ * The timestamp is a 53-bit nonnegative `bigint` and the clock identifier
+ * is an integer from 0 to 1023. The reserved high bit must be zero.
+ *
+ * **Example** (Inspect the timestamp and clock identifier of a revision)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Tid } from "effect-atproto";
+ *
+ * const parts = Schema.decodeUnknownSync(Tid.PartsFromString)("3jzfcijpj2z2a");
+ * console.log(parts.timestamp); // 1688137381887007n
+ * console.log(parts.clockId); // 6
+ * const revision = Schema.encodeSync(Tid.PartsFromString)(parts);
+ * ```
  */
 export const PartsFromString = Tid.pipe(
   Schema.decodeTo(Parts, {
@@ -88,16 +142,45 @@ const decodeParts = Schema.decodeEffect(PartsFromString);
 const encodeParts = Schema.encodeEffect(PartsFromString);
 
 /**
- * Allocates TIDs with one random clock identifier per layer. Calls share a
- * monotonic timestamp, including when the wall clock moves backwards.
+ * Allocate TIDs from the Effect clock. Each generator shares one random
+ * clock identifier and a strictly increasing timestamp across calls,
+ * including concurrent requests and wall clock rollbacks.
+ *
+ * **Gotchas**
+ *
+ * Independent generators keep separate state. Share one instance across
+ * writes that need a common order and pass the last persisted TID to
+ * {@link Generator.next} after a restart.
  */
 export class Generator extends Context.Service<
   Generator,
   {
     /**
      * Allocate a TID with a timestamp strictly after the previous allocation
-     * and, when supplied, the persisted previous TID. An invalid previous TID
-     * or exhausted timestamp range fails with a schema error.
+     * and the optional persisted TID. The generator advances by a microsecond
+     * when the current clock reading is too early.
+     *
+     * **Details**
+     *
+     * An invalid previous TID or an exhausted timestamp range fails with a
+     * schema error. A failed call leaves the last successful allocation intact.
+     *
+     * **Example** (Continue from a saved revision)
+     *
+     * ```ts
+     * import { Effect } from "effect";
+     * import { Tid } from "effect-atproto";
+     *
+     * const resume = (previous: Tid.Tid) =>
+     *   Effect.gen(function* () {
+     *     const generator = yield* Tid.Generator;
+     *     return yield* generator.next(previous);
+     *   });
+     *
+     * const next = await Effect.runPromise(
+     *   resume("3jzfcijpj2z2a").pipe(Effect.provide(Tid.Generator.layer)),
+     * );
+     * ```
      */
     readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
   }
@@ -129,8 +212,8 @@ export class Generator extends Context.Service<
   });
 
   /**
-   * Initialize a generator. Reuse the layer across writes that share an
-   * allocation order and pass a persisted lower bound after restart.
+   * Initialize a {@link Generator} with an empty allocation history. Provide
+   * the layer around the whole sequence of writes to share its state.
    */
   static readonly layer = Layer.effect(this, this.make);
 }

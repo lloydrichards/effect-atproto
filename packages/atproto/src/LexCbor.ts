@@ -1,6 +1,27 @@
 /**
- * Compose AT Protocol DRISL-CBOR bytes with an Effect Schema using {@link from}.
+ * Encode and decode AT Protocol DRISL-CBOR blocks with Effect Schema.
+ * {@link from} turns a schema into a codec for bytes. Use {@link CidLink}
+ * for native links in a block and {@link CidLinkFromString} to convert
+ * between links and CID strings.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Encode a reference to a record and read its CID back)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { LexCbor } from "effect-atproto";
+ *
+ * const Reference = LexCbor.from(Schema.Struct({ ref: LexCbor.CidLink }));
+ * const ref = Schema.decodeSync(LexCbor.CidLinkFromString)(
+ *   "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
+ * );
+ * const bytes = Schema.encodeSync(Reference)({ ref });
+ * const decoded = Schema.decodeSync(Reference)(bytes);
+ * console.log(decoded.ref.equals(ref)); // true
+ * ```
  */
+
 import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
 import { decode, encode, prepareValue } from "./internal/cbor.js";
 import { Cid } from "./Syntax.js";
@@ -14,7 +35,8 @@ import {
 } from "./internal/cid.js";
 
 /**
- * A native content identifier validated by {@link CidLink} for CBOR links and repository blocks.
+ * The native content identifier checked by {@link CidLink}. Use `equals`
+ * to compare links and `toString` to obtain the CID for a request.
  */
 export interface CidLink {
   readonly version: 0 | 1;
@@ -33,8 +55,28 @@ const restoreLink = (issue: SchemaIssue.Issue) =>
     : Effect.fail(issue);
 
 /**
- * Validate a raw or DAG-CBOR CIDv1 link with a SHA-256 digest. Restore the
- * native methods of links copied by `structuredClone`.
+ * Validate a raw or DAG-CBOR CIDv1 link with a SHA-256 digest. This is the
+ * link representation used by {@link Car.read} and {@link from}.
+ *
+ * **Gotchas**
+ *
+ * A structured clone of a native link loses its methods. Decode the clone
+ * to restore them. The `Schema.is` guard only accepts a link that already
+ * has the methods.
+ *
+ * **Example** (Recover a link after copying it between workers)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { LexCbor } from "effect-atproto";
+ *
+ * const link = Schema.decodeSync(LexCbor.CidLinkFromString)(
+ *   "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
+ * );
+ * const copy = structuredClone(link);
+ * const restored = Schema.decodeUnknownSync(LexCbor.CidLink)(copy);
+ * console.log(restored.equals(link)); // true
+ * ```
  */
 export const CidLink: Schema.Codec<CidLink> =
   Schema.declareConstructor<CidLink>()(
@@ -54,8 +96,22 @@ export const CidLink: Schema.Codec<CidLink> =
   ).pipe(Schema.catchDecoding(restoreLink), Schema.catchEncoding(restoreLink));
 
 /**
- * Decode a lowercase base32 CID into a native link for CBOR or CAR values.
+ * Decode a lowercase base32 CID string into a native {@link CidLink}.
  * Encoding returns the canonical string derived from the link bytes.
+ * Use {@link Syntax.Cid} when you want to keep the validated string.
+ *
+ * **Example** (Read a link from its JSON wire representation)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { LexCbor } from "effect-atproto";
+ *
+ * const Link = Schema.Struct({ $link: LexCbor.CidLinkFromString });
+ * const { $link } = Schema.decodeUnknownSync(Link)({
+ *   $link: "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
+ * });
+ * console.log($link.bytes.length); // 36
+ * ```
  */
 export const CidLinkFromString = Cid.pipe(
   Schema.decodeTo(CidLink, {
@@ -72,20 +128,29 @@ export const CidLinkFromString = Cid.pipe(
 /**
  * Decode one DRISL-CBOR value before applying `schema`. Encoding runs the
  * schema encoder first, then serializes its wire value as DRISL-CBOR.
- * Invalid binary data, unsupported values, and schema mismatches surface as
- * schema issues. CID links and byte strings retain their native types. Signed
- * 64-bit integers outside the safe number range decode as `bigint`. Encoding
- * still requires integers in JavaScript's safe range.
+ *
+ * **Details**
+ *
+ * CID links and byte strings retain their native types. Invalid bytes,
+ * trailing values, unsupported inputs and schema mismatches surface as
+ * schema issues.
+ *
+ * **Gotchas**
+ *
+ * Signed 64-bit integers outside the safe JavaScript number range decode
+ * as `bigint`. Encoding requires integers in the safe number range, so a
+ * large integer can decode successfully and fail to encode.
  *
  * **Example** (Read a record block)
  *
  * ```ts
- * import { LexCbor } from "effect-atproto";
  * import { Schema } from "effect";
+ * import { LexCbor } from "effect-atproto";
  *
  * const RecordBlock = LexCbor.from(Schema.Struct({ text: Schema.String }));
  * const bytes = Schema.encodeSync(RecordBlock)({ text: "Hello" });
  * const record = Schema.decodeSync(RecordBlock)(bytes);
+ * console.log(record.text); // Hello
  * ```
  */
 export function from<S extends Schema.Constraint>(

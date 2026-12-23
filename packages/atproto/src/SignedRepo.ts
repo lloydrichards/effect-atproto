@@ -1,7 +1,34 @@
 /**
- * Open account repository snapshots, stage signed writes, and verify
- * incremental updates using {@link Repository}.
+ * Read account repository snapshots, stage signed writes on a PDS and
+ * verify repository events on a Relay. {@link Repository} works with
+ * buffered CAR archives. Your application owns durable storage.
+ *
+ * Install the optional peer `@atproto/repo@0.13.0` for this checkout
+ * before providing {@link Repository.layer}. Use {@link Repository.open}
+ * for a trusted snapshot, {@link Repository.verify} for the next event
+ * and {@link Repository.recover} for a full snapshot after a gap.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Read the first page of posts from a stored snapshot)
+ *
+ * ```ts
+ * import { Effect, Option } from "effect";
+ * import { SignedRepo } from "effect-atproto";
+ *
+ * const posts = (did: string, bytes: Uint8Array, head: string) =>
+ *   Effect.gen(function* () {
+ *     const repository = yield* SignedRepo.Repository;
+ *     const view = yield* repository.open(
+ *       did,
+ *       Option.some(bytes),
+ *       Option.some(head),
+ *     );
+ *     return yield* view.listRecords("app.bsky.feed.post", 10);
+ *   }).pipe(Effect.provide(SignedRepo.Repository.layer));
+ * ```
  */
+
 import { Context, Effect, Layer, type Option, type Schema } from "effect";
 import type { SigningKey } from "./SigningKey.js";
 import type { subscribeRepos } from "./Sync.js";
@@ -31,7 +58,9 @@ export {
 } from "./SignedRepoErrors.js";
 
 /**
- * A committed repository head. `data` identifies the root of its signed MST.
+ * The commit at the root of a {@link Snapshot}. Use `cid` to pin the
+ * commit when reopening the CAR. The `data` CID points to the root of
+ * the Merkle search tree (MST) at revision `rev`.
  */
 export interface Head {
   readonly cid: LexCbor.CidLink;
@@ -40,15 +69,33 @@ export interface Head {
 }
 
 /**
- * Read-only CBOR bytes and the content identifier of a record at a repo path.
+ * A record stored at a `collection/rkey` path. Treat its CBOR bytes as
+ * read-only and use {@link LexCbor.from} with the collection's schema
+ * to decode them.
+ *
+ * **Example** (Decode the text of a stored post)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { LexCbor, type SignedRepo } from "effect-atproto";
+ *
+ * const post = LexCbor.from(Schema.Struct({
+ *   $type: Schema.Literal("app.bsky.feed.post"),
+ *   text: Schema.String,
+ * }));
+ *
+ * const decodePost = (record: SignedRepo.StoredRecord) =>
+ *   Schema.decodeEffect(post)(record.bytes);
+ * ```
  */
 export interface StoredRecord extends Car.Block {
   readonly path: string;
 }
 
 /**
- * A page ordered by record key. Pass its cursor back with the same collection
- * and direction to continue. The last page omits the cursor.
+ * One page of records ordered by record key. Pass the cursor to
+ * `listRecords` on the same {@link Snapshot} with the same collection
+ * and direction. The last page omits the cursor.
  */
 export interface RecordPage {
   readonly records: ReadonlyArray<StoredRecord>;
@@ -56,8 +103,18 @@ export interface RecordPage {
 }
 
 /**
- * A record operation in a signed repository diff. Updates and deletes can
- * include the previous record CID. Deletes carry a null current CID.
+ * A create, update or delete at a record path in a {@link RepoDiff}.
+ * Updates and deletes can include the previous record CID in `prev`.
+ * A deletion has `cid: null`.
+ *
+ * **Example** (Read the CID of the affected record)
+ *
+ * ```ts
+ * import type { SignedRepo } from "effect-atproto";
+ *
+ * const affectedCid = (op: SignedRepo.RecordOperation) =>
+ *   op.action === "delete" ? op.prev?.toString() : op.cid.toString();
+ * ```
  */
 export type RecordOperation =
   | {
@@ -79,8 +136,15 @@ export type RecordOperation =
     };
 
 /**
- * The signed state and advertised operations of a repository event.
- * `blocks` is the incremental CAR rooted at `commit`.
+ * The commit metadata and advertised record operations for one
+ * repository transition. The `blocks` field holds the incremental CAR
+ * rooted at `commit`.
+ *
+ * **Details**
+ *
+ * On the first commit, `since` is null and `prevData` is absent. For
+ * a continuation, {@link Repository.verify} compares `since` with the
+ * previous revision and `prevData` with the previous tree root.
  */
 export interface RepoDiff {
   readonly repo: string;
@@ -94,7 +158,8 @@ export interface RepoDiff {
 }
 
 /**
- * A repository diff whose operations are all record creations.
+ * A {@link RepoDiff} containing only create operations. Every operation
+ * has a record CID.
  */
 export interface CreateDiff extends RepoDiff {
   readonly ops: ReadonlyArray<
@@ -103,8 +168,9 @@ export interface CreateDiff extends RepoDiff {
 }
 
 /**
- * The result of staging one record creation. Persist the full snapshot and
- * its corresponding diff together before publishing the update.
+ * A staged creation with the new record CID and a {@link CreateDiff}.
+ * Use `recordCid` to identify the record and `diff.commit` to identify
+ * the repository commit.
  */
 export interface StagedCreate extends StagedWrite {
   readonly diff: CreateDiff;
@@ -112,7 +178,9 @@ export interface StagedCreate extends StagedWrite {
 }
 
 /**
- * A signed change that can be persisted with its full snapshot.
+ * The full CAR after a write and the incremental {@link RepoDiff}.
+ * Persist them together before publishing the change. The original
+ * {@link Snapshot} stays unchanged.
  */
 export interface StagedWrite {
   readonly snapshot: Uint8Array;
@@ -120,23 +188,48 @@ export interface StagedWrite {
 }
 
 /**
- * A replacement of an existing record, including its new content CID.
- * An identical replacement yields a commit with an empty operation list.
+ * A staged replacement and the resulting record CID. Replacing a record
+ * with identical content produces a commit with an empty operation list.
  */
 export interface StagedUpdate extends StagedWrite {
   readonly recordCid: LexCbor.CidLink;
 }
 
 /**
- * A complete verified snapshot and its derived transition from
- * the caller's last verified state.
+ * The verified full CAR from {@link Repository.recover} and a diff
+ * describing the net effect of changes since the previous snapshot.
  */
 export interface RecoveredSnapshot extends StagedWrite {}
 
 /**
- * An account's immutable repository view, backed by a hash-checked CAR snapshot.
- * The empty repository has no head. Stage and verify operations produce
- * separate snapshots that the caller may commit to durable storage.
+ * An immutable view of one account's repository. Read individual records
+ * or pages and stage writes against this view. An empty repository has no
+ * head.
+ *
+ * **Details**
+ *
+ * Each staged write returns a separate CAR. To stage another change on
+ * top of it, reopen that CAR with {@link Repository.open}. A duplicate
+ * create fails with {@link RecordAlreadyExists}, an update of a missing
+ * record fails with {@link RecordNotFound}, and deleting a missing
+ * record returns `None` without creating a commit.
+ *
+ * **Example** (Stage a profile in an empty repository)
+ *
+ * ```ts
+ * import { Effect, Option } from "effect";
+ * import { SignedRepo } from "effect-atproto";
+ *
+ * const firstProfile = (did: string, key: SignedRepo.SigningKey) =>
+ *   Effect.gen(function* () {
+ *     const repository = yield* SignedRepo.Repository;
+ *     const empty = yield* repository.open(did, Option.none());
+ *     return yield* empty.stageCreate(key, "app.bsky.actor.profile", "self", {
+ *       $type: "app.bsky.actor.profile",
+ *       displayName: "Alice",
+ *     });
+ *   });
+ * ```
  */
 export interface Snapshot {
   /** Commit metadata of this view, or None for an empty repository. */
@@ -188,16 +281,43 @@ export interface Snapshot {
 }
 
 /**
- * Opens signed-repository views for PDS writers or Relay consumers.
+ * Open committed snapshots, verify incremental updates and recover
+ * missing transitions. Provide `Repository.layer` once for the
+ * application and keep a separate {@link Snapshot} for each account.
  */
 export class Repository extends Context.Service<
   Repository,
   {
     /**
-     * Open the account's committed CAR, or pass `Option.none()` for empty state. The
-     * supplied bytes must stay read-only for the lifetime of the view. Provide
-     * the persisted head CID in `Option.some(cid)` to check the CAR root.
-     * Pass `Option.none()` to require empty state. Omit the argument to skip the check.
+     * Open a stored CAR for an account DID, or pass `Option.none()`
+     * for an empty repository. Keep the supplied bytes read-only for
+     * the lifetime of the view.
+     *
+     * **Details**
+     *
+     * Omit `expectedCid` to skip the head check. Pass `Option.some(cid)`
+     * to require that commit as the first CAR root, or `Option.none()`
+     * to require empty state.
+     *
+     * **Gotchas**
+     *
+     * Opening a CAR checks block hashes and the account DID. Use
+     * `Repository.recover` to verify a downloaded snapshot's
+     * signature before relying on it.
+     *
+     * **Example** (Read a record only if its CID still matches)
+     *
+     * ```ts
+     * import { Effect, Option } from "effect";
+     * import { SignedRepo } from "effect-atproto";
+     *
+     * const profile = (did: string, bytes: Uint8Array, recordCid: string) =>
+     *   Effect.gen(function* () {
+     *     const repository = yield* SignedRepo.Repository;
+     *     const view = yield* repository.open(did, Option.some(bytes));
+     *     return yield* view.getRecord("app.bsky.actor.profile", "self", recordCid);
+     *   });
+     * ```
      */
     readonly open: (
       did: string,
@@ -206,9 +326,39 @@ export class Repository extends Context.Service<
     ) => Effect.Effect<Snapshot, RepositoryError>;
 
     /**
-     * Verify a diff against a committed snapshot and trusted
-     * signing key. Return the new snapshot after validating the signature,
-     * continuity, and advertised record operations. Pass None for the first commit.
+     * Verify a {@link RepoDiff} against a trusted signing key and the last
+     * verified CAR. Return the new full snapshot. Pass `Option.none()`
+     * for the first commit.
+     *
+     * **Details**
+     *
+     * Supply the account DID separately from its trusted `did:key`.
+     * The verifier checks continuity, the commit signature, CID and
+     * revision, and matches advertised operations by path. Commit the
+     * returned CAR and the corresponding checkpoint together.
+     *
+     * **Gotchas**
+     *
+     * A {@link RepositoryError} with `reason: "continuity"` means the
+     * update does not follow the saved head. Keep the last verified
+     * state and use `Repository.recover` to bridge a gap.
+     *
+     * **Example** (Advance from a verified snapshot)
+     *
+     * ```ts
+     * import { Option } from "effect";
+     * import { SignedRepo } from "effect-atproto";
+     *
+     * const advance = (
+     *   did: string,
+     *   signingKey: string,
+     *   previous: Uint8Array,
+     *   event: SignedRepo.RepoDiff,
+     * ) =>
+     *   SignedRepo.Repository.use((repository) =>
+     *     repository.verify(did, signingKey, Option.some(previous), event),
+     *   );
+     * ```
      */
     readonly verify: (
       did: string,
@@ -218,10 +368,46 @@ export class Repository extends Context.Service<
     ) => Effect.Effect<Uint8Array, RepositoryError>;
 
     /**
-     * Verify a full snapshot and derive a diff against the last
-     * verified CAR, or None for an empty baseline. Callers must match the
-     * snapshot's commit CID and revision to an upstream event before using
+     * Verify a full snapshot and derive the net record changes from
+     * the last verified CAR. Pass `Option.none()` for an empty baseline.
+     *
+     * **Details**
+     *
+     * Request the full CAR with {@link Sync.getRepo} without `since`.
+     * The snapshot must contain all required blocks and advance the
+     * previous revision. The derived diff must fit the event limits
+     * of 200 operations and 2,000,000 CAR bytes.
+     *
+     * **Gotchas**
+     *
+     * The download can race with new commits. Match the recovered
+     * commit CID and revision to the upstream event before saving
      * its stream cursor.
+     *
+     * **Example** (Check whether a recovered head matches a stream event)
+     *
+     * ```ts
+     * import { Effect, Option } from "effect";
+     * import { SignedRepo } from "effect-atproto";
+     *
+     * const recoverAt = (
+     *   did: string,
+     *   signingKey: string,
+     *   previous: Uint8Array,
+     *   snapshot: Uint8Array,
+     *   event: { commit: string; rev: string },
+     * ) =>
+     *   Effect.gen(function* () {
+     *     const repository = yield* SignedRepo.Repository;
+     *     const state = yield* repository.recover(
+     *       did, signingKey, Option.some(previous), snapshot,
+     *     );
+     *     const { commit, rev } = state.diff;
+     *     return commit.toString() === event.commit && rev === event.rev
+     *       ? Option.some(state)
+     *       : Option.none();
+     *   });
+     * ```
      */
     readonly recover: (
       did: string,
@@ -247,9 +433,9 @@ export class Repository extends Context.Service<
   );
 
   /**
-   * Load the optional `@atproto/repo` peer for MST changes, signing and proof
-   * verification. Install the peer before providing this layer. Each view uses
-   * an in-memory blockstore and Effect CAR framing.
+   * Load the optional `@atproto/repo` peer for tree changes, signing and
+   * verification. A missing backend fails with {@link RepositoryError}
+   * during layer construction. Each view uses an in-memory blockstore.
    */
   static readonly layer = Layer.effect(this, this.make);
 }

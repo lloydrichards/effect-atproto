@@ -1,7 +1,28 @@
 /**
  * Validate the JSON wire representation of AT Protocol data. Use
- * {@link JsonObject} for Lexicon `unknown` and {@link JsonValue} for open fields.
+ * {@link JsonObject} for Lexicon `unknown` fields and {@link JsonValue}
+ * when the root can also be a list, a scalar or a compound value.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Validate a record with an open metadata field)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { LexiconJson } from "effect-atproto";
+ *
+ * const Note = Schema.Struct({
+ *   text: Schema.String,
+ *   metadata: LexiconJson.JsonObject,
+ * });
+ * const note = Schema.decodeUnknownSync(Note)({
+ *   text: "Meeting notes",
+ *   metadata: { revision: 3, labels: ["draft"], data: { $bytes: "AP8=" } },
+ * });
+ * console.log(note.metadata["revision"]); // 3
+ * ```
  */
+
 import { isRawCidString } from "./internal/cid.js";
 import {
   Array as Arr,
@@ -118,9 +139,30 @@ function isLexiconValue(value: Schema.Json) {
 }
 
 /**
- * Validate any JSON wire value in the AT Protocol data model. Numbers must be
- * safe JavaScript integers. This schema preserves object fields and the wire
- * representation of links, bytes and blobs.
+ * Validate an AT Protocol JSON value, including nested lists, links, bytes
+ * and blobs. Numbers must be safe JavaScript integers. Decoding keeps the
+ * wire representation intact.
+ *
+ * **Details**
+ *
+ * A `$bytes` or `$link` object has exactly one field. Bytes use standard
+ * base64 with optional padding. A link contains a {@link Syntax.Cid}
+ * string. A blob has `$type` set to `"blob"`, a raw CID link in `ref`,
+ * a nonempty `mimeType` and a nonnegative integer `size`.
+ *
+ * **Example** (Check a blob reference before sending it)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { LexiconJson } from "effect-atproto";
+ *
+ * const blob = Schema.decodeUnknownSync(LexiconJson.JsonValue)({
+ *   $type: "blob",
+ *   ref: { $link: "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe" },
+ *   mimeType: "application/octet-stream",
+ *   size: 3,
+ * });
+ * ```
  */
 export const JsonValue = Schema.Json.check(
   Schema.makeFilter(isLexiconValue, {
@@ -129,13 +171,33 @@ export const JsonValue = Schema.Json.check(
 );
 
 /**
- * The wire value checked by {@link JsonValue}.
+ * A wire value checked by {@link JsonValue}. Links and bytes are still
+ * JSON objects. To turn the CID in a link into a native value, decode
+ * its `$link` field with {@link LexCbor.CidLinkFromString}.
  */
 export type JsonValue = typeof JsonValue.Type;
 
 /**
- * Validate a Lexicon `unknown` field. The root must be an ordinary open JSON
- * object. Nested values may contain compound links, bytes and blobs.
+ * Validate a Lexicon `unknown` field as an open JSON object. Its fields
+ * may contain any {@link JsonValue}, including compound links, bytes and
+ * blobs.
+ *
+ * **Gotchas**
+ *
+ * The root must be an ordinary map. A byte string, link or blob can appear
+ * inside that map but fails validation on its own.
+ *
+ * **Example** (Check where a byte string is allowed)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { LexiconJson } from "effect-atproto";
+ *
+ * const accepts = Schema.is(LexiconJson.JsonObject);
+ * const bytes = { $bytes: "AP8=" };
+ * console.log(accepts({ payload: bytes })); // true
+ * console.log(accepts(bytes)); // false
+ * ```
  */
 export const JsonObject = JsonValue.pipe(
   Schema.refine(
@@ -149,6 +211,7 @@ export const JsonObject = JsonValue.pipe(
 );
 
 /**
- * The open wire map checked by {@link JsonObject}.
+ * An open JSON map checked by {@link JsonObject}. Decode the fields you
+ * need with a more specific schema before using them.
  */
 export type JsonObject = typeof JsonObject.Type;

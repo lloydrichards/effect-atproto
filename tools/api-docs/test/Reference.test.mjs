@@ -72,6 +72,17 @@ it("indexes the opening paragraph and display categories without indexing quicks
   ]);
 });
 
+it.each(pages)(
+  "includes a searchable summary for $title and each of its public entries",
+  (page) => {
+    expect(page.description).toMatch(/\S/u);
+
+    for (const symbol of page.symbols) {
+      expect(symbol.description, symbol.title).toMatch(/\S/u);
+    }
+  },
+);
+
 it("indexes grouped service operations with their own descriptions", () => {
   const xrpc = Option.getOrUndefined(
     Arr.findFirst(pages, (page) => page.title === "XrpcClient"),

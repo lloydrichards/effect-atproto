@@ -1,7 +1,32 @@
 /**
- * Read and write buffered AT Protocol CAR v1 archives with {@link read} and
- * {@link write}. Both operations validate the block hashes and declared roots.
+ * Read and write complete AT Protocol CAR v1 archives in memory. Both
+ * {@link read} and {@link write} verify the block hashes and declared roots.
+ *
+ * Use {@link LexCbor.from} to decode individual DAG-CBOR blocks. For a
+ * signed repository, use {@link SignedRepo.Repository} to check the commit
+ * and repository tree.
+ *
+ * ## Quickstart
+ *
+ * **Example** (Pack a record block and look it up by CID)
+ *
+ * ```ts
+ * import { Effect, Option, Schema } from "effect";
+ * import { Car, LexCbor } from "effect-atproto";
+ *
+ * const Post = LexCbor.from(Schema.Struct({ text: Schema.String }));
+ * const bytes = Schema.encodeSync(Post)({ text: "Hello" });
+ * const cid = Schema.decodeSync(LexCbor.CidLinkFromString)(
+ *   "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
+ * );
+ *
+ * const packed = await Effect.runPromise(Car.write([cid], [{ cid, bytes }]));
+ * const archive = await Effect.runPromise(Car.read(packed));
+ * const post = Option.map(archive.get(cid), Schema.decodeSync(Post));
+ * console.log(Option.getOrNull(post)); // { text: "Hello" }
+ * ```
  */
+
 import { Array as Arr, Data, Effect, Option, Schema } from "effect";
 import {
   cidLength,
@@ -14,8 +39,9 @@ import {
 import * as LexCbor from "./LexCbor.js";
 
 /**
- * CAR framing or content verification failed. `offset` is the byte offset
- * of the header or block section that failed.
+ * A call to {@link read} failed while parsing or verifying a CAR. Use `offset`
+ * to locate the start of the failing section in the input buffer. A header
+ * error or a missing root block has offset zero.
  */
 export class DecodeError extends Data.TaggedError("CarDecodeError")<{
   readonly offset: number;
@@ -24,8 +50,9 @@ export class DecodeError extends Data.TaggedError("CarDecodeError")<{
 }> {}
 
 /**
- * A CAR could not be encoded. `cid` identifies the failing block or root when
- * the error is about a particular link.
+ * A call to {@link write} failed. Inspect `message` for the reason
+ * and `cid` for the offending block when a hash check fails or a root
+ * block is missing.
  */
 export class EncodeError extends Data.TaggedError("CarEncodeError")<{
   readonly message: string;
@@ -34,7 +61,8 @@ export class EncodeError extends Data.TaggedError("CarEncodeError")<{
 }> {}
 
 /**
- * The wire bytes addressed by one CAR block's content identifier.
+ * One encoded block and its content identifier. The digest in the
+ * {@link LexCbor.CidLink} must match the bytes you pass to {@link write}.
  */
 export interface Block {
   readonly cid: LexCbor.CidLink;
@@ -42,7 +70,9 @@ export interface Block {
 }
 
 /**
- * The declared roots and CID-indexed blocks of a verified archive.
+ * The roots and verified blocks returned by {@link read}. Look up a block
+ * with `get`. A link from a record can refer to a block outside the archive,
+ * in which case `get` returns `Option.none()`.
  */
 export interface Archive {
   /**
@@ -110,11 +140,32 @@ const readSection = Effect.fnUntraced(function* (
 });
 
 /**
- * Read a complete AT Protocol CAR v1 buffer. Verify each block's SHA-256 hash and
- * confirm that every declared root has a block. The archive uses views into
- * `bytes`, which callers must keep read-only. Pass `cborOnly: true` to
- * require DAG-CBOR roots and blocks for a repository archive. Repository
- * signature and tree validation belong to the repository consumer.
+ * Read a complete CAR v1 buffer into an {@link Archive}. Each block must
+ * match its SHA-256 digest and each declared root must have a block.
+ *
+ * **Details**
+ *
+ * The default accepts raw and DAG-CBOR blocks. Pass `cborOnly: true` to
+ * require DAG-CBOR CIDs for every root and block in a repository archive.
+ * Duplicate CIDs share one entry in `blocks`.
+ *
+ * **Gotchas**
+ *
+ * Block bytes are views into the input. Keep the buffer read-only for the
+ * lifetime of the archive. Use `Uint8Array.from(block.bytes)` to make
+ * an independent copy before editing it.
+ *
+ * **Example** (List the root links in a repository archive)
+ *
+ * ```ts
+ * import { Effect } from "effect";
+ * import { Car } from "effect-atproto";
+ *
+ * const rootLinks = (bytes: Uint8Array) =>
+ *   Car.read(bytes, { cborOnly: true }).pipe(
+ *     Effect.map((archive) => archive.roots.map((root) => root.toString())),
+ *   );
+ * ```
  */
 export const read = Effect.fn("Car.read")(function* (
   bytes: Uint8Array,
@@ -214,9 +265,27 @@ const lengthPrefix = (length: number): Uint8Array => {
 };
 
 /**
- * Encode a CAR v1 buffer in the supplied root and block order. Every root
- * must appear in `blocks`. The writer requires DASL CIDs and checks the bytes
- * of each block against its CID. Keep the input bytes read-only while writing.
+ * Encode a CAR v1 buffer in the supplied root and block order. Supply a
+ * {@link Block} for every root and use raw or DAG-CBOR CIDv1 links with
+ * SHA-256 digests.
+ *
+ * **Details**
+ *
+ * The writer checks each block against its CID and preserves repeated
+ * blocks. Keep the input bytes read-only until encoding completes. A
+ * missing root or a mismatched digest fails with {@link EncodeError}.
+ *
+ * **Example** (Remove duplicate blocks from an archive)
+ *
+ * ```ts
+ * import { Effect } from "effect";
+ * import { Car } from "effect-atproto";
+ *
+ * const deduplicate = (bytes: Uint8Array) =>
+ *   Car.read(bytes).pipe(
+ *     Effect.flatMap(({ roots, blocks }) => Car.write(roots, blocks)),
+ *   );
+ * ```
  */
 export const write = Effect.fn("Car.write")(function* (
   roots: ReadonlyArray<LexCbor.CidLink>,
