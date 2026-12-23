@@ -1,0 +1,57 @@
+import { BlueskyFeed } from "../../components/bluesky-feed";
+import { CodeExample, ApiLink } from "../../components/example";
+import { Callout } from "../../components/callout";
+import source from "../../examples/feed.ts?raw";
+
+# Read a Bluesky feed
+
+Fetch five recent posts from `bsky.app` and inspect the records behind them. This example sends a public request from your browser when you open the page.
+
+<BlueskyFeed />
+
+## Inspect the response
+
+Select **Inspect request**. The `actor` identifies the account. The filter includes posts and replies. Select **Inspect record** under a post to see its AT URI and content identifier (CID).
+
+Select **Refresh** to repeat the request. If the first request fails, the panel shows sample posts. Select **Retry** to reconnect.
+
+## Run the same query locally
+
+<Callout title="Workspace example">
+  This example uses the SDK in this repository with Effect 4.2.1. The [profile
+  tutorial](/docs/tutorials/profile) uses the published SDK.
+</Callout>
+
+From the repository root, install the dependencies and build the SDK.
+
+```sh
+bun install --frozen-lockfile
+bun run --cwd packages/atproto build
+cd apps/docs/app/examples
+```
+
+Open `feed.ts`. The panel above runs this file. The <ApiLink module="xrpc" anchor="query">Xrpc.query</ApiLink> descriptor defines the parameters and selects the post fields the panel displays.
+
+<CodeExample file="feed.ts" source={source} />
+
+Create `run.mts` beside `feed.ts`. Provide the HTTP client and print the text of each post.
+
+```ts
+import { Effect } from "effect";
+import { clientLayer, readFeed } from "./feed.ts";
+
+const posts = await Effect.runPromise(
+  readFeed.pipe(Effect.provide(clientLayer)),
+);
+for (const { post } of posts) {
+  console.log(post.record.text);
+}
+```
+
+Run `node run.mts` with Node.js 24 or later. Compare the text with the live posts above. The order can change as new posts arrive.
+
+## Request one post
+
+In `feed.ts`, set `limit` to `1`. Run `node run.mts` again. You'll see at most one post. Restore the limit to `5` when you're done.
+
+To see where a post comes from, [run the two-PDS stack](/docs/tutorials/stack).

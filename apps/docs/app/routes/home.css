@@ -157,3 +157,12 @@
     transition: none;
   }
 }
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 2rem;
+  justify-content: space-between;
+  border-top: var(--edge);
+  margin-top: 3rem;
+  padding-top: 1rem;
+}

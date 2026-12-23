@@ -20,13 +20,13 @@
 .mobile-menu {
   display: none;
 }
-.docs-layout aside h2,
+.docs-layout > aside h2,
 .docs-outline p {
   font-weight: 760;
   letter-spacing: -0.02em;
   margin-bottom: 0.5rem;
 }
-.docs-layout aside a,
+.docs-layout > aside a,
 .docs-outline a {
   display: block;
   color: var(--color-muted-foreground);
@@ -34,17 +34,17 @@
   padding: 0.45rem 0;
   overflow-wrap: anywhere;
 }
-.docs-layout aside a {
+.docs-layout > aside a {
   padding: 0.45rem 0.6rem;
   border: 2px solid transparent;
 }
-.docs-layout aside a.active {
+.docs-layout > aside a.active {
   background: var(--color-marker);
   color: var(--color-ink);
   font-weight: 680;
   border-color: var(--color-ink);
 }
-.docs-layout aside a:hover,
+.docs-layout > aside a:hover,
 .docs-outline a:hover,
 .adjacent a:hover {
   text-decoration: underline;
@@ -230,4 +230,50 @@
 .docs-prose .linked-heading:has(h2):not(:first-child) {
   border-top: 1px solid color-mix(in srgb, var(--color-border) 25%, transparent);
   padding-top: 1.6rem;
+}
+.callout,
+.diagram,
+.terminal {
+  border: var(--edge);
+  padding: 1rem 1.25rem;
+  background: var(--color-paper);
+  font-size: 0.965rem;
+}
+.callout p {
+  margin-block-start: 0.45rem;
+}
+.diagram {
+  background: #fffef9;
+  color: var(--color-ink);
+  overflow: auto;
+}
+.diagram svg {
+  margin-inline: auto;
+  min-width: 36rem;
+}
+.terminal {
+  background: var(--color-ink);
+  color: white;
+}
+.terminal pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.terminal figcaption {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--color-marker);
+  margin-bottom: 0.4rem;
+}
+.start-section {
+  margin-block-start: 2.5rem;
+}
+.start-section p {
+  margin-block: 0.65rem;
+}
+@media (min-width: 80rem) {
+  .docs-article:not(:has(.docs-outline)) {
+    grid-template-columns: 1fr;
+    max-width: 54rem;
+  }
 }

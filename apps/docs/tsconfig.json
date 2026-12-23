@@ -10,9 +10,25 @@
     "noEmit": true,
     "rootDirs": [".", "./.react-router/types"],
     "paths": {
-      "~/*": ["./app/*"]
+      "effect-atproto": ["../../packages/atproto/src/index.ts"]
     },
     "allowImportingTsExtensions": true,
-    "types": ["vite/client", "node", "mdx"]
+    "types": ["vite/client", "node", "mdx"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "barrelImportPackages": ["effect"],
+        "effectFn": ["inferred-span", "untraced"],
+        "allowedUnstableApis": [
+          "@effect/atom-react/Hooks",
+          "effect/reactivity/Atom",
+          "effect/reactivity/AsyncResult",
+          "effect/http/FetchHttpClient#layer",
+          "effect/http/FetchHttpClient#RequestInit",
+          "effect/http/HttpClient#TracerPropagationEnabled"
+        ]
+      }
+    ]
   }
 }

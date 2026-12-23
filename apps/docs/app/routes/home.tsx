@@ -54,6 +54,20 @@ export default function Home() {
           </Link>
         </div>
       </section>
+      <nav aria-label="Explore the documentation" className="more">
+        <Link className="ds-link" to="/docs/tutorials/feed">
+          Try the Bluesky feed <ArrowRight size={16} />
+        </Link>
+        <Link className="ds-link" to="/docs/how-to/resolve-handle">
+          How-to guides <ArrowRight size={16} />
+        </Link>
+        <Link className="ds-link" to="/docs/explanation/timeline">
+          How the timeline works <ArrowRight size={16} />
+        </Link>
+        <Link className="ds-link" to="/docs/reference">
+          API reference <ArrowRight size={16} />
+        </Link>
+      </nav>
     </main>
   );
 }

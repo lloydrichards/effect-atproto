@@ -1,0 +1,44 @@
+# Handle XRPC errors
+
+Recover from a missing handle without treating every failed lookup as a missing account.
+
+## Catch the declared error
+
+Start the [two-PDS stack](/docs/tutorials/stack#start-the-servers). In a second terminal, open `packages/atproto` in the same checkout. Save this as `lookup.mts`.
+
+```ts
+import { Console, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Identity, XrpcClient } from "effect-atproto";
+
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+const lookup = XrpcClient.use((client) =>
+  client.query(Identity.resolveHandle, {
+    origin: "http://127.0.0.1:13001",
+    params: { handle: "bob.test" },
+  }),
+).pipe(
+  Effect.flatMap(({ did }) => Console.log(did)),
+  Effect.catchTag("XrpcRemoteError", (error) => {
+    const { reason } = error;
+    if (reason._tag === "Declared" && reason.code === "HandleNotFound") {
+      return Console.log("This server does not know that handle.");
+    }
+    return Effect.fail(error);
+  }),
+);
+
+await Effect.runPromise(lookup.pipe(Effect.provide(layer)));
+```
+
+Run `node lookup.mts`. Alice's server on port `13001` reports `HandleNotFound` for Bob. Switch the port to `13002` and run the program again to print Bob's DID.
+
+## Diagnose other failures
+
+Match the [error tag](/docs/reference/xrpcclient#xrpcerror-type-alias) before deciding what to change.
+
+- For `XrpcRequestError`, inspect `reason`. Fix the origin, endpoint name, parameters or request body before sending the request again.
+- For `XrpcTransportError`, check `cause` and confirm the host is reachable. Before repeating a write, check whether the server applied it.
+- For [`XrpcRemoteError`](/docs/reference/xrpcclient#xrpcremoteerror-class), check `status` and `reason.code`. Preserve undeclared codes when you pass the error to the caller.
+- For `XrpcResponseError`, compare the response with the [descriptor](/docs/explanation/xrpc). A server that returns an HTML error page can trigger `error-envelope` even when the status is 404.

@@ -42,11 +42,11 @@ export const Layout = ({ children }: { children: React.ReactNode }) => (
             effect-atproto
           </Link>
           <nav aria-label="Main">
-            <NavLink to="/docs">Docs</NavLink>
+            <NavLink end to="/docs">
+              Docs
+            </NavLink>
             <NavLink to="/docs/reference">API reference</NavLink>
-            <a href="https://atproto.lloydrichards.dev/">
-              Live demo <ArrowUpRight />
-            </a>
+            <NavLink to="/docs/tutorials/feed">Live feed</NavLink>
             <a href="https://github.com/lloydrichards/effect-atproto">
               GitHub <ArrowUpRight />
             </a>

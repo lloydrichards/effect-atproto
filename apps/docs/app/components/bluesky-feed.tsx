@@ -1,0 +1,150 @@
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react/Hooks";
+import {
+  Array as Arr,
+  Cause,
+  Duration,
+  type Effect,
+  Option,
+  Predicate,
+} from "effect";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { RefreshCw } from "lucide-react";
+import {
+  clientLayer,
+  getAuthorFeed,
+  origin,
+  params,
+  readFeed,
+} from "../examples/feed";
+import "./bluesky-feed.css";
+
+type Feed = Effect.Success<typeof readFeed>;
+
+const samples: Feed = [
+  {
+    post: {
+      uri: "at://did:web:birds.example/app.bsky.feed.post/3ki5l7q2tr22b",
+      cid: "bafyreidct2xaz5tzmjwoon6sgvkaagihkj6kap2n445xph6ormjmx2tzga",
+      record: { text: "Just spotted my first bluebird of the season." },
+    },
+  },
+  {
+    post: {
+      uri: "at://did:web:birds.example/app.bsky.feed.post/3ki5l6q2tr22b",
+      cid: "bafyreic5ps22cnca5v2umtbyu6mwu2mv2o4usl7i7c335a6x3ugtm6siwi",
+      record: {
+        text: "Does anyone know a good place to watch birds in the morning?",
+      },
+    },
+  },
+];
+
+const feedAtom = Atom.runtime(clientLayer)
+  .atom(readFeed)
+  .pipe(Atom.setIdleTTL(Duration.zero), Atom.withServerValueInitial);
+
+type Result = Atom.Type<typeof feedAtom>;
+
+function message(result: Result) {
+  const error = Option.getOrUndefined(AsyncResult.error(result));
+
+  if (Cause.isTimeoutError(error)) return "Bluesky did not respond in time.";
+
+  if (
+    Predicate.isTagged(error, "XrpcResponseError") &&
+    error.reason === "schema"
+  ) {
+    return "Bluesky returned an unexpected feed format.";
+  }
+
+  return "Could not load the Bluesky feed.";
+}
+
+function status(result: Result) {
+  if (AsyncResult.isInitial(result)) return "Loading posts…";
+
+  const snapshot = AsyncResult.isSuccess(result)
+    ? result
+    : Option.getOrUndefined(result.previousSuccess);
+
+  if (result.waiting) return snapshot ? "Refreshing posts…" : "Loading posts…";
+
+  if (!snapshot) return `${message(result)} Showing sample posts.`;
+
+  const time = new Intl.DateTimeFormat(undefined, {
+    timeStyle: "medium",
+  }).format(snapshot.timestamp);
+
+  return AsyncResult.isFailure(result)
+    ? `${message(result)} Last updated at ${time}.`
+    : `Updated at ${time}.`;
+}
+
+function Posts({ feed }: { feed: Feed }) {
+  if (!feed.length) return <p className="feed-empty">No posts returned.</p>;
+
+  return (
+    <>
+      {Arr.map(feed, ({ post }) => (
+        <article key={post.uri} className="feed-post">
+          <p dir="auto">{post.record.text || "This post has no text."}</p>
+          <details>
+            <summary>Inspect record</summary>
+            <dl>
+              <dt>AT URI</dt>
+              <dd>{post.uri}</dd>
+              <dt>CID</dt>
+              <dd>{post.cid}</dd>
+            </dl>
+          </details>
+        </article>
+      ))}
+    </>
+  );
+}
+
+export function BlueskyFeed() {
+  const result = useAtomValue(feedAtom);
+  const refresh = useAtomRefresh(feedAtom);
+  const feed = Option.getOrUndefined(AsyncResult.value(result));
+  const loading = result.waiting || AsyncResult.isInitial(result);
+  const failed = !loading && AsyncResult.isFailure(result);
+
+  return (
+    <section className="feed ds-panel" aria-label="Bluesky feed">
+      <div className="feed-header">
+        <div>
+          <strong>
+            {failed && !feed ? "Sample posts" : `@${params.actor}`}
+          </strong>
+          <p role="status">{status(result)}</p>
+        </div>
+        <button
+          type="button"
+          className="ds-button ds-button-primary"
+          disabled={loading}
+          onClick={refresh}
+        >
+          <RefreshCw size={16} aria-hidden="true" />
+          {failed ? "Retry" : "Refresh"}
+        </button>
+      </div>
+      <details className="feed-request">
+        <summary>Inspect request</summary>
+        <dl>
+          <dt>GET</dt>
+          <dd>
+            {origin}/xrpc/{getAuthorFeed.nsid}
+          </dd>
+          <dt>actor</dt>
+          <dd>{params.actor}</dd>
+          <dt>filter</dt>
+          <dd>{params.filter}</dd>
+          <dt>limit</dt>
+          <dd>{params.limit}</dd>
+        </dl>
+      </details>
+      {feed ? <Posts feed={feed} /> : failed && <Posts feed={samples} />}
+    </section>
+  );
+}

@@ -1,0 +1,54 @@
+# Read a repository record
+
+Fetch a profile directly from its personal data server (PDS) with [`Repo.getRecord`](/docs/reference/repo#getrecord). For the public profile that Bluesky assembles from several sources, use the [AppView profile query](/docs/tutorials/profile).
+
+## Locate the account's PDS
+
+Start in `packages/atproto` with the [workspace SDK built](/docs/how-to/resolve-handle#query-a-provider). Save the following program as `record.mts`. To read another account, replace the DID with one you [resolved from a handle](/docs/how-to/resolve-handle).
+
+```ts
+import { Console, Effect, Layer, Option, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Identity, Repo, XrpcClient } from "effect-atproto";
+
+const profile = Repo.getRecord(
+  Schema.Struct({
+    $type: Schema.Literal("app.bsky.actor.profile"),
+    displayName: Schema.optionalKey(Schema.String),
+  }),
+);
+
+const layer = Layer.merge(Identity.Resolver.layer(), XrpcClient.layer).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const read = Effect.gen(function* () {
+  const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
+  const resolver = yield* Identity.Resolver;
+  const document = yield* resolver.resolveDidDocument(did);
+  const origin = Identity.pdsOrigin(document);
+  if (Option.isNone(origin)) {
+    return yield* Effect.fail("No PDS origin in the DID document");
+  }
+
+  const client = yield* XrpcClient;
+  const record = yield* client.query(profile, {
+    origin: origin.value,
+    params: { repo: did, collection: "app.bsky.actor.profile", rkey: "self" },
+  });
+  yield* Console.log(record.uri, record.value.displayName ?? did);
+});
+
+await Effect.runPromise(read.pipe(Effect.provide(layer)));
+```
+
+Run `node record.mts`. Check that the printed AT URI ends in `/app.bsky.actor.profile/self`. If [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) returns `None`, check the PDS service entry in the DID document.
+
+## Read a different record
+
+1. Set `collection` to the collection name from the record's AT URI.
+2. Set `rkey` to the final segment of that URI. Only use `self` for collections that use this key.
+3. Match the schema's `$type` to the collection and select the fields you need.
+4. Update the output expression to print those fields.
+
+If the PDS reports `RecordNotFound`, check the account, collection and key together. To find available keys, use [`Repo.listRecords`](/docs/reference/repo#listrecords).

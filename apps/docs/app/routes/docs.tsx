@@ -1,4 +1,5 @@
-import { Array as Arr, Option } from "effect";
+import { Mermaid } from "../components/mermaid";
+import { Array as Arr, Option, String as Text } from "effect";
 import { MDXProvider } from "@mdx-js/react";
 import type { ComponentProps } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
@@ -9,6 +10,7 @@ import "./article.css";
 
 const components = {
   pre: CodeBlock,
+  mermaid: Mermaid,
   table: (props: ComponentProps<"table">) => (
     <div className="table-scroll" role="region" aria-label="Table" tabIndex={0}>
       <table {...props} />
@@ -17,15 +19,22 @@ const components = {
 };
 
 function Contents() {
+  const { pathname } = useLocation();
+  const readingApi = Text.startsWith(pathname, "/docs/reference");
+
+  const sections = readingApi
+    ? ["Reference", "API modules"]
+    : ["Tutorials", "How-to guides", "Explanation", "Reference"];
+
   return (
     <nav aria-label="Documentation">
-      {Arr.map(Arr.dedupe(Arr.map(docsPages, (p) => p.section)), (section) => (
+      {Arr.map(sections, (section) => (
         <section key={section}>
           <h2>{section}</h2>
           {Arr.map(
             Arr.filter(docsPages, (p) => p.section === section),
             ({ slug, title }) => (
-              <NavLink key={slug} to={`/docs/${slug}`}>
+              <NavLink end key={slug} to={`/docs/${slug}`}>
                 {title}
               </NavLink>
             ),
