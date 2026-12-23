@@ -162,7 +162,21 @@ When you edit a record, keep its extra fields. Each [record value](/docs/referen
 
 ## Verify and save the first commit
 
-Save `verify.ts`. On the first run, `previous` is `Option.none()`. [Repository.verify](/docs/reference/signedrepo#verify) checks the signature and compares the advertised operations with the changes in the blocks. It returns the full repository as a content-addressed archive (CAR).
+[`Repository.verify`](/docs/reference/signedrepo#verify) checks the signature and compares the advertised operations with the changes in the blocks. It returns the full repository as a content-addressed archive (CAR).
+
+```mermaid
+flowchart TD
+    accTitle: When a staged update replaces the saved snapshot
+    accDescr: The verifier checks the staged update against the trusted key and any previous snapshot. On success the program saves the new snapshot and head together. If verification fails, the saved state stays unchanged.
+    U[Staged diff] --> V[Verify update]
+    K[Trusted key and prior state] --> V
+    V -->|Pass| W[Save snapshot and head]
+    V -->|Fail| F[Keep prior state]
+    class U consumer
+    class W service
+```
+
+Save this as `verify.ts`. On the first run, there's no saved snapshot, so `previous` is `Option.none()`. Later runs check the update against the last verified snapshot.
 
 ```ts file="verify.ts" project="signed-posts"
 import { readFileSync, renameSync, writeFileSync } from "node:fs";

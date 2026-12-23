@@ -42,6 +42,22 @@ Copy both values. The program prints the lowercase handle followed by the DID fr
 
 ## Check the handle against the DID document
 
+Use the DID from `resolve.mts` to look up the account's own claim. For a `did:plc` account like this one, the second program asks `plc.directory` for the document.
+
+```mermaid
+sequenceDiagram
+    accTitle: Check the provider's answer against the account's handle
+    accDescr: The first program asks the AppView for the DID of bsky.app. The second uses that DID to fetch the document from plc.directory and checks that the document names bsky.app.
+    participant App as Your code
+    participant ServiceView as AppView
+    participant ServicePLC as plc.directory
+    App->>ServiceView: bsky.app
+    ServiceView-->>App: DID
+    App->>ServicePLC: Look up the DID
+    ServicePLC-->>App: DID document
+    Note over App,ServicePLC: Does it claim bsky.app?
+```
+
 Save this as `verify.mts`. [`Identity.Resolver.resolveHandle`](/docs/reference/identity#resolvehandle) lowercases the handle before it calls [`lookupHandle`](/docs/reference/identity#resolveroptions-interface). The callback supplies the DID you copied. The resolver skips the default HTTPS lookup at `/.well-known/atproto-did` and makes no second request to the AppView.
 
 ```ts file="verify.mts"
@@ -75,7 +91,7 @@ Pass the pair from your successful lookup, without the leading `@`.
 node verify.mts bsky.app did:plc:z72i7hdynmk6r22z27h6tvur
 ```
 
-For this DID, the resolver fetches the document from `plc.directory`. It checks that the document's `id` matches the DID. Then it compares the first valid `at://` handle in `alsoKnownAs` with the handle you looked up.
+The resolver checks that the document's `id` matches the DID. Then it compares the first valid `at://` handle in `alsoKnownAs` with the handle you looked up.
 
 If the program prints the same pair, the document confirms the provider's answer. You can use the DID to [read the stored profile](/docs/how-to/read-record#read-a-profile-record).
 
