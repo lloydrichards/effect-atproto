@@ -1,3 +1,4 @@
+import { boundaryTargets } from "../../oxlint.policy.ts";
 import { Array as Arr, Effect, Option, Schema, String as Text } from "effect";
 import { verifyNative } from "./native.ts";
 import { hostSites } from "./permissions.ts";
@@ -11,8 +12,7 @@ const result = Bun.spawnSync(
     "-c",
     "oxlint.policy.ts",
     "--format=json",
-    "apps",
-    "packages",
+    ...boundaryTargets,
     fixtures,
   ],
   { stderr: "inherit" },

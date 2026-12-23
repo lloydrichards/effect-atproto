@@ -1,17 +1,19 @@
 /**
  * Run inside a demo PDS with Compose exec. Keep credentials in this process.
  */
-import { BunRuntime } from "@effect/platform-bun";
+import { BunRuntime, BunStdio } from "@effect/platform-bun";
 import { FeedPost } from "@repo/domain/Post";
 import { Repo, Syntax, XrpcClient } from "effect-atproto";
 import {
   Config,
   Console,
+  Data,
   DateTime,
   Effect,
   Layer,
   Redacted,
   Schema,
+  Stdio,
   String as Text,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -20,8 +22,17 @@ const origin = "http://127.0.0.1:9001";
 const posts = Repo.collection(FeedPost);
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+class MissingCid extends Data.TaggedError("MissingCid") {
+  override readonly message = "Expected a record CID.";
+}
+
+class InvalidCommand extends Data.TaggedError("InvalidCommand") {
+  override readonly message =
+    "Use list, create TEXT, edit RKEY TEXT or delete RKEY.";
+}
+
 const present = Effect.gen(function* () {
-  const [action, first, text] = process.argv.slice(2);
+  const [action, first, text] = yield* (yield* Stdio.Stdio).args;
   const client = yield* XrpcClient;
 
   const repo = yield* Schema.decodeUnknownEffect(Syntax.Did)(
@@ -64,7 +75,7 @@ const present = Effect.gen(function* () {
       params,
     });
 
-    if (!cid) return yield* Effect.fail("Expected a record CID.");
+    if (!cid) return yield* new MissingCid();
 
     const input = { ...params, swapRecord: cid };
 
@@ -82,9 +93,7 @@ const present = Effect.gen(function* () {
         .pipe(authenticated);
   }
 
-  return yield* Effect.fail(
-    "Use list, create TEXT, edit RKEY TEXT or delete RKEY.",
-  );
+  return yield* new InvalidCommand();
 });
 
 BunRuntime.runMain(
@@ -92,6 +101,9 @@ BunRuntime.runMain(
     Effect.flatMap(encode),
     Effect.flatMap(Console.log),
     Effect.timeout("8 seconds"),
-    Effect.provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Effect.provide([
+      BunStdio.layer,
+      XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+    ]),
   ),
 );

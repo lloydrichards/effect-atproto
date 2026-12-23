@@ -2,6 +2,15 @@ import { providers, runtimeAdapters } from "./tools/oxlint/runtime.ts";
 import { Array as Arr } from "effect";
 import { defineConfig, type OxlintOverride } from "oxlint";
 
+export const boundaryTargets = [
+  "apps",
+  "packages",
+  "infra",
+  "alchemy.run.ts",
+  "test/interop",
+  "tools/jev",
+];
+
 // Adapters declare only the host capabilities their contracts require.
 const capabilities = [
   "Error",

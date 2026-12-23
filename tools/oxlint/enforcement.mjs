@@ -7,7 +7,7 @@ import {
   String as Text,
 } from "effect";
 import main from "../../oxlint.config.ts";
-import policy, { adapters } from "../../oxlint.policy.ts";
+import policy, { adapters, boundaryTargets } from "../../oxlint.policy.ts";
 import local, { checks } from "../oxlint.rules.ts";
 import antiSlop from "./anti-slop.ts";
 import { verifyNative } from "./native.ts";
@@ -142,7 +142,7 @@ function evidence(entries, report) {
 }
 
 const workspace = lint("oxlint.audit.ts", ["."]);
-const boundaries = lint("oxlint.policy-audit.ts", ["apps", "packages"]);
+const boundaries = lint("oxlint.policy-audit.ts", boundaryTargets);
 const primary = evidence([], workspace);
 const boundary = evidence(adapters, boundaries);
 const nativeOperations = verifyNative(nativeSites, workspace.diagnostics);
@@ -230,7 +230,7 @@ const contents = encode({
   },
   boundary: {
     files: boundaries.number_of_files,
-    targets: ["apps", "packages"],
+    targets: boundaryTargets,
     ignores: policy.ignorePatterns,
     rules: policy.rules,
     adapters,

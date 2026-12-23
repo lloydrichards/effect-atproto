@@ -4,7 +4,7 @@ import { LexiconJson } from "../src/index.js";
 import { check, extension } from "./support/properties.js";
 
 // https://atproto.com/specs/data-model — wire values and Lexicon unknown roots.
-// test/interop/fixtures.mjs checks the official valid and invalid JSON cases.
+// test/interop/fixtures.ts checks the official valid and invalid JSON cases.
 it("preserves nested JSON data through decoding and encoding", () =>
   check(extension, (fields) =>
     Effect.gen(function* () {

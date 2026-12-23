@@ -128,7 +128,7 @@ The SDK checks the [Bun generator commands](../../packages/atproto/scripts/tscon
 
 ## Effect boundaries
 
-Both lint commands run `bun run lint:policy` before the type-aware pass. The [boundary rules](../../oxlint.policy.ts) also cover tests and helpers. Each approved bridge must use the direct object form of `Effect.try` or `Effect.tryPromise` with a known callback or callee and its own error mapper. Extracting the bridge itself or importing a runner under an alias cannot consume a direct-call permission.
+Both lint commands run `bun run lint:policy` before the type-aware pass. The [boundary rules](../../oxlint.policy.ts) cover apps and packages including their tests and helpers, the Alchemy entry point, infrastructure, interop fixtures and JEV. The policy check and the unmasked enforcement report use the same target list. The standalone Node probes under `test/reference-pds` use the reference SDK and have a separate dependency tree. Each approved bridge must use the direct object form of `Effect.try` or `Effect.tryPromise` with a known callback or callee and its own error mapper. Extracting the bridge itself or importing a runner under an alias cannot consume a direct-call permission.
 
 Use tagged failures for expected errors. Use a Latch for a readiness or release signal, Deferred to carry a result, Clock for time and injected clients for I/O. The browser bootstrap supplies the [browser layer](../../apps/client/src/PreviewTransport.ts) during hydration. Importing the client modules during prerendering requires no browser globals.
 
