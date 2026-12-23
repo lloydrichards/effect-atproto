@@ -78,22 +78,28 @@
           "effect/reactivity/Atom",
           "effect/socket/Socket#WebSocketConstructor",
           "effect/socket/Socket#layerWebSocketConstructorGlobal",
-          "effect/sql/SqlClient#SqlClient",
+          "effect/sql/SqlClient#SqlClient"
+        ],
+        "allowedExperimentalApis": [
           "effect/ui/Command#Service",
           "effect/ui/Command#asNoop",
           "effect/ui/Component#InfiniteData",
           "effect/ui/Component#provide",
           "effect/ui/Query#InfiniteService",
           "effect/ui/Query#Service",
-          "effect/ui/Route",
-          "effect/ui/Router",
+          "effect/ui/Route#Redirect",
+          "effect/ui/Route#make",
+          "effect/ui/Route#redirect",
+          "effect/ui/Route#union",
+          "effect/ui/Router#props",
           "effect/ui/Subscription#make",
           "effect/ui/UiSchema#TaggedEnum",
-          "effect/ui/html/BrowserRouter",
-          "effect/ui/html/Html",
-          "effect/ui/html/HtmlHydrate",
-          "effect/ui/html/HtmlServerHttp",
-          "effect/ui/html/HtmlServerVite"
+          "effect/ui/html/BrowserRouter#layer",
+          "effect/ui/html/Html#H",
+          "effect/ui/html/Html#component",
+          "effect/ui/html/HtmlHydrate#hydrate",
+          "effect/ui/html/HtmlServerHttp#layerHttp",
+          "effect/ui/html/HtmlServerVite#plugin"
         ]
       }
     ]

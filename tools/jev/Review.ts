@@ -5,6 +5,7 @@ import {
   Data,
   Effect,
   Layer,
+  Number as Num,
   Option,
   Predicate,
   Record as Rec,
@@ -320,7 +321,7 @@ export const reviewAll = Effect.fn("Jev.reviewAll")(function* (
   );
 
   const costs = Arr.flatMap(reports, (r) => (r.usage ? [r.usage.usd] : []));
-  const estimatedUsd = Arr.reduce(costs, 0, (a, b) => a + b);
+  const estimatedUsd = Num.sumAll(costs);
 
   return {
     reports,

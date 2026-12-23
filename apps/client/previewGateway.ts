@@ -455,7 +455,11 @@ function plugin(
           Text.startsWith(pathname, apiPrefix) ||
           Text.startsWith(pathname, assetsPrefix);
 
-        if (!isWire && !isIssuer) return next();
+        if (!isWire && !isIssuer) {
+          next();
+
+          return;
+        }
 
         const route = isWire
           ? selectWireRoute(url, req.method, origins)
@@ -470,7 +474,21 @@ function plugin(
         const forwardRequest = forward(req, res, route.value, callback).pipe(
           Effect.timeout("10 seconds"),
           Effect.catchCause((cause) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
+              const failure = Result.getOrUndefined(Cause.findError(cause));
+
+              const tooLarge = Predicate.isTagged(
+                failure,
+                "PreviewRequestBodyTooLarge",
+              );
+
+              if (!tooLarge && !Cause.hasInterruptsOnly(cause)) {
+                yield* Effect.logWarning("Preview gateway request failed", {
+                  upstream: route.value.origin,
+                  failure: failure?._tag ?? "Defect",
+                });
+              }
+
               if (res.headersSent) {
                 res.destroy();
 
@@ -478,18 +496,10 @@ function plugin(
               }
 
               res
-                .writeHead(
-                  Predicate.isTagged(
-                    Result.getOrUndefined(Cause.findError(cause)),
-                    "PreviewRequestBodyTooLarge",
-                  )
-                    ? 413
-                    : 502,
-                  {
-                    "content-type": "text/plain",
-                    "cache-control": "no-store",
-                  },
-                )
+                .writeHead(tooLarge ? 413 : 502, {
+                  "content-type": "text/plain",
+                  "cache-control": "no-store",
+                })
                 .end("The demo service could not complete the request.");
             }),
           ),

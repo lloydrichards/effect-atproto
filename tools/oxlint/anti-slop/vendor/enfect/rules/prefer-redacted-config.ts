@@ -25,6 +25,7 @@ import type { CreateRule } from "@oxlint/plugins";
 
 import type { ESTree } from "../../effect-oxlint/runtime/index.ts";
 
+
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { pipe } from "effect/Function";
@@ -34,6 +35,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { AST, Diagnostic, Rule, RuleContext, Visitor } from "../../effect-oxlint/runtime/index.ts";
+
+type Field = ESTree.ObjectProperty | ESTree.ObjectMethodProperty;
 
 // ---------------------------------------------------------------------------
 // Domain: secret-shaped names, redaction-bearing APIs
@@ -95,7 +98,7 @@ const isPlainStringSchemaName = Schema.is(PlainStringSchemaName);
  * Extract the static name of an object property's key. Identifier keys and
  * string-literal keys both qualify; computed and other shapes do not.
  */
-const propertyKeyName = (prop: ESTree.ObjectProperty): Option.Option<string> => {
+const propertyKeyName = (prop: Field): Option.Option<string> => {
   if (prop.computed) return Option.none();
   return pipe(
     AST.narrow(prop.key, "Identifier"),
@@ -178,7 +181,7 @@ const matchPrimitiveSecretCall = (
  */
 const findSecretSchemaFields = (
   struct: ESTree.ObjectExpression,
-): ReadonlyArray<readonly [ESTree.ObjectProperty, string]> =>
+): ReadonlyArray<readonly [Field, string]> =>
   pipe(
     struct.properties,
     Arr.filterMap((p) =>
@@ -228,7 +231,7 @@ const rule: CreateRule = Rule.define({
         }),
       );
 
-    const reportSchemaField = (prop: ESTree.ObjectProperty, key: string) =>
+    const reportSchemaField = (prop: Field, key: string) =>
       ctx.report(
         Diagnostic.make({
           node: prop,

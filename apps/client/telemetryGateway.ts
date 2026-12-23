@@ -13,6 +13,7 @@ import {
   Array as Arr,
   Effect,
   ManagedRuntime,
+  Number as Num,
   Option,
   Order,
   Record as Rec,
@@ -298,7 +299,9 @@ const alignServerClock = (
   return earliest > latest
     ? { shift: 0, alignment: "inconsistent" as const }
     : {
-        shift: earliest <= 0 && latest >= 0 ? 0 : (earliest + latest) / 2,
+        shift: Num.between(0, { minimum: earliest, maximum: latest })
+          ? 0
+          : (earliest + latest) / 2,
         alignment: "estimated" as const,
       };
 };
@@ -628,7 +631,11 @@ function plugin(otlp: string, tempo: string): Plugin {
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
-        if (!Text.startsWith(url.pathname, tracePath)) return next();
+        if (!Text.startsWith(url.pathname, tracePath)) {
+          next();
+
+          return;
+        }
 
         const traceId = Text.slice(url.pathname, tracePath.length);
 

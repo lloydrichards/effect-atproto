@@ -14,7 +14,7 @@ Explore the isolated, read-only demo without signing in. Select **Relay** to see
 
 ## Run locally
 
-To publish your own posts, install Bun 1.4.2 and Node.js 24 or later. Start the stack from the repository root.
+To publish your own posts, install Bun 1.5.0 and Node.js 24 or later. Start the stack from the repository root.
 
 ```sh
 bun install --frozen-lockfile

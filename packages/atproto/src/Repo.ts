@@ -283,8 +283,7 @@ export function collection<
           .check(
             Schema.makeFilter(
               (input) =>
-                definition.allowGeneratedKey === true ||
-                ("rkey" in input && input.rkey !== undefined),
+                definition.allowGeneratedKey === true || "rkey" in input,
               {
                 description: `an explicit record key for ${nsid}`,
               },

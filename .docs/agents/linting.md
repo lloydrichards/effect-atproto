@@ -4,7 +4,7 @@
 
 Run `bun run check` before considering a change complete. It runs the adapter fixtures, type-aware Oxlint through `effect-tsgo vp lint`, a strict pass over all permitted operations and TypeScript checks across the source workspaces. `bun run lint:fix` uses the same Effect-aware runner.
 
-- `@effect/tsgo` 0.74.1, TypeScript 7.0.2, and Oxlint 1.93.0 match the workshop's pins. oxlint-tsgolint 7.0.2006 is a supported backend for this TS-Go release.
+- Use `@effect/tsgo` 0.79.0 with TypeScript 7.1.2, Oxlint 1.98.0 and oxlint-tsgolint 7.1.2000. Vite+ 1.11.1 bundles the same Oxlint version. Keep `typescript-ast` on TypeScript 6 for the compiler API used by the lint tools.
 - Extend the `recommended`, `effectNative`, and `strict` presets; retain correctness, suspicious, and performance categories.
 - Warnings fail lint, and unused disable directives are errors. Keep the existing bans on explicit `any`, non-null assertions, deep nesting, and unassigned non-CSS imports.
 - The compiler plugin has `diagnostics: false`, as in the workshop. Oxlint is the single Effect diagnostic authority; `bun run type-check` alone is not the complete safety gate.

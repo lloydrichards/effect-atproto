@@ -9,11 +9,11 @@
   },
   "dependencies": {
     "effect-atproto": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@repo/config-typescript": "workspace:*",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "exports": {
     "./Api": "./src/Api.ts",

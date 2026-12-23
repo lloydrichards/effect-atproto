@@ -26,6 +26,8 @@ The local [tagged construction rule](effect/rules/no-manual-tagged-construction.
 
 The [tagged type check](effect/rules/no-manual-tagged-type.ts) recognizes a single `_tag` selector in the second argument of TypeScript's built-in `Extract` and `Exclude`. It still checks declarations, first arguments and locally shadowed utility names.
 
+Oxlint 1.98 models object methods separately. Property lookups include both data and method properties, preserving the original visitor coverage.
+
 The plugins use the workspace's `@oxlint/plugins` and Node's built-ins. All four entry points wrap rules with `withModes`. Generic and Effect diagnostics retain their full spans. The Git adapter compares local work to HEAD by default and accepts the CI base through `ANTI_SLOP_BASE`. It decodes Git-quoted paths and distinguishes file headers from added lines beginning with `++`. The local wrappers omit upstream lint suppressions.
 
 Run `bunx tsc -p tools/oxlint/anti-slop/vendor/tsconfig.json` to type-check all eight plugin entry points. The retry rule recognizes Effect 4 array arguments to `Schedule.min` and `Schedule.max`.
