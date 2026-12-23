@@ -6,30 +6,9 @@ To find the account behind `@Bsky.app`, ask a provider for its decentralized ide
 
 Use [`bluesky-profile`](/docs/how-to/workspace) with Node.js 24 or later. Each program runs once and exits. To try the check without a network connection, skip to [Test a conflicting claim](#test-a-conflicting-claim).
 
-## Check the input before a lookup
-
-Apps add `@` when they display a handle. Remove the prefix and use lowercase for the lookup. To check the format first, save this optional program as `handle.mts`.
-
-```ts file="handle.mts"
-import { Schema } from "effect";
-import { Syntax } from "effect-atproto";
-
-const isHandle = Schema.is(Syntax.Handle);
-
-console.log(isHandle("@Bsky.app"));
-console.log(isHandle("Bsky.app"));
-console.log(isHandle("missing.example.com"));
-```
-
-Run `node handle.mts`. [`Syntax.Handle`](/docs/reference/syntax#handle) accepts both strings without `@`. The check runs locally, so it can't tell you whether either account exists.
-
-<Terminal>{`false
-true
-true`}</Terminal>
-
 ## Query a provider
 
-Save this as `resolve.mts`. The program converts `@Bsky.app` to `bsky.app` and sends it to the Bluesky AppView with [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1).
+Save this as `resolve.mts`. Remove the display prefix `@` and lowercase the handle before sending it to the Bluesky AppView. [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) describes the query. The provider returns a DID for the handle it receives.
 
 ```ts file="resolve.mts"
 import { Console, Effect, Layer, Schema } from "effect";
@@ -103,7 +82,9 @@ If the program prints the same pair, the document confirms the provider's answer
 
 ## Diagnose a failed lookup
 
-Try `node resolve.mts missing.example.com`. The name passes the local check, but the provider can reject it. Without a DID, there's no document to check.
+<span id="check-the-input-before-a-lookup" />
+
+To check syntax alone, use `Schema.is(Syntax.Handle)(input)` after stripping the `@`. [`Syntax.Handle`](/docs/reference/syntax#handle) accepts `missing.example.com`. A provider can still reject that name. Without a DID, there's no document to check.
 
 Look for `reason.code` near the end of an `XrpcRemoteError`. If the provider returns `HandleNotFound`, [handle the missing account](/docs/how-to/xrpc-errors). The AppView can also return `InvalidRequest` with the message `Unable to resolve handle`. Keep that error visible because the operation doesn't declare it as a missing account.
 
@@ -154,7 +135,7 @@ node claim.mts alice.example.com
 
 <Terminal>{`alice.example.com did:web:alice.example.com`}</Terminal>
 
-Change only the handle in `alsoKnownAs`. Predict whether the resolver can still confirm the pair.
+Change only the handle in `alsoKnownAs`.
 
 ```sh
 node claim.mts bob.example.com

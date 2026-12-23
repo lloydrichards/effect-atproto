@@ -6,10 +6,10 @@ Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` 
 
 ## Add a page
 
-1. Choose one purpose for the page. Write a tutorial, a how-to guide, a reference page or an explanation.
+1. Identify the reader, the decision or working result they need, and what they would lose without this page. Check the [guide audit](../../.docs/guides/purpose-audit.md) for overlap. Keep advice specific to one example with that example.
 2. Create an MDX file under `app/content/`. Use one level-one heading and level-two headings for the page outline.
 3. Register the slug, title and section in [docs-pages.ts](app/docs-pages.ts). The sidebar groups pages by section in reading order. The slug matches the path under `app/content/` without the extension unless you specify a file. The empty slug serves [the introduction](app/content/overview.mdx) at `/docs`.
-4. Open the page under `/docs/` and check its navigation and heading links.
+4. Open the page under `/docs/` and check its navigation and heading links. When merging pages, update incoming links and leave a static redirect in [public/docs](public/docs) for old bookmarks. Test the redirect with JavaScript disabled.
 
 The [shared theme](../../packages/design-system/README.md) defines the colors and controls. The app owns article typography and layout.
 
@@ -43,17 +43,17 @@ During the build, [rehype-reference.ts](app/lib/rehype-reference.ts) turns gener
 
 ## Add interactive examples
 
-Readers start with Node.js and npm. Include the files and commands for a standalone project. Link to the repository demo only as an optional example. The local timeline tutorial uses custom XRPC operations and in-memory posts. Keep those separate from the signed repository events in the subscription tutorial.
+Readers start with Node.js and npm. Include the files and commands for a standalone project. Link to the repository demo only as an optional example. The optional [two-server example](app/content/tutorials/stack.mdx) uses custom XRPC operations and in-memory posts. Keep those separate from the signed repository events in the subscription tutorial.
 
 The site targets the SDK released alongside it. Use `effect-atproto@latest` with the exact Effect peer from the SDK manifest. Before publication, build the SDK, run `npm pack` in `packages/atproto` and substitute the tarball path for `effect-atproto@latest` in a clean project outside the workspace. Test the guide there to catch imports that only work with workspace dependencies.
 
 Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include a text description for readers who cannot see the diagram. The diagram shows its source until the first row comes into view. Mermaid then renders the SVG with the current theme.
 
-The [feed tutorial](app/content/tutorials/feed.mdx) imports [the request](app/examples/feed.ts) as raw text and runs the same module in the [feed panel](app/components/bluesky-feed.tsx). The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
+The [feed example](app/content/tutorials/feed.mdx) imports [the request](app/examples/feed.ts) as raw text and runs the same module in the [feed panel](app/components/bluesky-feed.tsx). The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
 
 Label each complete TypeScript program with its `.ts` or `.mts` filename, as in `ts file="query.ts"` in the [query tutorial](app/content/tutorials/serve-query.mdx). The example checker resolves imports between named files on the same page. Unnamed examples compile independently beside `app/examples/feed.ts`.
 
-If one guide continues another project, add the same project name to each file in both guides. For example, `ts file="repo.ts" project="signed-posts"` lets the [timeline guide](app/content/how-to/custom-timeline.mdx) import the reader's copy of `./repo.ts` from the [signed repository tutorial](app/content/tutorials/verify-update.mdx). Each filename must be unique within its project.
+If one guide continues another project, add the same project name to each file in both guides. The [signed repository tutorial](app/content/tutorials/verify-update.mdx) uses `ts file="repo.ts" project="signed-posts"` for its shared module. Each filename must be unique within its project.
 
 The [subscription tutorial](app/content/tutorials/subscribe.mdx) links to [replay.mjs](public/examples/replay.mjs) in the public directory so its filename matches the command readers run. It serves synthetic events on loopback using `ws` and `multiformats`. The records have real content identifiers, but the placeholder roots are unsigned. The [recovery guide](app/content/how-to/resume-consumer.mdx) uses the same script in `resume` mode. It repeats the saved event before sending newer events. Keep the original `changes` mode independent of the cursor.
 

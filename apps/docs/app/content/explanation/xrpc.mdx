@@ -31,40 +31,14 @@ The client decodes the JSON with the schema in [`XrpcBody.json`](/docs/reference
 
 ## Why the host stays separate
 
-Two servers can implement the same operation and return different results. In the [local network](/docs/tutorials/stack), `GET /xrpc/com.example.posts.get` on port `14001` reads Alice's post. Change only the origin to `http://127.0.0.1:14002` and the same request reads Bob's. Neither request needs an `actor` parameter because each server holds just one post.
-
-The SDK supplies [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) as a ready-made descriptor. Calling `client.query` with it asks one provider which DID belongs to a handle. The identity service's [`resolver.resolveHandle(handle)`](/docs/how-to/resolve-handle#check-the-handle-against-the-did-document) also checks that the DID document claims the handle.
-
-Some queries need a schema from your app. For example, [`Repo.getRecord(schema)`](/docs/reference/repo#getrecord) builds a descriptor that checks the returned record against your schema. As in the [feed tutorial](/docs/tutorials/feed), the caller still chooses which host to ask.
+A Lexicon defines an operation independently of the server that offers it. Two accounts can store posts on different personal data servers (PDSs). To read either post, a client can reuse the same [`Repo.getRecord(schema)` descriptor](/docs/reference/repo#getrecord). The author's DID document [identifies the PDS to call](/docs/how-to/read-record#locate-the-accounts-pds).
 
 ## One descriptor on both sides<span id="one-query-two-callers" />
 
-In [Serve a typed query of your own](/docs/tutorials/serve-query), the client and server both import `listPosts`. They use a custom operation in the `com.example` namespace. The public Bluesky AppView has no reason to support it. The client requests one post with `params: { limit: 1 }`. It encodes the number as text in the URL.
+When you control both programs, [the client and server can import the same descriptor](/docs/tutorials/serve-query). The server registers it in an [`XrpcGroup`](/docs/reference/xrpcgroup#make). Inside [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers), `builder.handle` pairs that descriptor with the function that answers the request.
 
-```http
-GET /xrpc/com.example.demo.listPosts?limit=1 HTTP/1.1
-Host: 127.0.0.1:14005
-```
+<span id="which-failures-belong-to-the-endpoint" />
 
-The server includes `listPosts` in an [`XrpcGroup`](/docs/reference/xrpcgroup#make). Within [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers), `builder.handle` connects the descriptor to the function that selects the posts.
+The SDK checks parameters before calling the handler. The handler decides what to return for valid input, such as an empty result or a declared error. On the client, [those outcomes require different handling](/docs/how-to/xrpc-errors).
 
-The parameter schema decodes `"1"` and checks that the limit is an integer from 1 to 2. The handler receives the number `1`. A limit of `0` fails before the handler runs. The server encodes the result as JSON and the client decodes it with the same output schema.
-
-```json
-{
-  "posts": [{ "author": "Bob", "text": "See you at one" }],
-  "cursor": "after-bob"
-}
-```
-
-## Which failures belong to the endpoint?
-
-A `listPosts` reply of `{"posts":[]}` is a valid empty page. A reply of `{}` with HTTP 200 produces `XrpcResponseError` because the required `posts` array is missing.
-
-A cursor tells the handler where to start the next page. If a reply includes `cursor`, send it unchanged as `params.cursor` with the same limit. When the reply omits it, you've reached the last page.
-
-The parameter schema accepts any string. Only the handler knows that `after-bob` is the one valid cursor for these two posts. A different string reaches the handler and produces HTTP 400 with `{"error":"InvalidCursor"}`.
-
-The client reports `XrpcRemoteError` and recognizes `InvalidCursor` as a code the endpoint declares. The app can offer to load the first page again. The [XRPC error guide](/docs/how-to/xrpc-errors) shows how to handle one failure while keeping the others visible.
-
-To try another request, [find and call an operation](/docs/how-to/find-operation). To write the handler, [serve a query of your own](/docs/tutorials/serve-query).
+To call a different endpoint, [find the operation in its Lexicon](/docs/how-to/find-operation).

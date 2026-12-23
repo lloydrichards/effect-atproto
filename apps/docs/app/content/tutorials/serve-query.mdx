@@ -2,7 +2,9 @@ import { Terminal } from "../../components/example";
 
 # Serve a typed query of your own
 
-Build a local HTTP service that returns Bob's edited post and Alice's earlier post. You'll request one post at a time with `curl`, then fetch both with a TypeScript client. The posts live in an array, so you can run the service without a database, a personal data server, or sign-in.
+Build a local HTTP service and a TypeScript client that share one XRPC query. You'll define the request and response once, write a handler that selects posts from an array, then see which requests reach it.
+
+AT Protocol apps use XRPC to call named operations on a server. This example serves a custom read operation. A personal data server (PDS) also needs to authenticate writers, sign and store repository updates, and publish changes.
 
 ## Define the query
 
@@ -93,7 +95,7 @@ const app = HttpRouter.serve(routes).pipe(Layer.provide(server));
 NodeRuntime.runMain(Layer.launch(app));
 ```
 
-`XrpcServer.handlers` creates a layer that supplies the handler you bound to `listPosts` with `builder.handle`. `XrpcServer.layer` registers the group's routes with the HTTP router. `NodeHttpServer.layer` supplies a listener on your machine. `HttpRouter.serve` connects the routes to that listener.
+An Effect layer supplies a service to code that needs it. Here, `XrpcServer.layer` needs a handler for each operation in `Posts`. `Layer.provide(handlers)` connects the query to your function. `HttpRouter.serve` runs those routes on the Node listener.
 
 In the first terminal, run the server.
 
@@ -103,7 +105,7 @@ node server.ts
 
 If the port is busy, replace `14005` throughout the example with a free port and retry. Once the log shows `Listening on http://127.0.0.1:14005` or your chosen address, leave the server running.
 
-## Read one post at a time
+## Read one post<span id="read-one-post-at-a-time" />
 
 Open the second terminal in `serve-query` and ask for one post.
 
@@ -115,15 +117,7 @@ The server prints `Handling listPosts`. The second terminal shows Bob's post and
 
 <Terminal>{`{"posts":[{"author":"Bob","text":"See you at one"}],"cursor":"after-bob"}`}</Terminal>
 
-Send that cursor back with the same limit.
-
-```sh
-curl -sS 'http://127.0.0.1:14005/xrpc/com.example.demo.listPosts?limit=1&cursor=after-bob'
-```
-
-Alice's post is the last one, so the reply has no cursor.
-
-<Terminal>{`{"posts":[{"author":"Alice","text":"Coffee at noon?"}]}`}</Terminal>
+The fixed cursor `after-bob` selects Alice's post on the next request. It works only for this pair of posts.
 
 ## Fetch both posts with the client
 
@@ -159,7 +153,7 @@ node client.ts
 <Terminal>{`Bob See you at one
 Alice Coffee at noon?`}</Terminal>
 
-Change `limit` to `1` in `client.ts` and run it again. Only Bob's line appears. The client makes one request and ignores the cursor.
+The client requested both posts in one call, so the reply has no cursor.
 
 ## Find out which requests reach the handler
 
@@ -205,12 +199,8 @@ TypeScript reports two problems. The client tries to read `post.text`, which no 
 
 ## Change the source of the posts
 
-The cursor `after-bob` works only for this fixed pair of posts. Adding a third post with `limit: 1` would return the same cursor on page two and repeat Alice's post.
+To serve stored posts, [create a verified repository snapshot](/docs/tutorials/verify-update). In the handler, use the repository's DID for `author` and decode `text` from `record.bytes` as shown in [the snapshot reader](/docs/tutorials/verify-update#read-the-verified-records).
 
-For a database, replace the cursor check, the row selection and the code that creates the next cursor together. Choose a stable order with a unique key. Read the rows after the saved key and fetch one more than `params.limit`. If that extra row exists, return the requested number of posts and a cursor for the last one you returned.
+A repository cursor applies to one snapshot and collection. Keep that snapshot for subsequent pages, or associate the cursor with the verified head and reject it if the head changes. The client can keep using `listPosts`.
 
-Supply the database service to the [handlers layer](/docs/reference/xrpcserver#handlers) with `Layer.provide`. The handler can then read the service with `yield*`.
-
-The client can keep calling `client.query(listPosts, …)` as long as the handler returns the same fields. The [local network tutorial](/docs/tutorials/stack) shows a different way to populate a view by listening to changes from two servers.
-
-For the HTTP request and reply behind this call, see [How a client and server share a query](/docs/explanation/xrpc).
+For the HTTP request and reply behind this call, see [How a client and server share a query](/docs/explanation/xrpc). To serve updates over WebSockets, [combine two XRPC subscriptions](/docs/tutorials/stack).

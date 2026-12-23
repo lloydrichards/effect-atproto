@@ -2,9 +2,9 @@ import { Terminal } from "../../components/example";
 
 # Resume a consumer after a disconnect
 
-Bob edits "See you at noon" to "See you at one". If the connection drops during the edit, which event should you request next?
+Save your data and the last processed sequence number together. This checkpoint tells your consumer where to resume the [repository stream](/docs/tutorials/subscribe) after a disconnect.
 
-Save the post and the last processed event together. On restart, ask the local replay server to repeat that event. Check that it matches before you accept later changes.
+The local replay numbers events consecutively from 1 to 5. Its cursor is inclusive. Ask for `cursor=3` and it returns events 3, 4, and 5. Check the repeated event against the one you saved before accepting event 4. **These rules belong to the replay.** Check your provider's cursor semantics, sequence numbering, and retention period before adapting this code.
 
 ## Start a replay that accepts a cursor
 
@@ -17,15 +17,20 @@ npm install --save-exact ws@8.23.3 multiformats@13.4.2
 node replay.mjs resume
 ```
 
-Both `changes` and `resume` serve the five events from [Apply post changes to a local view](/docs/how-to/apply-posts). The replay uses unsigned placeholder roots. Use it only with these synthetic events.
-
-The `changes` mode always starts at 1. In `resume` mode, an omitted cursor starts at 1 and `cursor=3` returns 3, 4 and 5. Event 3 is the _boundary_ in that request. The replay includes it even though the consumer already saved it.
+Use `resume` mode. It serves the [same five synthetic commits](/docs/how-to/apply-posts) and accepts a cursor. The replay uses unsigned placeholder roots.
 
 ## Save the post and checkpoint in one file
 
-Save this program as `resume.mts`. It tracks one AT URI. The file `bob.json` holds the post text and a checkpoint for `subscribeRepos` on this origin. The checkpoint includes the sequence number and a hash of the whole decoded event. The consumer compares hashes to detect a changed event at the same sequence. This comparison cannot verify a signature.
+Save this program as `resume.mts`. The file `bob.json` holds one post and its checkpoint. Keep the stream origin with the sequence number. An event number from one provider has no meaning on another.
 
-Run only one consumer at a time. The program writes a temporary file in the same directory and renames it over `bob.json`. On a local filesystem with atomic rename, a process interruption leaves either the old file or the new one. This exercise doesn't test a power failure.
+1. Pass the saved sequence number as `params.cursor`. On the first run, omit the cursor.
+2. Check `#info` before filtering by account. A notice such as `OutdatedCursor` has no sequence number and can mean the server has lost the history you need.
+3. Compare the repeated event's hash with the saved hash. A match lets you skip the duplicate. It doesn't verify a signature.
+4. Save each new sequence number in the replay, even for other accounts. Alice's event advances the checkpoint without changing Bob's text.
+
+The replay sends only commits and notices. A live stream can also send `#sync`, `#identity`, and `#account` events. Process any changes your application needs from those events before advancing its checkpoint.
+
+Run one consumer at a time. The program writes a temporary file and renames it over `bob.json`. Use a local filesystem that supports atomic rename.
 
 ```ts file="resume.mts"
 import { hash } from "node:crypto";
@@ -119,7 +124,7 @@ const program = Effect.gen(function* () {
         return yield* Effect.fail("Stopped after rename");
       }
       yield* Console.log("Saved", seq, JSON.stringify(text));
-      return seq < 5;
+      return seq < (trial === "pause" ? 3 : 5);
     }),
   );
 });
@@ -138,61 +143,19 @@ await Effect.runPromise(
 );
 ```
 
-The consumer checks `#info` before looking for Bob's URI. Notices have no sequence number. A sequenced event for Alice advances the checkpoint even though it leaves Bob's text unchanged.
+## Resume from a matching event
 
-## Interrupt the edit twice
-
-Start without a `bob.json` file. To repeat the exercise, move any previous `bob.json` and `bob.json.tmp` out of the project first. Run the following commands one at a time in the second terminal. Both trials exit with status 1 on purpose.
-
-First, interrupt the consumer just before it renames the file for event 3.
+In the second terminal, move any previous `bob.json` and `bob.json.tmp` out of the project. Run the consumer with `pause` to stop after saving event 3.
 
 ```sh
-node resume.mts before
+node resume.mts pause
 ```
 
 <Terminal>{`Saved 1 null
 Saved 2 "See you at noon"
-Stopped before rename`}</Terminal>
+Saved 3 "See you at one"`}</Terminal>
 
-The temporary file contains the edit. The next run reads only `bob.json`. Predict which text it opens, then interrupt it just after the rename.
-
-```sh
-node resume.mts after
-```
-
-<Terminal>{`Opened 2 See you at noon
-Skipped duplicate 2
-Stopped after rename`}</Terminal>
-
-If you see `Unexpected sequence 1` after `Opened 2`, the server may still be in `changes` mode. In the first terminal, press **Ctrl+C** and start `node replay.mjs resume`. Keep `bob.json` and retry `node resume.mts after` in the second terminal.
-
-The `after` trial stops before it can print `Saved 3`. Check the file directly.
-
-```sh
-node -p "const v = require('./bob.json'); [v.seq, v.text]"
-```
-
-<Terminal>{`[ 3, 'See you at one' ]`}</Terminal>
-
-## Reject a changed event or a gap
-
-Keep `bob.json` at sequence 3 for these tests. For each test, press **Ctrl+C** in the first terminal and start the indicated replay there. Run `node resume.mts` in the second terminal.
-
-1. Run `node replay.mjs resume conflict`. The server repeats sequence 3 with "See you at two". The consumer reports `Changed event at 3`.
-2. Run `node replay.mjs resume gap`. The consumer skips the matching event 3. The server omits event 4, so the consumer reports `Unexpected sequence 5`.
-3. Run `node replay.mjs info`. The server sends an unsequenced `#info` notice. The consumer reports `OutdatedCursor` immediately, before the ten-second timeout.
-
-Each run exits with status 1. Repeat the file check after each failure. The result stays `[ 3, 'See you at one' ]`.
-
-## Resume from a matching event
-
-Stop the replay with **Ctrl+C** in the first terminal. Restore the original, complete history.
-
-```sh
-node replay.mjs resume
-```
-
-The local server can now repeat event 3 and supply every later event. In the second terminal, run the consumer twice.
+Restart the consumer without `pause`. Run it again to check what happens when the server has no newer events.
 
 ```sh
 node resume.mts
@@ -206,11 +169,15 @@ Saved 5 null
 Opened 5 null
 Skipped duplicate 5`}</Terminal>
 
-Event 4 stores an empty string, which the [previous view](/docs/how-to/apply-posts#compare-the-rows-after-each-edit) hides. Event 5 deletes the post. The consumer saves `null` to mark its absence. The second run checks the last event and exits without writing.
+Event 4 stores an empty string. Event 5 deletes the post, so the consumer saves `null`. The second run checks event 5 and exits without writing.
+
+If you see `Unexpected sequence 1` after `Opened 3`, check the server mode. The `changes` mode ignores the cursor. Restart the server with `node replay.mjs resume` and retry.
 
 ## Rebuild when replay can't cover a gap
 
-If you can't confirm the saved boundary, keep the last usable view until you have a complete replacement. For this fixture, `node replay.mjs resume` without faults can supply the entire history from event 1. In the second terminal, request that history without a cursor.
+If the server reports `OutdatedCursor` or the repeated event differs, stop applying changes. Keep the last usable copy until you can replace it.
+
+This replay can supply the entire history. To read from event 1 without a cursor, run this command in the second terminal.
 
 ```sh
 node resume.mts rebuild
@@ -218,6 +185,74 @@ node resume.mts rebuild
 
 <Terminal>{`Saved 5 null`}</Terminal>
 
-The rebuild keeps changes in memory until event 5. If any event is missing, the previous file stays in place. Press **Ctrl+C** in the first terminal to stop the server.
+The rebuild keeps changes in memory until event 5. If any event is missing, the previous file stays in place.
 
-For a live provider, check how long it retains history, whether it repeats the boundary and whether sequence numbers can skip. Omitting the cursor can start a live stream at the present. After `OutdatedCursor`, stop applying events. If complete replay is unavailable, fetch a [full repository snapshot](/docs/reference/sync#getrepo) for each affected account. Verify the snapshots and reconcile any changes that arrived during the rebuild before saving a new stream checkpoint. A repository head alone can't tell you where to resume on a Relay.
+A live provider may start at the present when you omit the cursor. If complete replay is unavailable, fetch a [repository snapshot](/docs/reference/sync#getrepo) for each affected account. Verify the snapshots and reconcile changes that arrived during the rebuild before saving a new checkpoint. A repository head alone can't tell you where to resume on a Relay.
+
+Press **Ctrl+C** in the first terminal to stop the server when you're done.
+
+## Optional recovery checks
+
+<details className="border-2 border-border bg-card">
+  <summary className="min-h-11 bg-paper px-4 py-2.5 font-semibold hover:underline">
+    Interrupt a write before and after the rename
+  </summary>
+  <div className="space-y-3 px-4 pb-4">
+
+<span id="interrupt-the-edit-twice" />
+
+With `node replay.mjs resume` running, move the saved files out of the project. Run the following commands in the second terminal. Both trials exit with status 1 on purpose.
+
+```sh
+node resume.mts before
+```
+
+<Terminal>{`Saved 1 null
+Saved 2 "See you at noon"
+Stopped before rename`}</Terminal>
+
+Only the temporary file contains the edit. The next run opens `bob.json` at event 2.
+
+```sh
+node resume.mts after
+```
+
+<Terminal>{`Opened 2 See you at noon
+Skipped duplicate 2
+Stopped after rename`}</Terminal>
+
+The rename finished before the interruption. Check the saved file.
+
+```sh
+node -p "const v = require('./bob.json'); [v.seq, v.text]"
+```
+
+<Terminal>{`[ 3, 'See you at one' ]`}</Terminal>
+
+These trials simulate a process interruption. They don't test a power failure.
+
+  </div>
+</details>
+
+<details className="border-2 border-border bg-card">
+  <summary className="min-h-11 bg-paper px-4 py-2.5 font-semibold hover:underline">
+    Test gaps, notices, and connection failures
+  </summary>
+  <div className="space-y-3 px-4 pb-4">
+
+<span id="reject-a-changed-event-or-a-gap" />
+
+Start with a checkpoint at event 3. If needed, move the saved files out of the project and repeat `node resume.mts pause` against `node replay.mjs resume`.
+
+For each test, press **Ctrl+C** in the first terminal and start the indicated replay. Run `node resume.mts` in the second terminal. Each run exits with status 1 and leaves the checkpoint at 3.
+
+| Server command                    | What happens                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------- |
+| `node replay.mjs resume conflict` | Event 3 has different text. The consumer reports `Changed event at 3`.          |
+| `node replay.mjs resume gap`      | The server omits event 4. The consumer reports `Unexpected sequence 5`.         |
+| `node replay.mjs info`            | The consumer reports `OutdatedCursor` before it checks the account.             |
+| `node replay.mjs idle`            | The server stays silent. After ten seconds the consumer reports `TimeoutError`. |
+| `node replay.mjs close`           | The server closes the connection. The consumer reports `XrpcSubscriptionError`. |
+
+  </div>
+</details>

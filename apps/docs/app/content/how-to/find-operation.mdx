@@ -2,11 +2,17 @@ import { Terminal } from "../../components/example";
 
 # Find and call an operation
 
-To list the posts an account stores in its repository, ask the account's personal data server (PDS) for records in the `app.bsky.feed.post` collection. If you want posts with author profiles and reply counts, [request a feed from the Bluesky AppView](/docs/tutorials/feed).
+Find the operation's Lexicon, the JSON document that defines the request and reply. Match `defs.main.type` to the SDK method.
+
+| Type           | Client method                                               | Example                                                                                              |
+| -------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `query`        | `client.query` sends a GET request.                         | List records on an account's personal data server (PDS).                                             |
+| `procedure`    | `client.procedure` sends a POST request.                    | Create a record on the writer's PDS with an [authorized client](/docs/reference/xrpcsession#client). |
+| `subscription` | `client.subscribe` returns an Effect Stream over WebSocket. | [Follow repository changes](/docs/tutorials/subscribe) from a Relay.                                 |
 
 ## Find the operation in a Lexicon
 
-A Lexicon is a JSON document that defines an operation or a data type. In [Bluesky's repository operations](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo), open [`listRecords.json`](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/listRecords.json).
+To list posts stored by an account, open [`listRecords.json`](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/listRecords.json) in [Bluesky's repository operations](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo). For posts with author profiles and reply counts, query the Bluesky AppView. The [feed example](/docs/tutorials/feed) reads only the text, URI, and CID. Extend its schema to read those extra fields.
 
 1. Read `id` for the full operation name, `com.atproto.repo.listRecords`. The client adds this name after `/xrpc/` in the request URL.
 2. Check `defs.main.type`. This operation is a `query`, so use `client.query` to send a GET request.
@@ -18,16 +24,9 @@ A Lexicon is a JSON document that defines an operation or a data type. In [Blues
 
 Open [**Search all symbols**](/docs/reference) and search for `listRecords`. Select [`Repo.listRecords`](/docs/reference/repo#listrecords). The Lexicon leaves `value` as `unknown` because each collection stores different data. Pass a post schema to `Repo.listRecords` to build a [query descriptor](/docs/explanation/xrpc) that checks each post's type and text.
 
-Check the provider's documentation or tests for the operation on the host you plan to use. A descriptor alone can't tell you which servers support the call. For example, you can check the account's PDS by calling `com.atproto.repo.listRecords` with a limit of 1. A successful empty page still tells you the server understands the operation.
-
-For a different task, match the Lexicon's `type` to the client method.
-
-- To create a record, send `com.atproto.repo.createRecord` to the writer's PDS. Use `client.procedure` to submit `input` by POST. This write requires authorization. Use [`XrpcSession.client`](/docs/reference/xrpcsession#client) with an existing OAuth session.
-- To [follow repository changes](/docs/tutorials/subscribe), connect to a Relay that serves `com.atproto.sync.subscribeRepos`. For this subscription, `client.subscribe` returns an Effect Stream of events over WebSocket.
+Choose a server that offers this operation. For `listRecords`, [find the account's PDS in its DID document](/docs/how-to/read-record#locate-the-accounts-pds). An empty `records` array still confirms that the server answered the query.
 
 If the SDK has no descriptor, define one with the published Lexicon. The [profile example](/docs/tutorials/profile#request-a-profile) uses `Xrpc.query` with the name [`app.bsky.actor.getProfile`](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/actor/getProfile.json), the required `actor` parameter and the two reply fields it needs. If you control the server, you can also [serve a query of your own](/docs/tutorials/serve-query).
-
-For another example, open the [`com.atproto.identity.resolveHandle` Lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/identity/resolveHandle.json). Find the required parameter and declared error. In the API reference, search for `resolveHandle` under **XRPC descriptors** to [query a provider](/docs/how-to/resolve-handle#query-a-provider).
 
 ## Read one page of posts
 
@@ -35,7 +34,7 @@ For another example, open the [`com.atproto.identity.resolveHandle` Lexicon](htt
 
 Save the program as `list.mts`. `Layer.merge` gives the program both an identity resolver and an XRPC client. They share the HTTP client supplied by `FetchHttpClient.layer`. For the example DID, `resolveDidDocument` fetches the account's DID document from `plc.directory`. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the PDS address from that document.
 
-```ts
+```ts file="list.mts"
 import { Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Identity, Repo, XrpcClient } from "effect-atproto";
@@ -86,7 +85,7 @@ Run the program in the same directory.
 node list.mts
 ```
 
-Check the PDS address and the record count. The program prints up to two post addresses and their text, then exits. Here's an offline example with a fictional PDS and one post.
+Check the PDS address and the record count. The program prints up to two post addresses and their text, then exits. Here's sample output with a fictional PDS and one post.
 
 <Terminal>{`PDS https://pds.example.com
 Page 1 · Record count 1
@@ -100,6 +99,6 @@ Set `maxPages` to `2` and run `node list.mts` again. The program starts at the f
 
 If you see `No PDS origin in the DID document`, check the document's `#atproto_pds` service for a valid HTTPS origin.
 
-An HTML 404 produces `XrpcResponseError` with reason `error-envelope`. Check whether the printed host serves `/xrpc/com.atproto.repo.listRecords`. An empty collection returns JSON with an empty `records` array.
+An HTML 404 produces `XrpcResponseError` with reason `error-envelope`. Check whether the printed host serves `/xrpc/com.atproto.repo.listRecords`. For other failures, [diagnose the XRPC error](/docs/how-to/xrpc-errors#diagnose-other-failures).
 
 To inspect a single post, copy a URI from `node list.mts` and [read that record](/docs/how-to/read-record).

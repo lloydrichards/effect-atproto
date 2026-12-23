@@ -84,6 +84,10 @@ await Effect.runPromise(read.pipe(Effect.provide(layer)));
 
 ## Compare the versions
 
+An AppView builds its own index. An edit can reach the feed later than the author's PDS, and the feed can omit a stored post because of its filters or page order.
+
+To check a live post, [copy its URI and CID](#get-a-post-address) and [save the reader as `record.mts`](#locate-the-accounts-pds). You can also [compare two versions offline](#compare-two-versions-offline).
+
 Replace the quoted argument with the full URI you copied.
 
 ```sh
@@ -96,11 +100,30 @@ Check that the first value matches the URI you requested. The program leaves the
 - Different CIDs at the same URI mean the content differs. Compare `record.value.text` with `post.record.text`. If the text matches, another field changed. The CIDs alone don't tell you which version came first.
 - `No CID` means the PDS returned a record without a CID. Matching text alone can't establish that the whole record matches.
 
-If the program reports `RecordNotFound` or `No PDS origin in the DID document`, [check where the lookup stopped](#diagnose-a-missing-record).
+If the PDS has the edit and the feed still shows the old CID, refresh the feed to check what the AppView returns now.
+
+## Diagnose a missing record
+
+- `RecordNotFound` is a [declared error](/docs/how-to/xrpc-errors#catch-the-declared-error) from the PDS. Check the DID, collection, and key against the original URI. The record might have been deleted, or the key might never have existed.
+- `No PDS origin in the DID document` means the client stopped before asking for the record. Check the document's `#atproto_pds` service and its HTTPS endpoint.
+
+## Read a profile record
+
+A profile uses the fixed key `self`. Run this command or replace the DID with one you [resolved from a handle](/docs/how-to/resolve-handle).
+
+```sh
+node record.mts 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.actor.profile/self'
+```
+
+Look for the profile URI followed by the display name, or the DID if the author omitted the name. To get the handle and other fields that Bluesky assembles for clients, use the [AppView profile query](/docs/tutorials/profile).
 
 ## Compare two versions offline
 
-Bob changed "See you at noon" to "See you at one". Alice still sees the earlier post in her feed. Compare the content identifiers (CIDs) at the same address to check whether she has Bob's edit.
+<details className="border-2 border-border bg-card">
+  <summary className="min-h-11 bg-paper px-4 py-2.5 font-semibold hover:underline">
+    Run an optional comparison with fixed responses
+  </summary>
+  <div className="space-y-5 p-4">
 
 Save this fixture as `compare-record.mts` in `bluesky-profile`. It replaces Fetch with fixed HTTP responses for Bob's DID document and his PDS. The fictional URI works only in this fixture.
 
@@ -209,38 +232,7 @@ node compare-record.mts changed
 PDS See you at one
 Different CIDs`}</Terminal>
 
-Both replies identify the same URI. Alice's feed still holds the noon version. [An edit can take time to reach a feed](/docs/explanation/timeline).
+The two replies identify the same URI. The different CIDs confirm the feed still has a different version. To test the other outcomes, replace `changed` with `same`, `no-cid`, `deleted`, or `no-pds`.
 
-## Diagnose a missing record
-
-Now simulate a deletion. The fixture keeps the earlier feed entry and returns HTTP 400 for the record request.
-
-```sh
-node compare-record.mts deleted
-```
-
-Look for `RecordNotFound`. The client recognizes this [declared error](/docs/how-to/xrpc-errors#catch-the-declared-error) because `Repo.getRecord` lists it. A live PDS can give the same answer for a key that never existed. Check the DID, collection, and key against the original URI. The error alone can't prove a deletion.
-
-To try a missing key, change `rkey` to `rkey: "missing"` in the `params` object in `compare-record.mts`. Run `node compare-record.mts changed` again. You get the same `RecordNotFound` even though Bob's post still exists. Restore `params: { repo, collection, rkey }` before continuing.
-
-Try the other cases. Which one stops before the record request?
-
-```sh
-node compare-record.mts no-pds
-node compare-record.mts no-cid
-node compare-record.mts same
-```
-
-- `no-pds` prints `No PDS origin in the DID document`. The resolver received a document without a PDS service, so the client never asked for the post. For a live account, check the `#atproto_pds` entry and its HTTPS endpoint.
-- `no-cid` prints the noon text twice and `No CID`. The PDS found the post, but you can't confirm a match.
-- `same` prints the same two lines of text and `Same CID`. This time both versions have the same content identifier.
-
-## Read a profile record
-
-A profile uses the fixed key `self`. Run this command or replace the DID with one you [resolved from a handle](/docs/how-to/resolve-handle).
-
-```sh
-node record.mts 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.actor.profile/self'
-```
-
-Look for the profile URI followed by the display name, or the DID if the author omitted the name. To get the handle and other fields that Bluesky assembles for clients, use the [AppView profile query](/docs/tutorials/profile).
+  </div>
+</details>

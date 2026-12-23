@@ -2,9 +2,7 @@ import { Terminal } from "../../components/example";
 
 # Persist and verify a repository update
 
-Bob edits his post from "Coffee at noon?" to "Coffee at one?" When should Alice's app replace its copy?
-
-Build a writer that signs each change, then a verifier that checks it against Bob's public key and the last update it accepted. Start a fresh reader after each step to see which version survived.
+Build a local repository for a fictional account. Write a post and sign the repository commit. Verify the commit, then reopen the repository in a new process. You'll see why the verifier rejects a repeated update and how to tell a deleted post from one a feed omits.
 
 ## Start a separate project
 
@@ -18,7 +16,7 @@ npm pkg set type=module
 npm install --save-exact effect-atproto@latest effect@4.2.1 @atproto/repo@0.13.0 @atproto/crypto@0.5.9
 ```
 
-The SDK uses `@atproto/repo` for signed repositories. The [replay in Follow repository changes](/docs/tutorials/subscribe) uses unsigned roots. Here you'll create and sign your own commits. This local exercise skips public identity discovery, authentication, federation and recovery from gaps.
+The SDK uses `@atproto/repo` to sign and verify updates. Your application chooses which key to trust and when to save a verified copy. This project uses local files. You can run it without a server or a public account.
 
 ## Set the account and trusted key
 
@@ -104,7 +102,7 @@ Look for `Trusted key did:key:…`. You assigned that public key to `did:web:bob
 
 ## Stage the first post
 
-Save `write.ts`. It opens the last verified snapshot and looks up the record key. The writer creates a post for a new key and replaces the post for an existing key.
+Save `write.ts`. The writer opens the last verified snapshot. Its `put` command creates a post for a new record key or updates the existing post at that key. The `delete` command stages a removal.
 
 ```ts file="write.ts" project="signed-posts"
 import { readFileSync, writeFileSync } from "node:fs";
@@ -113,14 +111,20 @@ import { Effect, Option, Schema } from "effect";
 import { SignedRepo } from "effect-atproto";
 import { collection, did, load, Update } from "./repo.ts";
 
-const [, , rkey, text] = process.argv;
-if (!rkey || text === undefined)
-  throw new Error('Use node write.ts KEY "TEXT"');
+const [, , action, rkey, text] = process.argv;
+if (!rkey) throw new Error("Supply a record key");
 const key = await Secp256k1Keypair.import(readFileSync("local/key.bin"));
-const post = { $type: collection, text, createdAt: "2026-01-01T00:00:00Z" };
 
 const write = Effect.gen(function* () {
   const view = yield* load().open;
+  if (action === "delete") {
+    const deleted = yield* view.stageDelete(key, collection, rkey);
+    if (Option.isNone(deleted)) return yield* Effect.fail("No such post");
+    return deleted.value;
+  }
+  if (action !== "put" || text === undefined)
+    return yield* Effect.fail('Use node write.ts put KEY "TEXT"');
+  const post = { $type: collection, text, createdAt: "2026-01-01T00:00:00Z" };
   const existing = yield* view.getRecord(collection, rkey);
   return Option.isSome(existing)
     ? yield* view.stageUpdate(key, collection, rkey, post)
@@ -132,7 +136,9 @@ const staged = await Effect.runPromise(
 );
 writeFileSync("local/update.cbor", Schema.encodeSync(Update)(staged.diff));
 console.log("URI", `at://${did}/${collection}/${rkey}`);
-console.log("Record", staged.recordCid.toString());
+for (const op of staged.diff.ops) {
+  if (op.cid) console.log("Record", op.cid.toString());
+}
 console.log("Commit", staged.diff.commit.toString());
 console.log("Staged snapshot", staged.snapshot.length, "bytes");
 ```
@@ -140,7 +146,7 @@ console.log("Staged snapshot", staged.snapshot.length, "bytes");
 Give Bob's post a stable key.
 
 ```sh
-node write.ts 3ki5l7q2tr22b "Coffee at noon?"
+node write.ts put 3ki5l7q2tr22b "Coffee at noon?"
 ```
 
 <Terminal>{`URI at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b
@@ -191,9 +197,11 @@ node verify.ts
 
 Look for `Previous head none`, then `Verified` followed by the writer's commit CID. The verifier writes the CAR and head together to a temporary file. One rename replaces the previous state only after verification and writing succeed.
 
-## Reopen the saved copy
+## Read the verified records<span id="reopen-the-saved-copy" />
 
-Save `read.ts`. Each run calls `load().open` to check that the CAR belongs to Bob and has the saved head. Opening a trusted local copy skips signature verification. The reader decodes the first ten posts from the archive.
+Save `read.ts`. Each run calls `load().open` to check that the CAR belongs to Bob and has the saved head. Opening a trusted local copy skips signature verification.
+
+Use a page size of one to see how pagination works with two posts. Pass the [cursor](/docs/reference/signedrepo#recordpage-interface) back to the same snapshot and collection until the last page omits it.
 
 ```ts file="read.ts" project="signed-posts"
 import { Effect, Option, Schema } from "effect";
@@ -207,11 +215,15 @@ const read = Effect.gen(function* () {
   const view = yield* load().open;
   if (Option.isNone(view.head)) return console.log("No verified commit");
   console.log("Head", view.head.value.cid.toString());
-  const page = yield* view.listRecords(collection, 10);
-  for (const record of page.records) {
-    const post = yield* Schema.decodeEffect(Post)(record.bytes);
-    console.log(record.cid.toString(), post.text);
-  }
+  let cursor: string | undefined;
+  do {
+    const page = yield* view.listRecords(collection, 1, cursor);
+    for (const record of page.records) {
+      const post = yield* Schema.decodeEffect(Post)(record.bytes);
+      console.log(record.cid.toString(), post.text);
+    }
+    cursor = page.cursor;
+  } while (cursor !== undefined);
 });
 
 await Effect.runPromise(read.pipe(Effect.provide(SignedRepo.Repository.layer)));
@@ -225,14 +237,14 @@ Match `Head` to the verified commit CID. The next line shows the record CID and 
 
 ## Edit the same URI
 
-Stage an edit. Which CID identifies the new post contents? Which one identifies the new commit? Predict what the reader will print before verification.
+Stage an edit, then read the saved copy before you verify the change.
 
 ```sh
-node write.ts 3ki5l7q2tr22b "Coffee at one?"
+node write.ts put 3ki5l7q2tr22b "Coffee at one?"
 node read.ts
 ```
 
-The URI stays the same. The writer prints new record and commit CIDs, but the reader still prints `Coffee at noon?`. Which commit CID should the verifier print as `Previous head`?
+The URI stays the same. The writer prints new record and commit CIDs, but the reader still prints `Coffee at noon?`. Verify the edit and read the saved copy again.
 
 ```sh
 node verify.ts
@@ -257,9 +269,37 @@ node read.ts
 
 Check that the second head and `Coffee at one?` survived the failure.
 
+## Delete a record
+
+Add a second post under a different key. Verify each change before staging another because each write replaces `local/update.cbor`.
+
+```sh
+node write.ts put 3ki5l7q2tr22c "I'll bring lunch."
+node verify.ts
+node read.ts
+```
+
+Look for both posts under the same head. The reader fetched the lunch post on the first page and the coffee post on the second. A feed that selects only questions could omit the lunch post even though it's still in the repository.
+
+Now stage its deletion.
+
+```sh
+node write.ts delete 3ki5l7q2tr22c
+node read.ts
+```
+
+The writer prints a commit CID. A deletion has no new record CID. The reader still shows both posts until the verifier accepts the commit.
+
+```sh
+node verify.ts
+node read.ts
+```
+
+The new head contains only the coffee post. If you try the deletion again, `stageDelete` returns `Option.none()` and the writer exits with `No such post`.
+
 ## Reuse the snapshot or clean up
 
-Keep `signed-posts` and the `local` directory to [build two timelines from the same verified posts](/docs/how-to/custom-timeline). Start with `read.ts`. Use `record.path` with Bob's DID to identify each row. Save the head with the rows you derived from that snapshot. Each write replaces `update.cbor`, so a view that misses changes can rebuild from the latest verified snapshot. For more than ten posts, follow the [page cursor](/docs/reference/signedrepo#recordpage-interface).
+A service can reopen the saved snapshot to [answer a query](/docs/tutorials/serve-query). Keep the verified head with any rows you derive from it. A page cursor tracks your place within that snapshot. A [stream checkpoint](/docs/how-to/resume-consumer) tracks which events you've processed from a provider.
 
 When you're done, delete the disposable key, snapshots and temporary files from `signed-posts`.
 

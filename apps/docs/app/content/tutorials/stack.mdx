@@ -1,14 +1,10 @@
 import { Terminal } from "../../components/example";
 
-# Publish from two servers to one timeline<span id="run-the-two-pds-stack" />
+# Combine two XRPC subscriptions with Effect Stream<span id="run-the-two-pds-stack" /><span id="publish-from-two-servers-to-one-timeline" />
 
-Alice and Bob each run a server. You'll save one post on each, combine the updates into a single stream, then build a timeline that changes when Bob edits his post.
+Run two local author servers that each store one post in memory. A Relay subscribes to both and combines their updates with `Stream.merge`. An AppView follows the Relay over one WebSocket. You'll edit a post on one server and see the new text in the AppView's timeline.
 
-Each author server plays the storage role of a personal data server (PDS). A Relay combines updates from the two servers. An AppView listens to the Relay and decides which posts to show.
-
-You'll write four TypeScript files using XRPC and WebSockets. Each author keeps one post in memory. The custom `com.example.posts.watch` subscription sends its text in a `#post` message. A repository subscription uses `#commit` messages to describe changes to signed repositories.
-
-These local servers skip authentication, signing and verification. Keep them on your machine and use fictional data.
+This example defines a custom subscription, `com.example.posts.watch`. Its `#post` messages carry the current text. The four local services skip authentication, repository signing and federation. Use fictional data. For the `#commit` messages that describe changes to signed repositories, [follow repository changes](/docs/tutorials/subscribe).
 
 ## Start a project
 
@@ -21,8 +17,6 @@ npm init -y
 npm pkg set type=module
 npm install --save-exact effect-atproto@latest effect@4.2.1 @effect/platform-node@4.2.1
 ```
-
-The SDK describes the operations. Effect runs the readers and servers together. The Node adapter lets an Effect HTTP router listen on a local port.
 
 ## Define what travels between servers
 
@@ -145,7 +139,7 @@ curl -sS http://127.0.0.1:14001/xrpc/com.example.posts.put \
 
 <Terminal>{`{"uri":"at://did:web:alice.example/app.bsky.feed.post/first","text":"Coffee at noon?"}`}</Terminal>
 
-Alice's fictional DID, `did:web:alice.example`, identifies her account. The port selects the server that hosts it. The `put` handler uses that DID and a fixed key, `first`, to give the post a stable address. Only the URI shape matters here. The example stores a text field without creating a Bluesky record. It saves the post before returning the same value to the caller.
+The `put` handler builds a stable address from Alice's fictional account identifier, `did:web:alice.example`, and a fixed key, `first`. It saves the text before returning it. The server stores the AT URI and text in memory. It never writes a record to a repository.
 
 ## Publish as Bob
 
@@ -165,7 +159,7 @@ Save `relay.ts`. A Relay makes changes from several sources available through on
 
 ```ts file="relay.ts"
 import { NodeRuntime } from "@effect/platform-node";
-import { Layer, Stream } from "effect";
+import { Console, Layer, Stream } from "effect";
 import { XrpcGroup, XrpcServer } from "effect-atproto";
 import { follow, serve, watch } from "./network.ts";
 
@@ -173,6 +167,9 @@ const group = XrpcGroup.make("relay", watch);
 const handlers = XrpcServer.handlers(group, (builder) =>
   builder.handle(watch, () =>
     Stream.merge(follow(14001), follow(14002)).pipe(
+      Stream.tap(({ payload }) =>
+        Console.log("Relaying", payload.uri, payload.text),
+      ),
       Stream.mapError(() => XrpcServer.error("SourceUnavailable")),
     ),
   ),
@@ -247,11 +244,11 @@ Bob returns the same URI with new text. Once terminal 3 prints `Indexed` for the
 curl -sS http://127.0.0.1:14004/xrpc/com.example.posts.timeline
 ```
 
-There should still be two entries. Bob's post now says `See you at one`. If you see an old value, [trace a local write](/docs/how-to/trace-write) to find where it stopped.
+Look for two entries. Bob's post now says `See you at one`. If the text hasn't changed, [check each step](#troubleshoot-the-network).
 
 ## Change which posts appear
 
-Suppose you want a timeline of questions. Press **Ctrl+C** in terminal 3 to stop only the AppView. In `view.ts`, change `if (payload.text.trim())` to `if (payload.text.trim().endsWith("?"))`. Keep the `else` branch so an edit can remove a question. Start `node view.ts` again.
+To show only questions, press **Ctrl+C** in terminal 3 to stop only the AppView. In `view.ts`, change `if (payload.text.trim())` to `if (payload.text.trim().endsWith("?"))`. Keep the `else` branch so an edit can remove a question. Start `node view.ts` again.
 
 Request the timeline. Only Alice's question remains. Check the original on Bob's server.
 
@@ -261,12 +258,19 @@ curl -sS http://127.0.0.1:14002/xrpc/com.example.posts.get
 
 Bob still has `See you at one`. You changed the selection rule without changing the stored post or the Relay. Try editing Bob's text to `One instead?`, then remove the question mark and watch the entry disappear.
 
-Press **Ctrl+C** in terminals 3, 2 and 1 in that order. Stopping the authors clears both posts.
+## Troubleshoot the network
+
+If an edit disappears, follow its URI and text through the running services.
+
+1. **Author.** Check the response from `put`. Read `com.example.posts.get` on the same port to confirm the author still holds the new text.
+2. **Relay.** Look for `Relaying` in terminal 2. Check that both authors are listening and that the AppView has connected. A new subscription receives the current values. It can't tell you which edits an earlier subscriber received.
+3. **AppView.** Look for `Indexed` in terminal 3. This line also prints when the filter removes a post. Check the condition before `index.set`.
+4. **Query.** Repeat the timeline request on port `14004`. Check for the edited URI in the returned `posts` array.
+
+If a source fails, restart the authors, Relay and AppView in that order as needed. Repeat the writes if you restarted the authors.
 
 ## Where to extend the network
 
-For multiple posts per author, add a record key to `put` and store one value per key. A new subscriber will need the current set of records or a way to read a snapshot before following changes. The [standalone pagination tutorial](/docs/tutorials/serve-query) uses a separate project and a fixed list. To adapt it here, keep the `{ uri, text }` fields, add a stable sort order, and extend `timeline` with a limit and a cursor.
+Press **Ctrl+C** in terminals 3, 2 and 1 in that order. Stopping the authors clears both posts.
 
-A personal data server on AT Protocol also authenticates writers, stores a repository and signs updates. The local `#post` message skips those steps and has no replay history. To see what changes on the wire, [subscribe to repository changes](/docs/tutorials/subscribe). To see what survives a restart, [persist and verify a repository update](/docs/tutorials/verify-update) in a separate Node project.
-
-The [two-PDS example](https://github.com/lloydrichards/effect-atproto) is one larger implementation with sign-in and persistent storage.
+To keep data across restarts, [persist and verify a repository update](/docs/tutorials/verify-update). That project uses local files. To accept real writes on a personal data server, your application must authenticate the writer, authorize the change, save the signed repository and publish updates that subscribers can verify.
