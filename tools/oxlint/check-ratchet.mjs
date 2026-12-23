@@ -25,6 +25,10 @@ const branch =
 
 // One rejected example and one nearby valid use, run with the project's plugin registrations.
 const examples = {
+  "anti-slop-effect/no-redacted-telemetry": [
+    'import { Effect, Redacted } from "effect"; Effect.logError(Redacted.value(secret))',
+    'import { Effect, Redacted } from "effect"; Effect.logInfo("configured", Redacted.value(value).length > 0)',
+  ],
   "anti-slop-effect/require-named-effect-fn": [
     'import { Effect as E } from "effect"; E.fn("read")(body)',
     'import { Effect as E } from "effect"; E.fn("Tid.Generator.next")(body)',
@@ -452,6 +456,35 @@ checkCases(
     'import { Effect } from "effect"; import { PostTraceSpan } from "./spans"; Effect.fn(PostTraceSpan.pds)(body)',
     'import { Effect } from "effect"; function test(Effect) { return Effect.fn("read") }',
     'import { Effect } from "effect"; const name = "Repo.read"; Effect.fn(name)(body)',
+  ],
+);
+
+checkCases(
+  "anti-slop-effect/no-redacted-telemetry",
+  [
+    'import { Effect, Redacted } from "effect"; Effect.useSpan("Login", {}, span => { span.attribute("key", Redacted.value(token)); return Effect.void })',
+    'import { Effect as E, Redacted as R } from "effect"; E.gen(function*(){ const span = yield* E.currentSpan; span.event("login", time, {token:R.value(token)}) })',
+    'import { Effect, Redacted } from "effect"; const fields = { key: Redacted.value(token), safe: true }; Effect.log(fields.key)',
+    'import { Effect, Redacted } from "effect"; const {key: raw} = { key: Redacted.value(token) }; Effect.log(raw)',
+    'import { pipe, Effect, Redacted } from "effect"; const run = pipe; run(token, Redacted.value, Effect.logInfo)',
+    'import { pipe, Redacted, Effect } from "effect"; pipe(secret, Redacted.value, Effect.logDebug)',
+    'import { pipe, Redacted, Effect } from "effect"; Effect.logInfo(pipe(secret, Redacted.value))',
+    'import { Effect as E, Redacted as R } from "effect"; const auth = R.value(secret); E.annotateCurrentSpan("authorization", `Bearer ${auth}`)',
+    'import { value as expose } from "effect/Redacted"; import * as E from "effect/Effect"; const fields = { password: expose(secret) }; E.withSpan("Auth.send", {attributes:{ ...fields }})',
+    'import { Effect, Redacted } from "effect"; const emit = Effect.logInfo; emit(["prefix" + Redacted.value(token)])',
+    'import { Effect, Redacted } from "effect"; Effect.logWithLevel("Info")(token.pipe(Redacted.value))',
+    'import * as Fx from "effect"; Fx.Effect.annotateLogs({ details: ok ? "ok" : Fx.Redacted.value(token) })',
+  ],
+  [
+    'import { Effect, Redacted } from "effect"; const fields = { key: Redacted.value(token), safe: true }; const {safe} = fields; Effect.log(fields.safe,safe)',
+    'import { Effect, Redacted } from "effect"; Effect.useSpan("Login", span => { span.attribute("configured", !!Redacted.value(token)); return Effect.void })',
+    'import { Effect, Redacted } from "effect"; Effect.useSpan("Login", span => { function f(span){span.event(Redacted.value(token))} return Effect.void })',
+    'import { Redacted } from "effect"; target.attribute("key", Redacted.value(token))',
+    'import { Effect, Redacted } from "effect"; Effect.logDebug(secret); adapter(Redacted.value(secret))',
+    'import { Effect, Redacted } from "effect"; function test(Redacted) { Effect.log(Redacted.value(token)) }',
+    'import { Effect, Redacted } from "effect"; function test(Effect) { Effect.log(Redacted.value(token)) }',
+    'import { Effect, Redacted } from "effect"; Effect.fn("Auth.send")(function*(){yield* send(Redacted.value(secret))})',
+    'import { Effect, Redacted } from "effect"; Effect.withSpan("Auth.send", {attributes:{authorized: Redacted.value(secret) === expected}})',
   ],
 );
 

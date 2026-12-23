@@ -166,13 +166,15 @@ The `effect/no-unused-internal` rule fails lint when a tagged export has no prod
 
 Use the [maintenance skill](../../.agents/skills/maintain-anti-slop/SKILL.md) for plugin changes and the [ratchet skill](../../.agents/skills/ratchet-anti-slop-rule/SKILL.md) for rule audits and incremental enforcement.
 
-The [shared preset](../../tools/oxlint/anti-slop.ts) retains the original 27 settings from [Stack Effect](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json). The [ratchet](../../tools/oxlint/ratchet.ts) adds 33 anti-slop rules, 33 third-party rules and the Effect TS-Go checks below. The [source guide](../../tools/oxlint/anti-slop/vendor/README.md) links examples for writing and testing a rule. See [provenance](../../tools/oxlint/anti-slop/UPSTREAM.md) for versions and local adaptations. No model or third-party review service runs during lint.
+The [shared preset](../../tools/oxlint/anti-slop.ts) retains the original 27 settings from [Stack Effect](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json). The [ratchet](../../tools/oxlint/ratchet.ts) adds local and vendored checks alongside the Effect TS-Go checks below. The [source guide](../../tools/oxlint/anti-slop/vendor/README.md) links examples for writing and testing a rule. See [provenance](../../tools/oxlint/anti-slop/UPSTREAM.md) for versions and local adaptations. No model or third-party review service runs during lint.
 
 ### Coding taste
 
 Use `Effect.fn("Owner.operation")` for traced work. The naming rule checks literal names, local constants and fields of local object literals. It follows immutable module aliases and simple destructured constructors. Nested owners such as `Tid.Generator.next` are valid. Review computed names and imported constants at their definitions.
 
 Give top-level `Context.Service` and `Context.Reference` classes and values a unique nonempty literal key. They share one runtime namespace. `lint:integrity` checks for collisions across source and test files and compares each binding with its key at the merge base. Keep the key unchanged when moving or renaming a class, since the comparison matches by path and binding name. Review indirect factories and nested declarations separately.
+
+Keep `Redacted.value` out of Effect logs and spans. `no-redacted-telemetry` follows local constants, interpolated strings, arrays and local object fields. It checks direct attribute and event writes on spans from `Effect.useSpan`, `Effect.currentSpan` and Effect span constructors. Pass the redacted value to a logger or report a safe status. Review indirect flows through helpers separately.
 
 ### Additional Effect TS-Go checks
 

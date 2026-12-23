@@ -65,3 +65,10 @@ export const effectMethod = (
 
   return binding?.source === `effect/${moduleName}` ? importedName(binding.specifier) : undefined;
 };
+
+/** The data-first pipe function from the barrel or the Function module. */
+export function isEffectPipe(source: SourceCode, callee: ESTree.Expression) {
+  const binding = importBinding(source, callee);
+  return (binding?.source === "effect" && importedName(binding.specifier) === "pipe")
+    || effectMethod(source, callee, "Function") === "pipe";
+}
