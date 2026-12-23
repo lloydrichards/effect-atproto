@@ -168,6 +168,10 @@ Use the [maintenance skill](../../.agents/skills/maintain-anti-slop/SKILL.md) fo
 
 The [shared preset](../../tools/oxlint/anti-slop.ts) retains the original 27 settings from [Stack Effect](https://github.com/lloydrichards/stack-effect/blob/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint/anti-slop.json). The [ratchet](../../tools/oxlint/ratchet.ts) adds 33 anti-slop rules, 33 third-party rules and the Effect TS-Go checks below. The [source guide](../../tools/oxlint/anti-slop/vendor/README.md) links examples for writing and testing a rule. See [provenance](../../tools/oxlint/anti-slop/UPSTREAM.md) for versions and local adaptations. No model or third-party review service runs during lint.
 
+### Coding taste
+
+Use `Effect.fn("Owner.operation")` for traced work. The naming rule checks literal names, local constants and fields of local object literals. It follows immutable module aliases and simple destructured constructors. Nested owners such as `Tid.Generator.next` are valid. Review computed names and imported constants at their definitions.
+
 ### Additional Effect TS-Go checks
 
 The ratchet exercises each additional native rule with a rejected example and a passing alternative under the installed Effect version. These checks cover do notation, loops accumulating yielded values, nested generators, schema type access, merged layers passed to `Effect.provide` and service class declarations.

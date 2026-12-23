@@ -2,6 +2,8 @@ import type { ESTree, SourceCode } from "@oxlint/plugins";
 
 import { resolveVariable } from "../../shared/scope.ts";
 import { isStringLiteral } from "./tagged-values.ts";
+import { selection } from "./static-fields.ts";
+import { resolveConst } from "./static-values.ts";
 
 const importBinding = (sourceCode: SourceCode, node: ESTree.Expression) => {
   if (node.type !== "Identifier") return undefined;
@@ -54,8 +56,9 @@ export const effectMethod = (
   callee: ESTree.Expression,
   moduleName = "Effect",
 ) => {
-  if (callee.type === "MemberExpression" && isEffectModule(sourceCode, callee.object, moduleName)) {
-    return memberName(callee);
+  const field = selection(sourceCode, callee);
+  if (field && isEffectModule(sourceCode, resolveConst(sourceCode, field.object), moduleName)) {
+    return field.key ?? undefined;
   }
 
   const binding = importBinding(sourceCode, callee);

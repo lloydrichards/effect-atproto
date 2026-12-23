@@ -1,8 +1,14 @@
 import { Array as Arr, Effect, Record as Rec, String as Text } from "effect";
 import { overlaps, parseDiff } from "./anti-slop/modes/changed.ts";
-import { auditCoverage as coverage } from "./ratchet.ts";
+import { auditCoverage } from "./ratchet.ts";
 import { verifyNative } from "./native.ts";
 import { fail, scan } from "./scan.mjs";
+
+// Also exercise the existing preset rule without registering it twice.
+const coverage = {
+  ...auditCoverage,
+  "anti-slop-effect/require-named-effect-fn": "all",
+};
 
 const service = `import { Context, Effect, Layer } from "effect";
 export class Users extends Context.Service<Users, Shape>()("app/Users", {
@@ -19,6 +25,10 @@ const branch =
 
 // One rejected example and one nearby valid use, run with the project's plugin registrations.
 const examples = {
+  "anti-slop-effect/require-named-effect-fn": [
+    'import { Effect as E } from "effect"; E.fn("read")(body)',
+    'import { Effect as E } from "effect"; E.fn("Tid.Generator.next")(body)',
+  ],
   "effecttsgo/sql-tagged-row-type-to-sql-schema": [
     'import { Effect } from "effect"; import { SqlClient } from "effect/sql"; export const rows = Effect.gen(function* () { const sql = yield* SqlClient.SqlClient; return yield* sql<{ id: string }>`SELECT id FROM item` })',
     `import { Effect, Schema } from "effect";
@@ -138,7 +148,7 @@ export type Item = typeof Item.Type;`,
     'import { Effect, ManagedRuntime, Stream, Console } from "effect"; const rt=ManagedRuntime.make(layer)',
   ],
   "effect/noPerCallCacheConstruction": [
-    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; const load=Effect.fn("load")(function*(){return yield* Effect.cached(fetchData)})',
+    'import { Effect, ManagedRuntime, Stream, Console } from "effect"; const load=Effect.fn("Cache.load")(function*(){return yield* Effect.cached(fetchData)})',
     'import { Effect, ManagedRuntime, Stream, Console } from "effect"; const data=Effect.cached(fetchData)',
   ],
   "effect/noPointFreeLog": [
@@ -411,6 +421,39 @@ const files = Arr.flatMap(Rec.keys(coverage), (rule) => {
     filename: `.cache/ratchet-${process.pid}/src/${rule}-${index}${extension}`,
   }));
 });
+
+function checkCases(rule, invalid, valid) {
+  files.push(
+    ...Arr.map([...invalid, ...valid], (source, index) => ({
+      rule,
+      bad: index < invalid.length,
+      source,
+      filename: `.cache/ratchet-${process.pid}/src/${rule}-case-${index}.ts`,
+    })),
+  );
+}
+
+checkCases(
+  "anti-slop-effect/require-named-effect-fn",
+  [
+    'import { Effect } from "effect"; const Spans = {read: "read"} as const; Effect.fn(Spans.read)(body)',
+    'import { Effect } from "effect"; const Spans = {read: "read"}; const name = Spans.read; Effect.fn(name)(body)',
+    'import { Effect } from "effect"; const {fn: traced} = Effect; traced("read")(body)',
+    'import { Effect } from "effect"; const E = Effect; E.fn("read")(body)',
+    'import { fn as traced } from "effect/Effect"; const name = "Read..item"; traced(name)(body)',
+    'import * as E from "effect/Effect"; const traced = E.fn; traced(`read`)(body)',
+    'import { Effect } from "effect"; Effect.fn(function* () {})',
+    'import { Effect } from "effect"; Effect.fn("")(body)',
+  ],
+  [
+    'import { Effect } from "effect"; const {fn} = Effect; const names = {read: "Repo.read"}; fn(names.read)(body)',
+    'import { Effect } from "effect"; const opts={name:"read"}; opts.name = "Repo.read"; Effect.fn(opts.name)(body)',
+    'import { Effect } from "effect"; function test(Effect) { const { fn } = Effect; fn("read") }',
+    'import { Effect } from "effect"; import { PostTraceSpan } from "./spans"; Effect.fn(PostTraceSpan.pds)(body)',
+    'import { Effect } from "effect"; function test(Effect) { return Effect.fn("read") }',
+    'import { Effect } from "effect"; const name = "Repo.read"; Effect.fn(name)(body)',
+  ],
+);
 
 files.push(
   ...Arr.map(
@@ -780,6 +823,7 @@ await Effect.runPromise(writeFixtures);
 
 const { findings, diagnostics } = scan(
   Arr.map(fixtures, (file) => file.filename),
+  coverage,
 );
 
 const reason = "Type-aware diagnostics count offsets after the UTF-8 BOM.";
