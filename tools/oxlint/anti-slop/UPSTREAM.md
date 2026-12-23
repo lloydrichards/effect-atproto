@@ -34,6 +34,8 @@ The local [input-sized concurrency rule](effect/rules/review-options.ts) and the
 
 The local [telemetry rule](effect/rules/no-redacted-telemetry.ts) checks values copied from Effect Redacted into logs and spans. It complements the vendored configuration rule, which checks where secrets enter the program.
 
+The local [resource lifetime rules](effect/rules/resource-lifetime.ts) check detached forks and unbounded buffers against Effect 4.2.0. They reuse the existing binding and mutation checks.
+
 ## JEV questions
 
 [Rules.ts](../../jev/Rules.ts) adapts the eleven [Effect questions](https://github.com/K-Mistele/anti-slop/blob/82550e3682368fc31b4490c3891f6c6c8e07436c/src/jev/effect-rules.ts) and twelve [Martin Fowler questions](https://github.com/K-Mistele/anti-slop/blob/82550e3682368fc31b4490c3891f6c6c8e07436c/src/martinfowler/jev-rules.ts) from the same [MIT-licensed](LICENSE) revision. We retain the rule IDs, targets and probability cutoffs. Local questions clarify defect reporting and evidence for unused abstractions and package boundaries. The four function prompts focus on the selected body and exclude nested implementations. The selector filters anonymous callbacks and comment-free scopes before sending requests. Effect findings use local guidance. The [opt-in runner](../../../.docs/agents/linting.md#jev-review) uses TypeScript source ranges and Effect's OpenAI DecisionModel. It runs separately from the deterministic Oxlint plugins.
