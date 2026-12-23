@@ -5,5 +5,8 @@
   "type": "module",
   "exports": {
     "./theme.css": "./src/theme.css"
+  },
+  "dependencies": {
+    "tw-animate-css": "1.5.0"
   }
 }

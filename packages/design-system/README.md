@@ -1,6 +1,6 @@
 # Effect × AT Protocol design system
 
-The docs app and read-only viewer share a Tailwind 4 stylesheet. Each app owns its markup and behavior. The composer keeps its own color palette and rounded panels.
+The docs and Effect UI client import the same Tailwind 4 theme. It maps the [Neobrutalism Lime registry style](https://neobrutalism.dev/r/styling/lime.json) to the project's light and dark palettes. The React atoms live in [apps/docs](../../apps/docs/README.md#add-a-ui-component). The client uses the CSS directly.
 
 ## Use the theme
 
@@ -39,4 +39,22 @@ The [stylesheet](src/theme.css) defines the color values. For example, `text-pri
 | `paper`                                      | Diagram backgrounds                              |
 | `ink`, `marker`, `lavender`, `mint`          | Dark ink on bright accents in both color schemes |
 
-The `ds-panel` class combines `--edge` and `--shadow-panel`. The `ds-button` class uses the smaller `--shadow-button`. Each app controls spacing and font size for its layout.
+## Work with registry components
+
+From `apps/docs`, inspect the upstream style and preview a component before adding it.
+
+```sh
+bunx shadcn@4.24.1 view https://neobrutalism.dev/r/styling/lime.json
+bunx shadcn@4.24.1 add @neo/button --dry-run
+```
+
+The shared stylesheet already provides the registry tokens and imports `tw-animate-css`. Installing the style again in the app would duplicate the theme and bring in the upstream Button. Review changes to existing atoms, including dependencies, before applying them.
+
+| Registry utility                            | Shared behavior                                        |
+| ------------------------------------------- | ------------------------------------------------------ |
+| `bg-main text-main-foreground`              | Lime with dark ink in both schemes                     |
+| `bg-secondary-background`, `ring-ring`      | Card surface and keyboard focus color                  |
+| `rounded-base`, `font-base`, `font-heading` | Square corners and the registry's 500 and 700 weights  |
+| `shadow-shadow`                             | The same hard 4px shadow as `ds-panel` and `ds-button` |
+
+Primary actions and linked panels move into their shadows on hover or press. The registry's `boxShadowX` and `boxShadowY` offsets control both the movement and the shadow. With reduced motion, the shadow disappears while the control stays in place. Keep that feedback when adapting registry components.
