@@ -5,6 +5,7 @@ import process from "node:process";
 import {
   Array as Arr,
   Console,
+  Data,
   Effect,
   Option,
   Record,
@@ -22,11 +23,20 @@ const createdAt = "2026-01-02T12:00:00.000Z";
 const collection = "app.bsky.feed.post";
 const path = collection + "/3ki5l7q2tr22b";
 
+class AsyncDigestUnsupported extends Data.TaggedError(
+  "AsyncDigestUnsupported",
+) {}
+
 const block = Effect.fnUntraced(
   /** @param {unknown} value */ function* (value) {
     const bytes = yield* encode(value);
-    const hash = sha256.digest(bytes);
-    const cid = yield* link(CID.createV1(0x71, hash).toString());
+
+    const multihash = sha256.digest(bytes);
+
+    // multiformats also supports async hashers. Its Node SHA-256 implementation is synchronous.
+    if ("then" in multihash) return yield* new AsyncDigestUnsupported({});
+
+    const cid = yield* link(CID.createV1(0x71, multihash).toString());
 
     return { cid, bytes };
   },
@@ -113,7 +123,7 @@ const replay = Effect.gen(function* () {
     return;
   }
 
-  const frames = yield* Effect.all(modes[selected.value]);
+  const frames = yield* Effect.forEach(modes[selected.value], (event) => event);
 
   const fault = process.argv[3];
 

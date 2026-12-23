@@ -12,8 +12,13 @@ import {
   String as Text,
 } from "effect";
 import { Search, X } from "lucide-react";
-import { useRef, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import {
+  Link,
+  NavigationType,
+  useNavigationType,
+  useSearchParams,
+} from "react-router";
 import modules from "../content/reference/generated/index.json";
 import "./api-index.css";
 
@@ -87,13 +92,32 @@ function descriptionMatch(text: string, query: string) {
 }
 
 export function ApiIndex() {
+  const [params, setParams] = useSearchParams();
+  const navigation = useNavigationType();
   const [query, setQuery] = useState("");
+  const [ready, setReady] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const term = Text.toLowerCase(Text.trim(query));
   const results = matchingModules(term);
 
+  // The prerendered catalog has no search term. Restore it after hydration and on Back.
+  useEffect(() => {
+    if (navigation === NavigationType.Pop) setQuery(params.get("q") ?? "");
+    setReady(true);
+  }, [navigation, params]);
+
+  function search(value: string) {
+    setQuery(value);
+    const next = new URLSearchParams(params);
+
+    if (value) next.set("q", value);
+    else next.delete("q");
+
+    setParams(next, { replace: true, preventScrollReset: true });
+  }
+
   function clear() {
-    setQuery("");
+    search("");
     input.current?.focus();
   }
 
@@ -110,10 +134,11 @@ export function ApiIndex() {
         <InputGroupInput
           ref={input}
           type="search"
+          disabled={!ready}
           aria-label="Search modules, symbols, categories and descriptions"
           placeholder="Search the API"
           value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
+          onChange={(event) => search(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") clear();
           }}
