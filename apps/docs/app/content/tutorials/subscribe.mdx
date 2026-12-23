@@ -2,7 +2,7 @@ import { Terminal } from "../../components/example";
 
 # Follow repository changes
 
-Print the event that announces Alice's new post, then close the connection. You'll use a local replay of fictional events without signing in or running the demo stack.
+Print the event that announces Alice's new post, then close the connection. You'll use a local replay of fictional events without signing in or connecting to a public server.
 
 Alice's repository holds her records, including posts. A Relay collects changes from many accounts and sends them to subscribers. The replay imitates that stream. It skips the Relay's checks on signed updates.
 
@@ -14,7 +14,7 @@ Use Node.js 24 or later, npm, and two terminals. If you already have the [profil
 mkdir bluesky-profile
 cd bluesky-profile
 npm init -y
-npm install --save-exact effect-atproto@0.1.1 effect@4.2.0
+npm install --save-exact effect-atproto@latest effect@4.2.1
 ```
 
 <a href="/examples/replay.mjs" download="replay.mjs">
@@ -153,16 +153,4 @@ You might see an informational event or a line like `#identity 36785702768`. An 
 
 ## Watch your own edit
 
-In the [profile project](/docs/tutorials/profile#install-the-sdk), save [the subscription program](#read-one-event) as `subscribe.mts`. You can skip the replay server and its extra packages. Start the [local demo](/docs/tutorials/stack) if it isn't already running.
-
-Publish a post as Bob or choose one of his existing posts. Select **Edit post** and change the text. Wait before saving.
-
-In `bluesky-profile`, connect to the demo Relay.
-
-```sh
-node subscribe.mts http://127.0.0.1:13003
-```
-
-Give the client a moment to connect, then select **Save edit** within ten seconds. Look for `update` and the path from Bob's post address. With `params: {}`, this Relay starts with new events. If you saved too soon, start the client again and make another edit.
-
-When you're done, press **Ctrl+C** in the terminal running the demo.
+To send a change yourself, [build a local timeline](/docs/tutorials/stack). That exercise uses a smaller subscription called `com.example.posts.watch`. Its `#post` messages carry the text directly. The `subscribe.mts` client above expects `com.atproto.sync.subscribeRepos` and the repository frames that go with it. Changing the origin alone can't switch between those operations.

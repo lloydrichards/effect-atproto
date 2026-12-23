@@ -4,10 +4,16 @@ Start with the question that connects both readers. **Bob edited a post. Where c
 
 This is an editorial plan for the authored site at `1cae5f02`. The [audit](audit.md) covers the home page, all ten authored MDX pages and their surrounding copy. The [client briefs](client.md) and [server briefs](server.md) each cover one writing task and one independent review per page. The API reference stays as it is.
 
+## Standalone examples for the SDK release
+
+The docs ship with the SDK. Use `effect-atproto@latest` and the exact Effect peer from the SDK manifest. Before release, test the built npm tarball outside the checkout. Keep every file the reader needs in the article or link to a preceding exercise that creates it. The two-PDS application is optional background.
+
+This direction replaces checkout and launcher steps in the original assignments. Keep the reader's task and use the implementation paths as evidence for writers. For the server exercises, build on the [four-file network](../../apps/docs/app/content/tutorials/stack.mdx). It uses ports 14001 through 14004. The [standalone query](../../apps/docs/app/content/tutorials/serve-query.mdx) uses 14005. Distinguish the local `#post` events from signed repository updates. A reader can already assemble the network, trace a write and change a selection rule. Extend those exercises when adding storage, verification, recovery or timing.
+
 ## What to change first
 
 1. Explain the problem AT Protocol solves before offering an install command. Give both paths a visible result. Move the local string check to handle lookup.
-2. Keep the profile and feed in a single npm project. Both run against the pinned release with controlled responses. Label the places where the reader needs the checkout. Four later programs use workspace APIs that differ from that release.
+2. Keep the profile and feed in a single npm project. Test with controlled responses. Reuse the same npm setup for identity and repository calls.
 3. Give “read recent posts” and “follow changes” separate links. Teach how to find and call another operation. A reader interested in events can go straight to a bounded subscription.
 4. Keep Alice and Bob. Let readers prove who stored Bob's edit, then build a query, assemble a local network service by service and change the indexing rule. Explain what the demo leaves out.
 5. Try the worked exercises before commissioning a widget. Reuse the feed inspector and recorded trace. [One proposed interaction](server.md#an-optional-experiment-with-polling) lets a reader change when the browser reads.
@@ -40,7 +46,7 @@ The sidebar keeps Tutorials, How-to guides, Explanation and the existing referen
 | Run and understand the demo | [S1 publish and edit](server.md#s1--publish-from-two-servers-to-one-timeline) → [S2 timeline](server.md#s2--why-an-accepted-post-can-be-missing-from-a-timeline) → [S6 diagnose delay](server.md#s6--find-the-delay-between-publishing-and-seeing-a-post)                         | Distinguish storage, indexing and the first browser read.                    |
 | Build or adapt a service    | [S3 serve a query](server.md#s3--serve-a-typed-query-of-your-own) → [S4 assemble a network](server.md#s4--assemble-a-local-network-one-service-at-a-time) → [S5 change the view](server.md#s5--build-a-timeline-that-selects-different-posts)                                     | Explain each boundary, replace one part and prove the change.                |
 
-Offer S3 from S1 and S2. Offer C3 directly from C2 and from the overview. Use G2 where a path crosses into the checkout. On the server path, S1 is the fastest way to see the outcome. Readers can start S3 or S4 without completing S1.
+Offer S3 from S1 and S2. Offer C3 directly from C2 and from the overview. Link to G2 from guides that assume a working npm project. On the server path, S1 is the fastest way to see the outcome. Readers can start S3 or S4 without completing S1.
 
 ## Assignment order
 
@@ -66,11 +72,11 @@ The IDs are for the team. G1 and G2 are below. The links above open each client 
 
 **Reviewer** reads only this screen. Where would you ask for five recent posts, the stored contents of one post, or the next change? What can Effect detect when the reply arrives? Which path requires running servers? Record the first unexplained word.
 
-### G2 · Set up the workspace examples
+### G2 · Set up a Node.js project
 
-**Writer** adds `apps/docs/app/content/how-to/workspace.mdx`. Give one tested path from a clean directory and one for an existing checkout. Specify the tested revision, Git, Node 24+, the root Bun pin, clone URL, frozen install, SDK build and a smoke import in `packages/atproto`. Mark the current directory before each command. End with a way back to the root. Explain how to recognize workspace Effect 4.2.1 versus the npm example's 4.2.0. Distinguish building the package from starting the stack. Source the versions from the root and SDK manifests. Update the version notes when releases change.
+**Writer** keeps `how-to/workspace.mdx` at its original path. Show how to install the SDK and check the import in a fresh Node.js project. Let readers reuse the profile project.
 
-**Reviewer** starts outside the repo, follows the guide and checks the smoke import. Try an existing clone without modifying its dependencies by hand. Check the recovery step for a missing build or wrong directory. Run C6 from this setup when it ships. Keep credentials out of output.
+**Reviewer** starts outside the repo, follows the guide and checks the smoke import. Repeat with the profile project. Run C6 from this setup.
 
 ## Handoff for every page
 

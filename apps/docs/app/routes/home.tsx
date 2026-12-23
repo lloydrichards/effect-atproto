@@ -47,8 +47,8 @@ export default function Home() {
             <div>
               <h3>Build a local network</h3>
               <p>
-                Clone the project and use Bun to publish and edit posts on two
-                servers.
+                Use Node.js to combine updates from two servers and choose which
+                posts appear on your timeline.
               </p>
             </div>
             <ArrowRight />

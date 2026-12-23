@@ -7,11 +7,33 @@ import {
   String as Text,
 } from "effect";
 import ts from "typescript";
+import sdk from "../../packages/atproto/package.json" with { type: "json" };
 
 const root = "apps/docs/app/content";
 
 const fence =
   /^```(?:ts|typescript)(?:[ \t][^\n]*)?\r?\n([\s\S]*?)^```[ \t]*\r?$/gmu;
+
+function checkPage(page, mdx) {
+  // The site and SDK ship together. The SDK requires an exact Effect peer.
+  for (const [install] of Text.matchAll(
+    mdx,
+    /^npm install .*effect-atproto.*$/gmu,
+  )) {
+    const peer = sdk.peerDependencies.effect;
+    const packages = Text.split(install, " ");
+
+    if (
+      !Arr.contains(packages, "effect-atproto@latest") ||
+      !Arr.contains(packages, "effect@" + peer)
+    )
+      return Effect.fail(
+        `Use effect-atproto@latest and effect@${peer} in ${page}`,
+      );
+  }
+
+  return Effect.succeed(snippets(page, mdx));
+}
 
 function snippets(page, mdx) {
   const blocks = [...Text.matchAll(mdx, fence)];
@@ -109,7 +131,7 @@ const run = Effect.gen(function* () {
 
     return fs
       .readFileString(page)
-      .pipe(Effect.map((mdx) => snippets(page, mdx)));
+      .pipe(Effect.flatMap((mdx) => checkPage(page, mdx)));
   });
 
   // Virtual modules beside feed.ts resolve the same relative imports as the tutorial.

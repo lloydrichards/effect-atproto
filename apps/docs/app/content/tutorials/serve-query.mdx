@@ -6,13 +6,16 @@ Build a local HTTP service that returns Bob's edited post and Alice's earlier po
 
 ## Define the query
 
-[Set up the workspace examples](/docs/how-to/workspace) first. You'll need two terminals, `curl`, and a free local port. This example uses port `14005`.
+Use Node.js 24 or later, npm, `curl` and two terminals. You'll need a free local port. This example uses `14005`.
 
-In the first terminal, start at the workspace root. Create a directory under `apps/appview` to use the AppView's installed dependencies.
+In the first terminal, create a project.
 
 ```sh
-mkdir -p apps/appview/.cache/serve-query
-cd apps/appview/.cache/serve-query
+mkdir serve-query
+cd serve-query
+npm init -y
+npm pkg set type=module
+npm install --save-exact effect-atproto@latest effect@4.2.1 @effect/platform-node@4.2.1
 ```
 
 Save all three files in this directory. Start with `query.ts`. The `listPosts` descriptor names the operation and describes both the request and the reply.
@@ -48,7 +51,8 @@ Each request must specify a `limit` of 1 or 2. When another post remains, the re
 Save this file as `server.ts`. `XrpcGroup.make` creates a group with one query, `listPosts`. Its handler prints a line each time it receives decoded parameters.
 
 ```ts file="server.ts"
-import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
+import { createServer } from "node:http";
+import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { Array as Arr, Console, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { XrpcGroup, XrpcServer } from "effect-atproto";
@@ -80,28 +84,30 @@ const handlers = XrpcServer.handlers(Posts, (builder) =>
 );
 
 const routes = XrpcServer.layer(Posts).pipe(Layer.provide(handlers));
-const server = BunHttpServer.layer({ hostname: "127.0.0.1", port: 14005 });
+const server = NodeHttpServer.layer(createServer, {
+  host: "127.0.0.1",
+  port: 14005,
+});
 const app = HttpRouter.serve(routes).pipe(Layer.provide(server));
 
-BunRuntime.runMain(Layer.launch(app));
+NodeRuntime.runMain(Layer.launch(app));
 ```
 
-`XrpcServer.handlers` creates a layer that supplies the handler you bound to `listPosts` with `builder.handle`. `XrpcServer.layer` registers the group's routes with the HTTP router. `BunHttpServer.layer` supplies a listener on your machine. `HttpRouter.serve` connects the routes to that listener.
+`XrpcServer.handlers` creates a layer that supplies the handler you bound to `listPosts` with `builder.handle`. `XrpcServer.layer` registers the group's routes with the HTTP router. `NodeHttpServer.layer` supplies a listener on your machine. `HttpRouter.serve` connects the routes to that listener.
 
 In the first terminal, run the server.
 
 ```sh
-bun run server.ts
+node server.ts
 ```
 
 If the port is busy, replace `14005` throughout the example with a free port and retry. Once the log shows `Listening on http://127.0.0.1:14005` or your chosen address, leave the server running.
 
 ## Read one post at a time
 
-In the second terminal, start at the workspace root. Enter the same directory and ask for one post.
+Open the second terminal in `serve-query` and ask for one post.
 
 ```sh
-cd apps/appview/.cache/serve-query
 curl -sS 'http://127.0.0.1:14005/xrpc/com.example.demo.listPosts?limit=1'
 ```
 
@@ -147,7 +153,7 @@ await Effect.runPromise(program.pipe(Effect.provide(layer)));
 Run the client in the second terminal.
 
 ```sh
-bun run client.ts
+node client.ts
 ```
 
 <Terminal>{`Bob See you at one
@@ -185,22 +191,20 @@ Press **Ctrl+C** in the first terminal to stop the server.
 
 ## Check a change to the reply
 
-In `query.ts`, rename the `text` field in `Post` to `message`. Leave the other files unchanged. In the second terminal, check both programs with TypeScript.
+In `query.ts`, rename the `text` field in `Post` to `message`. Leave the other files unchanged. In the second terminal, install the TypeScript compiler and Node types, then check both programs.
 
 ```sh
-bun run tsc --ignoreConfig --noEmit --skipLibCheck \
+npm install --save-dev typescript@6 @types/node@24
+npx tsc --noEmit --skipLibCheck \
 	--allowImportingTsExtensions --module nodenext server.ts client.ts
 ```
 
-TypeScript reports two problems. The client tries to read `post.text`, which no longer exists in the reply. The handler returns posts without the required `message` field. Restore `text` in `query.ts` and repeat the check. It exits without errors.
+TypeScript reports two problems. The client tries to read `post.text`, which no longer exists in the reply. The handler returns posts without the required `message` field. Restore `text` in `query.ts` and repeat the `npx tsc` command. It exits without errors.
 
-## Trace the demo's timeline request
+## Change the source of the posts
 
-The [two-server demo](/docs/tutorials/stack) uses a different query to read indexed posts. Trace its first request through these files in the checkout.
+The handler currently reads `timeline` from memory. To use a database, replace the code that selects `remaining` and `posts` with a query that reads up to `params.limit` rows after the cursor. Fetch one extra row to check whether another page exists. Use a stable ordering with a unique key, and base the next cursor on the last post you return.
 
-1. In `apps/client/src/Timeline.ts`, find `.query(getTimeline`. The browser passes an empty parameter object to the client for the first page.
-2. In `packages/domain/src/Timeline.ts`, find `getTimeline`. The shared descriptor names `com.example.appview.getTimeline` and sets the default limit to 30.
-3. In `apps/appview/src/AppView.ts`, find `AppView.getTimeline`. Its handler passes the limit and cursor to `AppViewStore.timeline` in `apps/appview/src/Store.ts`.
-4. The store reads visible posts from a SQLite index, newest first. The browser displays the returned page. Bob's edit can appear on a later read once the AppView has indexed it.
+The client can keep calling `client.query(listPosts, …)` as long as the handler returns the same fields. The [local network tutorial](/docs/tutorials/stack) shows a different way to populate a view by listening to changes from two servers.
 
-For a closer look at how the descriptor maps to an HTTP request, read [How a client and server share a query](/docs/explanation/xrpc).
+For the HTTP request and reply behind this call, see [How a client and server share a query](/docs/explanation/xrpc).

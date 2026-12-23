@@ -1,69 +1,37 @@
 import { Terminal } from "../../components/example";
 
-# Set up the workspace examples
+# Set up a Node.js project<span id="set-up-the-workspace-examples" />
 
-Use the project checkout to run the local servers or try SDK calls such as `Identity.resolveHandle`. The [profile](/docs/tutorials/profile), [feed](/docs/tutorials/feed) and [subscription](/docs/tutorials/subscribe) tutorials work in a separate npm project.
+Use Node.js 24 or later and npm. If you've already [read a public profile](/docs/tutorials/profile), open `bluesky-profile` and skip to [Check the import](#check-the-import).
 
-You'll need Git, Node.js 24 or later, and Bun. The root `package.json` pins Bun 1.5.0. We tested these steps at commit `381b00d1` on `main` with Node.js 26.13.0 and Bun 1.4.2.
+## Install the SDK
 
-## Open the workspace root
-
-If you already have a checkout, open a terminal in the directory that contains `bun.lock` and `packages/atproto`. Check your commit there.
+In a new directory, install the latest SDK and its matching Effect peer. The `type` setting lets you import one TypeScript file from another with `import`.
 
 ```sh
-git rev-parse --short=8 HEAD
+mkdir bluesky-profile
+cd bluesky-profile
+npm init -y
+npm pkg set type=module
+npm install --save-exact effect-atproto@latest effect@4.2.1
 ```
 
-To use this checkout, skip to [Build the SDK](#build-the-sdk). If your commit differs from `381b00d1`, you can keep your branch intact and try the tested commit in a separate directory.
-
-For a fresh checkout of the tested commit, start in an empty directory outside your npm project.
-
-```sh
-git clone https://github.com/lloydrichards/effect-atproto.git
-cd effect-atproto
-git switch --detach 381b00d1
-```
-
-## Build the SDK
-
-From the workspace root, install the versions in `bun.lock` and build the SDK. The build doesn't start the local servers.
-
-```sh
-bun install --frozen-lockfile
-bun run --cwd packages/atproto build
-```
+Keep `package-lock.json` to reproduce the same installation with `npm ci`.
 
 ## Check the import
 
-From the workspace root, enter the SDK directory.
+Run this command from the directory containing `package.json`.
 
 ```sh
-cd packages/atproto
+node --input-type=module -e 'import { Identity } from "effect-atproto"; console.log(Identity.resolveHandle.nsid)'
 ```
 
-In `packages/atproto`, print the installed Effect version and the name of the handle lookup operation. This check runs locally.
+<Terminal>{`com.atproto.identity.resolveHandle`}</Terminal>
 
-```sh
-node -p 'require("effect/package.json").version'
-node --input-type=module -e '
-import { Identity } from "effect-atproto"
-console.log(Identity.resolveHandle.nsid)
-'
-```
+This check reads the name of the operation without making a network request. If Node can't find the module, run `npm ls effect-atproto effect` in the same directory to check the installed packages.
 
-<Terminal>{`4.2.1
-com.atproto.identity.resolveHandle`}</Terminal>
+## Choose a starting point
 
-Both copies of `effect-atproto` report version `0.1.1`. The workspace SDK requires Effect 4.2.1 in `packages/atproto/package.json`. The npm tutorials use Effect 4.2.0, and the published SDK lacks `Identity.resolveHandle`.
+[Resolve a handle](/docs/how-to/resolve-handle) with a public provider, [read a record](/docs/how-to/read-record) from an account's server or [listen for changes](/docs/tutorials/subscribe).
 
-If you see `4.2.0`, check that you're in the checkout's `packages/atproto` directory. If Node can't find `dist/index.js`, [return to the workspace root](#return-to-the-workspace-root) and [repeat the build](#build-the-sdk).
-
-## Return to the workspace root
-
-From `packages/atproto`, go up two directories.
-
-```sh
-cd ../..
-```
-
-You're now at the workspace root. From here, [start the local servers](/docs/tutorials/stack#start-the-servers), [resolve a handle](/docs/how-to/resolve-handle) or [read a repository record](/docs/how-to/read-record).
+To accept requests, [serve a typed query](/docs/tutorials/serve-query) or [build a timeline](/docs/tutorials/stack). Each tutorial includes the Node HTTP adapter and its own install command.
