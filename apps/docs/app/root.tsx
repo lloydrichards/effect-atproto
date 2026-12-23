@@ -1,7 +1,7 @@
 import {
   Link,
   Links,
-  NavLink,
+  useLocation,
   Outlet,
   Scripts,
   ScrollRestoration,
@@ -35,31 +35,39 @@ export const Layout = ({ children }: { children: React.ReactNode }) => (
       <a className="skip sr-only focus:not-sr-only" href="#main">
         Skip to content
       </a>
-      <header className="mast">
-        <div className="wrap flex items-center justify-between">
-          <Link className="wordmark" to="/">
-            <img src="/mark.svg" width="34" height="34" alt="" />
-            effect-atproto
-          </Link>
-          <nav aria-label="Main">
-            <NavLink end to="/docs">
-              Docs
-            </NavLink>
-            <NavLink to="/docs/reference">API reference</NavLink>
-            <NavLink to="/docs/tutorials/feed">Live feed</NavLink>
-            <a href="https://github.com/lloydrichards/effect-atproto">
-              GitHub <ArrowUpRight />
-            </a>
-            <ThemeToggle />
-          </nav>
-        </div>
-      </header>
+      <HomeHeader />
       {children}
       <ScrollRestoration />
       <Scripts />
     </body>
   </html>
 );
+
+function HomeHeader() {
+  const { pathname } = useLocation();
+
+  if (pathname !== "/") return null;
+
+  return (
+    <header className="mast">
+      <div className="wrap flex items-center justify-between">
+        <Link className="wordmark" to="/">
+          <img src="/mark.svg" width="34" height="34" alt="" />
+          effect-atproto
+        </Link>
+        <nav aria-label="Main">
+          <Link to="/docs">Docs</Link>
+          <Link to="/docs/reference">API reference</Link>
+          <Link to="/docs/tutorials/feed">Live feed</Link>
+          <a href="https://github.com/lloydrichards/effect-atproto">
+            GitHub <ArrowUpRight />
+          </a>
+          <ThemeToggle />
+        </nav>
+      </div>
+    </header>
+  );
+}
 
 export default Outlet;
 

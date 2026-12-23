@@ -52,9 +52,12 @@ function check(examples) {
 const run = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
 
-  const pages = yield* fs.glob(["tutorials/**/*.mdx", "how-to/**/*.mdx"], {
-    root,
-  });
+  const pages = yield* fs.glob(
+    ["overview.mdx", "tutorials/**/*.mdx", "how-to/**/*.mdx"],
+    {
+      root,
+    },
+  );
 
   const blocks = yield* Effect.forEach(pages, (path) => {
     const page = root + "/" + path;
@@ -80,7 +83,7 @@ const run = Effect.gen(function* () {
   if (issues) return yield* Effect.fail(issues);
 
   return yield* Console.log(
-    `Checked ${examples.size} TypeScript examples in tutorials and how-to guides.`,
+    `Checked ${examples.size} TypeScript examples in the introduction, tutorials and how-to guides.`,
   );
 });
 
