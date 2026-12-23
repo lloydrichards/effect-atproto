@@ -63,14 +63,15 @@ it.each([
   },
 );
 
-const define = (key: Schema.Codec<string>) =>
+const define = (key: Schema.Codec<string> | "tid" | "any") =>
   Lexicon.collection("com.example.entry", { key, fields: {} });
 
 it("validates collection definitions and enforces record key syntax alongside the key rule", () => {
-  expect(Schema.is(define(Syntax.Tid).key)("3jui7kd2z2y2e")).toBe(true);
-  expect(Schema.is(define(Syntax.Tid).key)("self")).toBe(false);
+  expect(Schema.is(define("tid").key)("3jui7kd2z2y2e")).toBe(true);
+  expect(Schema.is(define("tid").key)("self")).toBe(false);
   expect(Schema.is(define(Syntax.Nsid).key)("com.example.entry")).toBe(true);
-  expect(Schema.is(define(Syntax.RecordKey).key)("custom:key")).toBe(true);
+  expect(Schema.is(define("any").key)("custom:key")).toBe(true);
+  expect(Schema.is(define("any").key)("..")).toBe(false);
   expect(Schema.decodeResult(define(Schema.String).key)("..")._tag).toBe(
     "Failure",
   );

@@ -314,7 +314,7 @@ it("resumes one shared subscription and verifies each DID against its own previo
         const upstream = XrpcServer.group("shared-pds", subscribeRepos);
         const saved = commit(firstB, 21);
 
-        const handlers = XrpcServer.handlers<typeof upstream, never>(
+        const routes = XrpcServer.layer<typeof upstream, never>(
           upstream,
           (builder) =>
             builder.handle(subscribeRepos, ({ params }) =>
@@ -325,9 +325,7 @@ it("resumes one shared subscription and verifies each DID against its own previo
             ),
         );
 
-        const origin = yield* launch(
-          XrpcServer.layer(upstream).pipe(Layer.provide(handlers)),
-        );
+        const origin = yield* launch(routes);
 
         const json = yield* Schema.encodeEffect(
           Schema.fromJsonString(Schema.Unknown),
@@ -731,26 +729,22 @@ const startReplay = Effect.fnUntraced(function* (policy: Replay) {
     repeated: [saved, saved],
   } as const;
 
-  const handlers = XrpcServer.handlers<typeof upstream, never>(
-    upstream,
-    (builder) =>
-      builder.handle(subscribeRepos, ({ params }) => {
-        if (params.cursor === 0)
-          return Stream.make(saved).pipe(
-            Stream.concat(Stream.fail(XrpcServer.error("InternalServerError"))),
-          );
+  const routes = XrpcServer.layer<typeof upstream, never>(upstream, (builder) =>
+    builder.handle(subscribeRepos, ({ params }) => {
+      if (params.cursor === 0)
+        return Stream.make(saved).pipe(
+          Stream.concat(Stream.fail(XrpcServer.error("InternalServerError"))),
+        );
 
-        return Stream.fromArray([
-          ...prefix[policy],
-          commit(next),
-          commit(tip),
-        ]).pipe(Stream.concat(Stream.never), Stream.ensuring(released.open));
-      }),
+      return Stream.fromArray([
+        ...prefix[policy],
+        commit(next),
+        commit(tip),
+      ]).pipe(Stream.concat(Stream.never), Stream.ensuring(released.open));
+    }),
   );
 
-  const upstreamOrigin = yield* launch(
-    XrpcServer.layer(upstream).pipe(Layer.provide(handlers)),
-  );
+  const upstreamOrigin = yield* launch(routes);
 
   const sockets = new Connections(upstreamOrigin);
   const database = directory + "/relay.sqlite";

@@ -35,6 +35,7 @@ for file in LICENSE README.md GUIDE.md CHANGELOG.md dist/index.js dist/index.d.t
 done
 node --input-type=module <<'EOF'
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import * as sdk from "effect-atproto";
 import pkg from "./node_modules/effect-atproto/package.json" with { type: "json" };
 
@@ -47,6 +48,14 @@ assert.deepEqual(Object.keys(pkg.exports).sort(), [".", ...modules.map(name => "
 for (const name of modules) {
   assert.equal(await import("effect-atproto/" + name), sdk[name]);
 }
+// Inferred aliases force TypeScript to name even the uncalled generic functions.
+const aliases = modules.flatMap(name => Object.keys(sdk[name]).map(member =>
+  `export const ${name}_${member} = ${name}.${member};`
+));
+writeFileSync("aliases.mts", [
+  `import { ${modules.join(", ")} } from "effect-atproto";`,
+  ...aliases,
+].join("\n"));
 await assert.rejects(import("effect-atproto/internal/bytes"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 assert.deepEqual(Object.keys(pkg.dependencies ?? {}), []);
 assert.deepEqual(Object.keys(pkg.peerDependencies).filter(name => !pkg.peerDependenciesMeta?.[name]?.optional), ["effect"]);
@@ -222,15 +231,29 @@ node consumer.mts
 
 # A library must be able to publish inferred SDK types without private imports.
 cat > library.mts <<'EOF'
-import { Schema } from "effect";
-import { type Car, Identity, Lexicon, Repo, Sync, type Syntax, XrpcClient, XrpcServer } from "effect-atproto";
+import { Effect, Schema } from "effect";
+import { type Car, Identity, Lexicon, Repo, type SignedRepo, Sync, type Syntax, Xrpc, XrpcClient, XrpcServer } from "effect-atproto";
+export * from "./aliases.mjs";
 
 const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
   fields: { displayName: Schema.String },
 });
-export const { getRecord, putRecord } = Repo.endpoints(profile);
+export const { getRecord, putRecord, listRecords } = Repo.endpoints(profile);
 export const profiles = XrpcServer.group("profiles", getRecord, putRecord).requireAccount(putRecord);
+export const stream = (origin: string) => Repo.streamRecords(listRecords, {
+  origin, params: { repo: "alice.example.org", collection: profile.nsid },
+});
+export const create = (snapshot: SignedRepo.Snapshot) => snapshot.stageCreate;
+export const update = (snapshot: SignedRepo.Snapshot) => snapshot.stageUpdate;
+export const getQuery = (client: XrpcClient.Client): XrpcClient.Client["query"] => client.query;
+export const getSessionQuery = (client: XrpcClient.SessionClient): XrpcClient.SessionClient["query"] => client.query;
+
+const account = Xrpc.query("com.example.account.whoAmI", { output: Xrpc.json(Schema.String) });
+const api = XrpcServer.group("identity", account).requireAccount(account);
+export const routes = XrpcServer.layer(api, builder =>
+  builder.handle(account, () => Effect.map(XrpcServer.CurrentAccount, user => user.did)),
+);
 
 export const blockCid = (block: Car.Block) => block.cid;
 export const lookup = Identity.resolveHandle;
@@ -246,16 +269,28 @@ export const readBlob = (origin: string, did: Syntax.Did, cid: string) =>
   XrpcClient.query(Sync.getBlob, { origin, params: { did, cid } });
 EOF
 "$tsc" --strict --module NodeNext --lib esnext,dom,dom.iterable \
-  --declaration --emitDeclarationOnly --outDir published library.mts
+  --declaration --emitDeclarationOnly --outDir published library.mts aliases.mts
 
 cat > downstream.mts <<'EOF'
-import type { Effect, Scope } from "effect";
-import type { Car, Identity, LexCbor, Repo, Sync, Xrpc, XrpcClient } from "effect-atproto";
+import type { Effect, Layer, Scope, Stream } from "effect";
+import type { HttpRouter } from "effect/http";
+import type { Car, Identity, LexCbor, Repo, SignedRepo, Sync, Xrpc, XrpcClient, XrpcServer } from "effect-atproto";
+import { create, update, routes, stream, getQuery, getSessionQuery, XrpcClient_query, XrpcServer_layer } from "./published/library.mjs";
 import { getRecord, putRecord, profiles, blockCid, writes, remove, events, lookup, describe, status, head, list, download, readBlob } from "./published/library.mjs";
 import { downloadBlob } from "./example-GUIDE-downloadBlob.mts";
 
 profiles.endpoints[0] satisfies typeof getRecord;
 profiles.protectedEndpoints satisfies ReadonlyArray<typeof putRecord>;
+XrpcClient_query satisfies typeof XrpcClient.query;
+getQuery satisfies (client: XrpcClient.Client) => XrpcClient.Client["query"];
+getSessionQuery satisfies (client: XrpcClient.SessionClient) => XrpcClient.SessionClient["query"];
+XrpcServer_layer satisfies typeof XrpcServer.layer;
+routes satisfies Layer.Layer<never, never, HttpRouter.HttpRouter | XrpcServer.AccountVerifier>;
+create satisfies (s: SignedRepo.Snapshot) => SignedRepo.Snapshot["stageCreate"];
+update satisfies (s: SignedRepo.Snapshot) => SignedRepo.Snapshot["stageUpdate"];
+const record: SignedRepo.RecordInput = { langs: ["en"] as const };
+declare const entry: Stream.Success<ReturnType<typeof stream>>;
+entry.value.displayName satisfies string;
 blockCid satisfies (block: Car.Block) => LexCbor.CidLink;
 lookup satisfies typeof Identity.resolveHandle;
 writes satisfies typeof Repo.applyWrites;
@@ -296,6 +331,21 @@ export { Identity, Lexicon, Repo, SignedRepo, XrpcClient };
 EOF
 
 bun build browser.mjs --target=browser --outdir=dist
+
+# A single schema imported from the root must not pull in clients or servers.
+echo 'import { Syntax } from "effect-atproto"; export const handle = Syntax.Handle;' > handle.mjs
+bun build handle.mjs --target=browser --minify --outfile=dist/handle.js --metafile=handle.json
+node --input-type=module <<'EOF'
+import assert from "node:assert/strict";
+import { handle } from "./dist/handle.js";
+import build from "./handle.json" with { type: "json" };
+
+assert.ok(handle.ast);
+const inputs = Object.values(build.outputs).flatMap(output => Object.keys(output.inputs));
+for (const file of ["XrpcClient", "XrpcServer", "SignedRepo"]) {
+  assert.ok(!inputs.some(path => path.endsWith(`effect-atproto/dist/${file}.js`)), file);
+}
+EOF
 
 install_consumer server "@atproto/repo@$backend"
 cat > server.mts <<'EOF'

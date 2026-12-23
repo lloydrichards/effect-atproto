@@ -31,7 +31,13 @@ const groups = {
       "RecordPage",
       "StoredRecord",
     ],
-    Writes: ["SigningKey", "StagedCreate", "StagedUpdate", "StagedWrite"],
+    Writes: [
+      "RecordInput",
+      "SigningKey",
+      "StagedCreate",
+      "StagedUpdate",
+      "StagedWrite",
+    ],
     Diffs: ["RepoDiff", "CreateDiff", "RecordOperation"],
     Errors: ["RepositoryError", "RecordAlreadyExists", "RecordNotFound"],
   },
@@ -58,7 +64,7 @@ const groups = {
     "JSON bodies": ["json", "Json"],
   },
   XrpcServer: {
-    Routing: ["group", "Group", "handlers", "layer"],
+    Routing: ["group", "Group", "layer"],
     Accounts: [
       "CurrentAccount",
       "AccountVerifier",

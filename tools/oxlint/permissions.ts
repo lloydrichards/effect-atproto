@@ -105,10 +105,9 @@ export const nativeSites = [
     file: "packages/atproto/src/internal/signedRepo.ts",
     rule: "typescript/no-unsafe-type-assertion",
     reason:
-      "The optional peer is loaded by computed import for browser builds. Its LexMap type omits signed 64-bit bigint values that prepareMap range-checks for the writer.",
+      "The optional peer is loaded by computed import for browser builds.",
     operations: [
       "(await import(/* @vite-ignore */ referencePackage)) as typeof Reference",
-      "(yield* prepareMap(operation.record).pipe( Effect.mapError(invalidRecord), )) as typeof operation.record",
     ],
   },
   {

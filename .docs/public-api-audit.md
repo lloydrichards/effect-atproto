@@ -24,7 +24,7 @@ const read = (actor: string) =>
 
 In the workspace audit, both app source files that imported the body constructors also imported `Xrpc`. A descriptor now needs only `Xrpc`. The client adds a service requirement at the call site, following Effect's [HttpClient accessors](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http/HttpClient.ts#L170-L202).
 
-Use `XrpcClient.layer` to provide the service. Acquire it with `yield* XrpcClient.Client` when making several calls. A session client has a fixed origin and accepts JSON or empty bodies. Construct it with `XrpcClient.fromSession`. The failure classes live in `XrpcClient` and retain the tags used by `Effect.catchTag`.
+Use `XrpcClient.layer` to provide the service. Acquire it with `yield* XrpcClient.Client` when making several calls. A session client has a fixed origin and accepts JSON or empty bodies. Construct it with `XrpcClient.fromSession`. Catch `XrpcSessionTransportError` directly on a session call and inspect its `reason`. For example, a missing nonce has reason `"missing-nonce"`.
 
 ## Defining and serving records
 
@@ -44,11 +44,11 @@ const api = XrpcServer.group("profiles", getRecord, putRecord).requireAccount(
 
 The [demo post](../packages/domain/src/Post.ts) uses a record schema independently of repository operations. Keeping `Lexicon.collection` separate from `Repo.endpoints` also lets generated collections use Lexicon without importing Repo, which itself consumes the [generated registry](../packages/atproto/src/internal/RepoLexicons.ts).
 
-All four group construction sites in the audit configured servers. Only protected groups need `XrpcServer.AccountVerifier`. Their handlers can read `XrpcServer.CurrentAccount`. The [server tests](../packages/atproto/test/XrpcServer.test.ts) check this boundary and reject a different descriptor with the same NSID.
+All four application groups supplied their handlers immediately when mounting routes. `XrpcServer.layer(api, build)` checks the handler chain and mounts the group in one step. This also keeps the private handler registry out of downstream Layer types. Only protected groups need `XrpcServer.AccountVerifier`. Their handlers can read `XrpcServer.CurrentAccount`. The [server tests](../packages/atproto/test/XrpcServer.test.ts) check this boundary and reject a different descriptor with the same NSID.
 
 ## Other module boundaries
 
-- `Syntax` validates identifiers, including `Syntax.Tid`. `Tid` parses components and generates monotonic sequences. The exact key schema determines whether the server can generate a record key.
+- `Syntax` validates identifiers, including `Syntax.Tid`. `Tid` parses components and generates monotonic sequences. A collection with `key: "tid"` or `key: "any"` permits key generation. A supplied schema requires an explicit key on create.
 - `Lexicon` owns JSON validation, extensible records and unions. `LexCbor` handles binary encoding and native CID links. A JSON link has a different representation.
 - `Identity` distinguishes a provider's handle lookup from verification against a DID document. `Sync` describes downloads, status and event subscriptions.
 - `Car` supports block access independently of verification, as in the [AppView projection](../apps/appview/src/Projection.ts). `SignedRepo` owns repository operations and loads its optional backend on demand.
@@ -73,4 +73,4 @@ export const events = Sync.subscribeRepos;
 
 Removing the five aliases alone also broke inferred types for queries, bodies and CID links. Explicit subpaths let the compiler name these types while keeping helpers private.
 
-Run `bun run --cwd packages/atproto pack:check` to repeat the [consumer checks](../packages/atproto/scripts/check-package.sh). They install the archive, check the exact root and subpath exports, emit library declarations and compile a downstream importer. The cases include collection endpoints, protected groups, writes, subscriptions and streaming blobs.
+Run `bun run --cwd packages/atproto pack:check` to repeat the [consumer checks](../packages/atproto/scripts/check-package.sh). They install the archive, check the exact root and subpath exports, emit library declarations and compile a downstream importer. The cases include inferred aliases of every runtime export, protected routes, snapshot write methods, collection pagination, subscriptions and streaming blobs. The browser test checks that importing `Syntax.Handle` from the root leaves the XRPC transports and signed repository implementation out of the bundle.

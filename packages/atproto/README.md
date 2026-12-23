@@ -65,7 +65,7 @@ Each public module is available from the package root or its own subpath. For ex
 | [Stream a public blob](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#stream-a-public-blob)                                               | `Sync.getBlob`                                                 |
 | [Follow events](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#subscribe-to-repository-events-and-fetch-a-snapshot)                       | `Sync.subscribeRepos`                                          |
 | [Verify snapshots](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#work-with-signed-repository-snapshots)                                  | `SignedRepo`                                                   |
-| [Serve an endpoint](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#serve-a-group)                                                         | `XrpcServer.handlers`                                          |
+| [Serve an endpoint](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#serve-a-group)                                                         | `XrpcServer.layer`                                             |
 
 Only applications providing `SignedRepo.Repository.layer` need the optional repository peer. Use `@atproto/repo@0.13.0` with this checkout or `@atproto/repo@0.12.2` with SDK 0.1.1. Browser clients can use XRPC and record APIs without it. Your application manages OAuth sessions, reconnections and durable checkpoints.
 

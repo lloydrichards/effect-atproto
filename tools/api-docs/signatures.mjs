@@ -1,4 +1,4 @@
-import { isOperationInterface } from "./services.mjs";
+import { callTypes, isOperationInterface } from "./services.mjs";
 import { Array as Arr, String as Text } from "effect";
 import ts from "typescript";
 
@@ -41,6 +41,19 @@ function taggedError(declaration) {
 }
 
 export function expandSignature(section, symbol, checker) {
+  const operation = symbol.declarations.find(ts.isFunctionDeclaration);
+
+  if (operation) {
+    const notes = callTypes(operation, checker);
+
+    return notes
+      ? section.body.replace(
+          "\n\n[Source]",
+          () => "\n\n" + notes + "\n\n[Source]",
+        )
+      : section.body;
+  }
+
   const declaration = symbol.declarations.find(
     (item) =>
       (ts.isTypeAliasDeclaration(item) &&

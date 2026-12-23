@@ -240,7 +240,7 @@
         "title": "streamRecords",
         "id": "streamrecords",
         "category": "Read records",
-        "description": "Stream a collection's decoded records in the order the PDS returns them. The stream needs XrpcClient.Client and any services that the record schema needs for decoding."
+        "description": "Stream a collection's decoded records in the order the PDS returns them. Pass a query from listRecords or endpoints. A bound query checks the collection and returned record keys on every page. The stream needs XrpcClient.Client and the query's schema services."
       },
       {
         "title": "endpoints",
@@ -344,6 +344,18 @@
         "id": "storedrecord-interface",
         "category": "Snapshots",
         "description": "A record stored at a collection/rkey path. Treat its CBOR bytes as read-only and use LexCbor.from with the collection's schema to decode them."
+      },
+      {
+        "title": "RecordInput",
+        "id": "recordinput",
+        "category": "Writes",
+        "description": "Validate a native record, including any extension fields kept by Lexicon.collection. The snapshot checks these values again when staging the write. The collection schema owns its field and $type rules."
+      },
+      {
+        "title": "RecordInput (interface)",
+        "id": "recordinput-interface",
+        "category": "Writes",
+        "description": "A native record checked by RecordInput before a create or update. Fields may contain null, booleans, strings, integers, bytes, CID links, readonly arrays or nested maps."
       },
       {
         "title": "SigningKey (interface)",
@@ -617,13 +629,13 @@
         "title": "QueryOptions (interface)",
         "id": "queryoptions-interface",
         "category": "Queries",
-        "description": "The URL parameters, success body and declared error names of a GET request. Use satisfies Xrpc.QueryOptions on a reusable object to keep its concrete schemas available to query."
+        "description": "The URL parameters, success body and declared error names of a GET request. Use as const satisfies Xrpc.QueryOptions on a reusable object to keep its schemas and literal error names available to query."
       },
       {
         "title": "procedure",
         "id": "procedure",
         "category": "Procedures",
-        "description": "Define a POST request for a literal NSID. Omit input for a bodyless request or output for an empty success response. Supply errors to declare failures that XrpcServer.handlers maps to HTTP statuses."
+        "description": "Define a POST request for a literal NSID. Omit input for a bodyless request or output for an empty success response. Supply errors to declare failures that XrpcServer.layer maps to HTTP statuses."
       },
       {
         "title": "Procedure (type alias)",
@@ -702,19 +714,19 @@
         "title": "query",
         "id": "query",
         "category": "Operations",
-        "description": "Send a GET using the Client service. The descriptor determines the parameters, result and schema dependencies. Consume a byte response within the scope that opened it."
+        "description": "Send a GET using the Client service. Pass origin and, when the descriptor declares a parameter schema, params. Consume a byte response within the scope that opened it."
       },
       {
         "title": "procedure",
         "id": "procedure",
         "category": "Operations",
-        "description": "Send a POST using the Client service. Supply the descriptor's input and parameters, plus any services needed by an upload stream."
+        "description": "Send a POST using the Client service. Pass origin and any input and params the descriptor declares. Provide the services needed by an upload stream at the call site."
       },
       {
         "title": "subscribe",
         "id": "subscribe",
         "category": "Operations",
-        "description": "Stream decoded events using the Client service and a WebSocket constructor. Each run opens a fresh socket and closes it when the stream ends."
+        "description": "Stream decoded events using the Client service and a WebSocket constructor. Pass origin, any declared params and an optional traceFrame callback. Each run opens a fresh socket and closes it when the stream ends."
       },
       {
         "title": "layer",
@@ -762,7 +774,7 @@
         "title": "SessionClient (interface)",
         "id": "sessionclient-interface",
         "category": "Sessions",
-        "description": "An authenticated client for queries and procedures with JSON or empty bodies. Each call uses the session's origin. The descriptor determines the parameters, input, result and any schema dependencies."
+        "description": "An authenticated client for queries and procedures with JSON or empty bodies. Each call uses the session's origin. The descriptor determines the parameters, input, result and any schema dependencies. Catch XrpcSessionTransportError to handle adapter failures separately from UnaryError."
       },
       {
         "title": "SessionClient.query",
@@ -828,14 +840,14 @@
         "title": "SessionTransportError (class)",
         "id": "sessiontransporterror-class",
         "category": "Errors",
-        "description": "A session request failed before XRPC could decode the response. The HTTP transport error inside TransportError carries this error as its cause."
+        "description": "A session request failed before XRPC could decode the response. Catch XrpcSessionTransportError on the session query or procedure and inspect reason to decide how to recover."
       }
     ]
   },
   {
     "title": "XrpcServer",
     "slug": "reference/xrpcserver",
-    "description": "Serve XRPC queries, procedures and subscriptions with an Effect HTTP router. Assemble the endpoints with group, register each one with handlers and supply the resulting Layer to layer.",
+    "description": "Serve XRPC queries, procedures and subscriptions with an Effect HTTP router. Assemble the endpoints with group and implement them together with layer.",
     "symbols": [
       {
         "title": "group",
@@ -850,16 +862,10 @@
         "description": "A named set of endpoints and their account requirements. Calling .requireAccount(endpoint) returns a new group and leaves the original policy unchanged."
       },
       {
-        "title": "handlers",
-        "id": "handlers",
-        "category": "Routing",
-        "description": "Build a Layer of typed handlers for a group. Chain .handle once per endpoint, passing the original descriptor and a function that receives the decoded params and input fields the endpoint declares."
-      },
-      {
         "title": "layer",
         "id": "layer",
         "category": "Routing",
-        "description": "Mount a group's endpoints under /xrpc/ on an Effect HttpRouter. Provide the Layer from handlers for the same group object. Subscriptions require an HTTP adapter that supports WebSocket upgrades."
+        "description": "Mount a group on an Effect HTTP router. Chain .handle once per endpoint, passing the original descriptor and a function that receives the decoded params and input fields the endpoint declares."
       },
       {
         "title": "CurrentAccount (class)",

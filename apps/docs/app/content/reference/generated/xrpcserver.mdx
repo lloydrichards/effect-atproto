@@ -1,8 +1,8 @@
 # XrpcServer
 
 Serve XRPC queries, procedures and subscriptions with an Effect HTTP
-router. Assemble the endpoints with [`group`](#group), register each one
-with [`handlers`](#handlers) and supply the resulting Layer to [`layer`](#layer).
+router. Assemble the endpoints with [`group`](#group) and implement them
+together with [`layer`](#layer).
 
 Use the same descriptors for the client and server. The server decodes
 incoming fields, runs your handler and encodes the declared response.
@@ -28,11 +28,11 @@ const greet = Xrpc.query("com.example.demo.greet", {
   output: Xrpc.json(Schema.Struct({ message: Schema.String }))
 })
 const demo = XrpcServer.group("demo", greet)
-const handlers = XrpcServer.handlers(demo, (builder) =>
+const routes = XrpcServer.layer(demo, (builder) =>
   builder.handle(greet, ({ params }) => Effect.succeed({ message: `Hello, ${params.name}!` }))
 )
 
-const app = HttpRouter.toWebHandler(XrpcServer.layer(demo).pipe(Layer.provide([handlers, HttpServer.layerServices])))
+const app = HttpRouter.toWebHandler(routes.pipe(Layer.provide(HttpServer.layerServices)))
 
 try {
   const url = `https://demo.test/xrpc/${greet.nsid}?name=Ada`
@@ -53,9 +53,8 @@ to protect a query or procedure.
 
 **Details**
 
-Choose a distinct group name for each set of handlers in the same
-Effect context. The name identifies the handler service. Each route
-uses the endpoint's NSID under `/xrpc/`.
+The group name identifies it in configuration errors. Each endpoint
+uses its NSID under `/xrpc/`. Register each NSID only once per router.
 
 **Example** (Group repository queries with a subscription)
 
@@ -74,7 +73,11 @@ declare const group: <const Name extends string, const Endpoints extends Readonl
 ) => Group<Name, Endpoints>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L192)
+**Types in this signature**
+
+- `Operation` — A descriptor for any supported XRPC operation.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L191)
 
 ### Group (interface)
 
@@ -117,9 +120,9 @@ export interface Group<
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L111)
 
-### handlers
+### layer
 
-Build a Layer of typed handlers for a group. Chain `.handle` once per
+Mount a group on an Effect HTTP router. Chain `.handle` once per
 endpoint, passing the original descriptor and a function that receives
 the decoded `params` and `input` fields the endpoint declares.
 
@@ -130,15 +133,18 @@ Return an `Effect` from a query or procedure and a `Stream` of
 [`error`](#error) for declared failures. A subscription can also take a
 `traceFrame` callback to select tracing metadata for each event.
 
-Supply handler and schema dependencies to this Layer. Each request
-gets its own scope. A handler or codec that uses [`CurrentAccount`](#currentaccount-class)
-requires `.requireAccount(endpoint)` on the group.
+Supply the handler and schema dependencies to this Layer. Each request
+gets its own scope. Call `.requireAccount(endpoint)` for every handler or
+codec that uses [`CurrentAccount`](#currentaccount-class). Only groups with protected routes
+require an [`AccountVerifier`](#accountverifier-class). The Layer captures it once and checks
+each protected request before decoding its body.
 
 **Gotchas**
 
 Choose a concrete group and its protection policy before registration.
-Missing handlers, duplicate NSIDs and invalid status mappings cause
-defects when the Layer builds.
+Missing handlers, duplicate NSIDs on one router and invalid status
+mappings cause defects when the Layer builds. Subscriptions require
+an HTTP adapter that supports WebSocket upgrades.
 
 **Example** (Send a ready event when a subscriber connects)
 
@@ -155,38 +161,8 @@ const ready: Xrpc.SubscriptionMessage<typeof events> = {
   payload: { version: 1 }
 }
 
-const handlers = XrpcServer.handlers(demo, (builder) => builder.handle(events, () => Stream.make(ready)))
+const routes = XrpcServer.layer(demo, (builder) => builder.handle(events, () => Stream.make(ready)))
 ```
-
-**Signature**
-
-```ts
-declare const handlers: <G extends GroupPolicy, R>(
-  api: G & (Types.IsUnion<G> extends true ? never : G),
-  build: (
-    builder: HandlerBuilder<G["endpoints"][number], ProtectedEndpoint<G>, never>
-  ) => HandlerBuilder<never, ProtectedEndpoint<G>, Exclude<R, Scope.Scope | CurrentAccount>>
-) => Layer.Layer<GroupHandlers<G>, never, Exclude<R, Scope.Scope>>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L716)
-
-### layer
-
-Mount a group's endpoints under `/xrpc/` on an Effect `HttpRouter`.
-Provide the Layer from [`handlers`](#handlers) for the same group object.
-Subscriptions require an HTTP adapter that supports WebSocket upgrades.
-
-**Details**
-
-Supply an [`AccountVerifier`](#accountverifier-class) only for groups with protected routes.
-The server captures the verifier when the Layer builds and checks each
-protected request before reading its body.
-
-**Gotchas**
-
-Each NSID can appear only once on a router, even across groups. Trying
-to mount a duplicate route causes a defect during Layer construction.
 
 **Example** (Mount a query that reads the authenticated account)
 
@@ -198,23 +174,26 @@ const account = Xrpc.query("com.example.account.whoAmI", {
   output: Xrpc.json(Schema.Struct({ did: Schema.String }))
 })
 const api = XrpcServer.group("account", account).requireAccount(account)
-const handlers = XrpcServer.handlers(api, (builder) =>
+const routes = XrpcServer.layer(api, (builder) =>
   builder.handle(account, () => Effect.map(XrpcServer.CurrentAccount, ({ did }) => ({ did })))
 )
 
-const routes = (verify: XrpcServer.AccountVerifier["Service"]["verify"]) =>
-  XrpcServer.layer(api).pipe(Layer.provide([handlers, Layer.succeed(XrpcServer.AccountVerifier, { verify })]))
+const authenticated = (verify: XrpcServer.AccountVerifier["Service"]["verify"]) =>
+  routes.pipe(Layer.provide(Layer.succeed(XrpcServer.AccountVerifier, { verify })))
 ```
 
 **Signature**
 
 ```ts
-declare const layer: <G extends GroupPolicy>(
-  api: G
-) => Layer.Layer<never, never, GroupHandlers<G> | HttpRouter.HttpRouter | RequiredVerifier<G>>
+declare const layer: <G extends GroupPolicy, R>(
+  api: G & (Types.IsUnion<G> extends true ? never : G),
+  build: (
+    builder: HandlerBuilder<G["endpoints"][number], ProtectedEndpoint<G>, never>
+  ) => HandlerBuilder<never, ProtectedEndpoint<G>, Exclude<R, Scope.Scope | CurrentAccount>>
+) => Layer.Layer<never, never, HttpRouter.HttpRouter | RequiredVerifier<G> | Exclude<R, Scope.Scope>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L824)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L746)
 
 ## Accounts
 
@@ -242,7 +221,7 @@ const caller = Effect.gen(function* () {
 declare class CurrentAccount
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L234)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L232)
 
 #### did
 
@@ -254,7 +233,7 @@ The verified account DID for this request.
 readonly did: string;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L208)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L206)
 
 #### scopes
 
@@ -267,7 +246,7 @@ required for the requested operation.
 readonly scopes: ReadonlyArray<string>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L214)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L212)
 
 ### AccountVerifier (class)
 
@@ -281,7 +260,7 @@ when the group requires an account on any endpoint.
 declare class AccountVerifier
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L302)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L300)
 
 #### verify
 
@@ -301,7 +280,7 @@ readonly verify: (
 >;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L311)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L309)
 
 ### AccountRequest (interface)
 
@@ -319,7 +298,7 @@ export interface AccountRequest {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L244)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L242)
 
 ### VerifiedAccount (interface)
 
@@ -343,7 +322,7 @@ export interface VerifiedAccount {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L204)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L202)
 
 ### VerifiedAccountRequest (interface)
 
@@ -360,7 +339,7 @@ export interface VerifiedAccountRequest {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L255)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L253)
 
 ## Errors
 
@@ -389,7 +368,7 @@ const read = Xrpc.query("com.example.notes.read", {
 })
 const notes = XrpcServer.group("notes", read)
 
-const handlers = XrpcServer.handlers(notes, (builder) =>
+const routes = XrpcServer.layer(notes, (builder) =>
   builder.handle(
     read,
     ({ params }) =>
@@ -408,7 +387,7 @@ declare const error: <const Code extends string>(
 ) => DeclaredError<Code>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L435)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L433)
 
 ### DeclaredError (interface)
 
@@ -427,7 +406,7 @@ export interface DeclaredError<Code extends string> extends Data.TaggedEnum<{
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L388)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L386)
 
 ### AccountChallenge (class)
 
@@ -458,7 +437,7 @@ export class AccountChallenge extends Data.TaggedError("XrpcAccountChallenge")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L280)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L278)
 
 ### AccountVerifierUnavailable (class)
 
@@ -477,7 +456,7 @@ export class AccountVerifierUnavailable extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L290)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L288)
 
 ## Related guides
 

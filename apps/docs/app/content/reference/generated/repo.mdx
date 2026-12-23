@@ -218,8 +218,9 @@ declare const listRecords: <S extends Schema.Top>(
 ### streamRecords
 
 Stream a collection's decoded records in the order the PDS returns
-them. The stream needs [`XrpcClient.Client`](/docs/reference/xrpcclient#client) and any services that the
-record schema needs for decoding.
+them. Pass a query from [`listRecords`](#listrecords) or [`endpoints`](#endpoints). A bound
+query checks the collection and returned record keys on every page.
+The stream needs [`XrpcClient.Client`](/docs/reference/xrpcclient#client) and the query's schema services.
 
 **Details**
 
@@ -234,8 +235,8 @@ before it emits any records from that page.
 import { Schema, Stream } from "effect"
 import { Repo } from "effect-atproto"
 
-const post = Schema.Struct({ text: Schema.String })
-const preview = Repo.streamRecords(post, {
+const posts = Repo.listRecords(Schema.Struct({ text: Schema.String }))
+const preview = Repo.streamRecords(posts, {
   origin: "https://pds.example.com",
   params: {
     repo: "alice.example.com",
@@ -252,37 +253,44 @@ const preview = Repo.streamRecords(post, {
 **Signature**
 
 ```ts
-declare const streamRecords: <S extends Schema.Top>(
-  record: S,
-  options: { readonly origin: string; readonly params: ParamsInput<typeof list> }
-) => Stream.Stream<
-  Schema.Struct.View<
+declare const streamRecords: <P extends ParamsInput<typeof list>, A, R, Code extends string = never>(
+  endpoint: Xrpc.Query<
+    typeof list.nsid,
     {
-      readonly uri: Schema.String
-      readonly value: Schema.compose<
-        S,
-        Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
+      readonly errors?: ReadonlyArray<Code>
+      readonly params: Schema.Codec<unknown, unknown> & { readonly "~type.make.in": P }
+      readonly output: Xrpc.Json<
+        Schema.Codec<{ readonly records: ReadonlyArray<A>; readonly cursor?: string }, unknown, R, unknown>
       >
-      readonly cid: Schema.String
-    },
-    "Type",
-    Schema.compose<S, Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>> extends {
-      readonly "~type.optionality": "optional"
     }
-      ? "value"
-      : never,
-    Schema.compose<S, Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>> extends {
-      readonly "~type.mutability": "mutable"
-    }
-      ? "value"
-      : never
   >,
-  RepeatedCursor | XrpcClient.UnaryError<never>,
-  XrpcClient.Client | S["DecodingServices"]
+  options: { readonly origin: string; readonly params: NoInfer<P> }
+) => Stream.Stream<
+  A,
+  | RepeatedCursor
+  | XrpcClient.UnaryError<
+      ErrorCode<
+        Xrpc.Query<
+          "com.atproto.repo.listRecords",
+          {
+            readonly errors?: ReadonlyArray<Code>
+            readonly params: Schema.Codec<unknown, unknown> & { readonly "~type.make.in": P }
+            readonly output: Xrpc.Json<
+              Schema.Codec<{ readonly records: ReadonlyArray<A>; readonly cursor?: string }, unknown, R, unknown>
+            >
+          }
+        >
+      >
+    >,
+  XrpcClient.Client | R
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L207)
+**Types in this signature**
+
+- `ParamsInput` — The caller input the parameter schema accepts before encoding.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L208)
 
 ## Collections
 
@@ -295,9 +303,8 @@ the collection and key in returned record URIs.
 
 **Gotchas**
 
-A create request needs an explicit `rkey` for singleton, NSID, and
-custom key rules. [`Lexicon.collection`](/docs/reference/lexicon#collection) allows a generated key for
-`Syntax.Tid`, `Syntax.RecordKey`, and `Schema.String`.
+A create request needs an explicit `rkey` when you supply a key schema.
+Use `"tid"` or `"any"` in [`Lexicon.collection`](/docs/reference/lexicon#collection) to allow a generated key.
 
 **Example** (Rename a profile without losing extra fields)
 
@@ -337,11 +344,12 @@ const rename = (client: XrpcClient.SessionClient, displayName: string) =>
 declare const endpoints: <
   const Id extends string,
   Key extends Schema.Codec<string, string>,
+  CreateKey extends Key | Schema.optionalKey<Key>,
   RecordSchema extends Schema.Top & { readonly Type: { readonly $type: NoInfer<Id> } }
 >(definition: {
   readonly nsid: Id
   readonly key: Key
-  readonly allowGeneratedKey?: boolean
+  readonly createKey: CreateKey
   readonly record: RecordSchema
 }) => {
   getRecord: {
@@ -408,7 +416,7 @@ declare const endpoints: <
     input: Xrpc.Json<
       Schema.Struct<{
         readonly collection: Schema.Literal<Id>
-        readonly rkey: Schema.optionalKey<Key>
+        readonly rkey: CreateKey
         readonly record: Schema.compose<
           RecordSchema,
           Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
@@ -497,7 +505,7 @@ declare const endpoints: <
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L455)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L478)
 
 ## Write records
 
@@ -577,7 +585,7 @@ declare const createRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L273)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L297)
 
 ### putRecord
 
@@ -657,7 +665,7 @@ declare const putRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L321)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L345)
 
 ### deleteRecord
 
@@ -711,7 +719,7 @@ declare const deleteRecord: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L355)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L379)
 
 ### applyWrites
 
@@ -856,7 +864,7 @@ declare const applyWrites: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L393)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L417)
 
 ## Errors
 

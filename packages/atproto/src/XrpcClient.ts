@@ -54,7 +54,10 @@ import {
 } from "effect/http";
 import { Socket } from "effect/socket";
 import type * as Xrpc from "./Xrpc.js";
-import { client as sessionClient } from "./XrpcSession.js";
+import {
+  client as sessionClient,
+  SessionTransportError,
+} from "./XrpcSession.js";
 import type {
   CallOptions,
   ClientOutput,
@@ -475,47 +478,55 @@ export const Client = Context.Service<Client, Client>()(
 export const layer = Layer.effect(Client, Client.make);
 
 /**
- * Send a GET using the {@link Client} service. The descriptor determines
- * the parameters, result and schema dependencies. Consume a byte response
- * within the scope that opened it.
+ * Send a GET using the {@link Client} service. Pass `origin` and, when
+ * the descriptor declares a parameter schema, `params`. Consume a byte
+ * response within the scope that opened it.
  */
-export const query = <D extends Xrpc.Query>(
+export function query<D extends Xrpc.Query>(
   endpoint: D,
   options: CallOptions<D, never>,
 ): Effect.Effect<
   ClientOutput<D, ResponseError>,
   UnaryError<ErrorCode<D>>,
   Client | ClientServices<D, never>
-> => Client.use((client) => client.query(endpoint, options));
+> {
+  return Client.use((client) => client.query(endpoint, options));
+}
 
 /**
- * Send a POST using the {@link Client} service. Supply the descriptor's
- * input and parameters, plus any services needed by an upload stream.
+ * Send a POST using the {@link Client} service. Pass `origin` and any
+ * `input` and `params` the descriptor declares. Provide the services
+ * needed by an upload stream at the call site.
  */
-export const procedure = <D extends Xrpc.Procedure, R>(
+export function procedure<D extends Xrpc.Procedure, R>(
   endpoint: D,
   options: CallOptions<D, R>,
 ): Effect.Effect<
   ClientOutput<D, ResponseError>,
   UnaryError<ErrorCode<D>>,
   Client | ClientServices<D, R>
-> => Client.use((client) => client.procedure(endpoint, options));
+> {
+  return Client.use((client) => client.procedure(endpoint, options));
+}
 
 /**
  * Stream decoded events using the {@link Client} service and a WebSocket
- * constructor. Each run opens a fresh socket and closes it when the stream ends.
+ * constructor. Pass `origin`, any declared `params` and an optional
+ * `traceFrame` callback. Each run opens a fresh socket and closes it
+ * when the stream ends.
  */
-export const subscribe = <D extends Xrpc.Subscription>(
+export function subscribe<D extends Xrpc.Subscription>(
   endpoint: D,
   options: SubscriptionOptions<D>,
 ): Stream.Stream<
   Xrpc.SubscriptionMessage<D>,
   RequestError | SubscriptionError<ErrorCode<D>>,
   Client | Socket.WebSocketConstructor | SubscriptionClientServices<D>
-> =>
-  Stream.unwrap(
+> {
+  return Stream.unwrap(
     Client.useSync((client) => client.subscribe(endpoint, options)),
   );
+}
 
 type BufferedQuery = Xrpc.Query<
   string,
@@ -546,7 +557,8 @@ type BufferedProcedure = Xrpc.Procedure<
  *
  * Return HTTP error responses with their headers and body intact so XRPC
  * can decode them. A failure in the Effect error channel becomes a
- * transport error, even if the server returned a declared XRPC error.
+ * {@link SessionTransportError} with reason `send`. Its `cause` holds
+ * the failure supplied by the adapter.
  */
 export interface Session<E> {
   readonly origin: string;
@@ -557,6 +569,8 @@ export interface Session<E> {
  * An authenticated client for queries and procedures with JSON or empty
  * bodies. Each call uses the session's origin. The descriptor determines
  * the parameters, input, result and any schema dependencies.
+ * Catch `XrpcSessionTransportError` to handle adapter failures separately
+ * from {@link UnaryError}.
  *
  * **Example** (Send a preference to a custom endpoint)
  *
@@ -582,7 +596,7 @@ export interface SessionClient {
     options: EndpointOptions<D, never>,
   ) => Effect.Effect<
     ClientOutput<D, ResponseError>,
-    UnaryError<ErrorCode<D>>,
+    UnaryError<ErrorCode<D>> | SessionTransportError,
     ClientServices<D, never>
   >;
 
@@ -596,7 +610,7 @@ export interface SessionClient {
     options: EndpointOptions<D, never>,
   ) => Effect.Effect<
     ClientOutput<D, ResponseError>,
-    UnaryError<ErrorCode<D>>,
+    UnaryError<ErrorCode<D>> | SessionTransportError,
     ClientServices<D, never>
   >;
 }
@@ -676,11 +690,30 @@ export const fromSession = <E>(
 
     return {
       query: (endpoint, options) =>
-        xrpc.query(endpoint, { ...options, origin }),
+        xrpc
+          .query(endpoint, { ...options, origin })
+          .pipe(Effect.mapError(sessionFailure)),
       procedure: (endpoint, options) =>
-        xrpc.procedure(endpoint, { ...options, origin }),
+        xrpc
+          .procedure(endpoint, { ...options, origin })
+          .pipe(Effect.mapError(sessionFailure)),
     } satisfies SessionClient;
   });
+
+const isSessionTransportError = Schema.is(
+  Schema.instanceOf(SessionTransportError),
+);
+
+function sessionFailure<Code extends string>(error: UnaryError<Code>) {
+  if (
+    Predicate.isTagged(error, "XrpcTransportError") &&
+    Predicate.isError(error.cause) &&
+    isSessionTransportError(error.cause.cause)
+  )
+    return error.cause.cause;
+
+  return error;
+}
 
 const isLoopback = (hostname: string) =>
   hostname === "localhost" ||

@@ -527,13 +527,12 @@ const emitRecord = Effect.fnUntraced(function* (
 
   switch (node.key) {
     case "tid":
-      ctx.imports.add("Syntax");
-      rule = "Syntax.Tid";
+    case "any":
+      rule = literal(node.key);
       break;
     case "nsid":
-    case "any":
       ctx.imports.add("Syntax");
-      rule = node.key === "nsid" ? "Syntax.Nsid" : "Syntax.RecordKey";
+      rule = "Syntax.Nsid";
       break;
     default: {
       const fixed = Text.slice(node.key, "literal:".length);

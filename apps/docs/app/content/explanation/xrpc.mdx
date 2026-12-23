@@ -35,7 +35,7 @@ A Lexicon defines an operation independently of the server that offers it. Two a
 
 ## One descriptor on both sides<span id="one-query-two-callers" />
 
-When you control both programs, [the client and server can import the same descriptor](/docs/tutorials/serve-query). The server registers it with [`XrpcServer.group`](/docs/reference/xrpcserver#group). Inside [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers), `builder.handle` pairs that descriptor with the function that answers the request.
+When you control both programs, [the client and server can import the same descriptor](/docs/tutorials/serve-query). The server registers it with [`XrpcServer.group`](/docs/reference/xrpcserver#group). Inside [`XrpcServer.layer`](/docs/reference/xrpcserver#layer), `builder.handle` pairs that descriptor with the function that answers the request.
 
 <span id="which-failures-belong-to-the-endpoint" />
 

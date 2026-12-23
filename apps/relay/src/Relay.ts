@@ -940,7 +940,8 @@ export const ingestion = (
 
 const RepoStream = XrpcServer.group("relay", subscribeRepos);
 
-const Handlers = XrpcServer.handlers(RepoStream, (builder) =>
+/** Mount the anonymous repo stream backed by the Relay's committed event log. */
+export const RelayRoutes = XrpcServer.layer(RepoStream, (builder) =>
   builder.handle(
     subscribeRepos,
     ({ params }) =>
@@ -958,9 +959,4 @@ const Handlers = XrpcServer.handlers(RepoStream, (builder) =>
       ),
     { traceFrame: traceCommitFrame("relay", "RelayStore.sendCommit") },
   ),
-);
-
-/** Mount the anonymous repo stream backed by the Relay's committed event log. */
-export const RelayRoutes = XrpcServer.layer(RepoStream).pipe(
-  Layer.provide(Handlers),
 );

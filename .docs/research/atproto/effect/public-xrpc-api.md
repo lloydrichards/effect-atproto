@@ -63,7 +63,7 @@ The first package slice uses a JSON query and a JSON-input procedure whose succe
 
 ## Package boundary
 
-`Xrpc.query` and `Xrpc.procedure` preserve the literal NSID and its concrete schemas. Use `Xrpc.json` or `Xrpc.bytes` to describe either body. On the server, group descriptors with `XrpcServer.group`. `XrpcServer.handlers` builds a checked chain of implementations, and `XrpcServer.layer` mounts those routes on Effect's `HttpRouter`. The application supplies the HTTP platform and handler dependencies. On the client, supply an Effect `HttpClient` to `XrpcClient.layer` and pass the origin to `XrpcClient.query` or `XrpcClient.procedure`.[^client][^descriptors][^server][^usage]
+`Xrpc.query` and `Xrpc.procedure` preserve the literal NSID and its concrete schemas. Use `Xrpc.json` or `Xrpc.bytes` to describe either body. On the server, group descriptors with `XrpcServer.group`. `XrpcServer.layer(group, build)` checks the handler chain and mounts those routes on Effect's `HttpRouter`. The application supplies the HTTP platform and handler dependencies. On the client, supply an Effect `HttpClient` to `XrpcClient.layer` and pass the origin to `XrpcClient.query` or `XrpcClient.procedure`.[^client][^descriptors][^server][^usage]
 
 The [XRPC design](xrpc-api-design.md#shared-descriptors-and-explicit-destinations) also supports a fixed destination. The session tests pass `XrpcClient.fromSession` a verified origin and a transport. They check that a caller cannot redirect the write by supplying a different origin and that the transport receives a single encoded request. The type checks exclude byte bodies and subscriptions from `XrpcClient.SessionClient`.[^tests][^client]
 

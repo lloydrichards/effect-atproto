@@ -228,7 +228,10 @@ export const SessionAccount = Schema.Struct({
 export type SessionAccount = typeof SessionAccount.Type;
 
 const finishWrite = <A>(
-  request: Effect.Effect<A, XrpcClient.UnaryError>,
+  request: Effect.Effect<
+    A,
+    XrpcClient.UnaryError | XrpcClient.SessionTransportError
+  >,
   propagate = false,
 ) =>
   request.pipe(

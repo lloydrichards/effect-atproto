@@ -9,6 +9,43 @@ import { check, text } from "./support/properties.js";
 const nsid = "com.example.profile.read";
 const actor = Schema.Struct({ actor: Schema.String });
 
+it("rejects descriptor identities and fields the operation cannot send", () => {
+  const original = Xrpc.query(nsid, { params: actor });
+  const message = { "#ready": Schema.Struct({}) };
+  const input = Xrpc.json(Schema.String);
+  const unsupported = { message, input };
+
+  expect(() =>
+    // @ts-expect-error -- A copied identity would conflict with the new NSID.
+    Xrpc.query("com.example.profile.other", { ...original }),
+  ).toThrow(expect.objectContaining({ name: "TypeError" }));
+  expect(() =>
+    // @ts-expect-error -- A procedure's tag comes from its constructor.
+    Xrpc.procedure(nsid, { ...original, input }),
+  ).toThrow(expect.objectContaining({ name: "TypeError" }));
+  expect(() =>
+    // @ts-expect-error -- A subscription cannot send a request body.
+    Xrpc.subscription(nsid, unsupported),
+  ).toThrow(expect.objectContaining({ name: "TypeError" }));
+  expect(() =>
+    // @ts-expect-error -- A misspelled output must not turn a JSON query into a void one.
+    Xrpc.query(nsid, { params: actor, ouptut: input }),
+  ).toThrow(expect.objectContaining({ name: "TypeError" }));
+});
+
+it("keeps literal error names when multiple queries reuse options", () => {
+  const shared = {
+    params: actor,
+    errors: ["NotFound"],
+  } as const satisfies Xrpc.QueryOptions;
+
+  const first = Xrpc.query(nsid, shared);
+  const second = Xrpc.query("com.example.profile.other", shared);
+
+  expectTypeOf(first.errors).toEqualTypeOf<readonly ["NotFound"]>();
+  expectTypeOf(second.nsid).toEqualTypeOf<"com.example.profile.other">();
+});
+
 it("rejects malformed subscription fragments at definition time", () => {
   for (const tag of ["#", "#two words", "#two#tags"]) {
     expect(() =>
@@ -89,13 +126,9 @@ it("round-trips repeated query keys, booleans and escaped strings through the ro
   const query = Xrpc.query(nsid, { params, output: Xrpc.json(params) });
   const group = XrpcServer.group("search", query);
 
-  const handlers = XrpcServer.handlers(group, (builder) =>
+  const routes = XrpcServer.layer(group, (builder) =>
     builder.handle(query, (request) => Effect.succeed(request.params)),
-  );
-
-  const routes = XrpcServer.layer(group).pipe(
-    Layer.provide([handlers, HttpServer.layerServices]),
-  );
+  ).pipe(Layer.provide(HttpServer.layerServices));
 
   const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 

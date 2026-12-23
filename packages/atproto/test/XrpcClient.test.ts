@@ -597,7 +597,7 @@ it("sends schema-encoded writes and queries to the verified PDS", () =>
       expectTypeOf(operation).toEqualTypeOf<
         Effect.Effect<
           { readonly count: number },
-          XrpcClient.UnaryError<"Denied">
+          XrpcClient.UnaryError<"Denied"> | XrpcClient.SessionTransportError
         >
       >();
 
@@ -661,17 +661,38 @@ it("requires the resource-server nonce before decoding an XRPC response", () =>
         account.procedure(create, { input: { count: 5 } }),
       );
 
-      expect(failure).toBeInstanceOf(XrpcClient.TransportError);
-      expect(failure).toHaveProperty(
-        "cause.reason.cause",
-        expect.any(XrpcClient.SessionTransportError),
-      );
-      expect(failure).toHaveProperty(
-        "cause.reason.cause.reason",
-        "missing-nonce",
-      );
+      expect(failure).toBeInstanceOf(XrpcClient.SessionTransportError);
+      expect(failure).toMatchObject({
+        _tag: "XrpcSessionTransportError",
+        reason: "missing-nonce",
+      });
       expect(cancel).toHaveBeenCalledOnce();
       expect(send).toHaveBeenCalledOnce();
+    }),
+  ));
+
+it("lets session callers catch an adapter failure and inspect its original cause", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const cause = { message: "Session unavailable" };
+
+      const account = yield* XrpcClient.fromSession({
+        origin,
+        send: () => Effect.fail(cause),
+      });
+
+      const result = yield* account
+        .query(get, { params: { key: "self" } })
+        .pipe(
+          Effect.catchTag("XrpcSessionTransportError", (error) => {
+            expect(error.reason).toBe("send");
+            expect(error.cause).toBe(cause);
+
+            return Effect.succeed("recovered");
+          }),
+        );
+
+      expect(result).toBe("recovered");
     }),
   ));
 

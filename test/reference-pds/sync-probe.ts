@@ -54,7 +54,7 @@ const Created = Schema.Struct({
 });
 
 const posts = Lexicon.collection(collection, {
-  key: Syntax.Tid,
+  key: "tid",
   fields: { text: Schema.String, createdAt: Syntax.Datetime },
 });
 

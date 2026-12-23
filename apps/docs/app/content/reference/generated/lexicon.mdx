@@ -42,11 +42,11 @@ extra fields when you decode and encode a record.
 
 **Details**
 
-The `key` schema checks [`Syntax.RecordKey`](/docs/reference/syntax#recordkey) before applying your
-rule. For [`Repo.endpoints`](/docs/reference/repo#endpoints), using [`Syntax.Tid`](/docs/reference/syntax#tid),
-[`Syntax.RecordKey`](/docs/reference/syntax#recordkey) or `Schema.String` directly lets a create
-request omit `rkey`. Pass an explicit key for other rules, including
-[`Syntax.Nsid`](/docs/reference/syntax#nsid) and `Schema.Literal("self")`.
+Use `key: "tid"` for timestamp identifiers or `key: "any"` for any
+[`Syntax.RecordKey`](/docs/reference/syntax#recordkey). Both let the PDS generate a key on create.
+Pass a schema such as [`Syntax.Nsid`](/docs/reference/syntax#nsid) or `Schema.Literal("self")`
+to require an explicit key. The schema runs after the record key check.
+[`Repo.endpoints`](/docs/reference/repo#endpoints) uses `createKey` for creates and `key` elsewhere.
 
 **Gotchas**
 
@@ -70,25 +70,21 @@ const { getRecord } = Repo.endpoints(profile)
 **Signature**
 
 ```ts
-declare const collection: <
-  const Id extends string,
-  Key extends Schema.Codec<string, string>,
-  const Fields extends Schema.Struct.Fields
->(
+declare const collection: <const Id extends string, Key extends KeyRule, const Fields extends Schema.Struct.Fields>(
   nsid: Id,
   options: { readonly key: Key; readonly fields: Fields }
 ) => {
-  readonly nsid: Id
-  readonly allowGeneratedKey: boolean
-  readonly key: Schema.compose<Key, Schema.String>
   readonly record: Schema.StructWithRest<
     Schema.Struct<Fields & { readonly $type: Schema.Literal<Id> }>,
     readonly [Schema.$Record<Schema.String, Schema.Unknown>]
   >
+  readonly key: CollectionKey<Key>
+  readonly createKey: Key extends "tid" | "any" ? Schema.optionalKey<CollectionKey<Key>> : CollectionKey<Key>
+  readonly nsid: Id
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L184)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L211)
 
 ### openUnion
 
@@ -205,7 +201,7 @@ console.log(accepts(bytes)) // false
 declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L368)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L391)
 
 ### JsonObject (type alias)
 
@@ -218,7 +214,7 @@ need with a more specific schema before using them.
 type JsonObject = Schema.JsonObject
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L383)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L406)
 
 ### JsonValue
 
@@ -253,7 +249,7 @@ const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
 declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L333)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L356)
 
 ### JsonValue (type alias)
 
@@ -267,7 +263,7 @@ its `$link` field with [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cid
 type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L344)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L367)
 
 ## Related guides
 

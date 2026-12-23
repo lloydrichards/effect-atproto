@@ -42,10 +42,12 @@ function serviceContract(source, declaration) {
 }
 
 // Explain referenced call types in place. XrpcTypes has no public entry point.
-function callTypes(member, checker) {
+export function callTypes(member, checker) {
   const notes = new Map();
 
   function visit(node) {
+    if (ts.isBlock(node)) return;
+
     if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName)) {
       const symbol = checker.getSymbolAtLocation(node.typeName);
 

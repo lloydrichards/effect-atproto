@@ -66,7 +66,7 @@ const timeline = [
 ];
 
 const Posts = XrpcServer.group("posts", listPosts);
-const handlers = XrpcServer.handlers(Posts, (builder) =>
+const routes = XrpcServer.layer(Posts, (builder) =>
   builder.handle(
     listPosts,
     Effect.fn("Demo.listPosts")(function* ({ params }) {
@@ -85,7 +85,6 @@ const handlers = XrpcServer.handlers(Posts, (builder) =>
   ),
 );
 
-const routes = XrpcServer.layer(Posts).pipe(Layer.provide(handlers));
 const server = NodeHttpServer.layer(createServer, {
   host: "127.0.0.1",
   port: 14005,
@@ -95,7 +94,7 @@ const app = HttpRouter.serve(routes).pipe(Layer.provide(server));
 NodeRuntime.runMain(Layer.launch(app));
 ```
 
-An Effect layer supplies a service to code that needs it. Here, `XrpcServer.layer` needs a handler for each operation in `Posts`. `Layer.provide(handlers)` connects the query to your function. `HttpRouter.serve` runs those routes on the Node listener.
+An Effect layer supplies a service to code that needs it. Here, `XrpcServer.layer` registers the routes for `Posts`. Inside that layer, `builder.handle` connects the query to your function. `HttpRouter.serve` runs those routes on the Node listener.
 
 In the first terminal, run the server.
 

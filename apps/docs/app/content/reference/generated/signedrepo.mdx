@@ -43,7 +43,7 @@ application and keep a separate [`Snapshot`](#snapshot-interface) for each accou
 declare class Repository
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L288)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L355)
 
 #### open
 
@@ -87,7 +87,7 @@ readonly open: (
 ) => Effect.Effect<Snapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L322)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L389)
 
 #### verify
 
@@ -136,7 +136,7 @@ readonly verify: (
 ) => Effect.Effect<Uint8Array, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L363)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L430)
 
 #### recover
 
@@ -192,7 +192,7 @@ readonly recover: (
 ) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L412)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L479)
 
 #### layer
 
@@ -206,7 +206,7 @@ during layer construction. Each view uses an in-memory blockstore.
 static readonly layer: Layer.Layer<Repository, RepositoryError, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L440)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L507)
 
 ## Snapshots
 
@@ -274,7 +274,7 @@ export interface Snapshot {
     key: SigningKey,
     collection: string,
     rkey: string,
-    record: LexMap
+    record: RecordInput
   ) => Effect.Effect<StagedCreate, RepositoryError | RecordAlreadyExists>
 
   /** Stage a replacement of an existing record at the same repository path. */
@@ -282,7 +282,7 @@ export interface Snapshot {
     key: SigningKey,
     collection: string,
     rkey: string,
-    record: LexMap
+    record: RecordInput
   ) => Effect.Effect<StagedUpdate, RepositoryError | RecordNotFound>
 
   /** Stage removal of a record. An absent record returns None without a commit. */
@@ -294,7 +294,7 @@ export interface Snapshot {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L234)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L301)
 
 ### RecoveredSnapshot (interface)
 
@@ -307,7 +307,7 @@ describing the net effect of changes since the previous snapshot.
 export interface RecoveredSnapshot extends StagedWrite {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L202)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L269)
 
 ### Head (interface)
 
@@ -325,7 +325,7 @@ export interface Head {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L65)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L132)
 
 ### RecordPage (interface)
 
@@ -342,7 +342,7 @@ export interface RecordPage {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L100)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L167)
 
 ### StoredRecord (interface)
 
@@ -374,9 +374,69 @@ export interface StoredRecord extends Car.Block {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L91)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L158)
 
 ## Writes
+
+### RecordInput
+
+Validate a native record, including any extension fields kept by
+[`Lexicon.collection`](/docs/reference/lexicon#collection). The snapshot checks these values again when
+staging the write. The collection schema owns its field and `$type` rules.
+
+**Gotchas**
+
+Use safe integer numbers or signed 64-bit bigints. Pass `Uint8Array` and
+[`LexCbor.CidLink`](/docs/reference/lexcbor#cidlink) directly. Convert JSON `$bytes` and `$link`
+wrappers to native values before decoding.
+
+**Example** (Check an open record before staging an edit)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon, SignedRepo } from "effect-atproto"
+
+const note = Lexicon.collection("com.example.note", {
+  key: "tid",
+  fields: { text: Schema.String }
+})
+const current = Schema.decodeUnknownSync(note.record)({
+  $type: note.nsid,
+  text: "Draft",
+  extra: { tags: ["review"] }
+})
+const edited = Schema.decodeUnknownSync(SignedRepo.RecordInput)({
+  ...current,
+  text: "Ready"
+})
+```
+
+**Signature**
+
+```ts
+declare const RecordInput: Schema.Codec<RecordInput, RecordInput, never, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L106)
+
+### RecordInput (interface)
+
+A native record checked by [`RecordInput`](#recordinput) before a create or update.
+Fields may contain null, booleans, strings, integers, bytes, CID links,
+readonly arrays or nested maps.
+
+**Signature**
+
+```ts
+export interface RecordInput extends Readonly<Partial<Record<string, RecordValue>>> {
+  /** A JSON byte wrapper must be converted to a native Uint8Array. */
+  readonly $bytes?: never
+  /** A JSON link wrapper must be converted to a native CID link. */
+  readonly $link?: never
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L66)
 
 ### SigningKey (interface)
 
@@ -412,7 +472,7 @@ export interface StagedCreate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L175)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L242)
 
 ### StagedUpdate (interface)
 
@@ -427,7 +487,7 @@ export interface StagedUpdate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L194)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L261)
 
 ### StagedWrite (interface)
 
@@ -444,7 +504,7 @@ export interface StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L185)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L252)
 
 ## Diffs
 
@@ -475,7 +535,7 @@ export interface RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L149)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L216)
 
 ### CreateDiff (interface)
 
@@ -490,7 +550,7 @@ export interface CreateDiff extends RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L164)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L231)
 
 ### RecordOperation (type alias)
 
@@ -530,7 +590,7 @@ type RecordOperation =
     }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L119)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L186)
 
 ## Errors
 

@@ -29,7 +29,15 @@
  * ```
  */
 
-import { Context, Effect, Layer, type Option, type Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  type Option,
+  Schema,
+  SchemaIssue,
+} from "effect";
+import { isMap, prepareRecordValue } from "./internal/cbor.js";
 import type { SigningKey } from "./SigningKey.js";
 import type { subscribeRepos } from "./Sync.js";
 import type * as Car from "./Car.js";
@@ -42,14 +50,73 @@ import {
 
 export type { SigningKey } from "./SigningKey.js";
 
-type LexValue =
+type RecordValue =
   | Exclude<Schema.Json, Schema.JsonArray | Schema.JsonObject>
+  | bigint
   | Uint8Array
   | LexCbor.CidLink
-  | Array<LexValue>
-  | LexMap;
+  | ReadonlyArray<RecordValue>
+  | RecordInput;
 
-type LexMap = { [key in string]?: LexValue };
+/**
+ * A native record checked by {@link RecordInput} before a create or update.
+ * Fields may contain null, booleans, strings, integers, bytes, CID links,
+ * readonly arrays or nested maps.
+ */
+export interface RecordInput extends Readonly<
+  Partial<Record<string, RecordValue>>
+> {
+  /** A JSON byte wrapper must be converted to a native Uint8Array. */
+  readonly $bytes?: never;
+  /** A JSON link wrapper must be converted to a native CID link. */
+  readonly $link?: never;
+}
+
+/**
+ * Validate a native record, including any extension fields kept by
+ * {@link Lexicon.collection}. The snapshot checks these values again when
+ * staging the write. The collection schema owns its field and `$type` rules.
+ *
+ * **Gotchas**
+ *
+ * Use safe integer numbers or signed 64-bit bigints. Pass `Uint8Array` and
+ * {@link LexCbor.CidLink} directly. Convert JSON `$bytes` and `$link`
+ * wrappers to native values before decoding.
+ *
+ * **Example** (Check an open record before staging an edit)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Lexicon, SignedRepo } from "effect-atproto";
+ *
+ * const note = Lexicon.collection("com.example.note", {
+ *   key: "tid",
+ *   fields: { text: Schema.String },
+ * });
+ * const current = Schema.decodeUnknownSync(note.record)({
+ *   $type: note.nsid,
+ *   text: "Draft",
+ *   extra: { tags: ["review"] },
+ * });
+ * const edited = Schema.decodeUnknownSync(SignedRepo.RecordInput)({
+ *   ...current, text: "Ready",
+ * });
+ * ```
+ */
+export const RecordInput: Schema.Codec<RecordInput> =
+  Schema.declareConstructor<RecordInput>()(
+    [],
+    () => (value) =>
+      prepareRecordValue(value).pipe(
+        Effect.mapError((error) => error.issue),
+        Effect.filterOrFail(
+          (input): input is typeof input & RecordInput => isMap(input),
+          () =>
+            new SchemaIssue.InvalidValue({ message: "Expected a record map." }),
+        ),
+      ),
+    { expected: "a native AT Protocol record" },
+  );
 
 export {
   RecordAlreadyExists,
@@ -261,7 +328,7 @@ export interface Snapshot {
     key: SigningKey,
     collection: string,
     rkey: string,
-    record: LexMap,
+    record: RecordInput,
   ) => Effect.Effect<StagedCreate, RepositoryError | RecordAlreadyExists>;
 
   /** Stage a replacement of an existing record at the same repository path. */
@@ -269,7 +336,7 @@ export interface Snapshot {
     key: SigningKey,
     collection: string,
     rkey: string,
-    record: LexMap,
+    record: RecordInput,
   ) => Effect.Effect<StagedUpdate, RepositoryError | RecordNotFound>;
 
   /** Stage removal of a record. An absent record returns None without a commit. */

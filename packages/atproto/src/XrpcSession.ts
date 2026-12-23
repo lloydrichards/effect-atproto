@@ -6,9 +6,9 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { Session } from "./XrpcClient.js";
 
 /**
- * A session request failed before XRPC could decode the response.
- * The HTTP transport error inside {@link TransportError} carries
- * this error as its cause.
+ * A session request failed before XRPC could decode the response. Catch
+ * `XrpcSessionTransportError` on the session query or procedure and
+ * inspect `reason` to decide how to recover.
  *
  * **Details**
  *

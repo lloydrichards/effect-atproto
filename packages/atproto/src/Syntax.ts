@@ -149,10 +149,10 @@ export type RecordKey = typeof RecordKey.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon, Syntax } from "effect-atproto";
+ * import { Lexicon } from "effect-atproto";
  *
  * const notes = Lexicon.collection("com.example.note", {
- *   key: Syntax.Tid,
+ *   key: "tid",
  *   fields: { text: Schema.String },
  * });
  * console.log(Schema.is(notes.key)("3jzfcijpj2z2a")); // true

@@ -1,5 +1,5 @@
 import type * as Reference from "@atproto/repo";
-import { prepareMap } from "./cbor.js";
+import { isMap, prepareRecordValue } from "./cbor.js";
 import { equivalent, isCborCid, isDaslCid, type CborCid } from "./cid.js";
 import { Array as Arr, Effect, Option, Schema, String as Text } from "effect";
 import * as Car from "../Car.js";
@@ -8,6 +8,7 @@ import { Nsid, RecordKey, Tid } from "../Syntax.js";
 
 import type {
   RecordOperation,
+  RecordInput,
   Repository,
   RecoveredSnapshot,
   RepoDiff,
@@ -264,7 +265,7 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
           action: WriteOpAction.Create,
           collection: target.collection,
           rkey,
-          record,
+          record: yield* writableRecord(record),
         });
 
         const cid = yield* writtenCid(repo, target.path);
@@ -290,7 +291,7 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
           action: WriteOpAction.Update,
           collection: target.collection,
           rkey,
-          record,
+          record: yield* writableRecord(record),
         });
 
         const cid = yield* writtenCid(repo, target.path);
@@ -362,24 +363,24 @@ const invalidRecord = (cause: unknown) =>
     cause,
   });
 
+// The peer accepts signed 64-bit integers even though its LexMap type
+// omits bigint. After checking every value, require a map at the root.
+const writableRecord = (record: RecordInput) =>
+  prepareRecordValue(record).pipe(
+    Effect.mapError(invalidRecord),
+    Effect.filterOrFail(
+      (value): value is typeof value & Reference.RecordCreateOp["record"] =>
+        isMap(value),
+      invalidRecord,
+    ),
+  );
+
 const stage = Effect.fnUntraced(function* (
   did: string,
   current: Option.Option<Opened>,
   key: SigningKey,
-  operation: Reference.RecordWriteOp,
+  write: Reference.RecordWriteOp,
 ) {
-  const write =
-    operation.action === WriteOpAction.Delete
-      ? operation
-      : {
-          ...operation,
-          // SAFETY: The peer's writer supports signed 64-bit integers even
-          // though LexMap omits bigint. prepareMap enforces that range.
-          record: (yield* prepareMap(operation.record).pipe(
-            Effect.mapError(invalidRecord),
-          )) as typeof operation.record,
-        };
-
   const message = "Could not sign the repository commit.";
   let update: Reference.CommitData;
 
