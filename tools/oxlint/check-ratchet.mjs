@@ -599,9 +599,43 @@ checkCases(
   ],
 );
 
+const secretImports =
+  'import {Effect as E, Redacted as R, pipe} from "effect"; import {HttpServerResponse as Response} from "effect/http"; import {XrpcServer as Server} from "effect-atproto"; ';
+
 checkCases(
   "anti-slop-effect/no-redacted-telemetry",
   [
+    'import {Data, Redacted as R} from "effect"; class Lost extends Data.TaggedError("Lost")<{cause: Error}> {} new Lost({cause:Error(R.value(token))})',
+    'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; const Lost=Schema.TaggedStruct("Lost",{message:Schema.String}); E.mapError(job,()=>Lost.make({message:R.value(token)}))',
+    'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; pipe(Cause.fail(R.value(token)), E.failCause)',
+    'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; E.fail(new Lost({cause:Error(R.value(token))}))',
+    'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; class Lost extends Schema.TaggedError<Lost>()("Lost", {message:Schema.String}) {} Lost.make({message:R.value(token)})',
+    'import * as Atproto from "effect-atproto"; import {Redacted as R} from "effect"; const { XrpcServer: {error: fail} }=Atproto; fail("Bad",{message:R.value(token)})',
+    'import * as Atproto from "effect-atproto"; import {Redacted as R} from "effect"; const { XrpcServer: {error} }=Atproto; error("Bad",{message:R.value(token)})',
+    'import {HttpServerResponse as Response} from "effect/http"; import {Redacted as R} from "effect"; Response.html`<p>${R.value(token)}</p>`',
+    'import {HttpServerResponse as Response} from "effect/http"; import {Redacted as R} from "effect"; Response.htmlStream`<p>${R.value(token)}</p>`',
+    'import {Data, Redacted} from "effect"; class Lost extends Data.TaggedError("Lost") {} new Lost({detail:Redacted.value(token)})',
+    'import {Schema, Redacted} from "effect"; class Lost extends Schema.TaggedError<Lost>()("Lost", {detail:Schema.String}) {} new Lost({detail:Redacted.value(token)})',
+    secretImports + "E.fail(new Lost({detail:R.value(token)}))",
+    secretImports +
+      "const detail=R.value(token); E.mapError(job,cause=>new Lost({cause,detail}))",
+    secretImports +
+      'E.fail(Server.error("Forbidden",{message:R.value(token)}))',
+    secretImports + "Response.json({key:R.value(token)})",
+    secretImports +
+      'const {error}=Server; error("Forbidden",{message:`key ${R.value(token)}`})',
+    secretImports + "Response.jsonUnsafe({key:R.value(token)})",
+    secretImports + "pipe(token,R.value,Response.text)",
+    secretImports + "const lost=new Lost({key:R.value(token)}); E.fail(lost)",
+    secretImports +
+      "E.gen(function*(){return yield* new Lost({detail:R.value(token)})})",
+    secretImports + "Response.schemaJson(schema)({key:R.value(token)})",
+    'import {Schema, Redacted, Effect} from "effect"; class Lost extends Schema.TaggedError<Lost>()("Lost", {detail:Schema.String}) {} Effect.failSync(()=>Lost.make({detail:Redacted.value(token)}))',
+    'import {Data, Redacted, Effect} from "effect"; class Lost extends Data.TaggedError("Lost")<{cause:unknown}> {} Effect.fail(new Lost({cause:new Error(Redacted.value(token))}))',
+    'import * as At from "effect-atproto"; import {Redacted} from "effect"; At.XrpcServer.error("Forbidden",{message:Redacted.value(token)})',
+    'import {Cause, Effect, Redacted} from "effect"; Effect.failCause(Cause.fail(Redacted.value(token)))',
+    'import {Cause, Effect, Redacted} from "effect"; Effect.failCauseSync(()=>Cause.die(Redacted.value(token)))',
+    secretImports + "E.die(R.value(token))",
     'import { Effect, Redacted } from "effect"; Effect.useSpan("Login", {}, span => { span.attribute("key", Redacted.value(token)); return Effect.void })',
     'import { Effect as E, Redacted as R } from "effect"; E.gen(function*(){ const span = yield* E.currentSpan; span.event("login", time, {token:R.value(token)}) })',
     'import { Effect, Redacted } from "effect"; const fields = { key: Redacted.value(token), safe: true }; Effect.log(fields.key)',
@@ -616,6 +650,24 @@ checkCases(
     'import * as Fx from "effect"; Fx.Effect.annotateLogs({ details: ok ? "ok" : Fx.Redacted.value(token) })',
   ],
   [
+    'import {Data, Redacted as R} from "effect"; class Lost extends Data.TaggedError("Lost")<{cause: Error}> {} new Lost({cause:Error("safe")})',
+    'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; class Lost extends Schema.TaggedError<Lost>()("Lost", {message:Schema.String}) { static make(input){return new Lost({message:"safe"})} } Lost.make({message:R.value(token)})',
+    'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; function Error(){return "safe"} E.fail(Error(R.value(token)))',
+    'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; pipe(Cause.fail(R.value(token)), sanitize, E.failCause)',
+    'import * as Atproto from "effect-atproto"; import {Redacted as R} from "effect"; function f(Atproto){const { XrpcServer: {error} }=Atproto; error("Bad",{message:R.value(token)})}',
+    'import {HttpServerResponse as Response} from "effect/http"; import {Redacted as R} from "effect"; function f(Response){return Response.html`${R.value(token)}`}',
+    'import {HttpServerResponse as Response} from "effect/http"; import {Redacted as R} from "effect"; Response.html`<p>${!!R.value(token)}</p>`',
+    secretImports +
+      'const Safe = {make: (_) => ({message:"denied"})}; E.fail(Safe.make(R.value(token)))',
+    'import {Cause, Effect, Redacted} from "effect"; Effect.failCause(Cause.fail(Redacted.make(Redacted.value(token))))',
+    secretImports + "Response.json({present:R.value(token).length>0})",
+    secretImports + "E.fail(new Lost({key:token}))",
+    secretImports + 'Server.error("Forbidden",{message:"missing"})',
+    secretImports + "send({headers:{authorization:R.value(token)}})",
+    secretImports +
+      'function f(Server){Server.error("Bad",{message:R.value(token)})}',
+    secretImports + "E.fail(new Lost({status:check(R.value(token))}))",
+    secretImports + "E.succeed(new Request(R.value(token)))",
     'import { Effect, Redacted } from "effect"; const fields = { key: Redacted.value(token), safe: true }; const {safe} = fields; Effect.log(fields.safe,safe)',
     'import { Effect, Redacted } from "effect"; Effect.useSpan("Login", span => { span.attribute("configured", !!Redacted.value(token)); return Effect.void })',
     'import { Effect, Redacted } from "effect"; Effect.useSpan("Login", span => { function f(span){span.event(Redacted.value(token))} return Effect.void })',

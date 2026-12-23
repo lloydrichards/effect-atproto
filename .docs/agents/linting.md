@@ -178,6 +178,8 @@ Document each public declaration in the SDK and domain packages. For a schema th
 
 Give top-level `Context.Service` and `Context.Reference` classes and values a unique nonempty literal key. They share one runtime namespace. `lint:integrity` checks for collisions across source and test files and compares each binding with its key at the merge base. Keep the key unchanged when moving or renaming a class, since the comparison matches by path and binding name. Review indirect factories and nested declarations separately.
 
+Keep credentials wrapped in typed failures. The same rule checks local tagged errors, Effect failure values, `XrpcServer.error` and HTTP response bodies. Request authentication, presence checks and response cookie options remain separate from public response bodies.
+
 Keep `Redacted.value` out of Effect logs and spans. `no-redacted-telemetry` follows local constants, interpolated strings, arrays and local object fields. It checks direct attribute and event writes on spans from `Effect.useSpan`, `Effect.currentSpan` and Effect span constructors. Pass the redacted value to a logger or report a safe status. Review indirect flows through helpers separately.
 
 Use `Effect.forkScoped`, `forkIn` or `forkChild` to tie a worker to its owner. `no-detached-fiber` covers direct calls and bare callback or pipe steps. `no-unbounded-buffer` rejects unbounded queues and PubSubs, including `Queue.make()` without a capacity, and explicitly unbounded stream, channel and replay buffers. Set a finite `bufferSize` for `Stream.callback`, `Channel.callback`, `Channel.callbackArray` and `Stream.fromEventListener`. Review dynamic capacities and overflow strategies at the call site.
