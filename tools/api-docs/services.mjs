@@ -1,4 +1,5 @@
-import { String as Text } from "effect";
+import docgen from "../../packages/atproto/docgen.json" with { type: "json" };
+import { Array as Arr, String as Text } from "effect";
 import ts from "typescript";
 
 function findClass(source, name) {
@@ -40,20 +41,68 @@ function serviceContract(source, declaration) {
   return local && ts.isTypeAliasDeclaration(local) ? local.type : local;
 }
 
-function section(member, signature) {
+// Explain referenced call types in place. XrpcTypes has no public entry point.
+function callTypes(member, checker) {
+  const notes = new Map();
+
+  function visit(node) {
+    if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName)) {
+      const symbol = checker.getSymbolAtLocation(node.typeName);
+
+      if (symbol?.flags & ts.SymbolFlags.Alias) {
+        const target = checker.getAliasedSymbol(symbol);
+        const file = target.declarations?.[0]?.getSourceFile().fileName;
+
+        if (file?.endsWith("/XrpcTypes.ts")) {
+          const text = ts.displayPartsToString(
+            target.getDocumentationComment(checker),
+          );
+
+          notes.set(node.typeName.text, Text.replaceAll(text, "\n", " "));
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(member);
+
+  if (!notes.size) return "";
+
+  const bullets = Arr.map(
+    [...notes],
+    ([name, text]) => "- `" + name + "` — " + text,
+  );
+
+  return "**Types in this signature**\n\n" + Arr.join(bullets, "\n");
+}
+
+function section(member, signature, checker) {
   const description = ts.getTextOfJSDocComment(member.jsDoc?.[0]?.comment);
-  const heading = `### ${member.name.text}`;
+  const source = member.getSourceFile();
+  const { line } = source.getLineAndCharacterOfPosition(member.getStart());
 
-  const prose = description ? `\n\n${description}` : "";
+  const href =
+    docgen.srcLink + source.fileName.split("/").at(-1) + "#L" + (line + 1);
 
-  return `${heading}${prose}\n\n\`\`\`ts\n${signature}\n\`\`\``;
+  const lines = [
+    "### " + member.name.text,
+    description && Text.replace(description, /\{@link\s+([^}]+)\}/gu, "`$1`"),
+    "**Signature**",
+    "```ts\n" + signature + "\n```",
+    callTypes(member, checker),
+    "[Source](" + href + ")",
+  ];
+
+  return Arr.join(Arr.filter(lines, Boolean), "\n\n");
 }
 
 function layerOf(declaration) {
   return declaration?.members.find((node) => node.name?.text === "layer");
 }
 
-export function serviceMembers(source, name, declarationSource) {
+export function serviceMembers(source, name, declarationSource, checker) {
   const declaration = findClass(source, name);
   const contract = declaration && serviceContract(source, declaration);
 
@@ -68,7 +117,7 @@ export function serviceMembers(source, name, declarationSource) {
       .getText(source)
       .replaceAll("\n" + Text.repeat(" ", character), "\n");
 
-    return section(member, signature);
+    return section(member, signature, checker);
   });
 
   // Docgen covers static methods. For properties, use the emitted Layer type.
@@ -78,9 +127,11 @@ export function serviceMembers(source, name, declarationSource) {
     const emitted =
       declarationSource && layerOf(findClass(declarationSource, name));
 
-    const signature = emitted?.getText(declarationSource) ?? `${name}.layer`;
+    if (!emitted) throw new Error("Missing layer signature for " + name);
 
-    sections.push(section(layer, signature));
+    const signature = emitted.getText(declarationSource);
+
+    sections.push(section(layer, signature, checker));
   }
 
   return sections.join("\n\n");

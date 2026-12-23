@@ -1,8 +1,8 @@
 # Tid
 
 Validates AT Protocol timestamp identifiers and generates them from the
-Effect clock. Use `PartsFromString` to read or construct wire values
-and `Generator` to allocate keys in ascending order.
+Effect clock. Use [`PartsFromString`](#partsfromstring) to read or construct wire values
+and [`Generator`](#generator-class) to allocate keys in ascending order.
 
 ```ts
 import { Tid } from "effect-atproto";
@@ -27,18 +27,26 @@ Allocate a TID with a timestamp strictly after the previous allocation
 and, when supplied, the persisted previous TID. An invalid previous TID
 or exhausted timestamp range fails with a schema error.
 
+**Signature**
+
 ```ts
 readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
 ```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L102)
 
 ### layer
 
 Initialize a generator. Reuse the layer across writes that share an
 allocation order and pass a persisted lower bound after restart.
 
+**Signature**
+
 ```ts
 static readonly layer: Layer.Layer<Generator, never, never>;
 ```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L135)
 
 ## PartsFromString
 
@@ -73,12 +81,12 @@ declare const Tid: Schema.String
 
 ## Tid (type alias)
 
-A decoded `Tid` string suitable for use as a record key or revision.
+A decoded [`Tid`](#tid-1) string suitable for use as a record key or revision.
 
 **Signature**
 
 ```ts
-type Tid = typeof Tid.Type
+type Tid = string
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L35)

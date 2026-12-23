@@ -3,12 +3,12 @@ import {
   Array as Arr,
   FileSystem,
   Effect,
-  Option,
   Schema,
   String as Text,
 } from "effect";
 import { fileURLToPath } from "node:url";
-import GithubSlugger from "github-slugger";
+import { parseModule, linkPages, renderPage } from "./markdown.mjs";
+import { expandSignature } from "./signatures.mjs";
 import ts from "typescript";
 import { serviceMembers } from "./services.mjs";
 
@@ -20,6 +20,7 @@ const output = fileURLToPath(
 const program = ts.createProgram(["src/index.ts"], {
   target: ts.ScriptTarget.ESNext,
   module: ts.ModuleKind.NodeNext,
+  strict: true,
   types: [],
 });
 
@@ -52,123 +53,122 @@ function publicModules() {
   }).values();
 }
 
-function markdown(text, name) {
-  const overview = text.split(" overview\n")[1]?.split("\n---")[0]?.trim();
-  const body = text.split("\n# utils\n")[1];
+function getModule(modules, file) {
+  const text = modules.get(file);
 
-  if (!body || !overview)
-    throw new Error("Unexpected docgen output in " + name);
+  if (!text) throw new Error("Missing docgen output for " + file);
 
-  return { overview, sections: body.trim().split(/\n(?=## )/u) };
+  return parseModule(text, file);
 }
 
-function resolveSection(source, section, declaration, modules) {
-  const name = section.split(/[ \n]/u)[1];
-
-  const symbol = Option.getOrUndefined(
-    Arr.findFirst(
-      checker.getExportsOfModule(checker.getSymbolAtLocation(source)),
-      (s) => s.name === name,
-    ),
-  );
-
-  if (!symbol) throw new Error("Unknown export " + name);
-
-  if (symbol.flags & ts.SymbolFlags.Alias) {
-    const owner = checker
-      .getAliasedSymbol(symbol)
-      .declarations[0].getSourceFile();
-
-    const origin = markdown(
-      modules.get(Text.split(owner.fileName, "/").at(-1)),
-      name,
-    );
-
-    const original = Option.getOrUndefined(
-      Arr.findFirst(origin.sections, (s) => s.split(/[ \n]/u)[1] === name),
-    );
-
-    if (!original) throw new Error("Missing declaration for " + name);
-
-    return original.trim();
-  }
-
-  return Arr.join(
-    Arr.filter(
-      [section.trim(), serviceMembers(source, name, declaration)],
-      Boolean,
-    ),
-    "\n\n",
-  );
-}
-
-function page({ name, namespace, imports }, modules, types) {
-  const source = program.getSourceFile("src/" + name + ".ts");
-  const file = "dist/" + name + ".d.ts";
-
-  const declaration = ts.createSourceFile(file, types, ts.ScriptTarget.Latest);
-
-  const { overview, sections } = markdown(modules.get(name + ".ts"), name);
-  const bindings = namespace ? [namespace, ...imports] : imports;
-  const direct = Arr.map(imports, (item) => item.replace(/^type /u, ""));
-
-  const members = Arr.filter(
-    sections,
-    (s) => namespace || direct.includes(s.split(/[ \n]/u)[1]),
-  );
-
+function publicSymbols(source, definition, sections, direct) {
   const exported = checker.getExportsOfModule(
     checker.getSymbolAtLocation(source),
   );
 
-  const expected = namespace
-    ? Arr.map(
-        Arr.filter(
-          exported,
-          (s) =>
-            !Arr.some(
-              s.getJsDocTags(checker),
-              (tag) => tag.name === "internal",
-            ),
-        ),
-        (s) => s.name,
-      )
-    : direct;
+  const visible = Arr.filter(
+    exported,
+    (symbol) =>
+      (definition.namespace || direct.includes(symbol.name)) &&
+      !Arr.some(symbol.getJsDocTags(checker), (tag) => tag.name === "internal"),
+  );
 
-  for (const symbol of expected) {
-    if (!Arr.some(members, (s) => s.split(/[ \n]/u)[1] === symbol))
-      throw new Error(`Missing ${name}.${symbol}`);
+  const symbols = new Map(Arr.map(visible, (symbol) => [symbol.name, symbol]));
+
+  for (const key of definition.namespace ? symbols.keys() : direct) {
+    if (
+      !Arr.some(sections, (section) => section.name === key) ||
+      !symbols.has(key)
+    )
+      throw new Error(`Missing ${definition.name}.${key}`);
   }
 
-  const body = Arr.join(
-    Arr.map(members, (s) => resolveSection(source, s, declaration, modules)),
-    "\n\n",
+  return symbols;
+}
+
+function originalsFor(symbol, section, modules) {
+  if (!(symbol.flags & ts.SymbolFlags.Alias))
+    return { symbol, originals: [section] };
+
+  const target = checker.getAliasedSymbol(symbol);
+  const owner = target.declarations[0].getSourceFile();
+  const origin = getModule(modules, Text.split(owner.fileName, "/").at(-1));
+
+  const originals = Arr.filter(
+    origin.sections,
+    (item) => item.name === target.name,
   );
+
+  if (!originals.length)
+    throw new Error("Missing declaration for " + section.name);
+
+  return { symbol: target, originals };
+}
+
+function importsFor({ namespace, imports }) {
+  const bindings = namespace ? [namespace, ...imports] : imports;
 
   const names =
     bindings.length > 3
       ? "\n  " + Arr.join(bindings, ",\n  ") + ",\n"
       : " " + Arr.join(bindings, ", ") + " ";
 
-  const mdx = `# ${name}\n\n${overview}\n\n\`\`\`ts\nimport {${names}} from "effect-atproto";\n\`\`\`\n\n${body}\n`;
-  const slugger = new GithubSlugger();
-  const headings = Text.matchAll(mdx, /^(#{1,3}) (.+)$/gmu);
+  return "```ts\nimport {" + names + '} from "effect-atproto";\n```';
+}
 
-  let owner = name;
+function page(definition, modules, types) {
+  const { name, imports } = definition;
+  const source = program.getSourceFile("src/" + name + ".ts");
+  const file = "dist/" + name + ".d.ts";
+  const declaration = ts.createSourceFile(file, types, ts.ScriptTarget.Latest);
 
-  const symbols = Arr.drop(
-    Arr.map(headings, ([, level, title]) => {
-      if (level === "##") owner = Text.split(title, " ")[0];
+  const { overview, sections } = getModule(modules, name + ".ts");
+  const direct = Arr.map(imports, (item) => Text.replace(item, /^type /u, ""));
+  const symbols = publicSymbols(source, definition, sections, direct);
+  const owners = new Set([source]);
+
+  const members = Arr.flatMap(sections, (section) => {
+    const exported = symbols.get(section.name);
+
+    if (!exported) return [];
+
+    const { symbol, originals } = originalsFor(exported, section, modules);
+    const owner = symbol.declarations[0].getSourceFile();
+    owners.add(owner);
+
+    return Arr.map(originals, (item) => {
+      const body = expandSignature(item, symbol, checker);
+      const service = serviceMembers(owner, item.name, declaration, checker);
 
       return {
-        title: level === "###" && owner !== name ? owner + "." + title : title,
-        id: slugger.slug(title),
+        ...item,
+        body: Arr.join(Arr.filter([body, service], Boolean), "\n\n"),
       };
-    }),
-    1,
+    });
+  });
+
+  const references = new Map(
+    Arr.flatMap([...owners], (owner) =>
+      Arr.map(
+        [
+          ...Text.matchAll(
+            owner.text,
+            /\{@link\s+([^\s}]+)(?:\s+([^}]+))?\}/gu,
+          ),
+        ],
+        ([, target, label]) => [label ?? target, target],
+      ),
+    ),
   );
 
-  return { title: name, slug: "reference/" + name.toLowerCase(), symbols, mdx };
+  const rendered = renderPage({
+    name,
+    imports: importsFor(definition),
+    overview,
+    sections: members,
+  });
+
+  return { ...rendered, direct, references };
 }
 
 const run = Effect.gen(function* () {
@@ -191,6 +191,8 @@ const run = Effect.gen(function* () {
       .readFileString("dist/" + item.name + ".d.ts")
       .pipe(Effect.map((types) => page(item, modules, types))),
   );
+
+  linkPages(pages);
 
   const index = Arr.map(pages, ({ title, slug, symbols }) => ({
     title,

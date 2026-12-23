@@ -1,7 +1,7 @@
 # Lexicon
 
 Build record and union schemas with canonical Lexicon `$type` tags.
-Use `typedObject` for members and `openUnion` for extensible sets.
+Use [`typedObject`](#typedobject) for members and [`openUnion`](#openunion) for extensible sets.
 
 ```ts
 import { Lexicon } from "effect-atproto";
@@ -10,7 +10,7 @@ import { Lexicon } from "effect-atproto";
 ## openUnion
 
 Accept future typed objects while requiring known tags to satisfy their
-member schema. Use `typedObject` for members and `Schema.Union` for
+member schema. Use [`typedObject`](#typedobject) for members and `Schema.Union` for
 a closed set. The enclosing JSON or CBOR codec validates wire values.
 
 **Signature**

@@ -1,7 +1,7 @@
 # SignedRepo
 
 Open account repository snapshots, stage signed writes, and verify
-incremental updates using `Repository`.
+incremental updates using [`Repository`](#repository-class).
 
 ```ts
 import { SignedRepo } from "effect-atproto";
@@ -44,7 +44,11 @@ A create attempted to replace an existing record at `path`.
 **Signature**
 
 ```ts
-declare class RecordAlreadyExists
+export class RecordAlreadyExists extends Data.TaggedError(
+  "SignedRecordAlreadyExists",
+)<{
+  readonly path: string;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L20)
@@ -56,7 +60,9 @@ An update could not find the record at `path`.
 **Signature**
 
 ```ts
-declare class RecordNotFound
+export class RecordNotFound extends Data.TaggedError("SignedRecordNotFound")<{
+  readonly path: string;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L29)
@@ -161,6 +167,8 @@ supplied bytes must stay read-only for the lifetime of the view. Provide
 the persisted head CID in `Option.some(cid)` to check the CAR root.
 Pass `Option.none()` to require empty state. Omit the argument to skip the check.
 
+**Signature**
+
 ```ts
 readonly open: (
   did: string,
@@ -169,11 +177,15 @@ readonly open: (
 ) => Effect.Effect<Snapshot, RepositoryError>;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L202)
+
 ### verify
 
 Verify a diff against a committed snapshot and trusted
 signing key. Return the new snapshot after validating the signature,
 continuity, and advertised record operations. Pass None for the first commit.
+
+**Signature**
 
 ```ts
 readonly verify: (
@@ -184,12 +196,16 @@ readonly verify: (
 ) => Effect.Effect<Uint8Array, RepositoryError>;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L213)
+
 ### recover
 
 Verify a full snapshot and derive a diff against the last
 verified CAR, or None for an empty baseline. Callers must match the
 snapshot's commit CID and revision to an upstream event before using
 its stream cursor.
+
+**Signature**
 
 ```ts
 readonly recover: (
@@ -200,15 +216,21 @@ readonly recover: (
 ) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L226)
+
 ### layer
 
 Load the optional `@atproto/repo` peer for MST changes, signing and proof
 verification. Install the peer before providing this layer. Each view uses
 an in-memory blockstore and Effect CAR framing.
 
+**Signature**
+
 ```ts
 static readonly layer: Layer.Layer<Repository, RepositoryError, never>;
 ```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L254)
 
 ## RepositoryError (class)
 
@@ -218,7 +240,12 @@ A repository could not be opened, read, staged, or verified. Inspect
 **Signature**
 
 ```ts
-declare class RepositoryError
+export class RepositoryError extends Data.TaggedError("SignedRepositoryError")<{
+  readonly operation: "open" | "read" | "stage" | "verify";
+  readonly reason?: "continuity";
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L10)

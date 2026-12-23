@@ -26,12 +26,12 @@ declare const AtIdentifier: Schema.Union<
 
 ## AtIdentifier (type alias)
 
-An account identifier accepted by `AtIdentifier`.
+An account identifier accepted by [`AtIdentifier`](#atidentifier).
 
 **Signature**
 
 ```ts
-type AtIdentifier = typeof AtIdentifier.Type
+type AtIdentifier = `did:${string}:${string}` | `${string}.${string}`
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L91)
@@ -53,12 +53,12 @@ declare const AtUri: Schema.String
 
 ## AtUri (type alias)
 
-An AT URI in the public-repository form accepted by `AtUri`.
+An AT URI in the public-repository form accepted by [`AtUri`](#aturi).
 
 **Signature**
 
 ```ts
-type AtUri = typeof AtUri.Type
+type AtUri = string
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L124)
@@ -77,12 +77,12 @@ declare const Cid: Schema.String
 
 ## Cid (type alias)
 
-A decoded `Cid` string as carried in JSON or URL parameters.
+A decoded [`Cid`](#cid) string as carried in JSON or URL parameters.
 
 **Signature**
 
 ```ts
-type Cid = typeof Cid.Type
+type Cid = string
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L136)
@@ -102,12 +102,12 @@ declare const Datetime: Schema.String
 
 ## Datetime (type alias)
 
-A decoded `Datetime` with its original wire representation.
+A decoded [`Datetime`](#datetime) with its original wire representation.
 
 **Signature**
 
 ```ts
-type Datetime = typeof Datetime.Type
+type Datetime = string
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L173)
@@ -127,12 +127,12 @@ declare const Did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", 
 
 ## Did (type alias)
 
-A syntactically valid `Did`.
+A syntactically valid [`Did`](#did).
 
 **Signature**
 
 ```ts
-type Did = typeof Did.Type
+type Did = `did:${string}:${string}`
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L50)
@@ -152,12 +152,12 @@ declare const Handle: Schema.TemplateLiteral<readonly [Schema.String, ".", Schem
 
 ## Handle (type alias)
 
-A syntactically valid `Handle`.
+A syntactically valid [`Handle`](#handle).
 
 **Signature**
 
 ```ts
-type Handle = typeof Handle.Type
+type Handle = `${string}.${string}`
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L31)
@@ -176,12 +176,12 @@ declare const Nsid: Schema.String
 
 ## Nsid (type alias)
 
-A decoded `Nsid` identifying a Lexicon.
+A decoded [`Nsid`](#nsid) identifying a Lexicon.
 
 **Signature**
 
 ```ts
-type Nsid = typeof Nsid.Type
+type Nsid = string
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L80)
@@ -201,12 +201,12 @@ declare const RecordKey: Schema.String
 
 ## RecordKey (type alias)
 
-A decoded `RecordKey` within a repository collection.
+A decoded [`RecordKey`](#recordkey) within a repository collection.
 
 **Signature**
 
 ```ts
-type RecordKey = typeof RecordKey.Type
+type RecordKey = string
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L66)

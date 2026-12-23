@@ -1,7 +1,7 @@
 # Identity
 
 Resolve AT Protocol account handles and DID documents.
-Use `Resolver` to verify the link between a handle and its DID.
+Use [`Resolver`](#resolver-class) to verify the link between a handle and its DID.
 
 ```ts
 import { Identity } from "effect-atproto";
@@ -10,7 +10,7 @@ import { Identity } from "effect-atproto";
 ## DidDocument
 
 Decode the DID document fields used for AT Protocol account discovery.
-`Resolver` checks the `id` against the requested DID after decoding.
+[`Resolver`](#resolver-class) checks the `id` against the requested DID after decoding.
 
 **Signature**
 
@@ -35,12 +35,21 @@ declare const DidDocument: Schema.Struct<{
 
 ## DidDocument (type alias)
 
-The account discovery fields decoded from a `DidDocument`.
+The account discovery fields decoded from a [`DidDocument`](#diddocument).
 
 **Signature**
 
 ```ts
-type DidDocument = typeof DidDocument.Type
+type DidDocument = {
+    readonly id: `did:${string}:${string}`;
+    readonly alsoKnownAs?: readonly string[] | undefined;
+    readonly service?: readonly {
+        readonly id: string;
+        readonly type: string | readonly string[];
+        readonly serviceEndpoint: unknown;
+    }[] | undefined;
+    readonly verificationMethod?: readonly unknown[] | undefined;
+}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L53)
@@ -53,7 +62,24 @@ underlying `cause` to distinguish missing data from transport and binding failur
 **Signature**
 
 ```ts
-declare class ResolutionError
+export class ResolutionError extends Data.TaggedError(
+  "IdentityResolutionError",
+)<{
+  readonly identifier: string;
+  readonly reason:
+    | "invalid-handle"
+    | "invalid-did"
+    | "unsupported-method"
+    | "handle-not-found"
+    | "document-not-found"
+    | "transport"
+    | "status"
+    | "invalid-response"
+    | "document-mismatch"
+    | "handle-mismatch";
+  readonly status?: number;
+  readonly cause?: unknown;
+}> {}
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L90)
@@ -106,15 +132,21 @@ declare const layer: (options?: ResolverOptions) => Layer.Layer<Resolver, never,
 
 Fetch a DID document and confirm its ID. Handles in the document are claims.
 
+**Signature**
+
 ```ts
 readonly resolveDidDocument: (
   did: string,
 ) => Effect.Effect<DidDocument, ResolutionError>;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L251)
+
 ### resolveHandle
 
 Resolve a handle and confirm the DID document claims it.
+
+**Signature**
 
 ```ts
 readonly resolveHandle: (
@@ -122,15 +154,21 @@ readonly resolveHandle: (
 ) => Effect.Effect<ResolvedIdentity, ResolutionError>;
 ```
 
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L257)
+
 ### resolveDid
 
 Resolve a DID and check that its first claimed handle resolves back to it.
+
+**Signature**
 
 ```ts
 readonly resolveDid: (
   did: string,
 ) => Effect.Effect<ResolvedIdentity, ResolutionError>;
 ```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L263)
 
 ## ResolverOptions (interface)
 
@@ -191,7 +229,7 @@ declare const pdsOrigin: (
 ## resolveHandle
 
 Ask an XRPC provider for the DID associated with a handle. The provider
-can report `HandleNotFound`. Use `Resolver` to verify that the DID
+can report `HandleNotFound`. Use [`Resolver`](#resolver-class) to verify that the DID
 document also claims the handle before relying on the binding.
 
 **Signature**

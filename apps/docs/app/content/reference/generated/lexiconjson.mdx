@@ -1,7 +1,7 @@
 # LexiconJson
 
 Validate the JSON wire representation of AT Protocol data. Use
-`JsonObject` for Lexicon `unknown` and `JsonValue` for open fields.
+[`JsonObject`](#jsonobject) for Lexicon `unknown` and [`JsonValue`](#jsonvalue) for open fields.
 
 ```ts
 import { LexiconJson } from "effect-atproto";
@@ -22,12 +22,12 @@ declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.J
 
 ## JsonObject (type alias)
 
-The open wire map checked by `JsonObject`.
+The open wire map checked by [`JsonObject`](#jsonobject).
 
 **Signature**
 
 ```ts
-type JsonObject = typeof JsonObject.Type
+type JsonObject = Schema.JsonObject
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexiconJson.ts#L154)
@@ -48,12 +48,12 @@ declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 
 ## JsonValue (type alias)
 
-The wire value checked by `JsonValue`.
+The wire value checked by [`JsonValue`](#jsonvalue).
 
 **Signature**
 
 ```ts
-type JsonValue = typeof JsonValue.Type
+type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexiconJson.ts#L134)

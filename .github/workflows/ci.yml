@@ -44,6 +44,7 @@ jobs:
           bun run --cwd tools/api-docs generate
           git diff --exit-code -- apps/docs/app/content/reference/generated
           test -z "$(git ls-files --others --exclude-standard -- apps/docs/app/content/reference/generated)"
+          bun run --cwd tools/api-docs test
           bun tools/api-docs/examples.mjs
       - run: bun run build
       - name: Check prerendered documentation and browser behavior

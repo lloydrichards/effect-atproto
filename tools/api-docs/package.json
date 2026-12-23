@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "vitest run",
     "generate": "cd ../../packages/atproto && docgen && bun ../../tools/api-docs/pages.mjs"
   },
   "devDependencies": {
@@ -11,8 +12,11 @@
     "@effect/platform-bun": "4.2.1",
     "effect": "4.2.1",
     "github-slugger": "2.0.0",
+    "remark-parse": "11.0.0",
+    "unified": "11.0.5",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "parse5": "8.1.1"
+    "parse5": "8.1.1",
+    "vitest": "^5.1.2"
   }
 }

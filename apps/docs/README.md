@@ -47,7 +47,7 @@ Use `CodeExample`, `Terminal` and `ApiLink` from [example.tsx](app/components/ex
 
 ## Check the site
 
-Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the introduction, tutorials and guides, builds the site, checks internal links and anchors, verifies at least 4.5:1 contrast for every emitted syntax color in both themes, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
+Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the introduction, tutorials, guides and API reference, builds the site, checks internal links and anchors, verifies at least 4.5:1 contrast for every emitted syntax color in both themes, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
 
 Review the generated changes before you commit. CI fails when the checked-in reference differs from the SDK.
 

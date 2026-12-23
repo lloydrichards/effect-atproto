@@ -14,7 +14,16 @@ const fence =
   /^```(?:ts|typescript)(?:[ \t][^\n]*)?\r?\n([\s\S]*?)^```[ \t]*\r?$/gmu;
 
 function snippets(page, mdx) {
-  return Arr.map([...Text.matchAll(mdx, fence)], (match) => {
+  const blocks = [...Text.matchAll(mdx, fence)];
+
+  // The reference also has fenced signatures. Only examples are programs.
+  const examples = Text.includes(page, "/reference/generated/")
+    ? Arr.filter(blocks, (match) =>
+        /\*\*Example\*\*[^\n]*\n+$/u.test(Text.slice(mdx, 0, match.index)),
+      )
+    : blocks;
+
+  return Arr.map(examples, (match) => {
     // Pad each snippet to preserve its original MDX line numbers.
     const line = Text.split(Text.slice(mdx, 0, match.index), "\n").length;
 
@@ -53,7 +62,12 @@ const run = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
 
   const pages = yield* fs.glob(
-    ["overview.mdx", "tutorials/**/*.mdx", "how-to/**/*.mdx"],
+    [
+      "overview.mdx",
+      "tutorials/**/*.mdx",
+      "how-to/**/*.mdx",
+      "reference/generated/*.mdx",
+    ],
     {
       root,
     },
@@ -83,7 +97,7 @@ const run = Effect.gen(function* () {
   if (issues) return yield* Effect.fail(issues);
 
   return yield* Console.log(
-    `Checked ${examples.size} TypeScript examples in the introduction, tutorials and how-to guides.`,
+    `Checked ${examples.size} TypeScript examples in the introduction, tutorials, how-to guides and API reference.`,
   );
 });
 

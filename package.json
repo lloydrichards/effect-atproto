@@ -44,7 +44,7 @@
     "docs:build": "bun run --cwd apps/docs build",
     "docs:preview": "bun run --cwd apps/docs preview",
     "docs:api": "bun run --cwd packages/atproto build && bun run --cwd tools/api-docs generate",
-    "docs:check": "bun run docs:api && bun tools/api-docs/examples.mjs && bun run docs:build && bun tools/api-docs/check.mjs && bun run --cwd apps/docs test"
+    "docs:check": "bun run docs:api && bun run --cwd tools/api-docs test && bun tools/api-docs/examples.mjs && bun run docs:build && bun tools/api-docs/check.mjs && bun run --cwd apps/docs test"
   },
   "devDependencies": {
     "@atproto/crypto": "0.5.9",
