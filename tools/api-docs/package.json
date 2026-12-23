@@ -1,0 +1,17 @@
+{
+  "name": "@repo/api-docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "cd ../../packages/atproto && docgen && bun ../../tools/api-docs/pages.mjs"
+  },
+  "devDependencies": {
+    "@effect/docgen": "4.2.1",
+    "@effect/platform-bun": "4.2.1",
+    "effect": "4.2.1",
+    "github-slugger": "2.0.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  }
+}

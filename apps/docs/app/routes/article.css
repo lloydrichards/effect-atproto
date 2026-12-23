@@ -216,3 +216,18 @@
     gap: 0.5rem;
   }
 }
+.docs-prose:has(.api-index) {
+  grid-column: 1/-1;
+  max-width: 54rem;
+}
+.docs-prose:has(.api-index) + .adjacent {
+  grid-column: 1/-1;
+  max-width: 54rem;
+}
+.docs-prose .code-block pre {
+  max-height: 30rem;
+}
+.docs-prose .linked-heading:has(h2):not(:first-child) {
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 25%, transparent);
+  padding-top: 1.6rem;
+}

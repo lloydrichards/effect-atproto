@@ -1,0 +1,52 @@
+# Lexicon
+
+Build record and union schemas with canonical Lexicon `$type` tags.
+Use `typedObject` for members and `openUnion` for extensible sets.
+
+```ts
+import { Lexicon } from "effect-atproto";
+```
+
+## openUnion
+
+Accept future typed objects while requiring known tags to satisfy their
+member schema. Use `typedObject` for members and `Schema.Union` for
+a closed set. The enclosing JSON or CBOR codec validates wire values.
+
+**Signature**
+
+```ts
+declare const openUnion: <const Members extends ReadonlyArray<Member>>(
+  members: Members
+) => Schema.Union<
+  readonly [
+    ...Members,
+    Schema.StructWithRest<
+      Schema.Struct<{ readonly $type: Schema.String }>,
+      readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+    >
+  ]
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L53)
+
+## typedObject
+
+Require a literal discriminator and preserve additional fields in both
+directions. Use the bare NSID for a main definition. An invalid discriminator
+or a second `$type` declaration throws when defining the schema.
+
+**Signature**
+
+```ts
+declare const typedObject: <const Tag extends string, const Fields extends Schema.Struct.Fields>(
+  tag: Tag,
+  fields: Fields
+) => Schema.StructWithRest<
+  Schema.Struct<Fields & { readonly $type: Schema.Literal<Tag> }>,
+  readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L29)

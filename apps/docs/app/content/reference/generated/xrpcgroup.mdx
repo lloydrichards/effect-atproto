@@ -1,0 +1,52 @@
+# XrpcGroup
+
+Groups shared endpoint descriptors into the contract for an XRPC service.
+Use `make` to assemble a group before supplying server handlers.
+
+```ts
+import { XrpcGroup } from "effect-atproto";
+```
+
+## Group (interface)
+
+A named contract with the concrete descriptors deployed together.
+Its protection policy starts empty and is fixed by each middleware attachment.
+
+**Signature**
+
+```ts
+export interface Group<
+  Name extends string = string,
+  Endpoints extends ReadonlyArray<Operation> = ReadonlyArray<Operation>,
+  in out Protected extends Endpoint = never
+> {
+  readonly name: Name
+  readonly endpoints: Endpoints
+  readonly protectedEndpoints: ReadonlyArray<Protected>
+
+  /**
+   * Attach built-in account authentication to one concrete unary endpoint in this group.
+   */
+  readonly middleware: <D extends Extract<Endpoints[number], Endpoint>>(
+    endpoint: SingleOperation<D>,
+    middleware: typeof RequireAccount
+  ) => Group<Name, Endpoints, Protected | D>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcGroup.ts#L14)
+
+## make
+
+Assemble the operation descriptors for a deployed service.
+
+**Signature**
+
+```ts
+declare const make: <const Name extends string, const Endpoints extends ReadonlyArray<Operation>>(
+  name: Name,
+  ...endpoints: Endpoints
+) => Group<Name, Endpoints>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcGroup.ts#L76)

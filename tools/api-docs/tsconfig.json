@@ -1,0 +1,20 @@
+{
+  "extends": "../../packages/config-typescript/base.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "noEmit": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "barrelImportPackages": ["effect"],
+        "allowedUnstableApis": [
+          "@effect/platform-bun/BunRuntime#runMain",
+          "@effect/platform-bun/BunFileSystem#layer",
+          "effect/FileSystem#FileSystem"
+        ]
+      }
+    ]
+  },
+  "include": ["*.mjs"]
+}

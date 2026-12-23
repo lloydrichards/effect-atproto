@@ -12,3 +12,7 @@ Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` 
 4. Open the page under `/docs/` and check its navigation and heading links.
 
 The [shared theme](../../packages/design-system/README.md) defines the colors and controls. The app owns article typography and layout.
+
+## Update the API reference
+
+Run `bun run docs:api` from the root after changing SDK declarations or JSDoc. Check in the regenerated pages with the SDK changes. See [the generator guide](../../tools/api-docs/README.md) for the source and output formats.

@@ -115,7 +115,7 @@ summary {
     font-size: 0.875rem;
   }
 }
-@media (max-width: 39rem) {
+@media (max-width: 44rem) {
   .mast .wrap {
     display: block;
     position: relative;
@@ -123,7 +123,7 @@ summary {
   .mast nav {
     margin-top: 0.4rem;
     flex-wrap: wrap;
-    column-gap: 1.25rem;
+    column-gap: clamp(0.5rem, 3vw, 1.25rem);
     row-gap: 0;
   }
   .mast nav a {

@@ -43,6 +43,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => (
           </Link>
           <nav aria-label="Main">
             <NavLink to="/docs">Docs</NavLink>
+            <NavLink to="/docs/reference">API reference</NavLink>
             <a href="https://atproto.lloydrichards.dev/">
               Live demo <ArrowUpRight />
             </a>

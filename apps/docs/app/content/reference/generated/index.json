@@ -1,0 +1,666 @@
+[
+  {
+    "title": "Car",
+    "slug": "reference/car",
+    "symbols": [
+      {
+        "title": "Archive (interface)",
+        "id": "archive-interface"
+      },
+      {
+        "title": "Block (interface)",
+        "id": "block-interface"
+      },
+      {
+        "title": "DecodeError (class)",
+        "id": "decodeerror-class"
+      },
+      {
+        "title": "EncodeError (class)",
+        "id": "encodeerror-class"
+      },
+      {
+        "title": "read",
+        "id": "read"
+      },
+      {
+        "title": "write",
+        "id": "write"
+      }
+    ]
+  },
+  {
+    "title": "Collection",
+    "slug": "reference/collection",
+    "symbols": [
+      {
+        "title": "make",
+        "id": "make"
+      }
+    ]
+  },
+  {
+    "title": "Identity",
+    "slug": "reference/identity",
+    "symbols": [
+      {
+        "title": "DidDocument",
+        "id": "diddocument"
+      },
+      {
+        "title": "DidDocument (type alias)",
+        "id": "diddocument-type-alias"
+      },
+      {
+        "title": "ResolutionError (class)",
+        "id": "resolutionerror-class"
+      },
+      {
+        "title": "ResolvedIdentity (interface)",
+        "id": "resolvedidentity-interface"
+      },
+      {
+        "title": "Resolver (class)",
+        "id": "resolver-class"
+      },
+      {
+        "title": "Resolver.layer (static method)",
+        "id": "layer-static-method"
+      },
+      {
+        "title": "Resolver.resolveDidDocument",
+        "id": "resolvediddocument"
+      },
+      {
+        "title": "Resolver.resolveHandle",
+        "id": "resolvehandle"
+      },
+      {
+        "title": "Resolver.resolveDid",
+        "id": "resolvedid"
+      },
+      {
+        "title": "ResolverOptions (interface)",
+        "id": "resolveroptions-interface"
+      },
+      {
+        "title": "parseWebDid",
+        "id": "parsewebdid"
+      },
+      {
+        "title": "pdsOrigin",
+        "id": "pdsorigin"
+      },
+      {
+        "title": "resolveHandle",
+        "id": "resolvehandle-1"
+      },
+      {
+        "title": "signingKeys",
+        "id": "signingkeys"
+      }
+    ]
+  },
+  {
+    "title": "LexCbor",
+    "slug": "reference/lexcbor",
+    "symbols": [
+      {
+        "title": "CidLink",
+        "id": "cidlink"
+      },
+      {
+        "title": "CidLink (interface)",
+        "id": "cidlink-interface"
+      },
+      {
+        "title": "CidLinkFromString",
+        "id": "cidlinkfromstring"
+      },
+      {
+        "title": "from",
+        "id": "from"
+      }
+    ]
+  },
+  {
+    "title": "Lexicon",
+    "slug": "reference/lexicon",
+    "symbols": [
+      {
+        "title": "openUnion",
+        "id": "openunion"
+      },
+      {
+        "title": "typedObject",
+        "id": "typedobject"
+      }
+    ]
+  },
+  {
+    "title": "LexiconJson",
+    "slug": "reference/lexiconjson",
+    "symbols": [
+      {
+        "title": "JsonObject",
+        "id": "jsonobject"
+      },
+      {
+        "title": "JsonObject (type alias)",
+        "id": "jsonobject-type-alias"
+      },
+      {
+        "title": "JsonValue",
+        "id": "jsonvalue"
+      },
+      {
+        "title": "JsonValue (type alias)",
+        "id": "jsonvalue-type-alias"
+      }
+    ]
+  },
+  {
+    "title": "Repo",
+    "slug": "reference/repo",
+    "symbols": [
+      {
+        "title": "RepeatedCursor (class)",
+        "id": "repeatedcursor-class"
+      },
+      {
+        "title": "applyWrites",
+        "id": "applywrites"
+      },
+      {
+        "title": "collection",
+        "id": "collection"
+      },
+      {
+        "title": "createRecord",
+        "id": "createrecord"
+      },
+      {
+        "title": "deleteRecord",
+        "id": "deleterecord"
+      },
+      {
+        "title": "describeRepo",
+        "id": "describerepo"
+      },
+      {
+        "title": "getRecord",
+        "id": "getrecord"
+      },
+      {
+        "title": "listRecords",
+        "id": "listrecords"
+      },
+      {
+        "title": "putRecord",
+        "id": "putrecord"
+      },
+      {
+        "title": "streamRecords",
+        "id": "streamrecords"
+      }
+    ]
+  },
+  {
+    "title": "SignedRepo",
+    "slug": "reference/signedrepo",
+    "symbols": [
+      {
+        "title": "CreateDiff (interface)",
+        "id": "creatediff-interface"
+      },
+      {
+        "title": "Head (interface)",
+        "id": "head-interface"
+      },
+      {
+        "title": "RecordAlreadyExists (class)",
+        "id": "recordalreadyexists-class"
+      },
+      {
+        "title": "RecordNotFound (class)",
+        "id": "recordnotfound-class"
+      },
+      {
+        "title": "RecordOperation (type alias)",
+        "id": "recordoperation-type-alias"
+      },
+      {
+        "title": "RecordPage (interface)",
+        "id": "recordpage-interface"
+      },
+      {
+        "title": "RecoveredSnapshot (interface)",
+        "id": "recoveredsnapshot-interface"
+      },
+      {
+        "title": "RepoDiff (interface)",
+        "id": "repodiff-interface"
+      },
+      {
+        "title": "Repository (class)",
+        "id": "repository-class"
+      },
+      {
+        "title": "Repository.open",
+        "id": "open"
+      },
+      {
+        "title": "Repository.verify",
+        "id": "verify"
+      },
+      {
+        "title": "Repository.recover",
+        "id": "recover"
+      },
+      {
+        "title": "Repository.layer",
+        "id": "layer"
+      },
+      {
+        "title": "RepositoryError (class)",
+        "id": "repositoryerror-class"
+      },
+      {
+        "title": "SigningKey (interface)",
+        "id": "signingkey-interface"
+      },
+      {
+        "title": "Snapshot (interface)",
+        "id": "snapshot-interface"
+      },
+      {
+        "title": "StagedCreate (interface)",
+        "id": "stagedcreate-interface"
+      },
+      {
+        "title": "StagedUpdate (interface)",
+        "id": "stagedupdate-interface"
+      },
+      {
+        "title": "StagedWrite (interface)",
+        "id": "stagedwrite-interface"
+      },
+      {
+        "title": "StoredRecord (interface)",
+        "id": "storedrecord-interface"
+      }
+    ]
+  },
+  {
+    "title": "Sync",
+    "slug": "reference/sync",
+    "symbols": [
+      {
+        "title": "getBlob",
+        "id": "getblob"
+      },
+      {
+        "title": "getLatestCommit",
+        "id": "getlatestcommit"
+      },
+      {
+        "title": "getRepo",
+        "id": "getrepo"
+      },
+      {
+        "title": "getRepoStatus",
+        "id": "getrepostatus"
+      },
+      {
+        "title": "listRepos",
+        "id": "listrepos"
+      },
+      {
+        "title": "subscribeRepos",
+        "id": "subscriberepos"
+      }
+    ]
+  },
+  {
+    "title": "Syntax",
+    "slug": "reference/syntax",
+    "symbols": [
+      {
+        "title": "AtIdentifier",
+        "id": "atidentifier"
+      },
+      {
+        "title": "AtIdentifier (type alias)",
+        "id": "atidentifier-type-alias"
+      },
+      {
+        "title": "AtUri",
+        "id": "aturi"
+      },
+      {
+        "title": "AtUri (type alias)",
+        "id": "aturi-type-alias"
+      },
+      {
+        "title": "Cid",
+        "id": "cid"
+      },
+      {
+        "title": "Cid (type alias)",
+        "id": "cid-type-alias"
+      },
+      {
+        "title": "Datetime",
+        "id": "datetime"
+      },
+      {
+        "title": "Datetime (type alias)",
+        "id": "datetime-type-alias"
+      },
+      {
+        "title": "Did",
+        "id": "did"
+      },
+      {
+        "title": "Did (type alias)",
+        "id": "did-type-alias"
+      },
+      {
+        "title": "Handle",
+        "id": "handle"
+      },
+      {
+        "title": "Handle (type alias)",
+        "id": "handle-type-alias"
+      },
+      {
+        "title": "Nsid",
+        "id": "nsid"
+      },
+      {
+        "title": "Nsid (type alias)",
+        "id": "nsid-type-alias"
+      },
+      {
+        "title": "RecordKey",
+        "id": "recordkey"
+      },
+      {
+        "title": "RecordKey (type alias)",
+        "id": "recordkey-type-alias"
+      }
+    ]
+  },
+  {
+    "title": "Tid",
+    "slug": "reference/tid",
+    "symbols": [
+      {
+        "title": "Generator (class)",
+        "id": "generator-class"
+      },
+      {
+        "title": "Generator.next",
+        "id": "next"
+      },
+      {
+        "title": "Generator.layer",
+        "id": "layer"
+      },
+      {
+        "title": "PartsFromString",
+        "id": "partsfromstring"
+      },
+      {
+        "title": "Tid",
+        "id": "tid-1"
+      },
+      {
+        "title": "Tid (type alias)",
+        "id": "tid-type-alias"
+      }
+    ]
+  },
+  {
+    "title": "Xrpc",
+    "slug": "reference/xrpc",
+    "symbols": [
+      {
+        "title": "Procedure (type alias)",
+        "id": "procedure-type-alias"
+      },
+      {
+        "title": "ProcedureOptions (interface)",
+        "id": "procedureoptions-interface"
+      },
+      {
+        "title": "Query (type alias)",
+        "id": "query-type-alias"
+      },
+      {
+        "title": "QueryOptions (interface)",
+        "id": "queryoptions-interface"
+      },
+      {
+        "title": "Subscription (type alias)",
+        "id": "subscription-type-alias"
+      },
+      {
+        "title": "SubscriptionMessage (type alias)",
+        "id": "subscriptionmessage-type-alias"
+      },
+      {
+        "title": "SubscriptionOptions (interface)",
+        "id": "subscriptionoptions-interface"
+      },
+      {
+        "title": "procedure",
+        "id": "procedure"
+      },
+      {
+        "title": "query",
+        "id": "query"
+      },
+      {
+        "title": "subscription",
+        "id": "subscription"
+      }
+    ]
+  },
+  {
+    "title": "XrpcBody",
+    "slug": "reference/xrpcbody",
+    "symbols": [
+      {
+        "title": "ByteBody (interface)",
+        "id": "bytebody-interface"
+      },
+      {
+        "title": "Bytes (interface)",
+        "id": "bytes-interface"
+      },
+      {
+        "title": "Json (interface)",
+        "id": "json-interface"
+      },
+      {
+        "title": "bytes",
+        "id": "bytes"
+      },
+      {
+        "title": "json",
+        "id": "json"
+      }
+    ]
+  },
+  {
+    "title": "XrpcGroup",
+    "slug": "reference/xrpcgroup",
+    "symbols": [
+      {
+        "title": "Group (interface)",
+        "id": "group-interface"
+      },
+      {
+        "title": "make",
+        "id": "make"
+      }
+    ]
+  },
+  {
+    "title": "XrpcServer",
+    "slug": "reference/xrpcserver",
+    "symbols": [
+      {
+        "title": "DeclaredError (interface)",
+        "id": "declarederror-interface"
+      },
+      {
+        "title": "error",
+        "id": "error"
+      },
+      {
+        "title": "handlers",
+        "id": "handlers"
+      },
+      {
+        "title": "layer",
+        "id": "layer"
+      }
+    ]
+  },
+  {
+    "title": "XrpcSession",
+    "slug": "reference/xrpcsession",
+    "symbols": [
+      {
+        "title": "Client (interface)",
+        "id": "client-interface"
+      },
+      {
+        "title": "OriginError (class)",
+        "id": "originerror-class"
+      },
+      {
+        "title": "Session (interface)",
+        "id": "session-interface"
+      },
+      {
+        "title": "TransportError (class)",
+        "id": "transporterror-class"
+      },
+      {
+        "title": "client",
+        "id": "client"
+      }
+    ]
+  },
+  {
+    "title": "XrpcClient",
+    "slug": "reference/xrpcclient",
+    "symbols": [
+      {
+        "title": "XrpcClient (class)",
+        "id": "xrpcclient-class"
+      },
+      {
+        "title": "query",
+        "id": "query"
+      },
+      {
+        "title": "procedure",
+        "id": "procedure"
+      },
+      {
+        "title": "subscribe",
+        "id": "subscribe"
+      },
+      {
+        "title": "layer",
+        "id": "layer"
+      },
+      {
+        "title": "XrpcError (type alias)",
+        "id": "xrpcerror-type-alias"
+      },
+      {
+        "title": "XrpcRemoteError (class)",
+        "id": "xrpcremoteerror-class"
+      },
+      {
+        "title": "XrpcRequestError (class)",
+        "id": "xrpcrequesterror-class"
+      },
+      {
+        "title": "XrpcResponseError (class)",
+        "id": "xrpcresponseerror-class"
+      },
+      {
+        "title": "XrpcSubscriptionError (class)",
+        "id": "xrpcsubscriptionerror-class"
+      },
+      {
+        "title": "XrpcTransportError (class)",
+        "id": "xrpctransporterror-class"
+      }
+    ]
+  },
+  {
+    "title": "RequireAccount",
+    "slug": "reference/requireaccount",
+    "symbols": [
+      {
+        "title": "AccountChallenge (class)",
+        "id": "accountchallenge-class"
+      },
+      {
+        "title": "AccountRequest (interface)",
+        "id": "accountrequest-interface"
+      },
+      {
+        "title": "AccountVerifier (class)",
+        "id": "accountverifier-class"
+      },
+      {
+        "title": "AccountVerifier.verify",
+        "id": "verify"
+      },
+      {
+        "title": "AccountVerifierUnavailable (class)",
+        "id": "accountverifierunavailable-class"
+      },
+      {
+        "title": "CurrentAccount (class)",
+        "id": "currentaccount-class"
+      },
+      {
+        "title": "CurrentAccount.did",
+        "id": "did"
+      },
+      {
+        "title": "CurrentAccount.scopes",
+        "id": "scopes"
+      },
+      {
+        "title": "RequireAccount (class)",
+        "id": "requireaccount-class"
+      },
+      {
+        "title": "protect",
+        "id": "protect"
+      },
+      {
+        "title": "layer",
+        "id": "layer"
+      },
+      {
+        "title": "VerifiedAccount (interface)",
+        "id": "verifiedaccount-interface"
+      },
+      {
+        "title": "VerifiedAccountRequest (interface)",
+        "id": "verifiedaccountrequest-interface"
+      }
+    ]
+  }
+]
