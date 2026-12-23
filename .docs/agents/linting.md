@@ -48,7 +48,19 @@ The JSON `metrics` object scores the labeled rule only. A missing, refused or am
 
 ### Advisory PR reviews
 
-The [JEV workflow](../../.github/workflows/jev.yml) runs only on manual dispatch from the default branch. Set `OPENAI_API_KEY` as a repository Actions secret. A maintainer can preview an open, same-repository PR using its immediate base and full head SHA. Fetch both commits first.
+The [JEV workflow](../../.github/workflows/jev.yml) runs when a same-repository PR opens, reopens or receives a push, including on drafts. It skips forks and Dependabot PRs. Pushes without an open PR do not trigger JEV. Findings and incomplete automatic reviews stay advisory. The normal CI check stays offline for JEV.
+
+**Each eligible update can incur OpenAI charges.** JEV reviews the full PR against its immediate base, so later pushes can resend previously reviewed files. Each request includes the complete file, comments and path. Keep secrets out of source. Configure `OPENAI_API_KEY` as a repository Actions secret. Disable the workflow in Actions to pause paid reviews.
+
+Automatic and manual runs queue together per PR. Automatic runs skip superseded heads and use the current base when they start. Manual runs require both previewed revisions to match.
+
+GitHub runs the workflow and installs dependencies from the default branch. JEV reads the PR's Git blobs as data. It previews the selection without the key, checks that the PR is still open at both revisions and verifies the exact manifest before sending. It skips the whole review if more than ten files qualify or any file exceeds the limits. An empty selection costs nothing and only updates a comment if one already exists.
+
+JEV updates one comment with up to 40 findings and links to the run summary. Each completed report also writes a `JEV usage` JSON line in the publication step. Sum `estimatedUsd` across runs, including reruns, and report `unpriced` separately. If the PR changes during review, the result stays in the run summary. To assess precision, compare each finding with the cited revision and record confirmed and false positives by rule. Track missed issues from human review separately. Model probabilities alone do not measure accuracy.
+
+#### Manual review
+
+A maintainer can still dispatch from the default branch. Preview an open, same-repository PR using its immediate base and full head SHA. Fetch both commits first.
 
 ```sh
 pr=123
@@ -64,7 +76,7 @@ With `--head`, JEV reads regular Git blobs from that commit and ignores local ed
 gh workflow run jev.yml --ref main -f pr="$pr" -f base="$base" -f head="$head" -f manifest="$manifest"
 ```
 
-The runner uses the default branch's tooling at the dispatch commit, including on reruns. It rejects forks and stale base or head SHAs before sending source. It updates one PR comment with up to 40 findings, incomplete coverage, reported token counts and estimated cost. If the head or base changes during the run, check the workflow summary and preview the new revision before approving another run. Each dispatch and each rerun can incur charges, even if only comment publication failed. Findings are advisory and the normal CI check stays offline for JEV.
+If the head or base changes during the run, check the workflow summary and preview the new revision before approving another run. Each dispatch and each rerun can incur charges, even if only comment publication failed.
 
 ## Codex edit checks
 
