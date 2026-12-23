@@ -54,10 +54,6 @@ import {
 } from "effect/http";
 import { Socket } from "effect/socket";
 import type * as Xrpc from "./Xrpc.js";
-import {
-  client as sessionClient,
-  SessionTransportError,
-} from "./XrpcSession.js";
 import type * as Call from "./XrpcTypes.js";
 import {
   matchContentType,
@@ -72,6 +68,7 @@ import {
   readFrame,
 } from "./internal/eventStream.js";
 import { encodeParams } from "./internal/queryParams.js";
+import { client as sessionClient } from "./internal/xrpcSession.js";
 import {
   type UnaryEndpoint,
   type SubscriptionEndpoint,
@@ -341,7 +338,29 @@ export type SessionProcedure = <D extends BufferedProcedure>(
   options: Call.Procedure<D>["sessionOptions"],
 ) => Call.Procedure<D, never, SessionTransportError>["result"];
 
-export { SessionTransportError } from "./XrpcSession.js";
+/**
+ * A session request failed before XRPC could decode the response. Catch
+ * `XrpcSessionTransportError` on the session query or procedure and
+ * inspect `reason` to decide how to recover.
+ *
+ * **Details**
+ *
+ * `destination` and `request-body` indicate a rejected request.
+ * `send` carries the adapter failure in `cause`. A redirected response
+ * produces `redirect`. A response without a nonempty `DPoP-Nonce`
+ * header produces `missing-nonce`.
+ */
+export class SessionTransportError extends Data.TaggedError(
+  "XrpcSessionTransportError",
+)<{
+  readonly reason:
+    | "destination"
+    | "request-body"
+    | "send"
+    | "redirect"
+    | "missing-nonce";
+  readonly cause?: unknown;
+}> {}
 
 /**
  * A client bound to the HTTP transport supplied by {@link layer}.
@@ -692,7 +711,9 @@ export const fromSession = <E>(
 
     const { origin } = pds;
 
-    const xrpc = unaryOperations(sessionClient(session, origin));
+    const xrpc = unaryOperations(
+      sessionClient(session, origin, SessionTransportError),
+    );
 
     return {
       query: (endpoint, options) =>

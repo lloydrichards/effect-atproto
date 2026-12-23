@@ -1,40 +1,17 @@
 /**
  * Adapt an authenticated session to the HTTP transport shared by unary calls.
  */
-import { Data, Effect, Predicate } from "effect";
+import { Effect, Predicate, Stream } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
-import type { Session } from "./XrpcClient.js";
-
-/**
- * A session request failed before XRPC could decode the response. Catch
- * `XrpcSessionTransportError` on the session query or procedure and
- * inspect `reason` to decide how to recover.
- *
- * **Details**
- *
- * `destination` and `request-body` indicate a rejected request.
- * `send` carries the adapter failure in `cause`. A redirected response
- * produces `redirect`. A response without a nonempty `DPoP-Nonce`
- * header produces `missing-nonce`.
- */
-export class SessionTransportError extends Data.TaggedError(
-  "XrpcSessionTransportError",
-)<{
-  readonly reason:
-    | "destination"
-    | "request-body"
-    | "send"
-    | "redirect"
-    | "missing-nonce";
-  readonly cause?: unknown;
-}> {}
+import type { Session, SessionTransportError } from "../XrpcClient.js";
 
 /** @internal */
 export function client<E>(
   session: Session<E>,
   origin: string,
+  TransportError: typeof SessionTransportError,
 ): HttpClient.HttpClient {
-  const http = HttpClient.make((request, url, signal) => {
+  return HttpClient.make((request, url, signal) => {
     const failure = (
       reason: SessionTransportError["reason"],
       cause?: unknown,
@@ -42,7 +19,7 @@ export function client<E>(
       new HttpClientError.HttpClientError({
         reason: new HttpClientError.TransportError({
           request,
-          cause: new SessionTransportError({ reason, cause }),
+          cause: new TransportError({ reason, cause }),
         }),
       });
 
@@ -74,23 +51,23 @@ export function client<E>(
         .send(url.href, init)
         .pipe(Effect.mapError((cause) => failure("send", cause)));
 
-      if (response.redirected || !response.headers.get("DPoP-Nonce")) {
-        const responseBody = response.body;
+      const received = HttpClientResponse.fromWeb(request, response);
 
-        if (responseBody !== null)
-          yield* Effect.tryPromise({
-            try: () => responseBody.cancel(),
-            catch: (cause) => failure("send", cause),
-          }).pipe(Effect.ignore);
+      if (response.redirected || !response.headers.get("DPoP-Nonce")) {
+        // Closing the reader's scope cancels the body without pulling a chunk.
+        // Even a failed cancellation must preserve the session failure.
+        if (response.body !== null)
+          yield* Stream.toPull(received.stream).pipe(
+            Effect.scoped,
+            Effect.ignoreCause,
+          );
 
         return yield* failure(
           response.redirected ? "redirect" : "missing-nonce",
         );
       }
 
-      return HttpClientResponse.fromWeb(request, response);
+      return received;
     });
   });
-
-  return http;
 }
