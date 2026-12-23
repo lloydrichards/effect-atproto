@@ -164,26 +164,6 @@
     "slug": "reference/repo",
     "symbols": [
       {
-        "title": "RepeatedCursor (class)",
-        "id": "repeatedcursor-class"
-      },
-      {
-        "title": "applyWrites",
-        "id": "applywrites"
-      },
-      {
-        "title": "collection",
-        "id": "collection"
-      },
-      {
-        "title": "createRecord",
-        "id": "createrecord"
-      },
-      {
-        "title": "deleteRecord",
-        "id": "deleterecord"
-      },
-      {
         "title": "describeRepo",
         "id": "describerepo"
       },
@@ -196,12 +176,32 @@
         "id": "listrecords"
       },
       {
+        "title": "streamRecords",
+        "id": "streamrecords"
+      },
+      {
+        "title": "collection",
+        "id": "collection"
+      },
+      {
+        "title": "createRecord",
+        "id": "createrecord"
+      },
+      {
         "title": "putRecord",
         "id": "putrecord"
       },
       {
-        "title": "streamRecords",
-        "id": "streamrecords"
+        "title": "deleteRecord",
+        "id": "deleterecord"
+      },
+      {
+        "title": "applyWrites",
+        "id": "applywrites"
+      },
+      {
+        "title": "RepeatedCursor (class)",
+        "id": "repeatedcursor-class"
       }
     ]
   },
@@ -330,60 +330,60 @@
         "id": "atidentifier"
       },
       {
-        "title": "AtIdentifier (type alias)",
-        "id": "atidentifier-type-alias"
-      },
-      {
         "title": "AtUri",
         "id": "aturi"
-      },
-      {
-        "title": "AtUri (type alias)",
-        "id": "aturi-type-alias"
       },
       {
         "title": "Cid",
         "id": "cid"
       },
       {
-        "title": "Cid (type alias)",
-        "id": "cid-type-alias"
-      },
-      {
         "title": "Datetime",
         "id": "datetime"
-      },
-      {
-        "title": "Datetime (type alias)",
-        "id": "datetime-type-alias"
       },
       {
         "title": "Did",
         "id": "did"
       },
       {
-        "title": "Did (type alias)",
-        "id": "did-type-alias"
-      },
-      {
         "title": "Handle",
         "id": "handle"
-      },
-      {
-        "title": "Handle (type alias)",
-        "id": "handle-type-alias"
       },
       {
         "title": "Nsid",
         "id": "nsid"
       },
       {
-        "title": "Nsid (type alias)",
-        "id": "nsid-type-alias"
-      },
-      {
         "title": "RecordKey",
         "id": "recordkey"
+      },
+      {
+        "title": "AtIdentifier (type alias)",
+        "id": "atidentifier-type-alias"
+      },
+      {
+        "title": "AtUri (type alias)",
+        "id": "aturi-type-alias"
+      },
+      {
+        "title": "Cid (type alias)",
+        "id": "cid-type-alias"
+      },
+      {
+        "title": "Datetime (type alias)",
+        "id": "datetime-type-alias"
+      },
+      {
+        "title": "Did (type alias)",
+        "id": "did-type-alias"
+      },
+      {
+        "title": "Handle (type alias)",
+        "id": "handle-type-alias"
+      },
+      {
+        "title": "Nsid (type alias)",
+        "id": "nsid-type-alias"
       },
       {
         "title": "RecordKey (type alias)",
@@ -580,16 +580,16 @@
         "id": "layer"
       },
       {
-        "title": "XrpcError (type alias)",
-        "id": "xrpcerror-type-alias"
+        "title": "XrpcRequestError (class)",
+        "id": "xrpcrequesterror-class"
+      },
+      {
+        "title": "XrpcTransportError (class)",
+        "id": "xrpctransporterror-class"
       },
       {
         "title": "XrpcRemoteError (class)",
         "id": "xrpcremoteerror-class"
-      },
-      {
-        "title": "XrpcRequestError (class)",
-        "id": "xrpcrequesterror-class"
       },
       {
         "title": "XrpcResponseError (class)",
@@ -600,8 +600,8 @@
         "id": "xrpcsubscriptionerror-class"
       },
       {
-        "title": "XrpcTransportError (class)",
-        "id": "xrpctransporterror-class"
+        "title": "XrpcError (type alias)",
+        "id": "xrpcerror-type-alias"
       }
     ]
   },

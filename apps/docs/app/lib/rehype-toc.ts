@@ -27,7 +27,8 @@ export const rehypeToc = () => (tree: Root) => {
     const title = toString(heading);
     const href = `#${encodeURIComponent(id)}`;
 
-    if (heading.tagName === "h2" || heading.tagName === "h3") {
+    // Grouped API entries put service operations one level below their class.
+    if (/^h[234]$/u.test(heading.tagName)) {
       links.push(h("li", h("a", { href }, title)));
     }
 

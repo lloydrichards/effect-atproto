@@ -15,3 +15,5 @@ Start a public module with an overview. Use a level-two heading for a quickstart
 [markdown.mjs](markdown.mjs) reads the docgen headings and categories with remark. It keeps overview sections out of search and resolves references after every page has an anchor list. [signatures.mjs](signatures.mjs) restores tagged error fields from the declaring source and uses the TypeScript checker to expand decoded schema types. The service renderer explains helper types alongside each operation without adding private modules to the public index.
 
 Run `bun run --cwd tools/api-docs test` after generation to check the output. Run `bun run docs:check` to also compile the examples from the generated pages, check their links and test the site. The compiler checks service member examples even when docgen skips the nested JSDoc.
+
+[layout.mjs](layout.mjs) sets the category order and related guides for `XrpcClient`, `Repo` and `Syntax`. Add new operations to the appropriate group. The generator rejects missing or repeated entries. Other modules use their docgen categories. Keep navigation metadata here so it stays out of editor hovers.

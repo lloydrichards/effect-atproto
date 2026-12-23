@@ -1,6 +1,33 @@
 /**
- * Specializes generated AT Protocol repository endpoints with caller-supplied
- * record codecs. Use {@link streamRecords} to follow collection pages.
+ * Read and write records on an account's personal data server (PDS).
+ * {@link getRecord} and {@link listRecords} decode records with a schema
+ * you supply. {@link streamRecords} follows pages automatically.
+ *
+ * Use {@link collection} to check the collection name and record key on
+ * each request. Writes require an authenticated client for the account,
+ * such as one created by {@link XrpcSession.client}.
+ *
+ * ## Quickstart
+ *
+ * **Example** (List the collections stored on a PDS)
+ *
+ * ```ts
+ * import { Effect, Layer } from "effect";
+ * import { FetchHttpClient } from "effect/http";
+ * import { Repo, XrpcClient, type Syntax } from "effect-atproto";
+ *
+ * const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+ *
+ * const collections = (origin: string, repo: Syntax.AtIdentifier) =>
+ *   Effect.gen(function* () {
+ *     const client = yield* XrpcClient;
+ *     const info = yield* client.query(Repo.describeRepo, {
+ *       origin,
+ *       params: { repo },
+ *     });
+ *     return info.collections;
+ *   }).pipe(Effect.provide(layer));
+ * ```
  */
 import {
   Data,
@@ -18,9 +45,10 @@ import { AtUri, Nsid } from "./Syntax.js";
 import * as XrpcBody from "./XrpcBody.js";
 
 /**
- * Query a PDS by handle or DID for the account's DID document and collection
- * NSIDs. The PDS reports its own handle check in `handleIsCorrect`. Use
- * `Identity.Resolver` for independent verification.
+ * Query a PDS by handle or DID for the account's DID document and the
+ * collection NSIDs in its repository. The `handleIsCorrect` flag reports
+ * the PDS's own handle check. {@link Identity.Resolver} can verify the
+ * binding independently.
  */
 export const describeRepo = endpoints["com.atproto.repo.describeRepo"];
 
@@ -46,21 +74,34 @@ const writeRecord = recordSchema.check(
 );
 
 /**
- * Describe a public read of one record from its PDS. Supply its Lexicon's
- * schema to decode `value`. Omit `cid` to read the latest version.
+ * Build a query for one record. The PDS looks up the repository,
+ * collection, and record key. Omit `cid` to read the latest version or
+ * supply a CID to request that version.
  *
- * **Example** (Read a profile record)
+ * The response contains the record URI, an optional CID, and the
+ * decoded `value`. The endpoint declares `RecordNotFound`.
+ *
+ * **Example** (Read the display name from a profile)
  *
  * ```ts
- * import { Repo } from "effect-atproto";
- * import { Schema } from "effect";
+ * import { Effect, Schema } from "effect";
+ * import { Repo, XrpcClient, type Syntax } from "effect-atproto";
  *
+ * const collection = "app.bsky.actor.profile";
  * const profile = Repo.getRecord(Schema.Struct({
- *   $type: Schema.Literal("app.bsky.actor.profile"),
+ *   $type: Schema.Literal(collection),
  *   displayName: Schema.optionalKey(Schema.String),
  * }));
- * // Pass profile to xrpc.query with the account's PDS origin and
- * // params { repo: "bsky.app", collection: "app.bsky.actor.profile", rkey: "self" }.
+ *
+ * const displayName = (origin: string, repo: Syntax.AtIdentifier) =>
+ *   Effect.gen(function* () {
+ *     const client = yield* XrpcClient;
+ *     const result = yield* client.query(profile, {
+ *       origin,
+ *       params: { repo, collection, rkey: "self" },
+ *     });
+ *     return result.value.displayName;
+ *   });
  * ```
  */
 export const getRecord = <S extends Schema.Top>(record: S) => ({
@@ -75,9 +116,39 @@ export const getRecord = <S extends Schema.Top>(record: S) => ({
 });
 
 /**
- * Describe a public, paginated collection read. Reuse a returned `cursor`
- * with the same repo, collection, and ordering to fetch the next page.
- * The request sends a page size of 50 when `limit` is omitted.
+ * Build a query for one page of records. Each entry includes its URI,
+ * CID, and decoded `value`. The page size defaults to 50. The client
+ * accepts integer limits from 1 to 100.
+ *
+ * **When to use**
+ *
+ * Choose this query to save a cursor between requests. Pass the cursor
+ * back unchanged with the same repository, collection, and ordering.
+ * An empty page can still have a cursor. {@link streamRecords} follows
+ * the cursor until the PDS omits it.
+ *
+ * **Example** (Resume a page of posts)
+ *
+ * ```ts
+ * import { Effect, Schema } from "effect";
+ * import { Repo, XrpcClient } from "effect-atproto";
+ *
+ * const posts = Repo.listRecords(Schema.Struct({ text: Schema.String }));
+ *
+ * const page = (cursor: string) =>
+ *   Effect.gen(function* () {
+ *     const client = yield* XrpcClient;
+ *     return yield* client.query(posts, {
+ *       origin: "https://pds.example.com",
+ *       params: {
+ *         repo: "alice.example.com",
+ *         collection: "app.bsky.feed.post",
+ *         limit: 25,
+ *         cursor,
+ *       },
+ *     });
+ *   });
+ * ```
  */
 export const listRecords = <S extends Schema.Top>(record: S) => ({
   ...list,
@@ -96,22 +167,46 @@ export const listRecords = <S extends Schema.Top>(record: S) => ({
 });
 
 /**
- * A list response repeated a continuation cursor already used by this stream.
- * The cursor identifies the loop in the server's pagination.
+ * The PDS returned a cursor that {@link streamRecords} already used in
+ * this run. The `cursor` field identifies the repeated value, which can
+ * also be the starting cursor. The error tag is `RepoRepeatedCursor`.
  */
 export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
   readonly cursor: string;
 }> {}
 
 /**
- * Stream a collection's decoded records in the order returned by its PDS.
- * Provide `XrpcClient` and any services required by the record codec.
+ * Stream a collection's decoded records in the order the PDS returns
+ * them. The stream needs {@link XrpcClient} and any services that the
+ * record schema needs for decoding.
  *
  * **Details**
  *
- * Each run starts at the supplied cursor, or at the first page when omitted.
- * It fetches pages on demand, including through empty pages with a cursor,
- * and fails with {@link RepeatedCursor} if the server cycles through cursors.
+ * Each run starts at `params.cursor` or the first page. The stream
+ * fetches pages on demand and continues through empty pages with a cursor.
+ * If a cursor repeats, the stream fails with {@link RepeatedCursor}
+ * before it emits any records from that page.
+ *
+ * **Example** (Read up to ten post texts, four records per request)
+ *
+ * ```ts
+ * import { Schema, Stream } from "effect";
+ * import { Repo } from "effect-atproto";
+ *
+ * const post = Schema.Struct({ text: Schema.String });
+ * const preview = Repo.streamRecords(post, {
+ *   origin: "https://pds.example.com",
+ *   params: {
+ *     repo: "alice.example.com",
+ *     collection: "app.bsky.feed.post",
+ *     limit: 4,
+ *   },
+ * }).pipe(
+ *   Stream.take(10),
+ *   Stream.map(({ value }) => value.text),
+ *   Stream.runCollect,
+ * );
+ * ```
  */
 export const streamRecords = <S extends Schema.Top>(
   record: S,
@@ -148,11 +243,38 @@ export const streamRecords = <S extends Schema.Top>(
 };
 
 /**
- * Describe an authenticated write to an account's PDS. Supply a schema that
- * encodes a JSON object with `$type`. For binary fields or CID links, the
- * schema encodes the JSON `$bytes` or `$link` object. The caller supplies
- * authorization for the account and collection. `swapCommit` sets a commit
- * precondition.
+ * Build a procedure to create a record. The schema must encode a JSON
+ * object with a collection NSID in `$type`. Encode binary fields and CID
+ * links as JSON `$bytes` and `$link` objects.
+ *
+ * **Details**
+ *
+ * The caller supplies authorization for the account and collection.
+ * Pass the repository head CID as `swapCommit` to reject the write if
+ * another commit has changed the repository. The endpoint declares
+ * `InvalidSwap` for a failed precondition.
+ *
+ * **Example** (Create a note with a server-generated key)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Repo, type XrpcSession } from "effect-atproto";
+ *
+ * const collection = "com.example.note";
+ * const create = Repo.createRecord(Schema.Struct({
+ *   $type: Schema.Literal(collection),
+ *   text: Schema.String,
+ * }));
+ *
+ * const addNote = (client: XrpcSession.Client, text: string) =>
+ *   client.procedure(create, {
+ *     input: {
+ *       repo: "alice.example.com",
+ *       collection,
+ *       record: { $type: collection, text },
+ *     },
+ *   });
+ * ```
  */
 export const createRecord = <S extends Schema.Top>(record: S) => ({
   ...create,
@@ -168,9 +290,39 @@ export const createRecord = <S extends Schema.Top>(record: S) => ({
 });
 
 /**
- * Describe an authenticated upsert at a fixed record key. Pass the current
- * CID as `swapRecord` to update only that version, or null to require an
- * unused key. Supply a codec that encodes an object with a collection `$type`.
+ * Build a procedure to create or replace a record at a fixed key.
+ * The schema must encode an object with a collection `$type`.
+ *
+ * **Details**
+ *
+ * A CID in `swapRecord` requires the stored record to match that version.
+ * A value of `null` requires an unused key. Omitting the field skips
+ * the record version check. The independent `swapCommit` condition
+ * checks the repository head.
+ *
+ * **Example** (Create a singleton only if its key is free)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Repo, type XrpcSession } from "effect-atproto";
+ *
+ * const collection = "com.example.settings";
+ * const put = Repo.putRecord(Schema.Struct({
+ *   $type: Schema.Literal(collection),
+ *   theme: Schema.String,
+ * }));
+ *
+ * const initialize = (client: XrpcSession.Client) =>
+ *   client.procedure(put, {
+ *     input: {
+ *       repo: "alice.example.com",
+ *       collection,
+ *       rkey: "self",
+ *       swapRecord: null,
+ *       record: { $type: collection, theme: "dark" },
+ *     },
+ *   });
+ * ```
  */
 export const putRecord = <S extends Schema.Top>(record: S) => ({
   ...put,
@@ -186,17 +338,63 @@ export const putRecord = <S extends Schema.Top>(record: S) => ({
 });
 
 /**
- * Describe an authenticated deletion by repository, collection, and record
- * key. Supply `swapRecord` to require a particular CID before deleting.
- * A response may omit `commit` when the record was already absent.
+ * Delete a record by repository, collection, and key. Pass its CID
+ * as `swapRecord` to protect a newer edit from deletion. The response
+ * can omit `commit` when the record was already absent.
+ *
+ * **Example** (Delete a note only if it is unchanged)
+ *
+ * ```ts
+ * import { Repo, type XrpcSession } from "effect-atproto";
+ *
+ * const remove = (client: XrpcSession.Client, rkey: string, cid: string) =>
+ *   client.procedure(Repo.deleteRecord, {
+ *     input: {
+ *       repo: "alice.example.com",
+ *       collection: "com.example.note",
+ *       rkey,
+ *       swapRecord: cid,
+ *     },
+ *   });
+ * ```
  */
 export const deleteRecord = endpoints["com.atproto.repo.deleteRecord"];
 
 /**
- * Send a batch of creates, updates and deletes as one repository transaction
- * to a PDS supporting `com.atproto.repo.applyWrites`. Each write and result
- * has its own closed `$type` union. The PDS enforces `swapCommit` and validates
- * the individual records.
+ * Send creates, updates, and deletes in one repository transaction.
+ * The PDS must support `com.atproto.repo.applyWrites`. The optional
+ * `swapCommit` field requires a specific repository head.
+ *
+ * **Gotchas**
+ *
+ * Each operation has its own `$type`. Creates and updates carry the
+ * record in `value`. The descriptor checks the operation tags and
+ * JSON structure. The caller supplies any collection-specific checks
+ * needed before sending the batch.
+ *
+ * **Example** (Check a batch before submitting it)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Repo } from "effect-atproto";
+ *
+ * const collection = "com.example.note";
+ * const batch = Schema.decodeUnknownSync(Repo.applyWrites.input.schema)({
+ *   repo: "alice.example.com",
+ *   writes: [
+ *     {
+ *       $type: "com.atproto.repo.applyWrites#create",
+ *       collection,
+ *       value: { $type: collection, text: "Revised note" },
+ *     },
+ *     {
+ *       $type: "com.atproto.repo.applyWrites#delete",
+ *       collection,
+ *       rkey: "draft",
+ *     },
+ *   ],
+ * });
+ * ```
  */
 export const applyWrites = endpoints["com.atproto.repo.applyWrites"];
 
@@ -217,11 +415,48 @@ function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
 }
 
 /**
- * Specialize the five repository endpoints for a collection definition.
- * Pass the definition's `nsid` as `collection` in requests. Both the request
- * key and returned record URIs must match the definition's key rule.
- * Omit the create key only for TID or unrestricted key rules. Other rules
- * require an explicit key before the client sends the request.
+ * Build get, list, create, put, and delete descriptors for a definition
+ * from {@link Collection.make}. Pass the definition's `nsid` in each
+ * request's collection field. The descriptors check request keys and
+ * the collection and key in returned record URIs.
+ *
+ * **Gotchas**
+ *
+ * A create request needs an explicit `rkey` for singleton, NSID, and
+ * custom key rules. {@link Collection.make} allows a generated key for
+ * `Tid.Tid`, `Syntax.RecordKey`, and `Schema.String`.
+ *
+ * **Example** (Rename a profile without losing extra fields)
+ *
+ * ```ts
+ * import { Effect, Schema } from "effect";
+ * import { Collection, Repo, type XrpcSession } from "effect-atproto";
+ *
+ * const profile = Collection.make("app.bsky.actor.profile", {
+ *   key: Schema.Literal("self"),
+ *   fields: { displayName: Schema.optionalKey(Schema.String) },
+ * });
+ * const { getRecord, putRecord } = Repo.collection(profile);
+ *
+ * const rename = (client: XrpcSession.Client, displayName: string) =>
+ *   Effect.gen(function* () {
+ *     const params = {
+ *       repo: "alice.example.com",
+ *       collection: profile.nsid,
+ *       rkey: "self",
+ *     } as const;
+ *     const current = yield* client.query(getRecord, { params });
+ *     if (current.cid === undefined) return yield* Effect.fail("Missing CID");
+ *
+ *     return yield* client.procedure(putRecord, {
+ *       input: {
+ *         ...params,
+ *         swapRecord: current.cid,
+ *         record: { ...current.value, displayName },
+ *       },
+ *     });
+ *   });
+ * ```
  */
 export function collection<
   const Id extends string,

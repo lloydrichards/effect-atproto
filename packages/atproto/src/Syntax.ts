@@ -1,5 +1,31 @@
 /**
- * Validates the wire representation of common AT Protocol Lexicon formats.
+ * Check AT Protocol identifiers and timestamps with Effect Schema. Decoding
+ * preserves the original string. The checks run locally, so a valid handle
+ * or record URI can still point to an account or record that does not exist.
+ *
+ * ## Quickstart
+ *
+ * A record lookup takes a repository identifier, a collection name, and a
+ * record key. {@link AtIdentifier} accepts either a handle or a DID.
+ *
+ * **Example** (Decode the parameters for a profile lookup)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const lookup = Schema.Struct({
+ *   repo: Syntax.AtIdentifier,
+ *   collection: Syntax.Nsid,
+ *   rkey: Syntax.RecordKey,
+ * });
+ *
+ * const params = Schema.decodeUnknownSync(lookup)({
+ *   repo: "bsky.app",
+ *   collection: "app.bsky.actor.profile",
+ *   rkey: "self",
+ * });
+ * ```
  */
 import { isCidString } from "./internal/cid.js";
 import {
@@ -11,8 +37,24 @@ import {
 } from "effect";
 
 /**
- * AT Protocol handle syntax. Accepts ASCII case variants and retains the input
- * spelling. Reserved domains are checked during resolution.
+ * Validates an ASCII handle without a leading `@`. The handle has at least
+ * two dot-separated labels and at most 253 characters. Each label has up
+ * to 63 characters. The last label starts with a letter.
+ *
+ * **Gotchas**
+ *
+ * Decoding preserves case. {@link Identity.Resolver} checks reserved domains
+ * and verifies that the DID document claims the handle.
+ *
+ * **Example** (Decode a handle as entered)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const handle = Schema.decodeUnknownSync(Syntax.Handle)("Alice.example.com");
+ * console.log(handle); // Alice.example.com
+ * ```
  */
 export const Handle = Schema.TemplateLiteral([
   Schema.String,
@@ -26,13 +68,28 @@ export const Handle = Schema.TemplateLiteral([
 );
 
 /**
- * A syntactically valid {@link Handle}.
+ * A handle string that passed {@link Handle}, with its original casing.
  */
 export type Handle = typeof Handle.Type;
 
 /**
- * Case-sensitive DID syntax for AT Protocol. Use `Identity.Resolver` to check
- * method support and resolve an identifier to a document.
+ * Validates a decentralized identifier (DID) of up to 2,048 characters.
+ * The `did:` prefix and method use lowercase letters. The method-specific
+ * identifier is case-sensitive.
+ *
+ * **Details**
+ *
+ * The schema accepts any syntactically valid method. {@link Identity.Resolver}
+ * checks whether it supports that method when it fetches the DID document.
+ *
+ * **Example** (Decode a web DID)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const did = Schema.decodeUnknownSync(Syntax.Did)("did:web:alice.example.com");
+ * ```
  */
 export const Did = Schema.TemplateLiteral([
   "did:",
@@ -45,13 +102,30 @@ export const Did = Schema.TemplateLiteral([
 );
 
 /**
- * A syntactically valid {@link Did}.
+ * A DID string accepted by {@link Did}, including the method prefix.
  */
 export type Did = typeof Did.Type;
 
 /**
- * Validates a general repository key. A collection can require a narrower
- * format, such as a TID or the literal `self`.
+ * Validates a record key of 1 to 512 ASCII characters. Keys can contain
+ * letters, digits, and the characters `.`, `_`, `:`, `~`, and `-`. The keys
+ * `.` and `..` are reserved.
+ *
+ * **Details**
+ *
+ * {@link Collection.make} applies the collection's key rule after this
+ * check. A collection can require a {@link Tid.Tid} or a literal such as
+ * `self`.
+ *
+ * **Example** (Check a key before adding it to a record path)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const key = Schema.decodeUnknownSync(Syntax.RecordKey)("self");
+ * const path = `app.bsky.actor.profile/${key}`;
+ * ```
  */
 export const RecordKey = Schema.String.check(
   Schema.isPattern(/^[a-zA-Z0-9._:~-]{1,512}$/),
@@ -61,12 +135,28 @@ export const RecordKey = Schema.String.check(
 );
 
 /**
- * A decoded {@link RecordKey} within a repository collection.
+ * A {@link RecordKey} string that identifies a record within a collection.
  */
 export type RecordKey = typeof RecordKey.Type;
 
 /**
- * Validates a namespaced Lexicon identifier and preserves its casing.
+ * Validates a namespaced identifier (NSID) for a Lexicon. The authority
+ * has at least two labels and at most 253 characters. Its first label
+ * starts with a letter. Each label can contain up to 63 characters.
+ *
+ * The final name starts with a letter and contains up to 63 ASCII letters
+ * and digits. Decoding preserves case.
+ *
+ * **Example** (Validate an XRPC method name)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const method = Schema.decodeUnknownSync(Syntax.Nsid)(
+ *   "com.atproto.repo.getRecord",
+ * );
+ * ```
  */
 export const Nsid = Schema.String.check(
   Schema.isPattern(
@@ -75,18 +165,31 @@ export const Nsid = Schema.String.check(
 );
 
 /**
- * A decoded {@link Nsid} identifying a Lexicon.
+ * A Lexicon identifier accepted by {@link Nsid}, including its authority
+ * and final name.
  */
 export type Nsid = typeof Nsid.Type;
 
 /**
- * Validate an account identifier in DID or handle syntax, preserving its
- * original spelling. Resolution checks method support and handle ownership.
+ * Accepts a {@link Did} or a {@link Handle} as an account identifier.
+ * For a repository lookup, either form can supply the `repo` parameter.
+ *
+ * **Example** (Accept both forms of the repository parameter)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const decodeRepo = Schema.decodeUnknownSync(Syntax.AtIdentifier);
+ * const byHandle = decodeRepo("alice.example.com");
+ * const byDid = decodeRepo("did:web:alice.example.com");
+ * ```
  */
 export const AtIdentifier = Schema.Union([Did, Handle]);
 
 /**
- * An account identifier accepted by {@link AtIdentifier}.
+ * An account identifier decoded by {@link AtIdentifier}. The string retains
+ * the caller's choice of handle or DID.
  */
 export type AtIdentifier = typeof AtIdentifier.Type;
 
@@ -99,10 +202,26 @@ const isAtPath = Schema.is(
 );
 
 /**
- * Validate a public-repository `at://` URI used in Lexicons and preserve its
- * spelling. The URI may address the repository, a collection, or a record.
- * When constructing a URI, use lowercase handles and collection authorities
- * and uppercase hexadecimal escapes. The Lexicon form excludes query and fragment.
+ * Validates a public AT URI of up to 8,192 characters. The `at://` prefix
+ * precedes an {@link AtIdentifier}. A collection URI adds an {@link Nsid}.
+ * A record URI adds a {@link RecordKey} after the collection.
+ *
+ * **Gotchas**
+ *
+ * The Lexicon form rejects trailing slashes, query strings, and fragments.
+ * Decoding preserves spelling. When constructing a URI, use lowercase
+ * handles and collection authorities and uppercase hexadecimal escapes.
+ *
+ * **Example** (Decode a profile record URI)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const uri = Schema.decodeUnknownSync(Syntax.AtUri)(
+ *   "at://bsky.app/app.bsky.actor.profile/self",
+ * );
+ * ```
  */
 export const AtUri = Schema.String.check(
   Schema.isMaxLength(8192),
@@ -119,19 +238,32 @@ export const AtUri = Schema.String.check(
 );
 
 /**
- * An AT URI in the public-repository form accepted by {@link AtUri}.
+ * An {@link AtUri} string addressing a repository, collection, or record.
  */
 export type AtUri = typeof AtUri.Type;
 
 /**
- * Validates a DASL CID in the lowercase base32 wire representation.
+ * Validates a lowercase base32 content identifier (CID) in DASL format.
+ * The CID must use CIDv1, the raw or DAG-CBOR codec, and a 32-byte SHA-256
+ * digest. {@link LexCbor.CidLinkFromString} converts this text to a CID link.
+ *
+ * **Example** (Decode a record CID from JSON)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const cid = Schema.decodeUnknownSync(Syntax.Cid)(
+ *   "bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu",
+ * );
+ * ```
  */
 export const Cid = Schema.String.check(
   Schema.makeFilter(isCidString, { description: "a base32 DASL CID string" }),
 );
 
 /**
- * A decoded {@link Cid} string as carried in JSON or URL parameters.
+ * A {@link Cid} string suitable for a JSON field or a query parameter.
  */
 export type Cid = typeof Cid.Type;
 
@@ -145,8 +277,26 @@ const validCalendarDate = (value: string) => {
 };
 
 /**
- * Validates a timezone-bearing Lexicon datetime and preserves its precision,
- * timezone offset, and spelling when re-encoding signed data.
+ * Validates a Lexicon timestamp with a calendar date, time to the second,
+ * and either `Z` or a numeric UTC offset. Fractional seconds are optional.
+ * The decoder preserves the offset and all fractional digits.
+ *
+ * **Gotchas**
+ *
+ * The schema rejects invalid calendar dates and the unknown offset `-00:00`.
+ * The UTC year must be between 0000 and 9999, inclusive.
+ *
+ * **Example** (Preserve a timestamp when re-encoding a record)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Syntax } from "effect-atproto";
+ *
+ * const wire = "2024-02-29T23:59:59.9876543210-07:00";
+ * const createdAt = Schema.decodeUnknownSync(Syntax.Datetime)(wire);
+ * const encoded = Schema.encodeSync(Syntax.Datetime)(createdAt);
+ * console.log(encoded === wire); // true
+ * ```
  */
 export const Datetime = Schema.String.check(
   Schema.isPattern(
@@ -168,6 +318,6 @@ export const Datetime = Schema.String.check(
 );
 
 /**
- * A decoded {@link Datetime} with its original wire representation.
+ * A timestamp string decoded by {@link Datetime} in its original wire format.
  */
 export type Datetime = typeof Datetime.Type;
