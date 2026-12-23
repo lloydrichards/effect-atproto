@@ -13,6 +13,23 @@ Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` 
 
 The [shared theme](../../packages/design-system/README.md) defines the colors and controls. The app owns article typography and layout.
 
+## Add a UI component
+
+The docs use [shadcn](https://ui.shadcn.com/docs) with Base UI. [components.json](components.json) maps the [Neobrutalism registry](https://www.neobrutalism.dev/docs) to `@neo` and places components in [app/components/atoms](app/components/atoms). Preview a registry item from `apps/docs` before adding it.
+
+```sh
+bunx shadcn@4.24.1 view @neo/badge
+bunx shadcn@4.24.1 add @neo/badge --dry-run
+```
+
+Omit `--dry-run` to add the component. Review its dependencies and map its styles to the shared theme. Preserve local changes to existing atoms when adding a component that depends on them.
+
+- Use `Button` for actions. Use `size="icon"` with an accessible name for icon controls. The ghost variant has no frame and the outline variant has a square border.
+- Use `Input` for text fields. The API search adds its own search icon and clear button.
+- Use `Card` for framed content. Pass `render={<Link to="…" />}` for a linked tutorial or `render={<section />}` for a named region.
+
+These atoms adapt the registry's [button](https://neobrutalism.dev/r/button.json), [input](https://neobrutalism.dev/r/input.json) and [card](https://neobrutalism.dev/r/card.json). The build includes the [MIT notice](public/neobrutalism-LICENSE.txt). Keep React and Base UI in this workspace. The Effect UI client shares the Tailwind tokens and component classes from `@repo/design-system`.
+
 ## Update the API reference
 
 Run `bun run docs:api` from the root after changing SDK declarations or JSDoc. Check in the regenerated pages with the SDK changes. See [the generator guide](../../tools/api-docs/README.md) for the source and output formats.

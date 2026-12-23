@@ -1,3 +1,4 @@
+import { Button } from "~/components/atoms/button";
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 
@@ -44,7 +45,9 @@ export const ThemeToggle = () => {
   };
 
   return (
-    <button
+    <Button
+      variant="outline"
+      size="icon"
       className="theme"
       ref={ref}
       aria-label="Dark mode"
@@ -53,6 +56,6 @@ export const ThemeToggle = () => {
     >
       <Moon className="moon" aria-hidden="true" />
       <Sun className="sun" aria-hidden="true" />
-    </button>
+    </Button>
   );
 };

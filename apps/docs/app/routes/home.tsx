@@ -1,3 +1,4 @@
+import { Card } from "~/components/atoms/card";
 import { ArrowRight, Terminal, Network } from "lucide-react";
 import { Link } from "react-router";
 import { CopyButton } from "../components/code-block";
@@ -36,22 +37,22 @@ export default function Home() {
       <section className="starts">
         <h2>Start with a tutorial</h2>
         <div>
-          <Link to="/docs/tutorials/profile" className="ds-panel">
+          <Card render={<Link to="/docs/tutorials/profile" />}>
             <Terminal />
             <div>
               <h3>Use the SDK</h3>
               <p>Read a public Bluesky profile without signing in.</p>
             </div>
             <ArrowRight />
-          </Link>
-          <Link to="/docs/tutorials/stack" className="ds-panel">
+          </Card>
+          <Card render={<Link to="/docs/tutorials/stack" />}>
             <Network />
             <div>
               <h3>Run the stack</h3>
               <p>Publish from two local servers to one timeline.</p>
             </div>
             <ArrowRight />
-          </Link>
+          </Card>
         </div>
       </section>
       <nav aria-label="Explore the documentation" className="more">

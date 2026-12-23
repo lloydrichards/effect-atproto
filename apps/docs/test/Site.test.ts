@@ -242,3 +242,32 @@ test("the mobile drawer restores focus on Escape and closes on navigation", ({
     .then(() => expect(dialog).not.toBeVisible())
     .then(() => expect(page).toHaveURL(/\/docs\/?$/u));
 });
+
+test("mobile controls have room to tap and clear returns focus to search", ({
+  page,
+}) => {
+  const search = page.getByRole("searchbox");
+  const clear = page.getByRole("button", { name: "Clear search" });
+  const theme = page.getByRole("button", { name: "Dark mode" });
+
+  return page
+    .setViewportSize({ width: 320, height: 720 })
+    .then(() => page.goto("/docs/reference"))
+    .then(() => expect(theme).toHaveCSS("width", "44px"))
+    .then(() => search.fill("XrpcClient.query"))
+    .then(() => expect(clear).toHaveCSS("height", "44px"))
+    .then(() => clear.click())
+    .then(() => expect(search).toBeFocused())
+    .then(() => expect(search).toHaveValue(""))
+    .then(() => expect(clear).toBeHidden())
+    .then(() => page.goto("/"))
+    .then(() =>
+      expect(page.getByRole("button", { name: "Copy" })).toHaveCSS(
+        "width",
+        "44px",
+      ),
+    )
+    .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+    .then(() => page.locator("html").evaluate((root) => root.scrollWidth))
+    .then((width) => expect(width).toBeLessThanOrEqual(320));
+});

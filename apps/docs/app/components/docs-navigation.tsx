@@ -1,3 +1,4 @@
+import { Button } from "~/components/atoms/button";
 import { Array as Arr } from "effect";
 import {
   ArrowUpRight,
@@ -38,9 +39,14 @@ function Sidebar({ current, close }: { current: string; close?: () => void }) {
       <div className="sidebar-brand">
         <Brand />
         {close && (
-          <button aria-label="Close documentation" onClick={close}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close documentation"
+            onClick={close}
+          >
             <X size={20} />
-          </button>
+          </Button>
         )}
       </div>
       <nav aria-label="Documentation">
@@ -135,7 +141,9 @@ export function DocsNavigation({
       </dialog>
       <div className="docs-body">
         <header className="docs-toolbar">
-          <button
+          <Button
+            variant="ghost"
+            size="icon"
             className="sidebar-toggle"
             aria-controls="docs-menu"
             aria-expanded={!collapsed}
@@ -143,15 +151,17 @@ export function DocsNavigation({
             onClick={() => setCollapsed(!collapsed)}
           >
             <PanelLeft size={19} />
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             className="drawer-toggle"
             aria-haspopup="dialog"
             aria-label="Browse documentation"
             onClick={open}
           >
             <Menu size={21} />
-          </button>
+          </Button>
           <Brand />
           <Link to="/docs/tutorials/feed">Live feed</Link>
           <a href={repository}>

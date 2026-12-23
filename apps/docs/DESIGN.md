@@ -57,7 +57,7 @@ components:
     padding: "0.35rem 0.625rem"
   search:
     backgroundColor: "{colors.card}"
-    padding: "0 0.25rem 0 0.9rem"
+    padding: "0.5rem 3.5rem 0.5rem 2.75rem"
 ---
 
 # Design System: Effect × AT Protocol

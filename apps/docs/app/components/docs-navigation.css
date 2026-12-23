@@ -42,6 +42,7 @@ html:has(.docs-layout) {
   justify-content: space-between;
 }
 .docs-layout .wordmark {
+  overflow-wrap: anywhere;
   font-size: 1.12rem;
   gap: 0.55rem;
 }
@@ -116,13 +117,6 @@ html:has(.docs-layout) {
 }
 .docs-toolbar .wordmark + a {
   margin-left: auto;
-}
-.docs-toolbar button:not(.theme),
-.sidebar-brand button {
-  display: grid;
-  place-content: center;
-  width: 44px;
-  height: 44px;
 }
 .docs-toolbar button:hover,
 .sidebar-brand button:hover {

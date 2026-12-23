@@ -57,7 +57,7 @@ components:
     padding: "0.35rem 0.625rem"
   search:
     backgroundColor: "{colors.card}"
-    padding: "0 0.25rem 0 0.9rem"
+    padding: "0.5rem 3.5rem 0.5rem 2.75rem"
 ---
 
 # Design System: Effect × AT Protocol
@@ -92,7 +92,8 @@ Shared controls and panels have square corners and 2px borders. The lime × rota
 
 ## Components
 
-- Shared buttons use a 44px minimum height. The primary button changes from lime to pale lavender on hover. Disabled buttons use 65% opacity.
+- The docs use shadcn Button, Input and Card components in [atoms](../app/components/atoms). The viewer uses the same theme through Effect UI.
+- Icon controls use a 44px square hit area. Shared buttons use a 44px minimum height. The primary button changes from lime to pale lavender on hover. Disabled buttons use 65% opacity.
 - The docs sidebar marks the current page with a lime fill and ink border. The API filter keeps the matching symbols under their module names.
 - The feed uses one shared panel. A paper header holds the account, update status and refresh button. Thin rules separate posts.
 - Code blocks scroll within the article. Terminal examples keep white text and a lime caption on ink in both themes.
