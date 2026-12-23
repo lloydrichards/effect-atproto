@@ -1,5 +1,5 @@
 import { Syntax } from "effect-atproto";
-import type { TimelinePost } from "@repo/domain/Timeline";
+import { TimelinePost } from "@repo/domain/Timeline";
 import { Array as Arr, Context, Data, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -49,6 +49,20 @@ const CheckpointRow = Schema.Struct({
   commitCid: Schema.NullOr(Schema.String),
   boundary: Schema.NullOr(Schema.Uint8Array),
 });
+
+const decodeOrigins = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ relay_origin: Schema.String })),
+);
+
+const decodeTimeline = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      ...TimelinePost.fields,
+      created_at_ms: Schema.Int,
+      fraction: Schema.String.check(Schema.isPattern(/^[0-9]*$/)),
+    }),
+  ),
+);
 
 const decodeCheckpoint = Schema.decodeUnknownEffect(CheckpointRow);
 
@@ -108,9 +122,9 @@ export class AppViewStore extends Context.Service<
     yield* sql`INSERT INTO appview_checkpoint (id, relay_origin)
           VALUES (1, ${origin}) ON CONFLICT (id) DO NOTHING`;
 
-    const [saved] = yield* sql<{ relay_origin: string }>`
+    const [saved] = yield* sql`
           SELECT relay_origin FROM appview_checkpoint WHERE id = 1
-        `;
+        `.pipe(Effect.flatMap(decodeOrigins), Effect.mapError(toStoreError));
 
     if (saved?.relay_origin !== origin)
       return yield* new StoreError({ reason: "OriginMismatch" });
@@ -216,12 +230,7 @@ export class AppViewStore extends Context.Service<
                   fraction < ${after[1]} OR (fraction = ${after[1]} AND uri > ${after[2]})
                 ))`;
 
-      const rows = yield* sql<
-        TimelinePost & {
-          readonly created_at_ms: number;
-          readonly fraction: string;
-        }
-      >`
+      const results = yield* sql`
             WITH ranked AS (
               SELECT *, CASE WHEN substr(created_at, 20, 1) = '.' THEN
                 rtrim(substr(created_at, 21, length(created_at) - 20 -
@@ -234,20 +243,21 @@ export class AppViewStore extends Context.Service<
             ORDER BY created_at_ms DESC, fraction DESC, uri ASC LIMIT ${limit + 1}
           `.pipe(Effect.mapError(toStoreError));
 
-      const posts = Arr.map(
-        Arr.take(rows, limit),
-        ({ uri, cid, author, text, createdAt }) => ({
-          uri,
-          cid,
-          author,
-          text,
-          createdAt,
-        }),
+      const rows = yield* decodeTimeline(Arr.take(results, limit)).pipe(
+        Effect.mapError(toStoreError),
       );
+
+      const posts = Arr.map(rows, ({ uri, cid, author, text, createdAt }) => ({
+        uri,
+        cid,
+        author,
+        text,
+        createdAt,
+      }));
 
       const last = rows[limit - 1];
 
-      if (last === undefined || rows.length <= limit) return { posts };
+      if (last === undefined || results.length <= limit) return { posts };
 
       const next = yield* encodeCursor([
         last.created_at_ms,

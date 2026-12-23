@@ -170,6 +170,8 @@ The [shared preset](../../tools/oxlint/anti-slop.ts) retains the original 27 set
 
 The ratchet exercises each additional native rule with a rejected example and a passing alternative under the installed Effect version. These checks cover do notation, loops accumulating yielded values, nested generators, schema type access, merged layers passed to `Effect.provide` and service class declarations.
 
+The SQL rule rejects explicit row type arguments on tagged queries. Decode driver results before reading fields with `Schema.decodeUnknownEffect` or use `SqlSchema` for encoded requests and decoded results. The rule catches a type assertion, but cannot prove every untyped query validates its rows. Keep missing records distinct from invalid data.
+
 Three candidates had no findings but also no applicable failing example. In [TS-Go 0.74.1](https://github.com/Effect-TS/tsgo/tree/%40effect%2Ftsgo%400.74.1/docs/rules), `missing-effect-service-dependency` and `schema-union-of-literals` target Effect 3. The workspace uses Effect 4. `prefer-namespace-import` requires configured namespace packages. This workspace uses barrel imports from `effect`. Revisit these checks when those contracts change.
 
 The audit also tracks `type-union-to-schema-union`. A type-only export supports `typeof A.Type | typeof B.Type` but exposes no values to pass to `Schema.Union([A, B])`. Keep this diagnostic advisory while it flags those imports.

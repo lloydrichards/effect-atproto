@@ -8,10 +8,17 @@ import {
   Layer,
   Option,
   Predicate,
+  Schema,
   Tracer,
 } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Xrpc } from "effect-atproto";
+
+const decodeParents = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({ trace_id: Schema.String, span_id: Schema.String }),
+  ),
+);
 
 type Producer = "pds" | "relay";
 
@@ -57,10 +64,10 @@ class CommitTraceContext extends Context.Reference<{
       ),
       parent: Effect.fnUntraced(
         function* (commit, producer) {
-          const [row] = yield* sql<{ trace_id: string; span_id: string }>`
+          const [row] = yield* sql`
             SELECT trace_id, span_id FROM post_trace_context
             WHERE commit_cid = ${commit} AND producer = ${producer} AND created_at >= unixepoch() - 300
-          `;
+          `.pipe(Effect.flatMap(decodeParents));
 
           return row
             ? Option.some(

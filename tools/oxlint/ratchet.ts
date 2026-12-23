@@ -28,6 +28,7 @@ type Coverage = Record<string, "all" | ReadonlyArray<Area>>;
 // Existing rules run everywhere. New rules can list clean areas during rollout.
 // prettier-ignore
 export const coverage = {
+  "effecttsgo/sql-tagged-row-type-to-sql-schema": "all",
   "effecttsgo/effect-do-notation": "all",
   "effecttsgo/for-loop-push-to-for-each": "all",
   "effecttsgo/nested-effect-gen-yield": "all",

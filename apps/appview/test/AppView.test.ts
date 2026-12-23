@@ -1049,3 +1049,36 @@ it("rolls back an account checkpoint when hiding posts fails and preserves other
       ),
     ),
   ));
+
+it("rejects an invalid timestamp only on its own timeline page without moving the checkpoint", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* AppViewStore;
+      const sql = yield* SqlClient.SqlClient;
+      const checkpoint = yield* store.checkpoint;
+      const uri = `at://${source.did}/${PostCollection}/${firstKey}`;
+
+      yield* sql`INSERT INTO appview_post VALUES
+        (${uri}, 'one', ${source.did}, 'newest', ${timestamp}, 1),
+        ('older', 'two', ${source.did}, 'older', 'invalid', 0)`;
+
+      const page = yield* store.timeline(1);
+
+      expect(page.posts).toMatchObject([{ uri, createdAt: timestamp }]);
+
+      if (page.cursor === undefined) assert.fail("Expected a cursor");
+
+      expect(yield* Effect.flip(store.timeline(1, page.cursor))).toMatchObject({
+        _tag: "AppViewStoreError",
+        reason: "StorageFailure",
+        cause: { _tag: "SchemaError" },
+      });
+      expect(yield* store.checkpoint).toEqual(checkpoint);
+    }).pipe(
+      Effect.provide(
+        AppViewStore.layer("http://relay.test").pipe(
+          Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })),
+        ),
+      ),
+    ),
+  ));

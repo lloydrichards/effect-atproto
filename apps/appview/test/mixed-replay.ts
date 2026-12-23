@@ -2,6 +2,7 @@
  * Run by the disposable Node PDS fixture through bun run test:interop.
  * https://atproto.com/specs/sync — cursors belong to the emitting service.
  */
+import { decodeEventTip } from "../../../infra/RepoEventRows.js";
 import assert from "node:assert/strict";
 import { BunFileSystem, BunRuntime, BunStdio } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
@@ -163,11 +164,9 @@ const observe = Effect.fn("MixedReplay.observe")(function* (
   // All three heads are current. Wait until the index commits the Relay tip.
   const sql = yield* SqlClient.SqlClient;
 
-  const [tip] = yield* sql<{
-    seq: number;
-  }>`SELECT MAX(seq) AS seq FROM relay_event`;
-
-  assert.ok(tip);
+  const [tip] = yield* sql`SELECT MAX(seq) AS seq FROM relay_event`.pipe(
+    Effect.flatMap(decodeEventTip),
+  );
 
   const checkpoint = yield* waitForIndex(index, origin, tip.seq);
   const timeline = yield* readTimeline(view);

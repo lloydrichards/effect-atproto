@@ -21,6 +21,10 @@ import {
   Stream,
 } from "effect";
 import { SqlClient } from "effect/sql";
+import {
+  decodeEventRows,
+  decodeEventTip,
+} from "../../../infra/RepoEventRows.js";
 import type { RelaySource } from "./Verify.js";
 
 class StoreError extends Data.TaggedError("RelayStoreError")<{
@@ -76,6 +80,28 @@ interface AcceptedEvent {
   readonly body: Uint8Array;
   readonly upstreamBody?: Uint8Array;
 }
+
+const decodeBindings = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      did: Schema.String,
+      origin: Schema.String,
+      signing_key: Schema.String,
+    }),
+  ),
+);
+
+const decodeExpired = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ did: Schema.String })),
+);
+
+const decodeResets = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ body: Schema.Uint8Array })),
+);
+
+const decodeOrigins = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ origin: Schema.String })),
+);
 
 const endpoint = subscribeRepos.nsid;
 
@@ -192,12 +218,10 @@ const initializeStore = Effect.fn("RelayStore.initialize")(function* (
     PRIMARY KEY (origin, endpoint, seq)
   ) STRICT`;
 
-  const saved = yield* sql<{
-    did: string;
-    origin: string;
-    signing_key: string;
-  }>`
-    SELECT did, origin, signing_key FROM relay_account`;
+  const saved = yield* sql`
+    SELECT did, origin, signing_key FROM relay_account`.pipe(
+    Effect.flatMap(decodeBindings),
+  );
 
   if (saved.length > 0) {
     const configured = new Map(
@@ -357,10 +381,9 @@ export class RelayStore extends Context.Service<
     );
 
     const expired = (origin: string) =>
-      sql<{
-        did: string;
-      }>`SELECT did FROM relay_expiry JOIN relay_authority USING (did)
+      sql`SELECT did FROM relay_expiry JOIN relay_authority USING (did)
             WHERE origin = ${origin} AND pending > 0`.pipe(
+        Effect.flatMap(decodeExpired),
         Effect.map(Arr.map((row) => row.did)),
         Effect.mapError(toStoreError),
         Effect.withSpan("RelayStore.expired"),
@@ -416,10 +439,10 @@ export class RelayStore extends Context.Service<
       origin: string,
       seq: number,
     ) {
-      const [saved] = yield* sql<{
-        body: Uint8Array;
-      }>`SELECT body FROM relay_reset
-            WHERE origin = ${origin} AND endpoint = ${endpoint} AND seq = ${seq}`;
+      const [saved] = yield* sql`SELECT body FROM relay_reset
+            WHERE origin = ${origin} AND endpoint = ${endpoint} AND seq = ${seq}`.pipe(
+        Effect.flatMap(decodeResets),
+      );
 
       return Option.fromNullishOr(saved?.body);
     }, Effect.mapError(toStoreError));
@@ -455,9 +478,10 @@ export class RelayStore extends Context.Service<
     const activeOrigin = Effect.fn("RelayStore.activeOrigin")(function* (
       did: string,
     ) {
-      const [row] = yield* sql<{
-        origin: string;
-      }>`SELECT origin FROM relay_authority WHERE did = ${did}`;
+      const [row] =
+        yield* sql`SELECT origin FROM relay_authority WHERE did = ${did}`.pipe(
+          Effect.flatMap(decodeOrigins),
+        );
 
       if (!row) return yield* new StoreError({ reason: "MissingAccount" });
 
@@ -599,9 +623,9 @@ export class RelayStore extends Context.Service<
 
     const next = Effect.fn("RelayStore.next")(function* (after: number) {
       while (true) {
-        const [row] = yield* sql<{ seq: number; body: Uint8Array }>`
+        const [row] = yield* sql`
               SELECT seq, body FROM relay_event WHERE seq > ${after} ORDER BY seq LIMIT 1
-            `;
+            `.pipe(Effect.flatMap(decodeEventRows));
 
         if (row !== undefined) {
           const event = yield* decodeEvent(row.body);
@@ -631,13 +655,11 @@ export class RelayStore extends Context.Service<
     const events = (cursor?: number) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          const [row] = yield* sql<{
-            seq: number;
-          }>`SELECT COALESCE(MAX(seq), 0) AS seq FROM relay_event`.pipe(
-            Effect.mapError(toStoreError),
-          );
-
-          const tip = row?.seq ?? 0;
+          const [{ seq: tip }] =
+            yield* sql`SELECT COALESCE(MAX(seq), 0) AS seq FROM relay_event`.pipe(
+              Effect.flatMap(decodeEventTip),
+              Effect.mapError(toStoreError),
+            );
 
           if (cursor !== undefined && cursor > tip)
             return yield* new FutureCursor();

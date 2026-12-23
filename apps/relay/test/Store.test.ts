@@ -302,3 +302,21 @@ it("reports migration SQL errors through the store error channel", () =>
       });
     }).pipe(Effect.scoped, withSqlite),
   ));
+
+it("rejects malformed reset rows instead of treating them as absent", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* RelayStore;
+      const sql = yield* SqlClient.SqlClient;
+      yield* store.rememberReset(origin, 1, new Uint8Array([1]));
+      yield* sql`ALTER TABLE relay_reset RENAME TO saved_reset`;
+      yield* sql`CREATE VIEW relay_reset AS
+        SELECT origin, endpoint, seq, NULL AS body FROM saved_reset`;
+
+      expect(yield* Effect.flip(store.pendingReset(origin, 1))).toMatchObject({
+        _tag: "RelayStoreError",
+        reason: "StorageFailure",
+        cause: { _tag: "SchemaError" },
+      });
+    }).pipe(withDatabase),
+  ));

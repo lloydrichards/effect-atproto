@@ -869,3 +869,27 @@ it("refuses to initialize an empty head over retained repository events", () =>
       }),
     ),
   ));
+
+it("rejects a text CAR in a legacy repository before returning a snapshot", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const key = yield* signingKey;
+        yield* sql`CREATE TABLE pds_repo (id INTEGER PRIMARY KEY, did TEXT, signer TEXT, cid TEXT, car BLOB)`;
+
+        const state = yield* Layer.build(
+          PdsRepository.layer({ did: aliceDid, key }),
+        );
+
+        const repo = Context.get(state, PdsRepository);
+        yield* sql`UPDATE pds_repo SET cid = 'head', car = 'not bytes'`;
+
+        expect(yield* Effect.flip(repo.snapshot)).toMatchObject({
+          _tag: "PdsRepositoryError",
+          reason: "OperationFailed",
+          cause: { _tag: "SchemaError" },
+        });
+      }).pipe(withRepoDatabase(":memory:")),
+    ),
+  ));
