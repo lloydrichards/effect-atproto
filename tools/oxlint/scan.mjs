@@ -36,7 +36,7 @@ export function fail(message) {
 }
 
 // A normal finding exits 1 too. A malformed or incomplete report is never a clean area.
-export function scan(files) {
+export function scan(files, rules = coverage) {
   if (files.length === 0) fail("No files to check.");
 
   const result = Bun.spawnSync(
@@ -65,7 +65,7 @@ export function scan(files) {
       const rule = Text.replace(code, /^([^()]+)\(([^()]+)\)$/u, "$1/$2");
       const { line, column } = labels[0].span;
 
-      return Rec.has(coverage, rule)
+      return Rec.has(rules, rule)
         ? [{ rule, filename, line, column, message }]
         : [];
     },

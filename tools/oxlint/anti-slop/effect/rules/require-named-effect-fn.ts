@@ -1,6 +1,8 @@
 import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins";
 
 import { resolveVariable } from "../../shared/scope.ts";
+import { resolveValue } from "../shared/static-fields.ts";
+import { resolveConst } from "../shared/static-values.ts";
 import { effectMethod } from "../shared/effect-method.ts";
 import { isStringLiteral, propertyName } from "../shared/tagged-values.ts";
 
@@ -18,30 +20,23 @@ const isBodyArgument = (sourceCode: SourceCode, node: ESTree.Argument) => {
 
   if (node.type !== "Identifier") return false;
   const binding = resolveVariable(sourceCode, node)?.defs[0];
-  if (binding?.node.type === "FunctionDeclaration") return true;
-
-  return (
-    binding?.node.type === "VariableDeclarator" &&
-    binding.parent?.type === "VariableDeclaration" &&
-    binding.parent.kind === "const" &&
-    isFunction(binding.node.init)
-  );
+  return binding?.node.type === "FunctionDeclaration";
 };
 
-const isBlankName = (node: ESTree.Argument) => {
-  if (isStringLiteral(node)) return node.value.trim() === "";
+// An imported span constant can be shared by the producer and trace viewer.
+const unqualified = (node: ESTree.Expression) => {
+  const name = isStringLiteral(node) ? node.value
+    : node.type === "TemplateLiteral" && node.expressions.length === 0
+      ? node.quasis[0]?.value.cooked
+      : undefined;
 
-  return (
-    node.type === "TemplateLiteral" &&
-    node.expressions.length === 0 &&
-    node.quasis[0]?.value.cooked?.trim() === ""
-  );
+  return name != null && !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/u.test(name);
 };
 
 export const requireNamedEffectFnRule = defineRule({
   meta: {
     type: "problem",
-    docs: { description: "Require a name when using the traced Effect.fn constructor." },
+    docs: { description: "Require a qualified span name on Effect.fn." },
     messages: {
       unnamed:
         'Give Effect.fn a span name such as Effect.fn("Owner.operation")(body), or use Effect.fnUntraced for a step that needs no span.',
@@ -51,9 +46,13 @@ export const requireNamedEffectFnRule = defineRule({
     return {
       CallExpression(node) {
         const first = node.arguments[0];
-        if (first === undefined || effectMethod(context.sourceCode, node.callee) !== "fn") return;
+        if (!first || first.type === "SpreadElement") return;
+        const source = context.sourceCode;
+        if (effectMethod(source, resolveConst(source, node.callee)) !== "fn") return;
 
-        if (isBodyArgument(context.sourceCode, first) || isBlankName(first)) {
+        const argument = resolveValue(source, first);
+
+        if (isBodyArgument(source, argument) || unqualified(argument)) {
           context.report({ node: first, messageId: "unnamed" });
         }
       },
