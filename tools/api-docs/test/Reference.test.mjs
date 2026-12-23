@@ -159,10 +159,11 @@ it("shows service notes, source positions, error tags and re-exported payloads",
     client.indexOf("## Services"),
   );
 
-  expect(operations).toContain("`CallOptions` — The destination");
-  expect(operations).toContain("`SubscriptionOptions` — The destination");
+  expect(operations).toContain("`QueryCall` — A query takes");
+  expect(operations).toContain("`ProcedureCall` — A procedure takes");
+  expect(operations).toContain("`SubscriptionCall` — A subscription takes");
   expect(client).toMatch(
-    /### query[\s\S]*?`CallOptions` — The destination[\s\S]*?\[Source\]\([^)]*XrpcClient\.ts#L\d+\)\n\n#{3,4} procedure/u,
+    /### query[\s\S]*?`QueryCall` — A query takes[\s\S]*?\[Source\]\([^)]*XrpcClient\.ts#L\d+\)\n\n#{3,4} procedure/u,
   );
   expect(client).toContain('Data.TaggedError("XrpcRequestError")');
   expect(client).toContain(

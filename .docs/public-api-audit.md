@@ -76,3 +76,44 @@ Removing the five aliases alone also broke inferred types for queries, bodies an
 Effect 4.2.1's [HTTP client](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http/HttpClient.ts#L93-L110) uses public request types. Its [RPC client](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/rpc/RpcClient.ts#L90-L139) exports generic options and result helpers. The SDK keeps those details private. The methods on an acquired client use indexed access for the options, results, errors and services derived from each descriptor. This lets TypeScript emit all five extracted methods without importing `XrpcTypes`. The service requirements come directly from the codecs so an acquired method can still require `XrpcClient.Client` for a decoder.
 
 Run `bun run --cwd packages/atproto pack:check` to repeat the [consumer checks](../packages/atproto/scripts/check-package.sh). They install the archive, check the exact root and subpath exports, emit library declarations and compile a downstream importer. The cases include inferred aliases of every runtime export, protected routes, snapshot write methods, collection pagination, subscriptions and streaming blobs. The browser test checks that importing `Syntax.Handle` from the root leaves the XRPC transports and signed repository implementation out of the bundle.
+
+### What a downstream library publishes
+
+TypeScript expands the generic function when a library returns `client.query` from a function. In `40955bdb` that expansion included byte upload options for GET requests and subscriptions. Separating the call signatures lets TypeScript omit those branches. A procedure still infers the services required by its upload stream.
+
+The table measures the five exports in the packed consumer's `methods.mts`, using strict NodeNext declaration emit with TypeScript 7.1.2. Each row includes the trailing newline. The total includes the shared 50-byte import. TypeScript 6.0.3 produced the same new sizes.
+
+| Extracted method         | Before (bytes) | After (bytes) | Annotated (bytes) |
+| ------------------------ | -------------: | ------------: | ----------------: |
+| Client query             |          5,918 |         1,389 |                90 |
+| Client procedure         |          5,956 |         2,948 |                98 |
+| Client subscribe         |          5,664 |         1,423 |                98 |
+| Session query            |          6,154 |         1,627 |               111 |
+| Session procedure        |          6,281 |         3,271 |               119 |
+| **Complete declaration** |     **30,023** |    **10,708** |           **566** |
+
+If a library publishes a generic method, a return annotation gives downstream editors a short, stable reference.
+
+```ts
+import type { XrpcClient } from "effect-atproto";
+
+export const getQuery = (
+  client: XrpcClient.Client,
+): XrpcClient.Client["query"] => client.query;
+```
+
+An ordinary wrapper that calls a specific descriptor already infers a small declaration. A wrapper around `Identity.resolveHandle` emitted this 230-byte declaration in both versions.
+
+```ts
+export declare const resolve: (
+  client: XrpcClient.Client,
+  origin: string,
+  handle: Syntax.Handle,
+) => import("effect/Effect").Effect<
+  {
+    readonly did: `did:${string}:${string}`;
+  },
+  XrpcClient.UnaryError<"HandleNotFound">,
+  never
+>;
+```

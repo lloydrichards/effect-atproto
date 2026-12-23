@@ -59,14 +59,14 @@ import {
   SessionTransportError,
 } from "./XrpcSession.js";
 import type {
-  CallOptions,
   ClientCall,
-  SubscriptionCall,
   Endpoint,
   OutgoingBytes,
+  ProcedureCall,
+  QueryCall,
+  SubscriptionCall,
   SubscriptionFrameSpan,
   SubscriptionFrameTrace,
-  SubscriptionOptions,
 } from "./XrpcTypes.js";
 import {
   matchContentType,
@@ -291,11 +291,7 @@ function endpointParams<P extends Schema.Top>(
     : Effect.undefined;
 }
 
-type ClientOutput<D extends Endpoint> = ClientCall<
-  D,
-  never,
-  ResponseError
->["output"];
+type ClientOutput<D extends Endpoint> = ClientCall<D, ResponseError>["output"];
 
 export { SessionTransportError } from "./XrpcSession.js";
 
@@ -343,11 +339,11 @@ export interface Client {
    */
   readonly query: <D extends Xrpc.Query>(
     endpoint: D,
-    options: ClientCall<D>["options"],
+    options: QueryCall<D>["options"],
   ) => Effect.Effect<
     ClientOutput<D>,
-    UnaryError<ClientCall<D>["errorCode"]>,
-    ClientCall<D>["services"]
+    UnaryError<QueryCall<D>["errorCode"]>,
+    QueryCall<D>["services"]
   >;
 
   /**
@@ -385,11 +381,11 @@ export interface Client {
    */
   readonly procedure: <D extends Xrpc.Procedure, R>(
     endpoint: D,
-    options: ClientCall<D, R>["options"],
+    options: ProcedureCall<D, R>["options"],
   ) => Effect.Effect<
     ClientOutput<D>,
-    UnaryError<ClientCall<D>["errorCode"]>,
-    ClientCall<D, R>["services"]
+    UnaryError<ProcedureCall<D>["errorCode"]>,
+    ProcedureCall<D, R>["services"]
   >;
 
   /**
@@ -487,11 +483,11 @@ export const layer = Layer.effect(Client, Client.make);
  */
 export function query<D extends Xrpc.Query>(
   endpoint: D,
-  options: CallOptions<D, never>,
+  options: QueryCall<D>["options"],
 ): Effect.Effect<
   ClientOutput<D>,
-  UnaryError<ClientCall<D>["errorCode"]>,
-  Client | ClientCall<D>["services"]
+  UnaryError<QueryCall<D>["errorCode"]>,
+  Client | QueryCall<D>["services"]
 > {
   return Client.use((client) => client.query(endpoint, options));
 }
@@ -503,11 +499,11 @@ export function query<D extends Xrpc.Query>(
  */
 export function procedure<D extends Xrpc.Procedure, R>(
   endpoint: D,
-  options: CallOptions<D, R>,
+  options: ProcedureCall<D, R>["options"],
 ): Effect.Effect<
   ClientOutput<D>,
-  UnaryError<ClientCall<D>["errorCode"]>,
-  Client | ClientCall<D, R>["services"]
+  UnaryError<ProcedureCall<D>["errorCode"]>,
+  Client | ProcedureCall<D, R>["services"]
 > {
   return Client.use((client) => client.procedure(endpoint, options));
 }
@@ -520,7 +516,7 @@ export function procedure<D extends Xrpc.Procedure, R>(
  */
 export function subscribe<D extends Xrpc.Subscription>(
   endpoint: D,
-  options: SubscriptionOptions<D>,
+  options: SubscriptionCall<D>["options"],
 ): Stream.Stream<
   Xrpc.SubscriptionMessage<D>,
   RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
@@ -596,11 +592,11 @@ export interface SessionClient {
    */
   readonly query: <D extends BufferedQuery>(
     endpoint: D,
-    options: ClientCall<D>["sessionOptions"],
+    options: QueryCall<D>["sessionOptions"],
   ) => Effect.Effect<
     ClientOutput<D>,
-    UnaryError<ClientCall<D>["errorCode"]> | SessionTransportError,
-    ClientCall<D>["services"]
+    UnaryError<QueryCall<D>["errorCode"]> | SessionTransportError,
+    QueryCall<D>["services"]
   >;
 
   /**
@@ -610,11 +606,11 @@ export interface SessionClient {
    */
   readonly procedure: <D extends BufferedProcedure>(
     endpoint: D,
-    options: ClientCall<D>["sessionOptions"],
+    options: ProcedureCall<D>["sessionOptions"],
   ) => Effect.Effect<
     ClientOutput<D>,
-    UnaryError<ClientCall<D>["errorCode"]> | SessionTransportError,
-    ClientCall<D>["services"]
+    UnaryError<ProcedureCall<D>["errorCode"]> | SessionTransportError,
+    ProcedureCall<D>["services"]
   >;
 }
 
@@ -901,14 +897,22 @@ function unaryOperations(
       }),
     );
 
-  // The overload carries the descriptor's concrete output and service requirements.
-  function call<D extends Endpoint, R>(
+  // Each overload keeps the services its descriptor requires. Only a procedure can upload a stream.
+  function call<D extends Xrpc.Query>(
     endpoint: D,
-    options: CallOptions<D, R>,
+    options: QueryCall<D>["options"],
   ): Effect.Effect<
     ClientOutput<D>,
-    UnaryError<ClientCall<D>["errorCode"]>,
-    ClientCall<D, R>["services"]
+    UnaryError<QueryCall<D>["errorCode"]>,
+    QueryCall<D>["services"]
+  >;
+  function call<D extends Xrpc.Procedure, R>(
+    endpoint: D,
+    options: ProcedureCall<D, R>["options"],
+  ): Effect.Effect<
+    ClientOutput<D>,
+    UnaryError<ProcedureCall<D>["errorCode"]>,
+    ProcedureCall<D, R>["services"]
   >;
   function call<
     P extends Schema.Top,
@@ -969,7 +973,7 @@ function unaryOperations(
 
 function openSubscription<D extends Xrpc.Subscription>(
   endpoint: D,
-  options: SubscriptionOptions<D>,
+  options: SubscriptionCall<D>["options"],
 ): Stream.Stream<
   Xrpc.SubscriptionMessage<D>,
   RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,

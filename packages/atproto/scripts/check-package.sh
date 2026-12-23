@@ -280,7 +280,7 @@ EOF
   --declaration --emitDeclarationOnly --outDir published library.mts aliases.mts
 
 cat > downstream.mts <<'EOF'
-import type { Effect, Layer, Schema, Scope, Stream } from "effect";
+import { type Effect, type Layer, Schema, type Scope, type Stream } from "effect";
 import type { HttpRouter } from "effect/http";
 import type { Car, Identity, LexCbor, Repo, SignedRepo, Sync, XrpcClient, XrpcServer } from "effect-atproto";
 import { Xrpc } from "effect-atproto";
@@ -313,6 +313,32 @@ const nested = Xrpc.query("com.example.nested.read", { output: Xrpc.json(needsCl
 const decoded = getQuery(client)(nested, { origin: "https://example.test" });
 client satisfies Effect.Services<typeof decoded>;
 decoded satisfies Effect.Effect<string, XrpcClient.UnaryError, XrpcClient.Client>;
+
+// Calls through an extracted method must fit every possible endpoint.
+const byName = Xrpc.procedure("com.example.profile.save", {
+  input: Xrpc.json(Schema.Struct({ name: Schema.String })),
+});
+const byId = Xrpc.procedure("com.example.profile.save", {
+  input: Xrpc.json(Schema.Struct({ id: Schema.String })),
+});
+declare const save: typeof byName | typeof byId;
+getSessionProcedure(session)(save, { input: { name: "Alice", id: "a" } });
+// @ts-expect-error The second descriptor also requires an id.
+getSessionProcedure(session)(save, { input: { name: "Alice" } });
+
+const upload = Xrpc.procedure("com.example.profile.upload", { input: Xrpc.bytes("image/*") });
+declare const body: Stream.Stream<Uint8Array, never, Disk>;
+const send = getProcedure(client);
+const sent = send(upload, {
+  origin: "https://example.test", input: { body, contentType: "image/png" },
+});
+sent satisfies Effect.Effect<void, XrpcClient.UnaryError, Disk>;
+({ _tag: "Disk" } as const) satisfies Effect.Services<typeof sent>;
+// @ts-expect-error A wildcard upload needs a concrete media type.
+send(upload, { origin: "https://example.test", input: { body } });
+// @ts-expect-error Session calls cannot upload streams.
+getSessionProcedure(session)(upload, { input: { body, contentType: "image/png" } });
+
 XrpcServer_layer satisfies typeof XrpcServer.layer;
 routes satisfies Layer.Layer<never, never, HttpRouter.HttpRouter | XrpcServer.AccountVerifier>;
 create satisfies (s: SignedRepo.Snapshot) => SignedRepo.Snapshot["stageCreate"];
