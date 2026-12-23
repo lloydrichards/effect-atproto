@@ -10,6 +10,7 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarHeader,
+  SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -87,11 +88,11 @@ function DocsSidebar({ current }: { current: string }) {
       label="Browse documentation"
       description="Tutorials, guides, explanations and API reference"
     >
-      <SidebarHeader>
+      <SidebarHeader className="bg-sidebar">
         <Wordmark />
       </SidebarHeader>
       <PageLinks current={current} />
-      <SidebarFooter>
+      <SidebarFooter className="bg-sidebar">
         <a href="https://lloydrichards.dev">
           lloydrichards.dev <ArrowUpRight size={14} />
         </a>
@@ -114,7 +115,7 @@ export function DocsNavigation({
   return (
     <SidebarProvider>
       <DocsSidebar current={current} />
-      <div className="min-w-0 flex-1">
+      <SidebarInset>
         <header className="docs-toolbar">
           <SidebarTrigger />
           <Wordmark />
@@ -125,7 +126,7 @@ export function DocsNavigation({
           <ThemeToggle />
         </header>
         {children}
-      </div>
+      </SidebarInset>
     </SidebarProvider>
   );
 }

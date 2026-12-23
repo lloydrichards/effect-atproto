@@ -11,18 +11,8 @@
   background: var(--color-paper);
   border-bottom: var(--edge);
 }
-.feed-header > div {
+.feed-header > :first-child {
   flex: 1 1 13rem;
-}
-.feed-header strong {
-  font-size: var(--text-xl);
-  letter-spacing: -0.02em;
-  font-weight: 800;
-}
-.feed-header p {
-  font-size: var(--text-label);
-  line-height: 1.5;
-  color: var(--color-muted-foreground);
 }
 .feed-request {
   padding: 0.35rem var(--inset);

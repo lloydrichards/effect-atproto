@@ -27,6 +27,49 @@ test("the primary link presses into its shadow and stays still with reduced moti
     .then(() => expect(action).toHaveCSS("transition-duration", "0s"));
 });
 
+test("sidebar hints describe the control and dismiss without moving focus", ({
+  page,
+}) => {
+  const toggle = page.getByRole("button", { name: "Toggle sidebar" });
+  const hint = page.getByRole("tooltip");
+
+  return page
+    .goto("/docs")
+    .then(() => toggle.hover())
+    .then(() => expect(hint).toHaveText("Hide sidebar"))
+    .then(() => expect(toggle).toHaveAccessibleDescription("Hide sidebar"))
+    .then(() => toggle.focus())
+    .then(() => page.keyboard.press("Escape"))
+    .then(() => expect(hint).toBeHidden())
+    .then(() => expect(toggle).toBeFocused());
+});
+
+test("guide tables are named by section and scroll within the article", ({
+  page,
+}) => {
+  const name = "Diagnose other failures";
+  const group = page.getByRole("group", { name });
+
+  return page
+    .setViewportSize({ width: 320, height: 720 })
+    .then(() => page.goto("/docs/how-to/xrpc-errors"))
+    .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+    .then(() =>
+      expect(
+        page.getByRole("table", { name: "Catch the declared error" }),
+      ).toBeVisible(),
+    )
+    .then(() => expect(group.getByRole("table", { name })).toBeVisible())
+    .then(() => group.press("ArrowRight"))
+    .then(() =>
+      expect
+        .poll(() => group.evaluate((el) => el.scrollLeft))
+        .toBeGreaterThan(0),
+    )
+    .then(() => page.locator("html").evaluate((root) => root.scrollWidth))
+    .then((width) => expect(width).toBeLessThanOrEqual(320));
+});
+
 test("the API index finds a service operation and opens its signature", ({
   page,
 }) => {

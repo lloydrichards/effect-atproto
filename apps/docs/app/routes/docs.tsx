@@ -1,7 +1,16 @@
 import { Mermaid } from "../components/mermaid";
 import { Array as Arr, Option } from "effect";
 import { MDXProvider } from "@mdx-js/react";
-import { Table } from "~/components/atoms/table";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "~/components/atoms/table";
 import { Link, Outlet, useLocation } from "react-router";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { CodeBlock } from "../components/code-block";
@@ -15,6 +24,13 @@ const components = {
   pre: CodeBlock,
   mermaid: Mermaid,
   table: Table,
+  caption: TableCaption,
+  thead: TableHeader,
+  tbody: TableBody,
+  tfoot: TableFooter,
+  tr: TableRow,
+  th: TableHead,
+  td: TableCell,
 };
 
 const pageFor = (slug?: string) =>

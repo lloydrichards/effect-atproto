@@ -1,3 +1,4 @@
+import { buttonVariants } from "~/components/atoms/button";
 import { Card } from "~/components/atoms/card";
 import { ArrowRight, Terminal, Network } from "lucide-react";
 import { Link } from "react-router";
@@ -22,7 +23,7 @@ export default function Home() {
             Build AT Protocol clients and servers in TypeScript with
             effect-atproto.
           </p>
-          <Link to="/docs" className="ds-button ds-button-primary">
+          <Link to="/docs" className={buttonVariants()}>
             How AT Protocol works <ArrowRight size={17} />
           </Link>
         </div>
@@ -31,7 +32,10 @@ export default function Home() {
       <section className="starts">
         <h2>Start with a tutorial</h2>
         <div>
-          <Card render={<Link to="/docs/tutorials/profile" />}>
+          <Card
+            className="flex-row"
+            render={<Link to="/docs/tutorials/profile" />}
+          >
             <Terminal />
             <div>
               <h3>Read public Bluesky data</h3>
@@ -42,7 +46,10 @@ export default function Home() {
             </div>
             <ArrowRight />
           </Card>
-          <Card render={<Link to="/docs/tutorials/serve-query" />}>
+          <Card
+            className="flex-row"
+            render={<Link to="/docs/tutorials/serve-query" />}
+          >
             <Network />
             <div>
               <h3>Serve a typed query</h3>

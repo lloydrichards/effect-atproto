@@ -24,12 +24,12 @@ bunx shadcn@4.24.1 add @neo/badge --dry-run
 
 Omit `--dry-run` to add the component. Review its dependencies and map its styles to the shared theme. Preserve local changes to existing atoms when adding a component that depends on them.
 
-- Use `Button` for actions. Use `size="icon"` with an accessible name for icon controls. The ghost variant has no frame and the outline variant has a square border.
-- Use `Input` for text fields. Compose an `InputGroup` with an icon and a clear button for API search.
-- Use `Card` for framed content. Pass `render={<Link to="…" />}` for a linked tutorial or `render={<section />}` for a named region.
+- Use `Button` for actions and `buttonVariants()` on links that need the same styling. The default and `neutral` variants press into their shadow. Use `noShadow` for flat actions and `reverse` for actions that lift on hover. Keep an accessible name on icon buttons.
+- Use `Input` alone or compose it with `InputGroup`, `InputGroupAddon`, `InputGroupInput` and `InputGroupButton`. The group draws a single focus outline around the field and its addons.
+- Use `Card` for framed content. Pass `render={<Link to="…" />}` for a linked tutorial or `render={<section />}` for a named region. The feed uses `CardHeader`, `CardTitle`, `CardDescription` and `CardAction` to keep the refresh button next to its status.
 - Use [Sidebar](https://neobrutalism.dev/r/sidebar.json) for documentation and API navigation. Below 60rem it presents the same groups in a [Sheet](https://neobrutalism.dev/r/sheet.json). `ScrollArea` keeps the current page visible between the header and footer.
 - Use `Tooltip` to describe an icon action. Keep an accessible name on the button. For loading states, pair `Skeleton` with a text status.
-- MDX renders tables through `Table`. Use `Callout` for an aside with an icon, title and description. It composes the `Alert` atoms.
+- MDX maps table elements to the `Table` components. Introduce each table under a descriptive heading so keyboard users can identify its scrollable group. Use `Callout` for an aside with an icon, title and description. It composes the `Alert` atoms.
 
 The atoms adapt the Neobrutalism registry to the shared theme. `Wordmark` is local to the docs. The build includes the [MIT notice](public/neobrutalism-LICENSE.txt). Keep React and Base UI in this workspace. The Effect UI client shares the Tailwind tokens and component classes from `@repo/design-system`.
 
