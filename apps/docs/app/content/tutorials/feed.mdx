@@ -1,6 +1,5 @@
 import { BlueskyFeed } from "../../components/bluesky-feed";
-import { CodeExample, Terminal } from "../../components/example";
-import source from "../../examples/feed.ts?raw";
+import { Terminal } from "../../components/example";
 
 # Fetch recent posts<span id="read-a-bluesky-feed" />
 
@@ -10,7 +9,9 @@ Inspect one request to the public Bluesky AppView. Your browser asks for up to f
 
 ## Inspect the response
 
-Open **Inspect request** to see what the browser sent to `app.bsky.feed.getAuthorFeed`. The `actor` selects `bsky.app`, `filter` excludes reposts, and `limit` caps the result at five entries.
+Open **Inspect request** to see what the browser sent to `app.bsky.feed.getAuthorFeed`. The `actor` selects `bsky.app` and `filter` excludes reposts.
+
+With `limit: 5`, the AppView can return up to five entries. If you see three posts, the response contained three entries in `feed`. The panel shows them all.
 
 If the AppView returned posts, open **Record details** under the first one. The panel reads three fields from `feed[0].post`.
 
@@ -28,7 +29,7 @@ To receive changes without refreshing, [subscribe to repository events](/docs/tu
 
 Optionally, run the panel's code in Node.js 24 or later. Open the [`bluesky-profile` project](/docs/how-to/workspace) and save this file as `feed.ts`.
 
-<CodeExample file="feed.ts" source={source} />
+<CodeExample file="feed.ts" />
 
 Create `run.mts` beside `feed.ts`. This program prints the result count followed by each post's URI, CID, and text.
 

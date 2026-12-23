@@ -49,7 +49,7 @@ The site targets the SDK released alongside it. Use `effect-atproto@latest` with
 
 Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include an `accTitle` and a single-line `accDescr` in the diagram. The page shows the description until Mermaid renders the SVG. Without a description, the page shows the source.
 
-The [feed example](app/content/tutorials/feed.mdx) imports [the request](app/examples/feed.ts) as raw text and runs the same module in the [feed panel](app/components/bluesky-feed.tsx). The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
+The [feed tutorial](app/content/tutorials/feed.mdx) uses `<CodeExample file="feed.ts" />` to show [the request](app/examples/feed.ts) that the [feed panel](app/components/bluesky-feed.tsx) runs. Vite expands this tag into a TypeScript fence before MDX highlights the code. The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
 
 Label each complete TypeScript program with its `.ts` or `.mts` filename, as in `ts file="query.ts"` in the [query tutorial](app/content/tutorials/serve-query.mdx). The example checker resolves imports between named files on the same page. Unnamed examples compile independently beside `app/examples/feed.ts`.
 
@@ -57,7 +57,7 @@ If one guide continues another project, add the same project name to each file i
 
 The [subscription tutorial](app/content/tutorials/subscribe.mdx) links to [replay.mjs](public/examples/replay.mjs) in the public directory so its filename matches the command readers run. It serves synthetic events on loopback using `ws` and `multiformats`. The records have real content identifiers, but the placeholder roots are unsigned. The [recovery guide](app/content/how-to/resume-consumer.mdx) uses the same script in `resume` mode. It repeats the saved event before sending newer events. Keep the original `changes` mode independent of the cursor.
 
-Use `CodeExample`, `Terminal` and `ApiLink` from [example.tsx](app/components/example.tsx) for source files, expected output and links to symbols. Use [Callout](app/components/callout.tsx) for a prerequisite that affects the next step.
+Use `Terminal` and `ApiLink` from [example.tsx](app/components/example.tsx) for expected output and links to symbols. Use [Callout](app/components/callout.tsx) for a prerequisite that affects the next step.
 
 ## Check the site
 

@@ -8,7 +8,7 @@
   align-items: center;
   gap: 0.8rem;
   padding: var(--inset);
-  background: var(--color-paper);
+  background: var(--dot-grid) var(--color-paper);
   border-bottom: var(--edge);
 }
 .feed-header > :first-child {

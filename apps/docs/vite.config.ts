@@ -1,3 +1,5 @@
+import { Array as Arr, String as Text } from "effect";
+import { fileURLToPath } from "node:url";
 import mdxMermaid from "mdx-mermaid";
 import mdx from "@mdx-js/rollup";
 import { reactRouter } from "@react-router/dev/vite";
@@ -36,6 +38,8 @@ const configureMdx = (
               colorReplacements: { "#6a737d": "#a2aabd" },
             },
           },
+          // Preserve empty lines without inserting spaces into copied examples.
+          grid: false,
           defaultColor: false,
           keepBackground: false,
           transformers: [
@@ -58,6 +62,39 @@ const configureMdx = (
 const docsMdx = configureMdx(remarkGfm, mdxMermaid);
 
 export default defineConfig({
-  plugins: [docsMdx, tailwindcss(), reactRouter()],
+  plugins: [
+    {
+      name: "docs-example-source",
+      enforce: "pre",
+      transform(code, id) {
+        if (!Text.endsWith(id, ".mdx")) return null;
+
+        // Expand the tutorial's runnable file before MDX highlights its fences.
+        const example = /^<CodeExample file="([\w-]+\.m?ts)" \/>$/mu.exec(code);
+
+        if (!example) return null;
+
+        const [tag, file] = example;
+
+        const path = fileURLToPath(
+          new URL(`./app/examples/${file}`, import.meta.url),
+        );
+
+        this.addWatchFile(path);
+
+        return this.fs.readFile(path, { encoding: "utf8" }).then((source) => {
+          const fence = Arr.join(
+            ['```ts file="' + file + '"', Text.trimEnd(source), "```"],
+            "\n",
+          );
+
+          return Arr.join(Text.split(code, tag), fence);
+        });
+      },
+    },
+    docsMdx,
+    tailwindcss(),
+    reactRouter(),
+  ],
   resolve: { tsconfigPaths: true },
 });

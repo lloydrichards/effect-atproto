@@ -49,7 +49,6 @@
   font-size: var(--text-article);
 }
 .docs-prose > :is(p, ul, ol, blockquote) {
-  max-inline-size: 60ch;
   text-wrap: pretty;
 }
 .docs-prose > * + * {
@@ -113,9 +112,6 @@
   padding: 0.1em 0.22em;
   font-size: 0.9em;
 }
-.code-block pre {
-  overflow: auto;
-}
 .code-block {
   border: var(--edge);
   background: var(--color-card);
@@ -128,18 +124,17 @@
   justify-content: space-between;
   padding: 0 0.35rem 0 1rem;
   font-weight: 680;
-  background: var(--color-paper);
+  background: var(--dot-grid) var(--color-paper);
   border-bottom: var(--edge);
 }
 .code-block pre {
   padding: 1rem;
   tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .code-block span[style] {
   color: light-dark(var(--shiki-light), var(--shiki-dark));
-}
-.code-block [data-line] {
-  display: block;
 }
 .adjacent {
   grid-column: 1;
@@ -194,9 +189,6 @@ details.docs-outline a,
 .docs-prose:has(.api-index) + .adjacent {
   grid-column: 1/-1;
   max-width: 54rem;
-}
-.docs-prose .code-block pre {
-  max-height: 30rem;
 }
 .docs-prose .linked-heading:has(h2):not(:first-child) {
   border-top: 1px solid color-mix(in srgb, var(--color-border) 25%, transparent);

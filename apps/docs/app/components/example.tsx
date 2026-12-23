@@ -1,20 +1,5 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { CodeBlock } from "./code-block";
-
-export function CodeExample({
-  file,
-  source,
-}: {
-  file: string;
-  source: string;
-}) {
-  return (
-    <CodeBlock data-language={file}>
-      <code>{source}</code>
-    </CodeBlock>
-  );
-}
 
 export function Terminal({ children }: { children: ReactNode }) {
   return (

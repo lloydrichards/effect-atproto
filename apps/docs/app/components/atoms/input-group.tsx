@@ -10,8 +10,8 @@ export function InputGroup({ className, ...props }: ComponentProps<"div">) {
       role="group"
       data-slot="input-group"
       className={cn(
-        "group/input-group flex min-h-12 w-full min-w-0 items-center rounded-base border-2 border-border bg-secondary-background shadow-shadow",
-        "has-[input:disabled]:opacity-65 has-[input:focus-visible]:outline-3 has-[input:focus-visible]:outline-offset-3 has-[input:focus-visible]:outline-ring",
+        "group/input-group flex min-h-12 w-full min-w-0 items-center rounded-base border-2 border-border bg-secondary-background",
+        "has-[input:disabled]:opacity-65 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ring",
         "has-[[data-align=block-start]]:flex-col has-[[data-align=block-end]]:flex-col",
         className,
       )}
@@ -62,7 +62,7 @@ export function InputGroupInput({
     <Input
       data-slot="input-group-control"
       className={cn(
-        "min-h-[44px] flex-1 rounded-none border-0 bg-transparent shadow-none focus-visible:outline-none disabled:opacity-100",
+        "min-h-[44px] flex-1 rounded-none border-0 bg-transparent focus-visible:outline-none disabled:opacity-100",
         className,
       )}
       {...props}

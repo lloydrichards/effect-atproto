@@ -48,7 +48,7 @@ export const ThemeToggle = () => {
   return (
     <Tooltip label={dark ? "Use light mode" : "Use dark mode"}>
       <Button
-        variant="outline"
+        variant="neutral"
         size="icon"
         className="theme"
         ref={ref}
