@@ -40,8 +40,15 @@ function taggedError(declaration) {
   return Arr.join([header + " {}", ...definitions], "\n\n");
 }
 
+function isOperationSignature(item) {
+  return (
+    ts.isFunctionDeclaration(item) ||
+    (ts.isTypeAliasDeclaration(item) && ts.isFunctionTypeNode(item.type))
+  );
+}
+
 export function expandSignature(section, symbol, checker) {
-  const operation = symbol.declarations.find(ts.isFunctionDeclaration);
+  const operation = symbol.declarations.find(isOperationSignature);
 
   if (operation) {
     const notes = callTypes(operation, checker);
@@ -59,7 +66,8 @@ export function expandSignature(section, symbol, checker) {
       (ts.isTypeAliasDeclaration(item) &&
         section.title.includes("(type alias)")) ||
       (ts.isClassDeclaration(item) && section.title.includes("(class)")) ||
-      (isOperationInterface(item) && section.title.endsWith("(interface)")),
+      (section.title.endsWith("(interface)") &&
+        isOperationInterface(item, checker)),
   );
 
   if (!declaration) return section.body;

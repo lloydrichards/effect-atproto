@@ -98,6 +98,20 @@ it("indexes grouped service operations with their own descriptions", () => {
     description:
       "Send a GET request and decode the result with the query's output schema. Pass params when the descriptor defines a parameter schema.",
   });
+  expect(xrpc?.symbols).toContainEqual(
+    expect.objectContaining({
+      title: "SessionClient.query",
+      id: "query-2",
+      category: "Sessions",
+    }),
+  );
+  expect(client).toContain("[`query`](#query)");
+  expect(client).toContain("[`Client.query`](#query-1)");
+  expect(client).toContain("[`SessionClient.query`](#query-2)");
+  expect(client).toContain("[`Query`](#query-type-alias)");
+  expect(client).toContain("[`SessionQuery`](#sessionquery-type-alias)");
+  expect(client).toContain("readonly query: Query;");
+  expect(client).toContain("readonly query: SessionQuery;");
 });
 
 it("omits signature labels and default docgen categories from search", () => {
@@ -159,11 +173,14 @@ it("shows service notes, source positions, error tags and re-exported payloads",
     client.indexOf("## Services"),
   );
 
-  expect(operations).toContain("`QueryCall` — A query takes");
-  expect(operations).toContain("`ProcedureCall` — A procedure takes");
-  expect(operations).toContain("`SubscriptionCall` — A subscription takes");
+  expect(operations).toContain("`Call.Query` — A query takes");
+  expect(operations).toContain("`Call.Procedure` — A procedure takes");
+  expect(operations).toContain("`Call.Subscription` — A subscription takes");
+  expect(operations).toMatch(
+    /### query[\s\S]*?`Call\.Query` — A query takes[\s\S]*?\[Source\]\([^)]*XrpcClient\.ts#L\d+\)\n\n### procedure/u,
+  );
   expect(client).toMatch(
-    /### query[\s\S]*?`QueryCall` — A query takes[\s\S]*?\[Source\]\([^)]*XrpcClient\.ts#L\d+\)\n\n#{3,4} procedure/u,
+    /### Query \(type alias\)[\s\S]*?`Call\.Query` — A query takes/u,
   );
   expect(client).toContain('Data.TaggedError("XrpcRequestError")');
   expect(client).toContain(

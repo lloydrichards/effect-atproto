@@ -524,10 +524,10 @@ export class BrowserLogin extends Context.Service<
       const { session } = signedIn.value;
       const now = yield* DateTime.now;
       const record = yield* textPost(text, DateTime.formatIso(now));
-      const account = yield* boundClient(session);
+      const { procedure } = yield* boundClient(session);
 
       return yield* finishWrite(
-        account.procedure(createRecord, {
+        procedure(createRecord, {
           input: { repo: session.did, collection: PostCollection, record },
         }),
         import.meta.env.VITE_POST_TRACE,
@@ -549,10 +549,10 @@ export class BrowserLogin extends Context.Service<
           message: "This post has an invalid repository URI.",
         });
 
-      const client = yield* boundClient(signedIn.value.session);
+      const { procedure } = yield* boundClient(signedIn.value.session);
 
       return {
-        client,
+        procedure,
         input: {
           repo: post.author,
           collection: PostCollection,
@@ -567,19 +567,17 @@ export class BrowserLogin extends Context.Service<
       text: string,
     ) {
       const record = yield* textPost(text, post.createdAt);
-      const { client, input } = yield* postTarget(post);
+      const { procedure, input } = yield* postTarget(post);
 
-      yield* finishWrite(
-        client.procedure(putRecord, { input: { ...input, record } }),
-      );
+      yield* finishWrite(procedure(putRecord, { input: { ...input, record } }));
     });
 
     const remove = Effect.fn("BrowserLogin.remove")(function* (
       post: TimelinePost,
     ) {
-      const { client, input } = yield* postTarget(post);
+      const { procedure, input } = yield* postTarget(post);
 
-      yield* finishWrite(client.procedure(deleteRecord, { input }));
+      yield* finishWrite(procedure(deleteRecord, { input }));
     });
 
     return BrowserLogin.of({ restore, select, begin, publish, edit, remove });

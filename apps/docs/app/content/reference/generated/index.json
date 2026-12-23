@@ -765,6 +765,24 @@
         "description": "Stream decoded events from a WebSocket endpoint. The client converts an HTTP origin to ws: and an HTTPS origin to wss:."
       },
       {
+        "title": "Query (type alias)",
+        "id": "query-type-alias",
+        "category": "Services",
+        "description": "The type of Client.query. Pass the method to a helper that reads from an origin. The descriptor determines the parameters, response type and required services."
+      },
+      {
+        "title": "Procedure (type alias)",
+        "id": "procedure-type-alias",
+        "category": "Services",
+        "description": "The type of Client.procedure. The descriptor determines the request and response bodies. For a streaming upload, the returned effect also requires the services used by the stream."
+      },
+      {
+        "title": "Subscribe (type alias)",
+        "id": "subscribe-type-alias",
+        "category": "Services",
+        "description": "The type of Client.subscribe. Running the stream requires a WebSocket constructor and the services used by the endpoint schemas. Each run opens its own connection."
+      },
+      {
         "title": "fromSession",
         "id": "fromsession",
         "category": "Sessions",
@@ -787,6 +805,18 @@
         "id": "procedure-2",
         "category": "Sessions",
         "description": "Send a POST to the session's PDS. Pass the decoded value as input when the descriptor declares a JSON body. The schema encodes it before the transport receives the request."
+      },
+      {
+        "title": "SessionQuery (type alias)",
+        "id": "sessionquery-type-alias",
+        "category": "Sessions",
+        "description": "The type of SessionClient.query. The session supplies the PDS origin. Queries can return JSON or an empty response and can fail with a SessionTransportError."
+      },
+      {
+        "title": "SessionProcedure (type alias)",
+        "id": "sessionprocedure-type-alias",
+        "category": "Sessions",
+        "description": "The type of SessionClient.procedure. The session supplies the PDS origin and buffers JSON or empty bodies. Use Procedure for streaming uploads or downloads."
       },
       {
         "title": "Session (interface)",

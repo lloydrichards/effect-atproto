@@ -81,8 +81,14 @@ const groups = {
   },
   XrpcClient: {
     Operations: ["query", "procedure", "subscribe"],
-    Services: ["layer", "Client"],
-    Sessions: ["fromSession", "SessionClient", "Session"],
+    Services: ["layer", "Client", "Query", "Procedure", "Subscribe"],
+    Sessions: [
+      "fromSession",
+      "SessionClient",
+      "SessionQuery",
+      "SessionProcedure",
+      "Session",
+    ],
     Errors: [
       "UnaryError",
       "RequestError",
