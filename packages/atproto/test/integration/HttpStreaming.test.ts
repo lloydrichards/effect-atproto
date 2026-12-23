@@ -16,24 +16,17 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, it } from "vitest";
-import {
-  Sync,
-  Xrpc,
-  XrpcBody,
-  XrpcClient,
-  XrpcGroup,
-  XrpcServer,
-} from "../../src/index.js";
+import { Sync, Xrpc, XrpcClient, XrpcServer } from "../../src/index.js";
 
-const binary = XrpcBody.bytes("application/octet-stream");
+const binary = Xrpc.bytes("application/octet-stream");
 
 const upload = Xrpc.procedure("com.example.files.upload", {
   input: binary,
-  output: XrpcBody.json(Schema.Struct({ size: Schema.Int })),
+  output: Xrpc.json(Schema.Struct({ size: Schema.Int })),
 });
 
 const download = Xrpc.query("com.example.files.download", { output: binary });
-const files = XrpcGroup.make("files", upload, download);
+const files = XrpcServer.group("files", upload, download);
 
 function fileRoutes(
   stored: Deferred.Deferred<Uint8Array>,
@@ -95,7 +88,7 @@ it("uploads bytes over HTTP and releases the server stream when the reader stops
       const stored = yield* Deferred.make<Uint8Array>();
 
       const origin = yield* serve(fileRoutes(stored, released));
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
       const body = Stream.make(Uint8Array.of(1, 2), Uint8Array.of(3, 4, 5));
 
       const saved = yield* client.procedure(upload, {
@@ -130,7 +123,7 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
     Effect.gen(function* () {
       const released = yield* Latch.make();
       const received = yield* Latch.make();
-      const blobs = XrpcGroup.make("blobs", Sync.getBlob);
+      const blobs = XrpcServer.group("blobs", Sync.getBlob);
 
       const handlers = XrpcServer.handlers(blobs, (builder) =>
         builder.handle(
@@ -159,7 +152,7 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
         XrpcServer.layer(blobs).pipe(Layer.provide(handlers)),
       );
 
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
 
       const blobResponse = yield* client.query(Sync.getBlob, {
         origin,

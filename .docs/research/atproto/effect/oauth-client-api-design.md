@@ -4,6 +4,12 @@ title: Agreed Effect OAuth client API
 description: Sign in to an account, persist a session, bind an XRPC client, rotate credentials, and sign out durably.
 tags: [atproto, effect, oauth, dpop, api]
 sources:
+  - id: session-client
+    resource: ../../../../packages/atproto/src/XrpcClient.ts
+    title: Session transport contract, PDS origin and supported bodies
+  - id: browser-binding
+    resource: ../../../../apps/client/src/BrowserLogin.ts
+    title: Binding an existing OAuth session to an XRPC client
   - id: oauth
     resource: https://atproto.com/specs/oauth
     title: AT Protocol OAuth identity, authorization flow, token lifetime, and DPoP profile
@@ -50,6 +56,8 @@ The [OAuth reuse audit](oauth-reuse-audit.md) compares the Effect client proposa
 
 ## Begin login, complete the callback, and restore
 
+The proposed `oauth` adapter owns login and restoration. The SDK accepts the resulting `XrpcClient.Session`, which supplies a verified origin and a `send` function.[^session-client][^browser-binding]
+
 The first login input is a handle or DID. `beginLogin` resolves the verified account and PDS, discovers the issuer, and prepares the authorization request using PAR, PKCE, and a new DPoP key for the session. Before returning the authorization URL, save a short-lived pending attempt bound to the initiating browser or app context. Store the expected DID and issuer, registered callback URI, PKCE verifier, original DPoP key or key reference, expiry, and app continuation. OAuth `state` is the opaque lookup value. The app owns navigation and callback routing.[^oauth][^oauth-sdk]
 
 ```ts
@@ -69,8 +77,8 @@ const complete = oauth.completeLogin(callbackUrl.searchParams, {
 // Given the receipt from complete, run in the app's session scope
 const openClient = (sessionId: SessionId) =>
   Effect.gen(function* () {
-    const session = yield* XrpcSession.restore(sessionId);
-    return XrpcSession.client(xrpc, session);
+    const session = yield* oauth.restore(sessionId);
+    return yield* XrpcClient.fromSession(session);
   });
 ```
 
@@ -80,18 +88,19 @@ Reserve a fresh `SessionId` for the attempt. Save the ready session and mark the
 
 ## Authenticate at the PDS
 
-Bind the restored session to the core client once. The bound client routes authenticated calls to the verified PDS. A proxied call supplies the service DID and fragment in `atproto-proxy` while sending to that same PDS. An anonymous AppView call uses the core client with an explicit `origin`.[^oauth][^xrpc]
+`XrpcClient.fromSession` returns a `SessionClient` for queries and procedures with JSON or empty bodies. It fixes the destination to the verified PDS. The application transport owns credentials, refresh and replay. An anonymous AppView call uses `XrpcClient.query` with an explicit `origin`.[^session-client][^browser-binding]
 
 ```ts
 const calls = Effect.gen(function* () {
   yield* account.procedure(createRecord, { input });
-  yield* account.query(getTimeline, {
-    proxy: appViewService,
-    params: { limit: 20 },
+  yield* XrpcClient.query(getProfile, {
+    origin: publicAppView,
+    params: { actor },
   });
-  yield* xrpc.query(getProfile, { origin: publicAppView, params: { actor } });
 });
 ```
+
+Service proxying remains proposed. A proxied call would supply the service DID and fragment in `atproto-proxy` while sending to the same PDS.[^oauth][^xrpc]
 
 Check the final destination before attaching credentials and sign each send with a fresh DPoP proof. Observe status, challenges, and nonce headers before endpoint error decoding, including nonce updates on success. Reject responses missing `DPoP-Nonce` when the request carried a DPoP proof. A recognized nonce challenge changes the proof. A recognized invalid-token challenge can trigger refresh. A generic 401 or insufficient permission alone leaves the request failed.[^oauth][^dpop]
 
@@ -99,7 +108,7 @@ Authentication recovery is bounded. Replaying a send requires both a rebuildable
 
 ### Deferred authenticated subscriptions
 
-Keep the first two-PDS demo on protected unary writes and public repo streams. If a private feed is needed, use `RequireAccount` to verify the opening HTTP GET before accepting the WebSocket and provide `CurrentAccount` throughout the stream. Put the DPoP nonce on the `401` challenge or the successful `101`. Any permission check that needs to return HTTP `403` belongs before the upgrade. The pinned Effect Bun adapter cannot attach custom WebSocket `101` headers, so the private feed needs an adapter for both sending and observing handshake metadata.[^oauth][^dpop][^effect-upgrade]
+Keep the first two-PDS demo on protected unary writes and public repo streams. The [account policy](xrpc-api-design.md#protected-unary-endpoints) accepts only queries and procedures. A private feed would need a separate check on the opening HTTP GET before accepting the WebSocket and would need `XrpcServer.CurrentAccount` throughout the stream. Put the DPoP nonce on the `401` challenge or the successful `101`. Any permission check that needs to return HTTP `403` belongs before the upgrade. The pinned Effect Bun adapter cannot attach custom WebSocket `101` headers, so the private feed needs an adapter for both sending and observing handshake metadata.[^oauth][^dpop][^effect-upgrade]
 
 The bound session would sign the verified HTTP(S) origin and XRPC path, excluding the cursor query. Allow one retry of a confirmed pre-upgrade nonce challenge with a fresh proof and the same cursor. Once a socket opens, the caller owns reconnection and cursor selection. Close the local streams when their session signs out and make server-side authorization expire with the verified access token. That expiry needs to come from the verifier.[^oauth][^dpop]
 
@@ -135,6 +144,10 @@ If refresh committed first, use the latest committed credentials for cleanup. If
 Return the remote result as data, with outcomes for acknowledged, unsupported, or unconfirmed revocation. Retain a non-secret signed-out marker. Keep any credentials needed for the bounded attempt in memory and release them after cleanup. Restart preserves the local closure and leaves unfinished remote cleanup unconfirmed. Issuer cleanup has no retry after restart.[^oauth-sdk][^revocation]
 
 The [reference issuer experiment](oauth-reference-spike.md#sign-out-during-refresh) exercised a replacement arriving before and after the cleanup deadline. See the [remaining API decisions and verification work](../research-questions.md#api-decisions-before-implementation) for the production transport hook, store and adapter boundaries, and cases still to exercise.
+
+[^session-client]: The SDK binds the destination and restricts supported body types.
+
+[^browser-binding]: The browser passes the verified audience and the session transport.
 
 [^oauth]: AT Protocol OAuth identity, authorization flow, token rotation, and DPoP requirements.
 

@@ -1,8 +1,8 @@
 # Tid
 
-Validate AT Protocol timestamp identifiers (TIDs) and allocate sortable
-record keys or repository revisions. Use [`Generator`](#generator-class) for new
-identifiers and [`PartsFromString`](#partsfromstring) to inspect an existing one.
+Allocate sortable record keys or repository revisions with
+[`Generator`](#generator-class). Use [`Syntax.Tid`](/docs/reference/syntax#tid) to validate a timestamp
+identifier (TID) and [`PartsFromString`](#partsfromstring) to inspect its parts.
 
 ```ts
 import { Tid } from "effect-atproto";
@@ -47,7 +47,7 @@ writes that need a common order and pass the last persisted TID to
 declare class Generator
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L155)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L128)
 
 #### next
 
@@ -64,9 +64,9 @@ schema error. A failed call leaves the last successful allocation intact.
 
 ```ts
 import { Effect } from "effect";
-import { Tid } from "effect-atproto";
+import { type Syntax, Tid } from "effect-atproto";
 
-const resume = (previous: Tid.Tid) =>
+const resume = (previous: Syntax.Tid) =>
   Effect.gen(function* () {
     const generator = yield* Tid.Generator;
     return yield* generator.next(previous);
@@ -83,7 +83,7 @@ const next = await Effect.runPromise(
 readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L185)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L158)
 
 #### layer
 
@@ -96,49 +96,9 @@ the layer around the whole sequence of writes to share its state.
 static readonly layer: Layer.Layer<Generator, never, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L218)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L191)
 
 ## Schemas
-
-### Tid
-
-Check that a TID has 13 characters in the sortable base32 alphabet
-and a valid first digit. Decoding preserves the string. Use
-[`PartsFromString`](#partsfromstring) to check the reserved bit and read the timestamp.
-
-**Example** (Use a timestamp identifier as a key rule)
-
-```ts
-import { Schema } from "effect"
-import { Collection, Tid } from "effect-atproto"
-
-const notes = Collection.make("com.example.note", {
-  key: Tid.Tid,
-  fields: { text: Schema.String }
-})
-console.log(Schema.is(notes.key)("3jzfcijpj2z2a")) // true
-console.log(Schema.is(notes.key)("self")) // false
-```
-
-**Signature**
-
-```ts
-declare const Tid: Schema.String
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L66)
-
-### Tid (type alias)
-
-A decoded [`Tid`](#tid-1) string suitable for use as a record key or revision.
-
-**Signature**
-
-```ts
-type Tid = string
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L73)
 
 ### PartsFromString
 
@@ -173,7 +133,7 @@ declare const PartsFromString: Schema.decodeTo<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L105)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L78)
 
 ## Related guides
 

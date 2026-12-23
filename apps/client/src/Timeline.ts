@@ -276,7 +276,7 @@ class ReadTimeline extends Query.InfiniteService<ReadTimeline>()(
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
-      Effect.all([XrpcClient, Browser]),
+      Effect.all([XrpcClient.Client, Browser]),
       ([xrpc, browser]) =>
         (_args, cursor) => {
           const tracing = import.meta.env.VITE_POST_TRACE;

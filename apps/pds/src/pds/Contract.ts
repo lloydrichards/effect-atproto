@@ -1,7 +1,7 @@
 /**
  * XRPC descriptors for text-post writes, public reads, and repository events.
  */
-import { Sync, XrpcGroup, RequireAccount } from "effect-atproto";
+import { Sync, XrpcServer } from "effect-atproto";
 import {
   createRecord,
   deleteRecord,
@@ -25,7 +25,7 @@ export {
 } from "@repo/domain/Post";
 
 /** Shared contract for the protected write, public reads, and subscription. */
-export const PdsApi = XrpcGroup.make(
+export const PdsApi = XrpcServer.group(
   "pds",
   createRecord,
   putRecord,
@@ -36,6 +36,6 @@ export const PdsApi = XrpcGroup.make(
   getRepo,
   subscribeRepos,
 )
-  .middleware(createRecord, RequireAccount)
-  .middleware(putRecord, RequireAccount)
-  .middleware(deleteRecord, RequireAccount);
+  .requireAccount(createRecord)
+  .requireAccount(putRecord)
+  .requireAccount(deleteRecord);

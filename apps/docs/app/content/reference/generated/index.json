@@ -43,19 +43,6 @@
     ]
   },
   {
-    "title": "Collection",
-    "slug": "reference/collection",
-    "description": "Define a repository collection with a name, a record key rule and a record schema. Use make to check records locally and pass the same definition to Repo.collection for typed XRPC operations.",
-    "symbols": [
-      {
-        "title": "make",
-        "id": "make",
-        "category": "Constructors",
-        "description": "Bind a collection NSID to a key rule and a record with a required $type. The record schema uses Lexicon.typedObject to preserve extra fields when you decode and encode a record."
-      }
-    ]
-  },
-  {
     "title": "Identity",
     "slug": "reference/identity",
     "description": "Look up account handles, verify their binding to a DID and find the account's personal data server (PDS) in its DID document.",
@@ -180,8 +167,14 @@
   {
     "title": "Lexicon",
     "slug": "reference/lexicon",
-    "description": "Build Effect schemas for records and unions identified by a Lexicon $type. Use typedObject to declare a variant and openUnion to support variants that other clients may add.",
+    "description": "Build Effect schemas for records and unions identified by a Lexicon $type. Use typedObject to declare a variant and openUnion to support variants that other clients may add. Define a record and its key rule with collection. Validate JSON wire values with JsonObject or JsonValue.",
     "symbols": [
+      {
+        "title": "collection",
+        "id": "collection",
+        "category": "Schemas",
+        "description": "Bind a collection NSID to a key rule and a record with a required $type. The record schema uses typedObject to preserve extra fields when you decode and encode a record."
+      },
       {
         "title": "openUnion",
         "id": "openunion",
@@ -193,36 +186,29 @@
         "id": "typedobject",
         "category": "Schemas",
         "description": "Require a literal $type and preserve additional fields during decoding and encoding. Use the bare NSID for a main definition or append a fragment such as #image for a named definition."
-      }
-    ]
-  },
-  {
-    "title": "LexiconJson",
-    "slug": "reference/lexiconjson",
-    "description": "Validate the JSON wire representation of AT Protocol data. Use JsonObject for Lexicon unknown fields and JsonValue when the root can also be a list, a scalar or a compound value.",
-    "symbols": [
+      },
       {
         "title": "JsonObject",
         "id": "jsonobject",
-        "category": "Schemas",
+        "category": "JSON values",
         "description": "Validate a Lexicon unknown field as an open JSON object. Its fields may contain any JsonValue, including compound links, bytes and blobs."
-      },
-      {
-        "title": "JsonValue",
-        "id": "jsonvalue",
-        "category": "Schemas",
-        "description": "Validate an AT Protocol JSON value, including nested lists, links, bytes and blobs. Numbers must be safe JavaScript integers. Decoding keeps the wire representation intact."
       },
       {
         "title": "JsonObject (type alias)",
         "id": "jsonobject-type-alias",
-        "category": "Decoded types",
+        "category": "JSON values",
         "description": "An open JSON map checked by JsonObject. Decode the fields you need with a more specific schema before using them."
+      },
+      {
+        "title": "JsonValue",
+        "id": "jsonvalue",
+        "category": "JSON values",
+        "description": "Validate an AT Protocol JSON value, including nested lists, links, bytes and blobs. Numbers must be safe JavaScript integers. Decoding keeps the wire representation intact."
       },
       {
         "title": "JsonValue (type alias)",
         "id": "jsonvalue-type-alias",
-        "category": "Decoded types",
+        "category": "JSON values",
         "description": "A wire value checked by JsonValue. Links and bytes are still JSON objects. To turn the CID in a link into a native value, decode its $link field with LexCbor.CidLinkFromString."
       }
     ]
@@ -254,13 +240,13 @@
         "title": "streamRecords",
         "id": "streamrecords",
         "category": "Read records",
-        "description": "Stream a collection's decoded records in the order the PDS returns them. The stream needs XrpcClient and any services that the record schema needs for decoding."
+        "description": "Stream a collection's decoded records in the order the PDS returns them. The stream needs XrpcClient.Client and any services that the record schema needs for decoding."
       },
       {
-        "title": "collection",
-        "id": "collection",
+        "title": "endpoints",
+        "id": "endpoints",
         "category": "Collections",
-        "description": "Build get, list, create, put, and delete descriptors for a definition from Collection.make. Pass the definition's nsid in each request's collection field. The descriptors check request keys and the collection and key in returned record URIs."
+        "description": "Build get, list, create, put, and delete descriptors for a definition from Lexicon.collection. Pass the definition's nsid in each request's collection field. The descriptors check request keys and the collection and key in returned record URIs."
       },
       {
         "title": "createRecord",
@@ -436,7 +422,7 @@
         "title": "getRepo",
         "id": "getrepo",
         "category": "Downloads",
-        "description": "Download a repository as a CAR byte stream. Supply the account DID and omit since for a full snapshot. To request changes since a revision, pass its Tid.Tid as since."
+        "description": "Download a repository as a CAR byte stream. Supply the account DID and omit since for a full snapshot. To request changes since a revision, pass its Syntax.Tid as since."
       },
       {
         "title": "getLatestCommit",
@@ -518,6 +504,12 @@
         "description": "Validates a record key of 1 to 512 ASCII characters. Keys can contain letters, digits, and the characters ., _, :, ~, and -. The keys . and .. are reserved."
       },
       {
+        "title": "Tid",
+        "id": "tid",
+        "category": "Schemas",
+        "description": "Check that a TID has 13 characters in the sortable base32 alphabet and a valid first digit. Decoding preserves the string. Use Tid.PartsFromString to check the reserved bit and read the timestamp."
+      },
+      {
         "title": "AtIdentifier (type alias)",
         "id": "atidentifier-type-alias",
         "category": "Decoded types",
@@ -564,13 +556,19 @@
         "id": "recordkey-type-alias",
         "category": "Decoded types",
         "description": "A RecordKey string that identifies a record within a collection."
+      },
+      {
+        "title": "Tid (type alias)",
+        "id": "tid-type-alias",
+        "category": "Decoded types",
+        "description": "A decoded Tid string suitable for use as a record key or revision."
       }
     ]
   },
   {
     "title": "Tid",
     "slug": "reference/tid",
-    "description": "Validate AT Protocol timestamp identifiers (TIDs) and allocate sortable record keys or repository revisions. Use Generator for new identifiers and PartsFromString to inspect an existing one.",
+    "description": "Allocate sortable record keys or repository revisions with Generator. Use Syntax.Tid to validate a timestamp identifier (TID) and PartsFromString to inspect its parts.",
     "symbols": [
       {
         "title": "Generator (class)",
@@ -591,18 +589,6 @@
         "description": "Initialize a Generator with an empty allocation history. Provide the layer around the whole sequence of writes to share its state."
       },
       {
-        "title": "Tid",
-        "id": "tid-1",
-        "category": "Schemas",
-        "description": "Check that a TID has 13 characters in the sortable base32 alphabet and a valid first digit. Decoding preserves the string. Use PartsFromString to check the reserved bit and read the timestamp."
-      },
-      {
-        "title": "Tid (type alias)",
-        "id": "tid-type-alias",
-        "category": "Schemas",
-        "description": "A decoded Tid string suitable for use as a record key or revision."
-      },
-      {
         "title": "PartsFromString",
         "id": "partsfromstring",
         "category": "Schemas",
@@ -619,7 +605,7 @@
         "title": "query",
         "id": "query",
         "category": "Queries",
-        "description": "Define a GET request for a literal NSID. Use a flat params struct for URL fields and XrpcBody.json or XrpcBody.bytes for the response. Omit output for an empty response."
+        "description": "Define a GET request for a literal NSID. Use a flat params struct for URL fields and json or bytes for the response. Omit output for an empty response."
       },
       {
         "title": "Query (type alias)",
@@ -674,14 +660,7 @@
         "id": "subscriptionmessage-type-alias",
         "category": "Subscriptions",
         "description": "A decoded event from a subscription's message map. Narrow on _tag to select the matching payload type. The tag includes the leading #."
-      }
-    ]
-  },
-  {
-    "title": "XrpcBody",
-    "slug": "reference/xrpcbody",
-    "description": "Describe the HTTP bodies exchanged by an XRPC client and server. Use json for a schema-validated JSON value or bytes to transfer a stream of byte chunks.",
-    "symbols": [
+      },
       {
         "title": "bytes",
         "id": "bytes",
@@ -715,29 +694,161 @@
     ]
   },
   {
-    "title": "XrpcGroup",
-    "slug": "reference/xrpcgroup",
-    "description": "Group the XRPC endpoints served together by an application. Use make to assemble the descriptors and .middleware to select the queries and procedures that require account authentication.",
+    "title": "XrpcClient",
+    "slug": "reference/xrpcclient",
+    "description": "Call XRPC endpoints with query, procedure and subscribe. Provide layer once and select a server by origin on each call. Use fromSession for an authenticated client bound to a single PDS.",
     "symbols": [
       {
-        "title": "make",
-        "id": "make",
-        "category": "Contracts",
-        "description": "Assemble a group from the supplied endpoint descriptors. All endpoints start public. Use .middleware on the returned Group to protect a query or procedure with RequireAccount."
+        "title": "query",
+        "id": "query",
+        "category": "Operations",
+        "description": "Send a GET using the Client service. The descriptor determines the parameters, result and schema dependencies. Consume a byte response within the scope that opened it."
       },
       {
-        "title": "Group (interface)",
-        "id": "group-interface",
-        "category": "Contracts",
-        "description": "A named set of descriptors and the account protection policy for those endpoints. Calling .middleware(endpoint, RequireAccount) returns a new group. The original group keeps its previous policy."
+        "title": "procedure",
+        "id": "procedure",
+        "category": "Operations",
+        "description": "Send a POST using the Client service. Supply the descriptor's input and parameters, plus any services needed by an upload stream."
+      },
+      {
+        "title": "subscribe",
+        "id": "subscribe",
+        "category": "Operations",
+        "description": "Stream decoded events using the Client service and a WebSocket constructor. Each run opens a fresh socket and closes it when the stream ends."
+      },
+      {
+        "title": "layer",
+        "id": "layer",
+        "category": "Services",
+        "description": "Build the client with an Effect HTTP transport. The transport must return non-2xx responses so the client can decode RemoteError."
+      },
+      {
+        "title": "Client",
+        "id": "client",
+        "category": "Services",
+        "description": "Effect service for XRPC queries, procedures, and subscriptions. Use query to read data, procedure to submit a request body, or subscribe to receive events."
+      },
+      {
+        "title": "Client (interface)",
+        "id": "client-interface",
+        "category": "Services",
+        "description": "A client bound to the HTTP transport supplied by layer. Each request also requires the services used by its endpoint schemas."
+      },
+      {
+        "title": "Client.query",
+        "id": "query-1",
+        "category": "Services",
+        "description": "Send a GET request and decode the result with the query's output schema. Pass params when the descriptor defines a parameter schema."
+      },
+      {
+        "title": "Client.procedure",
+        "id": "procedure-1",
+        "category": "Services",
+        "description": "Send a POST request. Pass the request body as input and any URL parameters as params. Omit each field if the descriptor omits its schema."
+      },
+      {
+        "title": "Client.subscribe",
+        "id": "subscribe-1",
+        "category": "Services",
+        "description": "Stream decoded events from a WebSocket endpoint. The client converts an HTTP origin to ws: and an HTTPS origin to wss:."
+      },
+      {
+        "title": "fromSession",
+        "id": "fromsession",
+        "category": "Sessions",
+        "description": "Create a SessionClient for the verified PDS in a Session. Supply an HTTPS origin or an HTTP loopback origin. Invalid origins fail with SessionOriginError before the first request."
+      },
+      {
+        "title": "SessionClient (interface)",
+        "id": "sessionclient-interface",
+        "category": "Sessions",
+        "description": "An authenticated client for queries and procedures with JSON or empty bodies. Each call uses the session's origin. The descriptor determines the parameters, input, result and any schema dependencies."
+      },
+      {
+        "title": "SessionClient.query",
+        "id": "query-2",
+        "category": "Sessions",
+        "description": "Send a GET to the session's PDS. Pass params for a query with a parameter schema, or an empty options object for a parameterless query."
+      },
+      {
+        "title": "SessionClient.procedure",
+        "id": "procedure-2",
+        "category": "Sessions",
+        "description": "Send a POST to the session's PDS. Pass the decoded value as input when the descriptor declares a JSON body. The schema encodes it before the transport receives the request."
+      },
+      {
+        "title": "Session (interface)",
+        "id": "session-interface",
+        "category": "Sessions",
+        "description": "An established OAuth session's PDS origin and request transport. The application supplies both values after sign-in."
+      },
+      {
+        "title": "UnaryError (type alias)",
+        "id": "unaryerror-type-alias",
+        "category": "Errors",
+        "description": "Failures from an XRPC query or procedure. Match the error's _tag to distinguish request validation, transport failure, a server error, and response decoding. Code narrows the declared codes in RemoteError."
+      },
+      {
+        "title": "RequestError (class)",
+        "id": "requesterror-class",
+        "category": "Errors",
+        "description": "The client rejected the request before sending it. The reason identifies the invalid origin, endpoint NSID, URL parameters, or request body. Check message and the optional cause for details."
+      },
+      {
+        "title": "TransportError (class)",
+        "id": "transporterror-class",
+        "category": "Errors",
+        "description": "The HTTP client failed to obtain a response. The cause contains the transport failure. Before you retry a write, check whether the server already applied it."
+      },
+      {
+        "title": "RemoteError (class)",
+        "id": "remoteerror-class",
+        "category": "Errors",
+        "description": "The server returned an XRPC error with a non-2xx HTTP status. The reason.code field preserves the server's error name."
+      },
+      {
+        "title": "ResponseError (class)",
+        "id": "responseerror-class",
+        "category": "Errors",
+        "description": "The client received a response it could not decode. Inspect status, mediaType, and reason to identify the failure."
+      },
+      {
+        "title": "SubscriptionError (class)",
+        "id": "subscriptionerror-class",
+        "category": "Errors",
+        "description": "A WebSocket subscription failed. The reason._tag field distinguishes connection failures (Open, Read, Closed) from invalid frames (Frame), invalid payloads (Message), and XRPC error frames (Remote)."
+      },
+      {
+        "title": "SessionOriginError (class)",
+        "id": "sessionoriginerror-class",
+        "category": "Errors",
+        "description": "The session's PDS URL failed the origin check. fromSession fails with XrpcSessionOriginError before calling the transport. Check for a path, credentials, query string or fragment in the configured origin."
+      },
+      {
+        "title": "SessionTransportError (class)",
+        "id": "sessiontransporterror-class",
+        "category": "Errors",
+        "description": "A session request failed before XRPC could decode the response. The HTTP transport error inside TransportError carries this error as its cause."
       }
     ]
   },
   {
     "title": "XrpcServer",
     "slug": "reference/xrpcserver",
-    "description": "Serve XRPC queries, procedures and subscriptions with an Effect HTTP router. Register each endpoint with handlers, then supply the resulting Layer to layer to mount the routes.",
+    "description": "Serve XRPC queries, procedures and subscriptions with an Effect HTTP router. Assemble the endpoints with group, register each one with handlers and supply the resulting Layer to layer.",
     "symbols": [
+      {
+        "title": "group",
+        "id": "group",
+        "category": "Routing",
+        "description": "Assemble a group from the supplied endpoint descriptors. All endpoints start public. Call .requireAccount(endpoint) on the returned Group to protect a query or procedure."
+      },
+      {
+        "title": "Group (interface)",
+        "id": "group-interface",
+        "category": "Routing",
+        "description": "A named set of endpoints and their account requirements. Calling .requireAccount(endpoint) returns a new group and leaves the original policy unchanged."
+      },
       {
         "title": "handlers",
         "id": "handlers",
@@ -751,6 +862,54 @@
         "description": "Mount a group's endpoints under /xrpc/ on an Effect HttpRouter. Provide the Layer from handlers for the same group object. Subscriptions require an HTTP adapter that supports WebSocket upgrades."
       },
       {
+        "title": "CurrentAccount (class)",
+        "id": "currentaccount-class",
+        "category": "Accounts",
+        "description": "The authenticated account for one request. The server supplies this service during request decoding, handler execution and response encoding."
+      },
+      {
+        "title": "CurrentAccount.did",
+        "id": "did",
+        "category": "Accounts",
+        "description": "The verified account DID for this request."
+      },
+      {
+        "title": "CurrentAccount.scopes",
+        "id": "scopes",
+        "category": "Accounts",
+        "description": "The OAuth scopes granted to the caller. The handler checks the grants required for the requested operation."
+      },
+      {
+        "title": "AccountVerifier (class)",
+        "id": "accountverifier-class",
+        "category": "Accounts",
+        "description": "The application's service for verifying DPoP credentials against the configured server audience and origin. Supply this service to layer when the group requires an account on any endpoint."
+      },
+      {
+        "title": "AccountVerifier.verify",
+        "id": "verify",
+        "category": "Accounts",
+        "description": "Check the request metadata and return the verified account and a resource-server nonce. Fail with AccountChallenge for a credential rejection or AccountVerifierUnavailable when verification cannot complete."
+      },
+      {
+        "title": "AccountRequest (interface)",
+        "id": "accountrequest-interface",
+        "category": "Accounts",
+        "description": "Request metadata passed to AccountVerifier.verify before XRPC reads the body. The verifier resolves target against the deployment's trusted public origin when checking the DPoP proof."
+      },
+      {
+        "title": "VerifiedAccount (interface)",
+        "id": "verifiedaccount-interface",
+        "category": "Accounts",
+        "description": "The account identity and OAuth scopes returned by AccountVerifier. A protected handler reads these values through CurrentAccount."
+      },
+      {
+        "title": "VerifiedAccountRequest (interface)",
+        "id": "verifiedaccountrequest-interface",
+        "category": "Accounts",
+        "description": "A successful verification result. The server provides account as CurrentAccount and sends nonce in the response's DPoP-Nonce header."
+      },
+      {
         "title": "error",
         "id": "error",
         "category": "Errors",
@@ -761,201 +920,18 @@
         "id": "declarederror-interface",
         "category": "Errors",
         "description": "A handler failure created by error. The code identifies an error declared by the endpoint. The optional message is visible to the remote caller."
-      }
-    ]
-  },
-  {
-    "title": "XrpcSession",
-    "slug": "reference/xrpcsession",
-    "description": "Bind JSON queries and procedures to the personal data server (PDS) of an existing OAuth session. client takes the verified origin and resource transport from Session.",
-    "symbols": [
-      {
-        "title": "client",
-        "id": "client",
-        "category": "Sessions",
-        "description": "Create a Client for the verified PDS in a Session. Supply an HTTPS origin or an HTTP loopback origin. Invalid origins fail with OriginError before the first request."
-      },
-      {
-        "title": "Client (interface)",
-        "id": "client-interface",
-        "category": "Sessions",
-        "description": "An authenticated client for queries and procedures with JSON or empty bodies. Each call uses the session's origin. The descriptor determines the parameters, input, result and any schema dependencies."
-      },
-      {
-        "title": "Session (interface)",
-        "id": "session-interface",
-        "category": "Sessions",
-        "description": "An established OAuth session's PDS origin and request transport. The application supplies both values after sign-in."
-      },
-      {
-        "title": "OriginError (class)",
-        "id": "originerror-class",
-        "category": "Errors",
-        "description": "The session's PDS URL failed the origin check. client fails with XrpcSessionOriginError before calling the transport. Check for a path, credentials, query string or fragment in the configured origin."
-      },
-      {
-        "title": "TransportError (class)",
-        "id": "transporterror-class",
-        "category": "Errors",
-        "description": "A session request failed before XRPC could decode the response. The HTTP transport error inside XrpcTransportError carries this error as its cause."
-      }
-    ]
-  },
-  {
-    "title": "XrpcClient",
-    "slug": "reference/xrpcclient",
-    "description": "Call XRPC endpoints with XrpcClient. A descriptor defines the request and response schemas. Each call selects the server by origin.",
-    "symbols": [
-      {
-        "title": "XrpcClient (class)",
-        "id": "xrpcclient-class",
-        "category": "Services",
-        "description": "Effect service for XRPC queries, procedures, and subscriptions. Use XrpcClient.query to read data, XrpcClient.procedure to submit a request body, or XrpcClient.subscribe to receive events."
-      },
-      {
-        "title": "query",
-        "id": "query",
-        "category": "Services",
-        "description": "Send a GET request and decode the result with the query's output schema. Pass params when the descriptor defines a parameter schema."
-      },
-      {
-        "title": "procedure",
-        "id": "procedure",
-        "category": "Services",
-        "description": "Send a POST request. Pass the request body as input and any URL parameters as params. Omit each field if the descriptor omits its schema."
-      },
-      {
-        "title": "subscribe",
-        "id": "subscribe",
-        "category": "Services",
-        "description": "Stream decoded events from a WebSocket endpoint. The client converts an HTTP origin to ws: and an HTTPS origin to wss:."
-      },
-      {
-        "title": "layer",
-        "id": "layer",
-        "category": "Services",
-        "description": "Build the client with an Effect HTTP transport. The transport must return non-2xx responses so the client can decode XrpcRemoteError."
-      },
-      {
-        "title": "XrpcRequestError (class)",
-        "id": "xrpcrequesterror-class",
-        "category": "Errors",
-        "description": "The client rejected the request before sending it. The reason identifies the invalid origin, endpoint NSID, URL parameters, or request body. Check message and the optional cause for details."
-      },
-      {
-        "title": "XrpcTransportError (class)",
-        "id": "xrpctransporterror-class",
-        "category": "Errors",
-        "description": "The HTTP client failed to obtain a response. The cause contains the transport failure. Before you retry a write, check whether the server already applied it."
-      },
-      {
-        "title": "XrpcRemoteError (class)",
-        "id": "xrpcremoteerror-class",
-        "category": "Errors",
-        "description": "The server returned an XRPC error with a non-2xx HTTP status. The reason.code field preserves the server's error name."
-      },
-      {
-        "title": "XrpcResponseError (class)",
-        "id": "xrpcresponseerror-class",
-        "category": "Errors",
-        "description": "The client received a response it could not decode. Inspect status, mediaType, and reason to identify the failure."
-      },
-      {
-        "title": "XrpcSubscriptionError (class)",
-        "id": "xrpcsubscriptionerror-class",
-        "category": "Errors",
-        "description": "A WebSocket subscription failed. The reason._tag field distinguishes connection failures (Open, Read, Closed) from invalid frames (Frame), invalid payloads (Message), and XRPC error frames (Remote)."
-      },
-      {
-        "title": "XrpcError (type alias)",
-        "id": "xrpcerror-type-alias",
-        "category": "Types",
-        "description": "Failures from an XRPC query or procedure. Match the error's _tag to distinguish request validation, transport failure, a server error, and response decoding. Code narrows the declared codes in XrpcRemoteError."
-      }
-    ]
-  },
-  {
-    "title": "RequireAccount",
-    "slug": "reference/requireaccount",
-    "description": "Authenticate an XRPC query or procedure before decoding the request. RequireAccount asks the application's AccountVerifier to check the credentials and supplies CurrentAccount to the protected handler.",
-    "symbols": [
-      {
-        "title": "RequireAccount (class)",
-        "id": "requireaccount-class",
-        "category": "Middleware",
-        "description": "Account middleware for individual XRPC queries and procedures. Attach it with group.middleware(endpoint, RequireAccount). Register the handlers and routes against the returned group."
-      },
-      {
-        "title": "protect",
-        "id": "protect",
-        "category": "Middleware",
-        "description": "Run the verifier before the protected route. On success, run next with CurrentAccount and set the response nonce and Cache-Control: no-store. Verification failures skip next and produce a challenge or a server error."
-      },
-      {
-        "title": "layer",
-        "id": "layer",
-        "category": "Middleware",
-        "description": "Build the middleware with an application-supplied AccountVerifier. Provide it alongside the handlers to XrpcServer.layer."
-      },
-      {
-        "title": "CurrentAccount (class)",
-        "id": "currentaccount-class",
-        "category": "Middleware",
-        "description": "The authenticated account for one request. RequireAccount provides this service during request decoding, handler execution and response encoding."
-      },
-      {
-        "title": "CurrentAccount.did",
-        "id": "did",
-        "category": "Middleware",
-        "description": "The verified account DID for this request."
-      },
-      {
-        "title": "CurrentAccount.scopes",
-        "id": "scopes",
-        "category": "Middleware",
-        "description": "The OAuth scopes granted to the caller. The handler checks the grants required for the requested operation."
-      },
-      {
-        "title": "AccountVerifier (class)",
-        "id": "accountverifier-class",
-        "category": "Verification",
-        "description": "The application's service for verifying DPoP credentials against the configured server audience and origin. RequireAccount.layer uses this service for every protected request."
-      },
-      {
-        "title": "AccountVerifier.verify",
-        "id": "verify",
-        "category": "Verification",
-        "description": "Check the request metadata and return the verified account and a resource-server nonce. Fail with AccountChallenge for a credential rejection or AccountVerifierUnavailable when verification cannot complete."
-      },
-      {
-        "title": "AccountRequest (interface)",
-        "id": "accountrequest-interface",
-        "category": "Verification",
-        "description": "Request metadata passed to AccountVerifier.verify before XRPC reads the body. The verifier resolves target against the deployment's trusted public origin when checking the DPoP proof."
-      },
-      {
-        "title": "VerifiedAccount (interface)",
-        "id": "verifiedaccount-interface",
-        "category": "Verification",
-        "description": "The account identity and OAuth scopes returned by AccountVerifier. A protected handler reads these values through CurrentAccount."
-      },
-      {
-        "title": "VerifiedAccountRequest (interface)",
-        "id": "verifiedaccountrequest-interface",
-        "category": "Verification",
-        "description": "A successful verification result. The middleware provides account as CurrentAccount and sends nonce in the response's DPoP-Nonce header."
       },
       {
         "title": "AccountChallenge (class)",
         "id": "accountchallenge-class",
         "category": "Errors",
-        "description": "A credential challenge that ends the request with HTTP 401. The middleware sends the verifier's nonce and a WWW-Authenticate challenge. The handler does not run."
+        "description": "A credential challenge that ends the request with HTTP 401. The server sends the verifier's nonce and a WWW-Authenticate challenge. The handler does not run."
       },
       {
         "title": "AccountVerifierUnavailable (class)",
         "id": "accountverifierunavailable-class",
         "category": "Errors",
-        "description": "The verifier could not establish an authentication result. The middleware returns HTTP 500 with InternalServerError and includes the nonce if available. The optional cause stays on the server."
+        "description": "The verifier could not establish an authentication result. The server returns HTTP 500 with InternalServerError and includes the nonce if available. The optional cause stays on the server."
       }
     ]
   }

@@ -6,14 +6,7 @@ import { decodeEventTip } from "../../../infra/RepoEventRows.js";
 import assert from "node:assert/strict";
 import { BunFileSystem, BunRuntime, BunStdio } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import {
-  Repo,
-  SignedRepo,
-  Sync,
-  Syntax,
-  Tid,
-  XrpcClient,
-} from "effect-atproto";
+import { Repo, SignedRepo, Sync, Syntax, XrpcClient } from "effect-atproto";
 import { FeedPost, PostCollection, putRecord } from "@repo/domain/Post";
 import { getRepo } from "@repo/domain/RepoStream";
 import {
@@ -57,7 +50,7 @@ const fixture = Schema.fromJsonString(
   }),
 );
 
-const posts = Repo.collection(FeedPost);
+const posts = Repo.endpoints(FeedPost);
 
 const readHead = Effect.fnUntraced(function* (
   source: RelaySource,
@@ -76,7 +69,7 @@ const readHead = Effect.fnUntraced(function* (
 });
 
 const exportedHead = Effect.fnUntraced(function* (source: RelaySource) {
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
   const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(source.did);
 
   const download = yield* xrpc.query(getRepo, {
@@ -93,7 +86,7 @@ const firstSequence = Effect.fnUntraced(function* (
   origin: string,
   cursor: number,
 ) {
-  const client = yield* XrpcClient;
+  const client = yield* XrpcClient.Client;
 
   const frame = yield* client
     .subscribe(Sync.subscribeRepos, {
@@ -208,11 +201,11 @@ const run = Effect.gen(function* () {
     return yield* observe(sources, path, port).pipe(Effect.provide(services));
   }, Effect.scoped);
 
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
   const origin = stock.origin;
   const target = { repo: stock.did, collection: PostCollection } as const;
-  const rkey = yield* Schema.decodeEffect(Tid.Tid)("3lt72uct3d22a");
-  const other = yield* Schema.decodeEffect(Tid.Tid)("3lt72uct3d22b");
+  const rkey = yield* Schema.decodeEffect(Syntax.Tid)("3lt72uct3d22a");
+  const other = yield* Schema.decodeEffect(Syntax.Tid)("3lt72uct3d22b");
 
   const auth = Effect.provideService(FetchHttpClient.RequestInit, {
     headers: { authorization: "Bearer " + Redacted.value(accessJwt) },

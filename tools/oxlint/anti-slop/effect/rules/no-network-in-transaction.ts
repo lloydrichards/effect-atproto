@@ -3,7 +3,7 @@ import {
   effectMethod,
   isEffectModule,
   isEffectPipe,
-  isXrpcClient,
+  xrpcClientMember,
   memberName,
 } from "../shared/effect-method.ts";
 import {
@@ -30,7 +30,7 @@ type Client = "sql/SqlClient" | "http/HttpClient" | "XrpcClient";
 
 function service(source: SourceCode, tag: ESTree.Expression, kind: Client) {
   return kind === "XrpcClient"
-    ? isXrpcClient(source, tag)
+    ? xrpcClientMember(source, tag) === "Client"
     : effectMethod(source, tag, kind) === kind.split("/")[1];
 }
 
@@ -104,6 +104,9 @@ function sqlStep(source: SourceCode, step: ESTree.Expression, method: string) {
 
 function network(source: SourceCode, method: ESTree.Expression) {
   if (http.has(effectMethod(source, method, "http/HttpClient") ?? ""))
+    return true;
+  const accessor = xrpcClientMember(source, method);
+  if (accessor === "query" || accessor === "procedure" || accessor === "subscribe")
     return true;
   if (method.type !== "MemberExpression") return false;
   const key = memberName(method) ?? "";

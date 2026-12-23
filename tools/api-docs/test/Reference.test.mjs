@@ -88,10 +88,12 @@ it("indexes grouped service operations with their own descriptions", () => {
     Arr.findFirst(pages, (page) => page.title === "XrpcClient"),
   );
 
-  expect(xrpc?.description).toContain("Call XRPC endpoints with XrpcClient.");
+  expect(xrpc?.description).toContain(
+    "Call XRPC endpoints with query, procedure and subscribe.",
+  );
   expect(xrpc?.symbols).toContainEqual({
-    title: "query",
-    id: "query",
+    title: "Client.query",
+    id: "query-1",
     category: "Services",
     description:
       "Send a GET request and decode the result with the query's output schema. Pass params when the descriptor defines a parameter schema.",
@@ -185,7 +187,13 @@ it("keeps distinct anchors for an operation and a same-name descriptor", () => {
 
 it("keeps a quickstart, operation examples and related guides on the grouped pages", () => {
   expect(client).toContain("## Quickstart");
-  expect(client).toContain("## Services\n\n### XrpcClient (class)");
+  expect(client).toContain("## Operations\n\n### query");
+  expect(client).toContain("### Client (interface)");
+  expect(client).toContain("### SessionClient (interface)");
+  expect(client).not.toContain("{@link");
+  expect(
+    client.match(/Count downloaded bytes without buffering the blob/gu),
+  ).toHaveLength(1);
   expect(client).toMatch(
     /#### subscribe\n[\s\S]*?\*\*Example\*\*[\s\S]*?client\.subscribe\(Sync\.subscribeRepos/u,
   );

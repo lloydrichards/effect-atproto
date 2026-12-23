@@ -25,7 +25,7 @@ it("looks up a handle in one XRPC request and leaves reverse verification to the
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const result = yield* xrpc.query(Identity.resolveHandle, {
         origin,
@@ -51,7 +51,7 @@ it("distinguishes a missing handle from malformed lookup data", () => {
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const lookup = (handle: Syntax.Handle) =>
         xrpc.query(Identity.resolveHandle, {

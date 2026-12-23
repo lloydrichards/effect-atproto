@@ -19,8 +19,7 @@
  * const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
  *
  * const list = Effect.gen(function* () {
- *   const client = yield* XrpcClient;
- *   const page = yield* client.query(Sync.listRepos, {
+ *   const page = yield* XrpcClient.query(Sync.listRepos, {
  *     origin: "https://bsky.network",
  *     params: { limit: 10 },
  *   });
@@ -33,7 +32,7 @@
  * ```
  */
 
-import { endpoints } from "./RepoLexicons.js";
+import { endpoints } from "./internal/RepoLexicons.js";
 
 /**
  * Download a public blob from the account's PDS by DID and blob CID.
@@ -59,8 +58,7 @@ import { endpoints } from "./RepoLexicons.js";
  *   write: (bytes: Uint8Array) => Effect.Effect<void>,
  * ) =>
  *   Effect.gen(function* () {
- *     const client = yield* XrpcClient;
- *     const blob = yield* client.query(Sync.getBlob, { origin, params: { did, cid } });
+ *     const blob = yield* XrpcClient.query(Sync.getBlob, { origin, params: { did, cid } });
  *     if (blob.contentType !== "image/png") {
  *       return yield* Effect.fail("Expected a PNG" as const);
  *     }
@@ -87,8 +85,7 @@ export const getBlob = endpoints["com.atproto.sync.getBlob"];
  *
  * const isCurrent = (origin: string, did: Syntax.Did, saved: string) =>
  *   Effect.gen(function* () {
- *     const client = yield* XrpcClient;
- *     const head = yield* client.query(Sync.getLatestCommit, {
+ *     const head = yield* XrpcClient.query(Sync.getLatestCommit, {
  *       origin,
  *       params: { did },
  *     });
@@ -101,7 +98,7 @@ export const getLatestCommit = endpoints["com.atproto.sync.getLatestCommit"];
 /**
  * Download a repository as a CAR byte stream. Supply the account DID and
  * omit `since` for a full snapshot. To request changes since a revision,
- * pass its {@link Tid.Tid} as `since`.
+ * pass its {@link Syntax.Tid} as `since`.
  *
  * **Details**
  *
@@ -121,8 +118,7 @@ export const getLatestCommit = endpoints["com.atproto.sync.getLatestCommit"];
  *   write: (chunk: Uint8Array) => Effect.Effect<void>,
  * ) =>
  *   Effect.gen(function* () {
- *     const client = yield* XrpcClient;
- *     const archive = yield* client.query(Sync.getRepo, {
+ *     const archive = yield* XrpcClient.query(Sync.getRepo, {
  *       origin,
  *       params: { did },
  *     });
@@ -145,8 +141,7 @@ export const getRepo = endpoints["com.atproto.sync.getRepo"];
  *
  * const describe = (origin: string, did: Syntax.Did) =>
  *   Effect.gen(function* () {
- *     const client = yield* XrpcClient;
- *     const repo = yield* client.query(Sync.getRepoStatus, {
+ *     const repo = yield* XrpcClient.query(Sync.getRepoStatus, {
  *       origin,
  *       params: { did },
  *     });
@@ -177,9 +172,7 @@ export const getRepoStatus = endpoints["com.atproto.sync.getRepoStatus"];
  * import { Sync, XrpcClient } from "effect-atproto";
  *
  * const nextPage = (origin: string, cursor: string) =>
- *   XrpcClient.use((client) =>
- *     client.query(Sync.listRepos, { origin, params: { cursor, limit: 100 } }),
- *   );
+ *   XrpcClient.query(Sync.listRepos, { origin, params: { cursor, limit: 100 } });
  * ```
  */
 export const listRepos = endpoints["com.atproto.sync.listRepos"];
@@ -210,8 +203,7 @@ export const listRepos = endpoints["com.atproto.sync.listRepos"];
  *
  * const inspect = (origin: string, cursor: number) =>
  *   Effect.gen(function* () {
- *     const client = yield* XrpcClient;
- *     const events = client.subscribe(Sync.subscribeRepos, {
+ *     const events = XrpcClient.subscribe(Sync.subscribeRepos, {
  *       origin,
  *       params: { cursor },
  *     });

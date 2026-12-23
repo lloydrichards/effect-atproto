@@ -1,3 +1,4 @@
+import { isOperationInterface } from "./services.mjs";
 import { Array as Arr, String as Text } from "effect";
 import ts from "typescript";
 
@@ -44,7 +45,8 @@ export function expandSignature(section, symbol, checker) {
     (item) =>
       (ts.isTypeAliasDeclaration(item) &&
         section.title.includes("(type alias)")) ||
-      (ts.isClassDeclaration(item) && section.title.includes("(class)")),
+      (ts.isClassDeclaration(item) && section.title.includes("(class)")) ||
+      (isOperationInterface(item) && section.title.endsWith("(interface)")),
   );
 
   if (!declaration) return section.body;
@@ -59,6 +61,15 @@ export function expandSignature(section, symbol, checker) {
     )
   ) {
     signature = taggedError(declaration);
+  } else if (ts.isInterfaceDeclaration(declaration)) {
+    // Service members have their own sections. Keep their examples out of the signature.
+    signature = ts
+      .createPrinter({ removeComments: true })
+      .printNode(
+        ts.EmitHint.Unspecified,
+        declaration,
+        declaration.getSourceFile(),
+      );
   } else if (
     ts.isTypeAliasDeclaration(declaration) &&
     declaration.type.getText() === `typeof ${section.name}.Type`
@@ -90,13 +101,13 @@ export function expandSignature(section, symbol, checker) {
     return section.body;
   }
 
-  const fence = /(\*\*Signature\*\*\n\n```ts\n)[\s\S]*?(\n```)/u;
+  const fence = /\*\*Signature\*\*\n\n(`{3,})ts\n[\s\S]*?\n\1/u;
 
   if (!fence.test(section.body))
     throw new Error("Missing signature for " + section.title);
 
   return section.body.replace(
     fence,
-    (_, start, end) => start + signature + end,
+    () => "**Signature**\n\n```ts\n" + signature + "\n```",
   );
 }

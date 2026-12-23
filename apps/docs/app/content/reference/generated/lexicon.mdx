@@ -3,6 +3,8 @@
 Build Effect schemas for records and unions identified by a Lexicon
 `$type`. Use [`typedObject`](#typedobject) to declare a variant and
 [`openUnion`](#openunion) to support variants that other clients may add.
+Define a record and its key rule with [`collection`](#collection). Validate
+JSON wire values with [`JsonObject`](#jsonobject) or [`JsonValue`](#jsonvalue).
 
 ```ts
 import { Lexicon } from "effect-atproto";
@@ -31,6 +33,62 @@ for (const embed of embeds) {
 ```
 
 ## Schemas
+
+### collection
+
+Bind a collection NSID to a key rule and a record with a required
+`$type`. The record schema uses [`typedObject`](#typedobject) to preserve
+extra fields when you decode and encode a record.
+
+**Details**
+
+The `key` schema checks [`Syntax.RecordKey`](/docs/reference/syntax#recordkey) before applying your
+rule. For [`Repo.endpoints`](/docs/reference/repo#endpoints), using [`Syntax.Tid`](/docs/reference/syntax#tid),
+[`Syntax.RecordKey`](/docs/reference/syntax#recordkey) or `Schema.String` directly lets a create
+request omit `rkey`. Pass an explicit key for other rules, including
+[`Syntax.Nsid`](/docs/reference/syntax#nsid) and `Schema.Literal("self")`.
+
+**Gotchas**
+
+An invalid NSID or a `$type` field in `fields` throws when you define the
+collection. Supply the discriminator as `$type: definition.nsid` on each
+record. The JSON or CBOR transport validates the surrounding AT data model.
+
+**Example** (Define a singleton profile)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon, Repo } from "effect-atproto"
+
+const profile = Lexicon.collection("app.bsky.actor.profile", {
+  key: Schema.Literal("self"),
+  fields: { displayName: Schema.optionalKey(Schema.String) }
+})
+const { getRecord } = Repo.endpoints(profile)
+```
+
+**Signature**
+
+```ts
+declare const collection: <
+  const Id extends string,
+  Key extends Schema.Codec<string, string>,
+  const Fields extends Schema.Struct.Fields
+>(
+  nsid: Id,
+  options: { readonly key: Key; readonly fields: Fields }
+) => {
+  readonly nsid: Id
+  readonly allowGeneratedKey: boolean
+  readonly key: Schema.compose<Key, Schema.String>
+  readonly record: Schema.StructWithRest<
+    Schema.Struct<Fields & { readonly $type: Schema.Literal<Id> }>,
+    readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+  >
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L184)
 
 ### openUnion
 
@@ -72,7 +130,7 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L119)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L128)
 
 ### typedObject
 
@@ -114,9 +172,105 @@ declare const typedObject: <const Tag extends string, const Fields extends Schem
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L75)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L84)
+
+## JSON values
+
+### JsonObject
+
+Validate a Lexicon `unknown` field as an open JSON object. Its fields
+may contain any [`JsonValue`](#jsonvalue), including compound links, bytes and
+blobs.
+
+**Gotchas**
+
+The root must be an ordinary map. A byte string, link or blob can appear
+inside that map but fails validation on its own.
+
+**Example** (Check where a byte string is allowed)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon } from "effect-atproto"
+
+const accepts = Schema.is(Lexicon.JsonObject)
+const bytes = { $bytes: "AP8=" }
+console.log(accepts({ payload: bytes })) // true
+console.log(accepts(bytes)) // false
+```
+
+**Signature**
+
+```ts
+declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L368)
+
+### JsonObject (type alias)
+
+An open JSON map checked by [`JsonObject`](#jsonobject). Decode the fields you
+need with a more specific schema before using them.
+
+**Signature**
+
+```ts
+type JsonObject = Schema.JsonObject
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L383)
+
+### JsonValue
+
+Validate an AT Protocol JSON value, including nested lists, links, bytes
+and blobs. Numbers must be safe JavaScript integers. Decoding keeps the
+wire representation intact.
+
+**Details**
+
+A `$bytes` or `$link` object has exactly one field. Bytes use standard
+base64 with optional padding. A link contains a [`Syntax.Cid`](/docs/reference/syntax#cid)
+string. A blob has `$type` set to `"blob"`, a raw CID link in `ref`,
+a nonempty `mimeType` and a nonnegative integer `size`.
+
+**Example** (Check a blob reference before sending it)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon } from "effect-atproto"
+
+const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
+  $type: "blob",
+  ref: { $link: "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe" },
+  mimeType: "application/octet-stream",
+  size: 3
+})
+```
+
+**Signature**
+
+```ts
+declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L333)
+
+### JsonValue (type alias)
+
+A wire value checked by [`JsonValue`](#jsonvalue). Links and bytes are still
+JSON objects. To turn the CID in a link into a native value, decode
+its `$link` field with [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cidlinkfromstring).
+
+**Signature**
+
+```ts
+type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L344)
 
 ## Related guides
 
 - [Read a repository record](/docs/how-to/read-record)
 - [Fetch recent posts](/docs/tutorials/feed)
+- [How a client and server share a query](/docs/explanation/xrpc)

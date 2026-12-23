@@ -11,7 +11,7 @@ import {
   Stdio,
   String as Text,
 } from "effect";
-import { LexiconJson, Syntax, Tid } from "../../packages/atproto/src/index.js";
+import { Lexicon, Syntax } from "../../packages/atproto/src/index.js";
 import baseline from "./baseline.json" with { type: "json" };
 
 const referenceRoot = ".references/atproto-interop-tests";
@@ -25,7 +25,7 @@ const formats = {
   handle: Syntax.Handle,
   nsid: Syntax.Nsid,
   recordkey: Syntax.RecordKey,
-  tid: Tid.Tid,
+  tid: Syntax.Tid,
 };
 
 const kinds = ["valid", "invalid"] as const;
@@ -108,7 +108,7 @@ const checkFixtures = Effect.fnUntraced(function* (reference: boolean) {
         for (const { json, note } of cases) {
           objects++;
 
-          if (Schema.is(LexiconJson.JsonObject)(json) !== expected)
+          if (Schema.is(Lexicon.JsonObject)(json) !== expected)
             mismatches.push({ format: "JsonObject", kind, note });
         }
       }),

@@ -12,7 +12,6 @@ import type {
 } from "effect";
 import type { HttpServerRequest } from "effect/http";
 import type * as Xrpc from "./Xrpc.js";
-import type * as XrpcBody from "./XrpcBody.js";
 
 type RequestReadError = Stream.Error<
   HttpServerRequest.HttpServerRequest["stream"]
@@ -46,12 +45,12 @@ type Field<D, K extends PropertyKey, Missing = never> = D extends unknown
 
 type JsonBody<D, K extends "input" | "output"> = Extract<
   Field<D, K>,
-  XrpcBody.Json<Schema.Top>
+  Xrpc.Json<Schema.Top>
 >["schema"];
 
 type ByteDescriptor<D, K extends "input" | "output"> = Extract<
   Field<D, K>,
-  XrpcBody.Bytes<string>
+  Xrpc.Bytes<string>
 >;
 
 type Params<D> = Extract<Field<D, "params">, Schema.Top>;
@@ -164,12 +163,12 @@ export type HandlerRequest<D> = WhenDefined<
 > &
   ([ByteDescriptor<D, "input">] extends [never]
     ? WhenDefined<JsonBody<D, "input">, "input", JsonBody<D, "input">["Type"]>
-    : { readonly input: XrpcBody.ByteBody<RequestReadError> });
+    : { readonly input: Xrpc.ByteBody<RequestReadError> });
 
 type BodyValue<Body, Bytes, Empty = void> =
-  Body extends XrpcBody.Json<infer S>
+  Body extends Xrpc.Json<infer S>
     ? S["Type"]
-    : Body extends XrpcBody.Bytes<string>
+    : Body extends Xrpc.Bytes<string>
       ? Bytes
       : Empty;
 
@@ -178,7 +177,7 @@ type BodyValue<Body, Bytes, Empty = void> =
  */
 export type ClientOutput<D, ReadError> = BodyValue<
   Field<D, "output", undefined>,
-  XrpcBody.ByteBody<ReadError>
+  Xrpc.ByteBody<ReadError>
 >;
 
 /**

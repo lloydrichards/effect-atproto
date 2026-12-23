@@ -59,11 +59,6 @@ describe("Tid", () => {
     ),
   );
 
-  it.each(["k222222222222", "3jzfcijpj2z2a\n"])(
-    "rejects malformed wire value %j",
-    (wire) => expect(Schema.is(Tid.Tid)(wire)).toBe(false),
-  );
-
   it("validates the reserved bit and the clock identifier width", () =>
     Effect.runPromise(
       Effect.gen(function* () {

@@ -29,8 +29,19 @@ for file in LICENSE README.md GUIDE.md CHANGELOG.md dist/index.js dist/index.d.t
 done
 node --input-type=module <<'EOF'
 import assert from "node:assert/strict";
+import * as sdk from "effect-atproto";
 import pkg from "./node_modules/effect-atproto/package.json" with { type: "json" };
 
+const modules = [
+  "Car", "Identity", "LexCbor", "Lexicon", "Repo", "SignedRepo",
+  "Sync", "Syntax", "Tid", "Xrpc", "XrpcClient", "XrpcServer",
+];
+assert.deepEqual(Object.keys(sdk), modules);
+assert.deepEqual(Object.keys(pkg.exports).sort(), [".", ...modules.map(name => "./" + name)]);
+for (const name of modules) {
+  assert.equal(await import("effect-atproto/" + name), sdk[name]);
+}
+await assert.rejects(import("effect-atproto/internal/bytes"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 assert.deepEqual(Object.keys(pkg.dependencies ?? {}), []);
 assert.deepEqual(Object.keys(pkg.peerDependencies).filter(name => !pkg.peerDependenciesMeta?.[name]?.optional), ["effect"]);
 EOF
@@ -135,22 +146,22 @@ fi
 cat > consumer.mts <<'EOF'
 import { Context, Effect, Layer, Schema, SchemaGetter } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { type CidLink, Collection, LexCbor, Lexicon, Repo, SignedRepo, Sync, Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+import { Lexicon, LexCbor, Repo, SignedRepo, Sync, Xrpc, XrpcClient } from "effect-atproto";
 
 const link = LexCbor.from(LexCbor.CidLink);
 const hex = "d82a5825000171122071d8c9321428a923e42e25900bf53ea4ddf1060dfdfb4b86ca444063aeacda67";
 const wire = Schema.decodeSync(Schema.Uint8ArrayFromHex)(hex);
-const cid: CidLink = Schema.decodeSync(link)(wire);
+const cid: LexCbor.CidLink = Schema.decodeSync(link)(wire);
 if (cid.toString() !== "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4" ||
     Schema.encodeSync(Schema.Uint8ArrayFromHex)(Schema.encodeSync(link)(cid)) !== hex) {
   throw new Error("Unexpected CBOR link in the standalone client");
 }
 
-const profile = Collection.make("app.bsky.actor.profile", {
+const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
   fields: { displayName: Schema.optionalKey(Schema.String) },
 });
-const { getRecord } = Repo.collection(profile);
+const { getRecord } = Repo.endpoints(profile);
 const key: "self" = Schema.decodeUnknownSync(getRecord.params)({
   repo: "user.example.com", collection: profile.nsid, rkey: "self",
 }).rkey;
@@ -186,10 +197,10 @@ const handle = Schema.String.pipe(Schema.decode({
   decode: SchemaGetter.transformEffect(value => Effect.map(Prefix, prefix => prefix + value)),
   encode: SchemaGetter.passthrough(),
 }));
-const read = Xrpc.query("com.example.account.handle", { output: XrpcBody.json(handle) });
+const read = Xrpc.query("com.example.account.handle", { output: Xrpc.json(handle) });
 const result = await Effect.runPromise(
   Effect.gen(function* () {
-    const client = yield* XrpcClient;
+    const client = yield* XrpcClient.Client;
     return yield* client.query(read, { origin: "https://example.test" });
   }).pipe(
     Effect.provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
@@ -205,29 +216,45 @@ node consumer.mts
 
 # A library must be able to publish inferred SDK types without private imports.
 cat > library.mts <<'EOF'
-import { type Car, Identity, Repo, Sync, type Syntax, XrpcClient } from "effect-atproto";
+import { Schema } from "effect";
+import { type Car, Identity, Lexicon, Repo, Sync, type Syntax, XrpcClient, XrpcServer } from "effect-atproto";
+
+const profile = Lexicon.collection("app.bsky.actor.profile", {
+  key: Schema.Literal("self"),
+  fields: { displayName: Schema.String },
+});
+export const { getRecord, putRecord } = Repo.endpoints(profile);
+export const profiles = XrpcServer.group("profiles", getRecord, putRecord).requireAccount(putRecord);
 
 export const blockCid = (block: Car.Block) => block.cid;
 export const lookup = Identity.resolveHandle;
+export const writes = Repo.applyWrites;
+export const remove = Repo.deleteRecord;
+export const events = Sync.subscribeRepos;
 export const describe = Repo.describeRepo;
 export const status = Sync.getRepoStatus;
 export const head = Sync.getLatestCommit;
 export const list = Sync.listRepos;
 export const download = Sync.getBlob;
 export const readBlob = (origin: string, did: Syntax.Did, cid: string) =>
-  XrpcClient.use((client) => client.query(Sync.getBlob, { origin, params: { did, cid } }));
+  XrpcClient.query(Sync.getBlob, { origin, params: { did, cid } });
 EOF
 "$tsc" --strict --module NodeNext --lib esnext,dom,dom.iterable \
   --declaration --emitDeclarationOnly --outDir published library.mts
 
 cat > downstream.mts <<'EOF'
 import type { Effect, Scope } from "effect";
-import type { Car, Identity, LexCbor, Repo, Sync, XrpcBody, XrpcClient, XrpcError, XrpcResponseError } from "effect-atproto";
-import { blockCid, lookup, describe, status, head, list, download, readBlob } from "./published/library.mjs";
+import type { Car, Identity, LexCbor, Repo, Sync, Xrpc, XrpcClient } from "effect-atproto";
+import { getRecord, putRecord, profiles, blockCid, writes, remove, events, lookup, describe, status, head, list, download, readBlob } from "./published/library.mjs";
 import { downloadBlob } from "./example-GUIDE-downloadBlob.mts";
 
+profiles.endpoints[0] satisfies typeof getRecord;
+profiles.protectedEndpoints satisfies ReadonlyArray<typeof putRecord>;
 blockCid satisfies (block: Car.Block) => LexCbor.CidLink;
 lookup satisfies typeof Identity.resolveHandle;
+writes satisfies typeof Repo.applyWrites;
+remove satisfies typeof Repo.deleteRecord;
+events satisfies typeof Sync.subscribeRepos;
 describe satisfies typeof Repo.describeRepo;
 status satisfies typeof Sync.getRepoStatus;
 head satisfies typeof Sync.getLatestCommit;
@@ -237,7 +264,7 @@ const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const origin = "https://example.test";
 const cid = "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe";
 readBlob(origin, did, cid) satisfies Effect.Effect<
-  XrpcBody.ByteBody<XrpcResponseError>, XrpcError, XrpcClient | Scope.Scope
+  Xrpc.ByteBody<XrpcClient.ResponseError>, XrpcClient.UnaryError, XrpcClient.Client | Scope.Scope
 >;
 
 interface Disk { readonly _tag: "Disk" }
@@ -248,18 +275,18 @@ const saved = downloadBlob(origin, did, cid, () => true, write);
 EOF
 "$tsc" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
 
-# Generated imports resolve beside the published modules, as they do in the SDK.
+# Compile the generated definitions using only public SDK imports.
 fixtures="$package_dir/test/fixtures/lexicons"
-cp -R node_modules/effect-atproto/dist generated
+mkdir generated
 bun "$package_dir/scripts/lexicon-fixtures.mjs"
 cp "$fixtures/check.mts" generated/
 "$tsc" --strict --noUnusedLocals --module NodeNext --target es2022 --lib esnext,dom,dom.iterable generated/*.ts generated/check.mts
 node generated/check.mjs
 
 cat > browser.mjs <<'EOF'
-import { Collection, Identity, Lexicon, Repo, SignedRepo, XrpcClient } from "effect-atproto";
+import { Lexicon, Identity, Repo, SignedRepo, XrpcClient } from "effect-atproto";
 
-export { Collection, Identity, Lexicon, Repo, SignedRepo, XrpcClient };
+export { Identity, Lexicon, Repo, SignedRepo, XrpcClient };
 EOF
 
 bun build browser.mjs --target=browser --outdir=dist

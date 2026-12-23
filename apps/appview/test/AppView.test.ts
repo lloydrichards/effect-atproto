@@ -175,19 +175,19 @@ it("replays creates, edits, and deletes from both PDSes across restarts and a fr
         timestamp,
       );
 
-      const replay = yield* XrpcClient.use((client) =>
-        client
-          .subscribe(subscribeRepos, { origin: relay, params: { cursor: 2 } })
-          .pipe(
-            Stream.take(2),
-            Stream.map((message) =>
-              Predicate.isTagged(message, "#commit")
-                ? message.payload.seq
-                : undefined,
-            ),
-            Stream.runCollect,
-          ),
-      ).pipe(withSockets);
+      const replay = yield* XrpcClient.subscribe(subscribeRepos, {
+        origin: relay,
+        params: { cursor: 2 },
+      }).pipe(
+        Stream.take(2),
+        Stream.map((message) =>
+          Predicate.isTagged(message, "#commit")
+            ? message.payload.seq
+            : undefined,
+        ),
+        Stream.runCollect,
+        withSockets,
+      );
 
       expect(replay).toEqual([2, 3]);
 
@@ -207,7 +207,7 @@ it("replays creates, edits, and deletes from both PDSes across restarts and a fr
       );
       expect(cursors).toEqual(["0", "2"]);
 
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
 
       const firstTarget = {
         repo: a.did,
@@ -420,11 +420,10 @@ it("indexes posts that the Relay recovered from a pruned upstream stream", () =>
         RelayRoutes.pipe(Layer.provide(worker), Layer.provide(store)),
       );
 
-      const events = yield* XrpcClient.use((client) =>
-        client
-          .subscribe(subscribeRepos, { origin: relay, params: { cursor: 0 } })
-          .pipe(Stream.take(1), Stream.runCollect),
-      ).pipe(withSockets);
+      const events = yield* XrpcClient.subscribe(subscribeRepos, {
+        origin: relay,
+        params: { cursor: 0 },
+      }).pipe(Stream.take(1), Stream.runCollect, withSockets);
 
       const [recovered] = events;
 

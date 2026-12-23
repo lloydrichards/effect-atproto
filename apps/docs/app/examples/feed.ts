@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+import { Xrpc, XrpcClient } from "effect-atproto";
 
 export const origin = "https://public.api.bsky.app";
 
@@ -22,7 +22,7 @@ export const getAuthorFeed = Xrpc.query("app.bsky.feed.getAuthorFeed", {
     filter: Schema.String,
     limit: Schema.Int,
   }),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     Schema.Struct({ feed: Schema.Array(Schema.Struct({ post: Post })) }),
   ),
 });
@@ -31,12 +31,11 @@ export const clientLayer = XrpcClient.layer.pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-export const readFeed = Effect.gen(function* () {
-  const client = yield* XrpcClient;
-  const response = yield* client.query(getAuthorFeed, { origin, params });
-
-  return response.feed;
+export const readFeed = XrpcClient.query(getAuthorFeed, {
+  origin,
+  params,
 }).pipe(
+  Effect.map((response) => response.feed),
   Effect.provideService(HttpClient.TracerPropagationEnabled, false),
   Effect.provideService(FetchHttpClient.RequestInit, {
     credentials: "omit",

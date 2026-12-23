@@ -1,7 +1,7 @@
 /**
- * Validate AT Protocol timestamp identifiers (TIDs) and allocate sortable
- * record keys or repository revisions. Use {@link Generator} for new
- * identifiers and {@link PartsFromString} to inspect an existing one.
+ * Allocate sortable record keys or repository revisions with
+ * {@link Generator}. Use {@link Syntax.Tid} to validate a timestamp
+ * identifier (TID) and {@link PartsFromString} to inspect its parts.
  *
  * ## Quickstart
  *
@@ -38,39 +38,12 @@ import {
   Option,
   String as Text,
 } from "effect";
+import { Tid } from "./Syntax.js";
 
 const alphabet = "234567abcdefghijklmnopqrstuvwxyz";
 const maxTimestamp = (1n << 53n) - 1n;
 const maxClockId = 1023;
 const length = 13;
-
-/**
- * Check that a TID has 13 characters in the sortable base32 alphabet
- * and a valid first digit. Decoding preserves the string. Use
- * {@link PartsFromString} to check the reserved bit and read the timestamp.
- *
- * **Example** (Use a timestamp identifier as a key rule)
- *
- * ```ts
- * import { Schema } from "effect";
- * import { Collection, Tid } from "effect-atproto";
- *
- * const notes = Collection.make("com.example.note", {
- *   key: Tid.Tid,
- *   fields: { text: Schema.String },
- * });
- * console.log(Schema.is(notes.key)("3jzfcijpj2z2a")); // true
- * console.log(Schema.is(notes.key)("self")); // false
- * ```
- */
-export const Tid = Schema.String.check(
-  Schema.isPattern(/^[2-7a-j][2-7a-z]{12}$/),
-);
-
-/**
- * A decoded {@link Tid} string suitable for use as a record key or revision.
- */
-export type Tid = typeof Tid.Type;
 
 const Parts = Schema.Struct({
   timestamp: Schema.BigInt.check(
@@ -169,9 +142,9 @@ export class Generator extends Context.Service<
      *
      * ```ts
      * import { Effect } from "effect";
-     * import { Tid } from "effect-atproto";
+     * import { type Syntax, Tid } from "effect-atproto";
      *
-     * const resume = (previous: Tid.Tid) =>
+     * const resume = (previous: Syntax.Tid) =>
      *   Effect.gen(function* () {
      *     const generator = yield* Tid.Generator;
      *     return yield* generator.next(previous);

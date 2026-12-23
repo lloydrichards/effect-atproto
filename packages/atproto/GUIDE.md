@@ -13,7 +13,7 @@ Start with [a public profile query](README.md#read-a-public-profile). All exampl
 
 ## Handle XRPC errors
 
-Use `Effect.catchTag` to handle an invalid request (`XrpcRequestError`), transport failure (`XrpcTransportError`), remote XRPC error (`XrpcRemoteError`), or invalid response (`XrpcResponseError`). Inspect `XrpcRemoteError.reason` to identify a declared error code. The HTTP status is always present. Use `Option` from `effect` to read `retryAfter`, `reason.message` on remote errors and `mediaType` on invalid responses. For example, `Option.getOrElse(error.reason.message, () => error.reason.code)` falls back to the code only when the server omitted the message.
+Use `Effect.catchTag` to handle an invalid request (`XrpcRequestError`), transport failure (`XrpcTransportError`), remote XRPC error (`XrpcRemoteError`), or invalid response (`XrpcResponseError`). Inspect `XrpcClient.RemoteError.reason` to identify a declared error code. The HTTP status is always present. Use `Option` from `effect` to read `retryAfter`, `reason.message` on remote errors and `mediaType` on invalid responses. For example, `Option.getOrElse(error.reason.message, () => error.reason.code)` falls back to the code only when the server omitted the message.
 
 Provide an Effect `HttpClient` that returns responses for error statuses so XRPC can decode them. Pass an explicit HTTP or HTTPS origin on every call. Use `Xrpc.procedure` for POST. Omit its output descriptor when success has no body.
 
@@ -25,7 +25,7 @@ The SDK is in beta and minor releases can break compatibility. In 0.2, use `Synt
 
 Ask a provider for the DID behind a handle with `Identity.resolveHandle`. On a PDS that serves `Repo.describeRepo`, pass a handle or DID to list the collections with stored records. This example assumes the caller already knows the PDS origin.
 
-`Repo.describeRepo` declares no errors in its Lexicon. The stock PDS returns HTTP 400 with `RepoNotFound` for a missing repository or `RepoDeactivated` for a deactivated account. In both cases, the client preserves the code in `XrpcRemoteError.reason.code` with `reason._tag === "Undeclared"`.
+`Repo.describeRepo` declares no errors in its Lexicon. The stock PDS returns HTTP 400 with `RepoNotFound` for a missing repository or `RepoDeactivated` for a deactivated account. In both cases, the client preserves the code in `XrpcClient.RemoteError.reason.code` with `reason._tag === "Undeclared"`.
 
 ```ts
 import { Identity, Repo, type Syntax, XrpcClient } from "effect-atproto";
@@ -35,7 +35,7 @@ export const describe = Effect.fnUntraced(function* (
   origin: string,
   handle: Syntax.Handle,
 ) {
-  const client = yield* XrpcClient;
+  const client = yield* XrpcClient.Client;
   const { did } = yield* client.query(Identity.resolveHandle, {
     origin,
     params: { handle },
@@ -80,7 +80,7 @@ const program = Effect.gen(function* () {
   if (Option.isNone(origin))
     return yield* Effect.fail("The account has no PDS origin.");
 
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
   const { value } = yield* xrpc.query(getProfileRecord, {
     origin: origin.value,
     params: { repo: did, collection: "app.bsky.actor.profile", rkey: "self" },
@@ -104,14 +104,14 @@ Use `Repo.putRecord(recordSchema)` to write at a fixed record key and `Repo.dele
 Use one schema for the collection NSID, record key and required `$type`. The example reads a profile with the fixed key `self` and keeps unrecognized fields for a later edit.
 
 ```ts
-import { Collection, Repo } from "effect-atproto";
+import { Lexicon, Repo } from "effect-atproto";
 import { Schema } from "effect";
 
-const profile = Collection.make("app.bsky.actor.profile", {
+const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
   fields: { displayName: Schema.optionalKey(Schema.String) },
 });
-const { getRecord, putRecord } = Repo.collection(profile);
+const { getRecord, putRecord } = Repo.endpoints(profile);
 const params = {
   repo: "did:plc:z72i7hdynmk6r22z27h6tvur",
   collection: profile.nsid,
@@ -121,7 +121,7 @@ const params = {
 
 Pass `getRecord` and `{ origin, params }` to the client above. To edit, spread the decoded record into the replacement, change the desired field and send `putRecord` through the account's authenticated client with the current CID as `swapRecord`. A text-only projection is insufficient for replacing a full record. The collection retains extensions at the top level. Nested field codecs control their own retention.
 
-For timestamp keys use `Tid.Tid`, for NSID keys use `Syntax.Nsid`, and for unrestricted keys use `Syntax.RecordKey`. `Repo.collection` returns descriptors for get, list, create, put and delete. For `createRecord`, pass `rkey` explicitly for singleton, NSID and custom rules. Only `Tid.Tid`, `Syntax.RecordKey` and `Schema.String` allow the PDS to generate a TID. It checks request collection names and keys and validates returned URI collection and key syntax. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
+For timestamp keys use `Syntax.Tid`, for NSID keys use `Syntax.Nsid`, and for unrestricted keys use `Syntax.RecordKey`. `Repo.endpoints` returns descriptors for get, list, create, put and delete. For `createRecord`, pass `rkey` explicitly for singleton, NSID and custom rules. Only `Syntax.Tid`, `Syntax.RecordKey` and `Schema.String` allow the PDS to generate a TID. It checks request collection names and keys and validates returned URI collection and key syntax. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
 
 ### Nested unions and batch writes
 
@@ -143,16 +143,16 @@ A future tag retains its fields. An image missing `alt` fails validation. Use `S
 
 Use `Sync.getRepoStatus` to check whether a PDS or Relay hosts an active repository. The answer applies to the queried host. An inactive repository can have no `status` reason. A missing repository can produce the declared `RepoNotFound` error.
 
-For a single query, use `XrpcClient.use` and pipe the result into an Effect operation. Provide `XrpcClient.layer` with your HTTP client when running the program.
+For a single query, use `XrpcClient.query` and pipe the result into an Effect operation. Provide `XrpcClient.layer` with your HTTP client when running the program.
 
 ```ts
 import { Sync, XrpcClient, type Syntax } from "effect-atproto";
 import { Effect } from "effect";
 
 export const isActive = (origin: string, did: Syntax.Did) =>
-  XrpcClient.use((client) =>
-    client.query(Sync.getRepoStatus, { origin, params: { did } }),
-  ).pipe(Effect.map((status) => status.active));
+  XrpcClient.query(Sync.getRepoStatus, { origin, params: { did } }).pipe(
+    Effect.map((status) => status.active),
+  );
 ```
 
 When you need the head too, get the client once and skip the commit query for an inactive account.
@@ -165,7 +165,7 @@ export const inspect = Effect.fnUntraced(function* (
   origin: string,
   did: Syntax.Did,
 ) {
-  const client = yield* XrpcClient;
+  const client = yield* XrpcClient.Client;
   const request = { origin, params: { did } };
   const status = yield* client.query(Sync.getRepoStatus, request);
   if (!status.active) return { status };
@@ -189,7 +189,7 @@ export const readTwoPages = Effect.fnUntraced(function* (
   origin: string,
   limit = 100,
 ) {
-  const client = yield* XrpcClient;
+  const client = yield* XrpcClient.Client;
   const params = { limit };
   const first = yield* client.query(Sync.listRepos, { origin, params });
   if (first.cursor === undefined) return first.repos;
@@ -255,7 +255,7 @@ export const downloadBlob = <E, R>(
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
       const blob = yield* client.query(Sync.getBlob, {
         origin,
         params: { did, cid },
@@ -280,7 +280,7 @@ The [stock PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/
 
 ## Stream an HTTP body
 
-Use `XrpcBody.bytes("application/vnd.ipld.car")` for a fixed type or `XrpcBody.bytes("image/*")` to accept any image type. An upload takes `input: { body }` with a `Stream` of `Uint8Array` chunks. For a wildcard, add a concrete `contentType` such as `"image/png"`. You can also pass `contentLength` if known. The transport controls whether that header goes on the wire. It scopes the upload stream and releases its resources when streaming stops. Supply any other services the stream requires.
+Use `Xrpc.bytes("application/vnd.ipld.car")` for a fixed type or `Xrpc.bytes("image/*")` to accept any image type. An upload takes `input: { body }` with a `Stream` of `Uint8Array` chunks. For a wildcard, add a concrete `contentType` such as `"image/png"`. You can also pass `contentLength` if known. The transport controls whether that header goes on the wire. It scopes the upload stream and releases its resources when streaming stops. Supply any other services the stream requires.
 
 Open a download inside `Effect.scoped` to inspect its `contentType` and optional `contentLength` before reading. Consume the body once within that scope. The HTTP attempt closes when reading stops or the owning scope closes.
 
@@ -295,7 +295,7 @@ const downloadRepo = (
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
       const download = yield* xrpc.query(Sync.getRepo, {
         origin,
         params: { did },
@@ -307,9 +307,9 @@ const downloadRepo = (
 
 ## Serve a group
 
-Call `XrpcGroup.make` with the shared descriptors. Use `XrpcServer.handlers(group, builder => ...)` to register each handler with `.handle(endpoint, fn)`. A handler receives decoded `params` and `input` where declared. Use `Effect.fail(XrpcServer.error(code))` for a declared failure, and supply its HTTP status in the binding's `errorStatus` map. Provide the handler Layer to `XrpcServer.layer(group)`. The application supplies the Effect router and platform HTTP server.
+Call `XrpcServer.group` with the shared descriptors. Use `XrpcServer.handlers(group, builder => ...)` to register each handler with `.handle(endpoint, fn)`. A handler receives decoded `params` and `input` where declared. Use `Effect.fail(XrpcServer.error(code))` for a declared failure, and supply its HTTP status in the binding's `errorStatus` map. Provide the handler Layer to `XrpcServer.layer(group)`. The application supplies the Effect router and platform HTTP server.
 
-Register one concrete descriptor with a literal NSID per `.handle` or `.middleware` call. Narrow the group before calling `XrpcServer.handlers` when account protection varies at runtime. Build the handlers with the supplied builder each time. The Layer rejects cached bindings whose account protection differs from the group's policy.
+Register one concrete descriptor with a literal NSID per `.handle` or `.requireAccount` call. Narrow the group before calling `XrpcServer.handlers` when account protection varies at runtime. Build the handlers with the supplied builder each time. The Layer rejects cached bindings whose account protection differs from the group's policy.
 
 The compiled example runs a query through those layers using Effect's in-process Web handler.
 
@@ -341,7 +341,7 @@ const layer = Layer.merge(
 
 const preview = (origin: string) =>
   Effect.gen(function* () {
-    const xrpc = yield* XrpcClient;
+    const xrpc = yield* XrpcClient.Client;
     const stream = xrpc.subscribe(events, { origin, params: { cursor: 42 } });
     yield* stream.pipe(Stream.take(10), Stream.runForEach(Console.log));
   }).pipe(Effect.provide(layer));
@@ -353,52 +353,39 @@ To serve a public subscription, register the shared descriptor with `.handle(end
 
 ## Send authenticated requests
 
-Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcSession.client`. Use the bound client for JSON or bodyless XRPC calls. The client requires a `DPoP-Nonce` response header. Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
+Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. Use the bound client for JSON or bodyless XRPC calls. The client requires a `DPoP-Nonce` response header. Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
 
 ## Protect a server endpoint
 
-Attach `RequireAccount` with `group.middleware(endpoint, RequireAccount)`. Provide `RequireAccount.layer` with your `AccountVerifier` alongside the handlers.
+Call `group.requireAccount(endpoint)` on each protected endpoint. Provide your `XrpcServer.AccountVerifier` alongside the handlers.
 
 ```ts
-import {
-  AccountVerifier,
-  CurrentAccount,
-  RequireAccount,
-  Xrpc,
-  XrpcBody,
-  XrpcGroup,
-  XrpcServer,
-} from "effect-atproto";
+import { Xrpc, XrpcServer } from "effect-atproto";
 import { Effect, Layer, Schema } from "effect";
 
 const whoAmI = Xrpc.query("com.example.account.whoAmI", {
-  output: XrpcBody.json(Schema.Struct({ did: Schema.String })),
+  output: Xrpc.json(Schema.Struct({ did: Schema.String })),
 });
-const api = XrpcGroup.make("account", whoAmI).middleware(
-  whoAmI,
-  RequireAccount,
-);
+const api = XrpcServer.group("account", whoAmI).requireAccount(whoAmI);
 const handlers = XrpcServer.handlers(api, (builder) =>
   builder.handle(whoAmI, () =>
-    Effect.map(CurrentAccount, ({ did }) => ({ did })),
+    Effect.map(XrpcServer.CurrentAccount, ({ did }) => ({ did })),
   ),
 );
 
-const routes = (verifier: AccountVerifier["Service"]) => {
-  const auth = RequireAccount.layer.pipe(
-    Layer.provide(Layer.succeed(AccountVerifier, verifier)),
-  );
+const routes = (verifier: XrpcServer.AccountVerifier["Service"]) => {
+  const auth = Layer.succeed(XrpcServer.AccountVerifier, verifier);
   return XrpcServer.layer(api).pipe(Layer.provide([handlers, auth]));
 };
 ```
 
-The verifier uses the deployment's public origin and audience to authenticate the request metadata. The middleware stops on a challenge before decoding the body, and supplies `CurrentAccount` to handlers on verified requests. Check the account's grants before performing the requested operation. The built-in middleware owns challenge responses and adds the verifier's DPoP nonce to the protected route's rendered response.
+The verifier uses the deployment's public origin and audience to authenticate the request metadata. The middleware stops on a challenge before decoding the body, and supplies `XrpcServer.CurrentAccount` to handlers on verified requests. Check the account's grants before performing the requested operation. The built-in middleware owns challenge responses and adds the verifier's DPoP nonce to the protected route's rendered response.
 
 ## Generate XRPC descriptors
 
 Run the generator from a repository checkout. The npm package includes the generated descriptors.
 
-The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots that omit descriptive prose. The [upstream documents at c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto) include [`sync.getBlob`](https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto/sync/getBlob.json), `identity.resolveHandle` and `repo.describeRepo`. The generator emits Effect Schema values and XRPC descriptors into `src/RepoLexicons.ts`. `Identity` exposes the handle query, `Repo` exports repository queries and writes, and `Sync` exports discovery queries, blob and snapshot downloads, and the repository subscription.
+The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots that omit descriptive prose. The [upstream documents at c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto) include [`sync.getBlob`](https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto/sync/getBlob.json), `identity.resolveHandle` and `repo.describeRepo`. The generator emits Effect Schema values and XRPC descriptors into `src/internal/RepoLexicons.ts`. `Identity` exposes the handle query, `Repo` exports repository queries and writes, and `Sync` exports discovery queries, blob and snapshot downloads, and the repository subscription.
 
 After editing the local Lexicons, run these commands from the workspace root.
 

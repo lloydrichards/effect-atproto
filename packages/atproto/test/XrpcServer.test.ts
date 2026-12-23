@@ -9,16 +9,20 @@ import {
   Array as Arr,
   Cause,
   Context,
-  Exit,
   Effect,
+  Exit,
+  Fiber,
+  Latch,
   Layer,
   Logger,
-  References,
+  Option,
   Predicate,
+  References,
   Ref,
   Result,
   Schema,
   SchemaGetter,
+  Stream,
 } from "effect";
 import {
   FetchHttpClient,
@@ -26,15 +30,8 @@ import {
   HttpServer,
   HttpServerRequest,
 } from "effect/http";
-import { expect, expectTypeOf, it } from "vitest";
-import {
-  Xrpc,
-  XrpcBody,
-  XrpcClient,
-  XrpcGroup,
-  XrpcServer,
-  type XrpcError,
-} from "../src/index.js";
+import { expect, expectTypeOf, it, vi } from "vitest";
+import { Xrpc, XrpcClient, XrpcServer } from "../src/index.js";
 
 const defaultLimit = Effect.succeed(20);
 
@@ -61,15 +58,15 @@ type Note = typeof Note.Type;
 
 const listNotes = Xrpc.query("com.example.notes.listNotes", {
   params: ListParams,
-  output: XrpcBody.json(Schema.Struct({ notes: Schema.Array(Note) })),
+  output: Xrpc.json(Schema.Struct({ notes: Schema.Array(Note) })),
 });
 
 const createNote = Xrpc.procedure("com.example.notes.createNote", {
-  input: XrpcBody.json(Note),
+  input: Xrpc.json(Note),
   errors: ["NoteAlreadyExists"],
 });
 
-const Notes = XrpcGroup.make("notes", listNotes, createNote);
+const Notes = XrpcServer.group("notes", listNotes, createNote);
 
 class NotesStore extends Context.Service<
   NotesStore,
@@ -173,10 +170,10 @@ it("creates a note with a void procedure and lists it through shared descriptors
   Effect.runPromise(
     withNotes(({ sent, queries }) =>
       Effect.gen(function* () {
-        const xrpc = yield* XrpcClient;
+        const xrpc = yield* XrpcClient.Client;
         const create = xrpc.procedure(createNote, { origin, input: note });
         expectTypeOf(create).toEqualTypeOf<
-          Effect.Effect<void, XrpcError<"NoteAlreadyExists">>
+          Effect.Effect<void, XrpcClient.UnaryError<"NoteAlreadyExists">>
         >();
         expectTypeOf(
           listNotes.nsid,
@@ -222,7 +219,7 @@ it("reports a handler defect internally and returns only a generic server error"
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const group = XrpcGroup.make("broken", listNotes);
+        const group = XrpcServer.group("broken", listNotes);
 
         const handlers = XrpcServer.handlers(group, (builder) =>
           builder.handle(listNotes, () => Effect.die("private failure")),
@@ -328,7 +325,7 @@ it("returns an empty success and independently checks the declared error on the 
           error: "NoteAlreadyExists",
         });
 
-        const xrpc = yield* XrpcClient;
+        const xrpc = yield* XrpcClient.Client;
 
         const result = yield* Effect.result(
           xrpc.procedure(createNote, { origin, input: note }),
@@ -347,7 +344,7 @@ it("rejects an explicit empty query array before dispatch while allowing empty J
   Effect.runPromise(
     withNotes(({ sent }) =>
       Effect.gen(function* () {
-        const xrpc = yield* XrpcClient;
+        const xrpc = yield* XrpcClient.Client;
 
         const empty = yield* Effect.result(
           xrpc.query(listNotes, {
@@ -409,11 +406,11 @@ it("supplies parameter and input decoders and the output encoder from the handle
 
         const save = Xrpc.procedure("com.example.notes.save", {
           params: Schema.Struct({ id: prefixed(ParamPrefix) }),
-          input: XrpcBody.json(Schema.Struct({ text: prefixed(InputPrefix) })),
-          output: XrpcBody.json(output),
+          input: Xrpc.json(Schema.Struct({ text: prefixed(InputPrefix) })),
+          output: Xrpc.json(output),
         });
 
-        const group = XrpcGroup.make("save", save);
+        const group = XrpcServer.group("save", save);
 
         const handlers = XrpcServer.handlers(group, (builder) =>
           builder.handle(save, ({ params, input }) => {
@@ -442,7 +439,7 @@ it("supplies parameter and input decoders and the output encoder from the handle
           (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
         );
 
-        const client = yield* XrpcClient;
+        const client = yield* XrpcClient.Client;
 
         const result = yield* client
           .procedure(save, {
@@ -464,7 +461,7 @@ it("supplies parameter and input decoders and the output encoder from the handle
 it("reports an omitted errorStatus from untyped callers at layer construction", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const group = XrpcGroup.make("create", createNote);
+      const group = XrpcServer.group("create", createNote);
 
       const handlers = XrpcServer.handlers(group, (builder) =>
         // @ts-expect-error -- JavaScript callers can omit the required status map.
@@ -489,7 +486,7 @@ it("rejects duplicate NSIDs across groups on one router during layer constructio
       const endpoint = Xrpc.procedure("com.example.notes.duplicate", {});
 
       const mount = (name: string) => {
-        const group = XrpcGroup.make(name, endpoint);
+        const group = XrpcServer.group(name, endpoint);
 
         const handlers = XrpcServer.handlers(group, (builder) =>
           builder.handle(endpoint, () => Effect.void),
@@ -510,4 +507,541 @@ it("rejects duplicate NSIDs across groups on one router during layer constructio
         message: `Duplicate XRPC route: ${endpoint.nsid}`,
       });
     }).pipe(Effect.scoped),
+  ));
+
+// SDK policy for binding account checks to specific XRPC descriptors.
+const read = Xrpc.query("com.example.notes.status", {
+  output: Xrpc.json(Schema.Struct({ ready: Schema.Boolean })),
+});
+
+const save = Xrpc.procedure("com.example.notes.save", {});
+const readStatus = () => Effect.succeed({ ready: true });
+const checkAccount = () => Effect.asVoid(XrpcServer.CurrentAccount);
+
+it("rejects account protection for a different descriptor with the same NSID", () => {
+  const group = XrpcServer.group("notes", read);
+  const copy = Xrpc.query(read.nsid, { output: read.output });
+  expect(() => group.requireAccount(copy)).toThrow(
+    expect.objectContaining({ name: "TypeError" }),
+  );
+});
+
+it("keeps account requirements immutable and ignores duplicate attachments", () => {
+  const base = XrpcServer.group("notes", read, save);
+  const secured = base.requireAccount(save).requireAccount(save);
+  expect(base.protectedEndpoints).toEqual([]);
+  expect(secured.protectedEndpoints).toEqual([save]);
+});
+
+it("rejects account requirements for subscriptions", () => {
+  const events = Xrpc.subscription("com.example.notes.events", {
+    message: { "#ready": Schema.Struct({ version: Schema.Int }) },
+  });
+
+  const group = XrpcServer.group("events", events);
+
+  // @ts-expect-error -- JavaScript callers may try to protect subscriptions.
+  expect(() => group.requireAccount(events)).toThrow(
+    expect.objectContaining({ name: "TypeError" }),
+  );
+});
+
+it("requires one concrete operation for account protection and handler registration", () => {
+  const other = Xrpc.query("com.example.notes.other", {
+    output: read.output,
+  });
+
+  const choose = (endpoint: typeof read | typeof other) => {
+    const group = XrpcServer.group("dynamic", read, other);
+
+    // @ts-expect-error -- One runtime choice cannot protect both routes.
+    group.requireAccount(endpoint);
+
+    return XrpcServer.handlers(group, (builder) =>
+      // @ts-expect-error -- A single binding cannot implement both routes.
+      builder.handle(endpoint, readStatus),
+    );
+  };
+
+  expectTypeOf(choose).toBeFunction();
+});
+
+const status = () => Effect.as(XrpcServer.CurrentAccount, { ready: true });
+
+it("requires a concrete group protection policy when registering handlers", () => {
+  const group = XrpcServer.group("both", read, save);
+  const readOnly = group.requireAccount(read);
+  const writeOnly = group.requireAccount(save);
+  const both = readOnly.requireAccount(save);
+
+  const handlers = XrpcServer.handlers(both, (builder) =>
+    builder.handle(read, status).handle(save, checkAccount),
+  );
+
+  expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<never>();
+
+  const invalid = (flag: boolean) => {
+    const selected = flag ? readOnly : writeOnly;
+    const optional = flag ? writeOnly : group;
+
+    // @ts-expect-error -- Choosing a policy at runtime does not protect both endpoints.
+    XrpcServer.handlers<typeof selected, never>(selected, (builder) =>
+      builder.handle(read, status).handle(save, checkAccount),
+    );
+
+    // @ts-expect-error -- A protected group must remain distinct from its public base.
+    XrpcServer.handlers<typeof optional, never>(optional, (builder) =>
+      builder.handle(read, readStatus).handle(save, checkAccount),
+    );
+
+    const publicGroup: XrpcServer.Group<"both", typeof group.endpoints> = group;
+
+    return XrpcServer.handlers<typeof publicGroup, never>(
+      publicGroup,
+      (builder) =>
+        // @ts-expect-error -- A group annotation cannot grant account access.
+        builder.handle(read, readStatus).handle(save, checkAccount),
+    );
+  };
+
+  expectTypeOf(invalid).toBeFunction();
+});
+
+// https://atproto.com/specs/oauth — request authentication and DPoP nonce challenges.
+const write = Xrpc.procedure("com.example.notes.write", {
+  input: Xrpc.json(Schema.Struct({ text: Schema.String })),
+  output: Xrpc.json(
+    Schema.Struct({ before: Schema.String, after: Schema.String }),
+  ),
+  errors: ["NoteAlreadyExists"],
+});
+
+const ProtectedNotes = XrpcServer.group(
+  "protected-notes",
+  read,
+  write,
+).requireAccount(write);
+
+const PublicNotes = XrpcServer.group("public-notes", read);
+
+const writePath = "/xrpc/com.example.notes.write";
+const readPath = "/xrpc/com.example.notes.status";
+const errorStatus = { NoteAlreadyExists: 409 };
+
+const success = (did: string) => ({
+  account: { did, scopes: ["atproto"] },
+  nonce: did,
+});
+
+function verify(request: XrpcServer.AccountRequest) {
+  const token = request.headers["authorization"];
+
+  if (token === undefined) {
+    return Effect.fail(
+      new XrpcServer.AccountChallenge({
+        reason: "MissingCredentials",
+        nonce: "test-nonce",
+      }),
+    );
+  }
+
+  if (token !== "DPoP alice" && token !== "DPoP bob") {
+    return Effect.fail(
+      new XrpcServer.AccountChallenge({
+        reason: "InvalidToken",
+        nonce: "test-nonce",
+      }),
+    );
+  }
+
+  if (request.headers["dpop"] !== "fixture-proof") {
+    return Effect.fail(
+      new XrpcServer.AccountChallenge({
+        reason: "NonceRequired",
+        nonce: "test-nonce",
+      }),
+    );
+  }
+
+  return Effect.succeed(
+    success(token === "DPoP alice" ? "did:plc:alice" : "did:plc:bob"),
+  );
+}
+
+type WriteHandler = (request: {
+  readonly input: { readonly text: string };
+}) => Effect.Effect<
+  { readonly before: string; readonly after: string },
+  XrpcServer.DeclaredError<"NoteAlreadyExists">,
+  XrpcServer.CurrentAccount
+>;
+
+const resolveAccount: WriteHandler = Effect.fnUntraced(function* ({ input }) {
+  const account = yield* XrpcServer.CurrentAccount;
+
+  if (input.text === "duplicate")
+    return yield* Effect.fail(XrpcServer.error("NoteAlreadyExists"));
+
+  return { before: account.did, after: account.did };
+});
+
+function accountRoutes(
+  run: WriteHandler,
+  verifyRequest: XrpcServer.AccountVerifier["Service"]["verify"],
+) {
+  const handlers = XrpcServer.handlers(ProtectedNotes, (builder) =>
+    builder.handle(read, readStatus).handle(write, run, { errorStatus }),
+  );
+
+  const auth = Layer.succeed(XrpcServer.AccountVerifier, {
+    verify: verifyRequest,
+  });
+
+  return XrpcServer.layer(ProtectedNotes).pipe(
+    Layer.provide([handlers, auth]),
+    Layer.provide(HttpServer.layerServices),
+  );
+}
+
+function withServer<A, E, R>(
+  test: (
+    send: (request: Request) => Effect.Effect<Response, WebFixtureError>,
+  ) => Effect.Effect<A, E, R>,
+  run = resolveAccount,
+  verifyRequest: XrpcServer.AccountVerifier["Service"]["verify"] = verify,
+) {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(accountRoutes(run, verifyRequest)),
+        ),
+        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
+      );
+
+      return yield* test((request) => web(() => app.handler(request)));
+    }),
+  );
+}
+
+function writeRequest(token: string, body: string, proof = "fixture-proof") {
+  return new Request(origin + writePath, {
+    method: "POST",
+    headers: {
+      authorization: token,
+      dpop: proof,
+      "content-type": "application/json",
+    },
+    body,
+  });
+}
+
+it("requires the verifier only for groups with protected routes", () => {
+  expectTypeOf<
+    Extract<
+      Layer.Services<
+        ReturnType<typeof XrpcServer.layer<typeof ProtectedNotes>>
+      >,
+      XrpcServer.AccountVerifier
+    >
+  >().toEqualTypeOf<XrpcServer.AccountVerifier>();
+  expectTypeOf<
+    Extract<
+      Layer.Services<ReturnType<typeof XrpcServer.layer<typeof PublicNotes>>>,
+      XrpcServer.AccountVerifier
+    >
+  >().toEqualTypeOf<never>();
+
+  const handlers = XrpcServer.handlers(ProtectedNotes, (builder) =>
+    builder
+      .handle(read, readStatus)
+      .handle(write, resolveAccount, { errorStatus }),
+  );
+
+  expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<never>();
+
+  const invalid = () =>
+    XrpcServer.handlers<typeof ProtectedNotes, never>(
+      ProtectedNotes,
+      (builder) =>
+        // @ts-expect-error -- Protection on write cannot satisfy XrpcServer.CurrentAccount on read.
+        builder
+          .handle(read, () =>
+            Effect.as(XrpcServer.CurrentAccount, { ready: true }),
+          )
+          .handle(write, resolveAccount, { errorStatus }),
+    );
+
+  expectTypeOf(invalid).toBeFunction();
+});
+
+it("rejects cached public bindings when a group requires authentication", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const secured = PublicNotes.requireAccount(read);
+
+        type Build = Parameters<
+          typeof XrpcServer.handlers<typeof PublicNotes, never>
+        >[1];
+
+        let cached = Option.none<ReturnType<Build>>();
+
+        const build: Build = (builder) => {
+          if (Option.isSome(cached)) return cached.value;
+
+          const binding = builder.handle(read, readStatus);
+
+          cached = Option.some(binding);
+
+          return binding;
+        };
+
+        yield* Layer.build(XrpcServer.handlers(PublicNotes, build));
+
+        const exit = yield* Effect.exit(
+          Layer.build(XrpcServer.handlers(secured, build)),
+        );
+
+        expect(
+          Exit.isFailure(exit) &&
+            Result.getOrUndefined(Cause.findDefect(exit.cause)),
+        ).toMatchObject({
+          _tag: "XrpcBindingError",
+          message: `Invalid account protection for ${read.nsid}`,
+        });
+      }),
+    ),
+  ));
+
+it("requires account protection for response encoders and streamed bodies", () => {
+  const owner = Schema.String.pipe(
+    Schema.decode({
+      decode: SchemaGetter.passthrough(),
+      encode: SchemaGetter.transformEffect((value) =>
+        Effect.as(XrpcServer.CurrentAccount, value),
+      ),
+    }),
+  );
+
+  const json = Xrpc.query("com.example.notes.owner", {
+    output: Xrpc.json(owner),
+  });
+
+  const bytes = Xrpc.query("com.example.notes.export", {
+    output: Xrpc.bytes("text/plain"),
+  });
+
+  const owners = XrpcServer.group("owner", json);
+  const exports = XrpcServer.group("export", bytes);
+
+  const invalid = () => {
+    XrpcServer.handlers<typeof owners, never>(owners, (builder) =>
+      // @ts-expect-error -- Only the output encoder requires XrpcServer.CurrentAccount.
+      builder.handle(json, () => Effect.succeed("notes")),
+    );
+
+    return XrpcServer.handlers<typeof exports, never>(exports, (builder) =>
+      // @ts-expect-error -- Only the stream source requires XrpcServer.CurrentAccount.
+      builder.handle(bytes, () =>
+        Effect.succeed({
+          body: Stream.fromEffect(
+            Effect.map(XrpcServer.CurrentAccount, ({ did }) =>
+              new TextEncoder().encode(did),
+            ),
+          ),
+        }),
+      ),
+    );
+  };
+
+  expectTypeOf(invalid).toBeFunction();
+});
+
+it("returns a nonce challenge before reading the body or entering the handler", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const request = writeRequest("DPoP alice", "malformed JSON", "stale");
+      const handler = vi.fn(resolveAccount);
+      const verifier = vi.fn(verify);
+      yield* withServer(
+        (send) =>
+          Effect.gen(function* () {
+            const response = yield* send(request);
+            expect(response.status).toBe(401);
+            expect(response.headers.get("www-authenticate")).toBe(
+              'DPoP error="use_dpop_nonce"',
+            );
+            expect(response.headers.get("dpop-nonce")).toBe("test-nonce");
+            expect(response.headers.get("cache-control")).toBe("no-store");
+            expect(yield* responseJson(response)).toEqual({
+              error: "use_dpop_nonce",
+            });
+            expect(request.bodyUsed).toBe(false);
+            expect(handler).not.toHaveBeenCalled();
+            expect(verifier).toHaveBeenCalledOnce();
+            expect(verifier.mock.calls[0]?.[0]).toMatchObject({
+              method: "POST",
+              target: writePath,
+              headers: {
+                authorization: "DPoP alice",
+                dpop: "stale",
+              },
+            });
+          }),
+        handler,
+        verifier,
+      );
+    }),
+  ));
+
+it.each([
+  [undefined, "AuthenticationRequired", "DPoP"],
+  ["DPoP unknown", "invalid_token", 'DPoP error="invalid_token"'],
+] as const)(
+  "challenges credentials %s before reading the body",
+  (authorization, error, challenge) =>
+    Effect.runPromise(
+      withServer((send) =>
+        Effect.gen(function* () {
+          const headers = new Headers({ "content-type": "application/json" });
+
+          if (authorization !== undefined)
+            headers.set("authorization", authorization);
+
+          const request = new Request(origin + writePath, {
+            method: "POST",
+            headers,
+            body: "malformed JSON",
+          });
+
+          const response = yield* send(request);
+          expect(response.status).toBe(401);
+          expect(response.headers.get("www-authenticate")).toBe(challenge);
+          expect(response.headers.get("dpop-nonce")).toBe("test-nonce");
+          expect(request.bodyUsed).toBe(false);
+          expect(yield* responseJson(response)).toEqual({ error });
+        }),
+      ),
+    ),
+);
+
+it("keeps overlapping requests' accounts and response nonces independent", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const aliceEntered = yield* Latch.make();
+      const releaseAlice = yield* Latch.make();
+
+      const run = Effect.fnUntraced(function* () {
+        const before = yield* XrpcServer.CurrentAccount;
+
+        if (before.did === "did:plc:alice") {
+          yield* aliceEntered.open;
+          yield* releaseAlice.await;
+        }
+
+        const after = yield* XrpcServer.CurrentAccount;
+
+        return { before: before.did, after: after.did };
+      });
+
+      yield* withServer(
+        (send) =>
+          Effect.gen(function* () {
+            const alice = yield* Effect.forkChild(
+              send(writeRequest("DPoP alice", '{"text":"hello"}')),
+            );
+
+            yield* aliceEntered.await.pipe(Effect.timeout("2 seconds"));
+
+            const bob = yield* send(
+              writeRequest("DPoP bob", '{"text":"hello"}'),
+            );
+
+            yield* releaseAlice.open;
+            const a = yield* Fiber.join(alice);
+
+            expect(a.status).toBe(200);
+            expect(a.headers.get("dpop-nonce")).toBe("did:plc:alice");
+            expect(yield* responseJson(a)).toEqual({
+              before: "did:plc:alice",
+              after: "did:plc:alice",
+            });
+            expect(bob.status).toBe(200);
+            expect(bob.headers.get("dpop-nonce")).toBe("did:plc:bob");
+            expect(yield* responseJson(bob)).toEqual({
+              before: "did:plc:bob",
+              after: "did:plc:bob",
+            });
+          }),
+        run,
+      );
+    }),
+  ));
+
+it("preserves the nonce on declared and decoding errors and leaves public endpoints independent", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const verifier = vi.fn(verify);
+      yield* withServer(
+        (send) =>
+          Effect.gen(function* () {
+            const publicResponse = yield* send(new Request(origin + readPath));
+
+            expect(publicResponse.status).toBe(200);
+            expect(publicResponse.headers.has("dpop-nonce")).toBe(false);
+            expect(verifier).not.toHaveBeenCalled();
+
+            const declared = yield* send(
+              writeRequest("DPoP alice", '{"text":"duplicate"}'),
+            );
+
+            expect(declared.status).toBe(409);
+            expect(declared.headers.get("dpop-nonce")).toBe("did:plc:alice");
+            expect(declared.headers.has("www-authenticate")).toBe(false);
+            expect(declared.headers.get("cache-control")).toBe("no-store");
+            expect(yield* responseJson(declared)).toEqual({
+              error: "NoteAlreadyExists",
+            });
+
+            const invalid = yield* send(writeRequest("DPoP alice", "{}"));
+            expect(invalid.status).toBe(400);
+            expect(invalid.headers.get("dpop-nonce")).toBe("did:plc:alice");
+            expect(yield* responseJson(invalid)).toEqual({
+              error: "InvalidRequest",
+            });
+          }),
+        resolveAccount,
+        verifier,
+      );
+    }),
+  ));
+
+it("fails closed when the verifier is unavailable and preserves a known nonce", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const handler = vi.fn(resolveAccount);
+      yield* withServer(
+        (send) =>
+          Effect.gen(function* () {
+            const request = writeRequest("DPoP alice", '{"text":"hello"}');
+            const response = yield* send(request);
+            expect(response.status).toBe(500);
+            expect(response.headers.get("dpop-nonce")).toBe("test-nonce");
+            expect(response.headers.has("www-authenticate")).toBe(false);
+            expect(request.bodyUsed).toBe(false);
+            expect(handler).not.toHaveBeenCalled();
+            expect(yield* responseJson(response)).toEqual({
+              error: "InternalServerError",
+            });
+          }),
+        handler,
+        () =>
+          Effect.fail(
+            new XrpcServer.AccountVerifierUnavailable({
+              nonce: "test-nonce",
+            }),
+          ),
+      );
+    }),
   ));

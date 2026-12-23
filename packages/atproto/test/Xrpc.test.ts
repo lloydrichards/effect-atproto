@@ -3,13 +3,7 @@ import { web } from "./support/http.js";
 import { Effect, Equal, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, expectTypeOf, it } from "vitest";
-import {
-  Xrpc,
-  XrpcBody,
-  XrpcClient,
-  XrpcGroup,
-  XrpcServer,
-} from "../src/index.js";
+import { Xrpc, XrpcClient, XrpcServer } from "../src/index.js";
 import { check, text } from "./support/properties.js";
 
 const nsid = "com.example.profile.read";
@@ -39,14 +33,12 @@ it("requires concrete body descriptors when reusing endpoint options", () => {
 
   const shared = {
     params,
-    output: XrpcBody.json(Schema.String),
+    output: Xrpc.json(Schema.String),
   } satisfies Xrpc.QueryOptions;
 
   const query = Xrpc.query("com.example.profile.name", shared);
 
-  expectTypeOf(query.output).toEqualTypeOf<
-    XrpcBody.Json<typeof Schema.String>
-  >();
+  expectTypeOf(query.output).toEqualTypeOf<Xrpc.Json<typeof Schema.String>>();
 
   const ambiguous = (
     input: Pick<Xrpc.ProcedureOptions, "input">,
@@ -94,8 +86,8 @@ it("round-trips repeated query keys, booleans and escaped strings through the ro
     cursor: text,
   });
 
-  const query = Xrpc.query(nsid, { params, output: XrpcBody.json(params) });
-  const group = XrpcGroup.make("search", query);
+  const query = Xrpc.query(nsid, { params, output: Xrpc.json(params) });
+  const group = XrpcServer.group("search", query);
 
   const handlers = XrpcServer.handlers(group, (builder) =>
     builder.handle(query, (request) => Effect.succeed(request.params)),
@@ -113,7 +105,7 @@ it("round-trips repeated query keys, booleans and escaped strings through the ro
       (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
     );
 
-    const xrpc = yield* XrpcClient;
+    const xrpc = yield* XrpcClient.Client;
     const values = { ...input, tags: ["a+b &/=%", ...input.tags] as const };
 
     const result = yield* xrpc
@@ -132,3 +124,21 @@ it("round-trips repeated query keys, booleans and escaped strings through the ro
     Effect.runPromise,
   );
 });
+
+// Media ranges in descriptors follow https://www.rfc-editor.org/rfc/rfc9110#section-12.5.1
+
+it("preserves the supplied JSON codec and literal byte media range", () => {
+  const json = Xrpc.json(Schema.FiniteFromString);
+  expectTypeOf(json.schema).toEqualTypeOf<typeof Schema.FiniteFromString>();
+  expect(Schema.decodeResult(json.schema)("42")).toMatchObject({ success: 42 });
+  expectTypeOf(Xrpc.bytes("image/*").mediaType).toEqualTypeOf<"image/*">();
+});
+
+it.each(["image", "*/png", "image/*; charset", "image/png\n"])(
+  "rejects an invalid media range %j at definition time",
+  (pattern) => {
+    expect(() => Xrpc.bytes(pattern)).toThrow(
+      expect.objectContaining({ name: "TypeError" }),
+    );
+  },
+);

@@ -4,7 +4,7 @@
  * {@link subscription} for a WebSocket event stream.
  *
  * A descriptor names the operation by NSID and carries its schemas.
- * Pass it to {@link XrpcClient} to call a server or to {@link XrpcGroup.make}
+ * Pass it to {@link XrpcClient.query} to call a query or to {@link XrpcServer.group}
  * to register it with your own handlers.
  *
  * ## Quickstart
@@ -13,29 +13,159 @@
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+ * import { Xrpc, XrpcClient } from "effect-atproto";
  *
  * const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
  *   params: Schema.Struct({ actor: Schema.String }),
- *   output: XrpcBody.json(Schema.Struct({
+ *   output: Xrpc.json(Schema.Struct({
  *     handle: Schema.String,
  *     followersCount: Schema.optionalKey(Schema.Int),
  *   })),
  * });
  *
  * const profile = (actor: string) =>
- *   XrpcClient.use((client) =>
- *     client.query(getProfile, {
- *       origin: "https://public.api.bsky.app",
- *       params: { actor },
- *     }),
- *   );
+ *   XrpcClient.query(getProfile, {
+ *     origin: "https://public.api.bsky.app",
+ *     params: { actor },
+ *   });
  * ```
  */
 
 import { invalidDefinition } from "./internal/definition.js";
-import { Data, Record as Rec, type Schema, type Types } from "effect";
-import type * as XrpcBody from "./XrpcBody.js";
+import {
+  Data,
+  Record as Rec,
+  type Schema,
+  type Stream,
+  type Types,
+} from "effect";
+import { isMediaPattern } from "./internal/bytes.js";
+
+/**
+ * A JSON body descriptor that retains the schema passed to {@link json}.
+ * Its decoded type determines the value a client or handler works with.
+ */
+export interface Json<S extends Schema.Top> extends Data.TaggedEnum<{
+  Json: object;
+}> {
+  readonly schema: S;
+}
+
+interface BodyConstructors extends Data.TaggedEnum.WithGenerics<1> {
+  readonly taggedEnum: Json<this["A"] & Schema.Top> | Bytes<this["A"] & string>;
+}
+
+const { Json: jsonBody, Bytes: byteBody } = Data.taggedEnum<BodyConstructors>();
+
+/**
+ * Describe an `application/json` request or response with an Effect schema.
+ * The sender encodes a value and the receiver decodes the JSON using the
+ * same schema.
+ *
+ * **Details**
+ *
+ * The SDK derives the wire codec with `Schema.toCodecJson`. The client
+ * call needs any services used to encode requests or decode responses.
+ * Supply the services for the opposite directions to {@link XrpcServer.handlers}.
+ *
+ * **Example** (Read a numeric value sent as a string)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Xrpc } from "effect-atproto";
+ *
+ * const receipt = Xrpc.json(Schema.Struct({
+ *   size: Schema.FiniteFromString,
+ * }));
+ *
+ * const { size } = Schema.decodeUnknownSync(receipt.schema)({ size: "42" });
+ * // size is the number 42
+ * ```
+ */
+export const json = <S extends Schema.Top>(schema: S): Json<S> =>
+  jsonBody<S>({ schema });
+
+/**
+ * A byte stream descriptor created by {@link bytes}. Its `mediaType`
+ * sets the accepted HTTP content type. A wildcard lets the sender choose
+ * a concrete type for each request or response.
+ */
+export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
+  Bytes: object;
+}> {
+  readonly mediaType: MediaType;
+}
+
+/**
+ * Describe a byte stream by media type. Accept one type such as `image/png`,
+ * a range such as `image/*`, or a wildcard for both type and subtype.
+ * An invalid pattern throws a `TypeError` when the descriptor is created.
+ *
+ * **Details**
+ *
+ * The receiver compares the type and subtype without regard to case or
+ * media type parameters. A matching header describes the bytes. Validate
+ * the file contents separately if your application depends on their format.
+ *
+ * **Gotchas**
+ *
+ * With a wildcard, include a matching concrete `contentType` alongside
+ * the outgoing `body`. With a fixed type, omit `contentType` and the SDK
+ * uses the descriptor's value.
+ *
+ * **Example** (Return a JPEG from an endpoint that accepts any image type)
+ *
+ * ```ts
+ * import { Effect, Stream } from "effect";
+ * import { Xrpc, XrpcServer } from "effect-atproto";
+ *
+ * const avatar = Xrpc.query("com.example.images.avatar", {
+ *   output: Xrpc.bytes("image/*"),
+ * });
+ * const images = XrpcServer.group("images", avatar);
+ *
+ * const serveAvatar = (jpeg: Uint8Array) =>
+ *   XrpcServer.handlers(images, (builder) =>
+ *     builder.handle(avatar, () =>
+ *       Effect.succeed({ contentType: "image/jpeg", body: Stream.make(jpeg) }),
+ *     ),
+ *   );
+ * ```
+ */
+export const bytes = <const MediaType extends string>(
+  mediaType: MediaType,
+): Bytes<MediaType> => {
+  if (!isMediaPattern(mediaType))
+    return invalidDefinition("Invalid XRPC byte body media type.");
+
+  return byteBody<MediaType>({ mediaType });
+};
+
+/**
+ * A received upload or download with its byte stream, actual `Content-Type`
+ * and optional reported `Content-Length`. Consume the stream once within
+ * its owning scope.
+ *
+ * **Gotchas**
+ *
+ * A sender can omit the length header. To measure the transfer, count
+ * the bytes you consume.
+ *
+ * **Example** (Count bytes without buffering the body)
+ *
+ * ```ts
+ * import { Stream } from "effect";
+ * import type { Xrpc } from "effect-atproto";
+ *
+ * const countBytes = <E, R>(input: Xrpc.ByteBody<E, R>) =>
+ *   Stream.runFold(input.body, () => 0, (total, chunk) => total + chunk.byteLength);
+ * ```
+ */
+export interface ByteBody<E = never, R = never> {
+  readonly body: Stream.Stream<Uint8Array, E, R>;
+  readonly contentType: string;
+  readonly contentLength?: number;
+}
 
 /**
  * The URL parameters, success body and declared error names of a GET
@@ -49,7 +179,7 @@ export interface QueryOptions<
   /** A flat struct whose encoded fields are scalars or homogeneous arrays. */
   readonly params?: P;
   /** The JSON or byte-stream success body. Omit it for a void result. */
-  readonly output?: XrpcBody.Json<O> | XrpcBody.Bytes<string>;
+  readonly output?: Json<O> | Bytes<string>;
   /** The Lexicon error names callers can handle. */
   readonly errors?: ReadonlyArray<string>;
   readonly input?: never;
@@ -66,7 +196,7 @@ export interface ProcedureOptions<
   O extends Schema.Top = Schema.Top,
 > extends Omit<QueryOptions<P, O>, "input"> {
   /** The JSON or byte-stream request body. Omit it for a bodyless POST. */
-  readonly input?: XrpcBody.Json<I> | XrpcBody.Bytes<string>;
+  readonly input?: Json<I> | Bytes<string>;
 }
 
 /**
@@ -183,7 +313,7 @@ type ConcreteOptions<Options> = true extends
 
 /**
  * Define a GET request for a literal NSID. Use a flat `params` struct
- * for URL fields and {@link XrpcBody.json} or {@link XrpcBody.bytes} for the
+ * for URL fields and {@link json} or {@link bytes} for the
  * response. Omit `output` for an empty response.
  *
  * **Details**
@@ -200,13 +330,13 @@ type ConcreteOptions<Options> = true extends
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc, XrpcBody } from "effect-atproto";
+ * import { Xrpc } from "effect-atproto";
  *
  * const options = {
  *   params: Schema.Struct({
  *     tag: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
  *   }),
- *   output: XrpcBody.json(Schema.Struct({ ids: Schema.Array(Schema.String) })),
+ *   output: Xrpc.json(Schema.Struct({ ids: Schema.Array(Schema.String) })),
  * } satisfies Xrpc.QueryOptions;
  *
  * const search = Xrpc.query("com.example.notes.search", options);
@@ -235,10 +365,10 @@ export const query = <
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc, XrpcBody } from "effect-atproto";
+ * import { Xrpc } from "effect-atproto";
  *
  * const createNote = Xrpc.procedure("com.example.notes.create", {
- *   input: XrpcBody.json(Schema.Struct({
+ *   input: Xrpc.json(Schema.Struct({
  *     id: Schema.String,
  *     text: Schema.String,
  *   })),
@@ -282,7 +412,7 @@ export const procedure = <
  *   },
  * });
  *
- * const resume = (client: XrpcClient["Service"], origin: string, cursor: number) =>
+ * const resume = (client: XrpcClient.Client, origin: string, cursor: number) =>
  *   client.subscribe(events, { origin, params: { cursor } });
  * ```
  */

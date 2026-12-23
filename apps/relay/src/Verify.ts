@@ -123,26 +123,23 @@ export const resolveSource = Effect.fn("Relay.resolveSource")(function* (
 /** Check the current provider after a gap or verify a proposed destination. */
 export const hostingStatus = Effect.fn("Relay.hostingStatus")(
   function* (source: RelaySource, purpose: "recovery" | "migration") {
-    const client = yield* XrpcClient;
     const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(source.did);
 
-    const status = yield* client
-      .query(Sync.getRepoStatus, {
-        origin: source.origin,
-        params: { did },
-      })
-      .pipe(
-        Effect.map(({ rev: _rev, ...account }) => account),
-        // The current host may have pruned the final #account event.
-        // Absence says nothing about why the repository is no longer hosted.
-        Effect.catchTag("XrpcRemoteError", (error) =>
-          purpose === "recovery" &&
-          (error.status === 400 || error.status === 404) &&
-          error.reason.code === "RepoNotFound"
-            ? Effect.succeed({ did, active: false })
-            : Effect.fail(error),
-        ),
-      );
+    const status = yield* XrpcClient.query(Sync.getRepoStatus, {
+      origin: source.origin,
+      params: { did },
+    }).pipe(
+      Effect.map(({ rev: _rev, ...account }) => account),
+      // The current host may have pruned the final #account event.
+      // Absence says nothing about why the repository is no longer hosted.
+      Effect.catchTag("XrpcRemoteError", (error) =>
+        purpose === "recovery" &&
+        (error.status === 400 || error.status === 404) &&
+        error.reason.code === "RepoNotFound"
+          ? Effect.succeed({ did, active: false })
+          : Effect.fail(error),
+      ),
+    );
 
     if (status.did !== did)
       return yield* new RejectedCommit({
@@ -161,24 +158,21 @@ export const hostingStatus = Effect.fn("Relay.hostingStatus")(
 /** Confirm that the PDS named by the DID actually hosts this active repository. */
 export const checkDestination = Effect.fn("Relay.checkDestination")(
   function* (source: RelaySource) {
-    const client = yield* XrpcClient;
     const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(source.did);
     const { origin } = source;
 
-    const repo = yield* client
-      .query(Repo.describeRepo, {
-        origin,
-        params: { repo: did },
-      })
-      .pipe(
-        Effect.catchTag("XrpcRemoteError", (error) =>
-          Effect.fail(
-            error.status === 400 && error.reason.code === "RepoDeactivated"
-              ? new PendingActivation()
-              : error,
-          ),
+    const repo = yield* XrpcClient.query(Repo.describeRepo, {
+      origin,
+      params: { repo: did },
+    }).pipe(
+      Effect.catchTag("XrpcRemoteError", (error) =>
+        Effect.fail(
+          error.status === 400 && error.reason.code === "RepoDeactivated"
+            ? new PendingActivation()
+            : error,
         ),
-      );
+      ),
+    );
 
     const status = yield* hostingStatus(source, "migration");
 

@@ -61,7 +61,7 @@ declare const AtIdentifier: Schema.Union<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L189)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L217)
 
 ### AtUri
 
@@ -90,7 +90,7 @@ const uri = Schema.decodeUnknownSync(Syntax.AtUri)("at://bsky.app/app.bsky.actor
 declare const AtUri: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L227)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L255)
 
 ### Cid
 
@@ -113,7 +113,7 @@ const cid = Schema.decodeUnknownSync(Syntax.Cid)("bafyreif2pall7dybz7vecqka3zo24
 declare const Cid: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L262)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L290)
 
 ### Datetime
 
@@ -144,7 +144,7 @@ console.log(encoded === wire) // true
 declare const Datetime: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L302)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L330)
 
 ### Did
 
@@ -227,7 +227,7 @@ const method = Schema.decodeUnknownSync(Syntax.Nsid)("com.atproto.repo.getRecord
 declare const Nsid: Schema.String
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L162)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L190)
 
 ### RecordKey
 
@@ -237,8 +237,8 @@ letters, digits, and the characters `.`, `_`, `:`, `~`, and `-`. The keys
 
 **Details**
 
-[`Collection.make`](/docs/reference/collection#make) applies the collection's key rule after this
-check. A collection can require a [`Tid.Tid`](/docs/reference/tid#tid-1) or a literal such as
+[`Lexicon.collection`](/docs/reference/lexicon#collection) applies the collection's key rule after this
+check. A collection can require a [`Tid`](#tid) or a literal such as
 `self`.
 
 **Example** (Check a key before adding it to a record path)
@@ -259,6 +259,34 @@ declare const RecordKey: Schema.String
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L131)
 
+### Tid
+
+Check that a TID has 13 characters in the sortable base32 alphabet
+and a valid first digit. Decoding preserves the string. Use
+[`Tid.PartsFromString`](/docs/reference/tid#partsfromstring) to check the reserved bit and read the timestamp.
+
+**Example** (Use a timestamp identifier as a key rule)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon, Syntax } from "effect-atproto"
+
+const notes = Lexicon.collection("com.example.note", {
+  key: Syntax.Tid,
+  fields: { text: Schema.String }
+})
+console.log(Schema.is(notes.key)("3jzfcijpj2z2a")) // true
+console.log(Schema.is(notes.key)("self")) // false
+```
+
+**Signature**
+
+```ts
+declare const Tid: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L162)
+
 ## Decoded types
 
 ### AtIdentifier (type alias)
@@ -272,7 +300,7 @@ the caller's choice of handle or DID.
 type AtIdentifier = `did:${string}:${string}` | `${string}.${string}`
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L195)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L223)
 
 ### AtUri (type alias)
 
@@ -284,7 +312,7 @@ An [`AtUri`](#aturi) string addressing a repository, collection, or record.
 type AtUri = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L244)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L272)
 
 ### Cid (type alias)
 
@@ -296,7 +324,7 @@ A [`Cid`](#cid) string suitable for a JSON field or a query parameter.
 type Cid = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L269)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L297)
 
 ### Datetime (type alias)
 
@@ -308,7 +336,7 @@ A timestamp string decoded by [`Datetime`](#datetime) in its original wire forma
 type Datetime = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L324)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L352)
 
 ### Did (type alias)
 
@@ -345,7 +373,7 @@ and final name.
 type Nsid = string
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L172)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L200)
 
 ### RecordKey (type alias)
 
@@ -358,6 +386,18 @@ type RecordKey = string
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L141)
+
+### Tid (type alias)
+
+A decoded [`Tid`](#tid) string suitable for use as a record key or revision.
+
+**Signature**
+
+```ts
+type Tid = string
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Syntax.ts#L169)
 
 ## Related guides
 

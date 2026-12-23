@@ -24,8 +24,7 @@ import { Sync, XrpcClient } from "effect-atproto"
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))
 
 const list = Effect.gen(function* () {
-  const client = yield* XrpcClient
-  const page = yield* client.query(Sync.listRepos, {
+  const page = yield* XrpcClient.query(Sync.listRepos, {
     origin: "https://bsky.network",
     params: { limit: 10 }
   })
@@ -59,8 +58,7 @@ import { Sync, type Syntax, XrpcClient } from "effect-atproto"
 
 const download = (origin: string, did: Syntax.Did, cid: string, write: (bytes: Uint8Array) => Effect.Effect<void>) =>
   Effect.gen(function* () {
-    const client = yield* XrpcClient
-    const blob = yield* client.query(Sync.getBlob, { origin, params: { did, cid } })
+    const blob = yield* XrpcClient.query(Sync.getBlob, { origin, params: { did, cid } })
     if (blob.contentType !== "image/png") {
       return yield* Effect.fail("Expected a PNG" as const)
     }
@@ -84,13 +82,13 @@ declare const getBlob: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L71)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L69)
 
 ### getRepo
 
 Download a repository as a CAR byte stream. Supply the account DID and
 omit `since` for a full snapshot. To request changes since a revision,
-pass its [`Tid.Tid`](/docs/reference/tid#tid-1) as `since`.
+pass its [`Syntax.Tid`](/docs/reference/syntax#tid) as `since`.
 
 **Details**
 
@@ -106,8 +104,7 @@ import { Sync, type Syntax, XrpcClient } from "effect-atproto"
 
 const saveSnapshot = (origin: string, did: Syntax.Did, write: (chunk: Uint8Array) => Effect.Effect<void>) =>
   Effect.gen(function* () {
-    const client = yield* XrpcClient
-    const archive = yield* client.query(Sync.getRepo, {
+    const archive = yield* XrpcClient.query(Sync.getRepo, {
       origin,
       params: { did }
     })
@@ -131,7 +128,7 @@ declare const getRepo: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L133)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L129)
 
 ## Repositories
 
@@ -153,8 +150,7 @@ import { Sync, type Syntax, XrpcClient } from "effect-atproto"
 
 const isCurrent = (origin: string, did: Syntax.Did, saved: string) =>
   Effect.gen(function* () {
-    const client = yield* XrpcClient
-    const head = yield* client.query(Sync.getLatestCommit, {
+    const head = yield* XrpcClient.query(Sync.getLatestCommit, {
       origin,
       params: { did }
     })
@@ -175,7 +171,7 @@ declare const getLatestCommit: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L99)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L96)
 
 ### getRepoStatus
 
@@ -191,8 +187,7 @@ import { Sync, type Syntax, XrpcClient } from "effect-atproto"
 
 const describe = (origin: string, did: Syntax.Did) =>
   Effect.gen(function* () {
-    const client = yield* XrpcClient
-    const repo = yield* client.query(Sync.getRepoStatus, {
+    const repo = yield* XrpcClient.query(Sync.getRepoStatus, {
       origin,
       params: { did }
     })
@@ -220,7 +215,7 @@ declare const getRepoStatus: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L157)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L152)
 
 ### listRepos
 
@@ -244,7 +239,7 @@ cursor on a single-item page even when more repositories are available.
 import { Sync, XrpcClient } from "effect-atproto"
 
 const nextPage = (origin: string, cursor: string) =>
-  XrpcClient.use((client) => client.query(Sync.listRepos, { origin, params: { cursor, limit: 100 } }))
+  XrpcClient.query(Sync.listRepos, { origin, params: { cursor, limit: 100 } })
 ```
 
 **Signature**
@@ -275,7 +270,7 @@ declare const listRepos: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L185)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L178)
 
 ## Subscriptions
 
@@ -306,8 +301,7 @@ import { Sync, XrpcClient } from "effect-atproto"
 
 const inspect = (origin: string, cursor: number) =>
   Effect.gen(function* () {
-    const client = yield* XrpcClient
-    const events = client.subscribe(Sync.subscribeRepos, {
+    const events = XrpcClient.subscribe(Sync.subscribeRepos, {
       origin,
       params: { cursor }
     })
@@ -373,7 +367,7 @@ declare const subscribeRepos: Subscription<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L226)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L218)
 
 ## Related guides
 

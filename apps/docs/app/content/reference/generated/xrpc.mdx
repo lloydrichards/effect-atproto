@@ -5,11 +5,11 @@ and server. Use [`query`](#query) for GET, [`procedure`](#procedure) for POST, a
 [`subscription`](#subscription) for a WebSocket event stream.
 
 A descriptor names the operation by NSID and carries its schemas.
-Pass it to [`XrpcClient`](/docs/reference/xrpcclient#xrpcclient-class) to call a server or to [`XrpcGroup.make`](/docs/reference/xrpcgroup#make)
+Pass it to [`XrpcClient.query`](/docs/reference/xrpcclient#query) to call a query or to [`XrpcServer.group`](/docs/reference/xrpcserver#group)
 to register it with your own handlers.
 
 ```ts
-import { Xrpc, type Query } from "effect-atproto";
+import { Xrpc } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -18,11 +18,11 @@ import { Xrpc, type Query } from "effect-atproto";
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto"
+import { Xrpc, XrpcClient } from "effect-atproto"
 
 const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
   params: Schema.Struct({ actor: Schema.String }),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     Schema.Struct({
       handle: Schema.String,
       followersCount: Schema.optionalKey(Schema.Int)
@@ -31,12 +31,10 @@ const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
 })
 
 const profile = (actor: string) =>
-  XrpcClient.use((client) =>
-    client.query(getProfile, {
-      origin: "https://public.api.bsky.app",
-      params: { actor }
-    })
-  )
+  XrpcClient.query(getProfile, {
+    origin: "https://public.api.bsky.app",
+    params: { actor }
+  })
 ```
 
 ## Queries
@@ -44,7 +42,7 @@ const profile = (actor: string) =>
 ### query
 
 Define a GET request for a literal NSID. Use a flat `params` struct
-for URL fields and [`XrpcBody.json`](/docs/reference/xrpcbody#json) or [`XrpcBody.bytes`](/docs/reference/xrpcbody#bytes) for the
+for URL fields and [`json`](#json) or [`bytes`](#bytes) for the
 response. Omit `output` for an empty response.
 
 **Details**
@@ -61,13 +59,13 @@ and omit it when no filter applies.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc, XrpcBody } from "effect-atproto"
+import { Xrpc } from "effect-atproto"
 
 const options = {
   params: Schema.Struct({
     tag: Schema.optionalKey(Schema.NonEmptyArray(Schema.String))
   }),
-  output: XrpcBody.json(Schema.Struct({ ids: Schema.Array(Schema.String) }))
+  output: Xrpc.json(Schema.Struct({ ids: Schema.Array(Schema.String) }))
 } satisfies Xrpc.QueryOptions
 
 const search = Xrpc.query("com.example.notes.search", options)
@@ -82,7 +80,7 @@ declare const query: <const Nsid extends string, const Options extends QueryOpti
 ) => Query<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L215)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L345)
 
 ### Query (type alias)
 
@@ -100,7 +98,7 @@ type Query<Nsid extends string = string, Options extends QueryOptions = QueryOpt
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Query">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L96)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L226)
 
 ### QueryOptions (interface)
 
@@ -115,14 +113,14 @@ export interface QueryOptions<P extends Schema.Top = Schema.Top, O extends Schem
   /** A flat struct whose encoded fields are scalars or homogeneous arrays. */
   readonly params?: P
   /** The JSON or byte-stream success body. Omit it for a void result. */
-  readonly output?: XrpcBody.Json<O> | XrpcBody.Bytes<string>
+  readonly output?: Json<O> | Bytes<string>
   /** The Lexicon error names callers can handle. */
   readonly errors?: ReadonlyArray<string>
   readonly input?: never
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L45)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L175)
 
 ## Procedures
 
@@ -142,10 +140,10 @@ client and server without a definite codec.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc, XrpcBody } from "effect-atproto"
+import { Xrpc } from "effect-atproto"
 
 const createNote = Xrpc.procedure("com.example.notes.create", {
-  input: XrpcBody.json(
+  input: Xrpc.json(
     Schema.Struct({
       id: Schema.String,
       text: Schema.String
@@ -164,7 +162,7 @@ declare const procedure: <const Nsid extends string, const Options extends Proce
 ) => Procedure<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L249)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L379)
 
 ### Procedure (type alias)
 
@@ -182,7 +180,7 @@ type Procedure<Nsid extends string = string, Options extends ProcedureOptions = 
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Procedure">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L107)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L237)
 
 ### ProcedureOptions (interface)
 
@@ -199,11 +197,11 @@ export interface ProcedureOptions<
   O extends Schema.Top = Schema.Top
 > extends Omit<QueryOptions<P, O>, "input"> {
   /** The JSON or byte-stream request body. Omit it for a bodyless POST. */
-  readonly input?: XrpcBody.Json<I> | XrpcBody.Bytes<string>
+  readonly input?: Json<I> | Bytes<string>
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L63)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L193)
 
 ## Subscriptions
 
@@ -233,7 +231,7 @@ const events = Xrpc.subscription("com.example.notes.events", {
   }
 })
 
-const resume = (client: XrpcClient["Service"], origin: string, cursor: number) =>
+const resume = (client: XrpcClient.Client, origin: string, cursor: number) =>
   client.subscribe(events, { origin, params: { cursor } })
 ```
 
@@ -246,7 +244,7 @@ declare const subscription: <const Nsid extends string, const Options extends Su
 ) => Subscription<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L289)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L419)
 
 ### Subscription (type alias)
 
@@ -264,7 +262,7 @@ type Subscription<Nsid extends string = string, Options extends SubscriptionOpti
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Subscription">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L118)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L248)
 
 ### SubscriptionOptions (interface)
 
@@ -284,7 +282,7 @@ export interface SubscriptionOptions<P extends Schema.Top = Schema.Top, M extend
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L77)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L207)
 
 ### SubscriptionMessage (type alias)
 
@@ -321,7 +319,162 @@ type SubscriptionMessage<D extends Subscription> = D extends Subscription
   : never
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L147)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L277)
+
+## Byte streams
+
+### bytes
+
+Describe a byte stream by media type. Accept one type such as `image/png`,
+a range such as `image/*`, or a wildcard for both type and subtype.
+An invalid pattern throws a `TypeError` when the descriptor is created.
+
+**Details**
+
+The receiver compares the type and subtype without regard to case or
+media type parameters. A matching header describes the bytes. Validate
+the file contents separately if your application depends on their format.
+
+**Gotchas**
+
+With a wildcard, include a matching concrete `contentType` alongside
+the outgoing `body`. With a fixed type, omit `contentType` and the SDK
+uses the descriptor's value.
+
+**Example** (Return a JPEG from an endpoint that accepts any image type)
+
+```ts
+import { Effect, Stream } from "effect"
+import { Xrpc, XrpcServer } from "effect-atproto"
+
+const avatar = Xrpc.query("com.example.images.avatar", {
+  output: Xrpc.bytes("image/*")
+})
+const images = XrpcServer.group("images", avatar)
+
+const serveAvatar = (jpeg: Uint8Array) =>
+  XrpcServer.handlers(images, (builder) =>
+    builder.handle(avatar, () => Effect.succeed({ contentType: "image/jpeg", body: Stream.make(jpeg) }))
+  )
+```
+
+**Signature**
+
+```ts
+declare const bytes: <const MediaType extends string>(mediaType: MediaType) => Bytes<MediaType>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L135)
+
+### Bytes (interface)
+
+A byte stream descriptor created by [`bytes`](#bytes). Its `mediaType`
+sets the accepted HTTP content type. A wildcard lets the sender choose
+a concrete type for each request or response.
+
+**Signature**
+
+```ts
+export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
+  Bytes: object
+}> {
+  readonly mediaType: MediaType
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L93)
+
+### ByteBody (interface)
+
+A received upload or download with its byte stream, actual `Content-Type`
+and optional reported `Content-Length`. Consume the stream once within
+its owning scope.
+
+**Gotchas**
+
+A sender can omit the length header. To measure the transfer, count
+the bytes you consume.
+
+**Example** (Count bytes without buffering the body)
+
+```ts
+import { Stream } from "effect"
+import type { Xrpc } from "effect-atproto"
+
+const countBytes = <E, R>(input: Xrpc.ByteBody<E, R>) =>
+  Stream.runFold(
+    input.body,
+    () => 0,
+    (total, chunk) => total + chunk.byteLength
+  )
+```
+
+**Signature**
+
+```ts
+export interface ByteBody<E = never, R = never> {
+  readonly body: Stream.Stream<Uint8Array, E, R>
+  readonly contentType: string
+  readonly contentLength?: number
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L164)
+
+## JSON bodies
+
+### json
+
+Describe an `application/json` request or response with an Effect schema.
+The sender encodes a value and the receiver decodes the JSON using the
+same schema.
+
+**Details**
+
+The SDK derives the wire codec with `Schema.toCodecJson`. The client
+call needs any services used to encode requests or decode responses.
+Supply the services for the opposite directions to [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers).
+
+**Example** (Read a numeric value sent as a string)
+
+```ts
+import { Schema } from "effect"
+import { Xrpc } from "effect-atproto"
+
+const receipt = Xrpc.json(
+  Schema.Struct({
+    size: Schema.FiniteFromString
+  })
+)
+
+const { size } = Schema.decodeUnknownSync(receipt.schema)({ size: "42" })
+// size is the number 42
+```
+
+**Signature**
+
+```ts
+declare const json: <S extends Schema.Top>(schema: S) => Json<S>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L85)
+
+### Json (interface)
+
+A JSON body descriptor that retains the schema passed to [`json`](#json).
+Its decoded type determines the value a client or handler works with.
+
+**Signature**
+
+```ts
+export interface Json<S extends Schema.Top> extends Data.TaggedEnum<{
+  Json: object
+}> {
+  readonly schema: S
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L48)
 
 ## Related guides
 

@@ -22,14 +22,13 @@ import {
 import { Socket } from "effect/socket";
 import {
   Car,
-  Collection,
+  Lexicon,
   Identity,
   LexCbor,
   Repo,
   SignedRepo,
   Sync,
   Syntax,
-  Tid,
   XrpcClient,
 } from "../../packages/atproto/dist/index.js";
 import { startReferencePds } from "./reference-pds.ts";
@@ -51,16 +50,16 @@ const Session = Schema.Struct({ accessJwt: Schema.String });
 
 const Created = Schema.Struct({
   cid: Syntax.Cid,
-  commit: Schema.Struct({ cid: Syntax.Cid, rev: Tid.Tid }),
+  commit: Schema.Struct({ cid: Syntax.Cid, rev: Syntax.Tid }),
 });
 
-const posts = Collection.make(collection, {
-  key: Tid.Tid,
+const posts = Lexicon.collection(collection, {
+  key: Syntax.Tid,
   fields: { text: Schema.String, createdAt: Syntax.Datetime },
 });
 
 const { getRecord, listRecords, createRecord, putRecord, deleteRecord } =
-  Repo.collection(posts);
+  Repo.endpoints(posts);
 
 const login = Effect.fn("ReferencePds.login")(function* ({
   account,
@@ -95,7 +94,7 @@ const seed = Effect.fn("ReferencePds.seed")(function* (
     createdAt: DateTime.formatIso(yield* DateTime.now),
   } as const;
 
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
 
   const created = yield* xrpc
     .procedure(createRecord, {
@@ -118,7 +117,7 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
   head: SignedRepo.Head,
 ) {
   const { origin } = fixture;
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
 
   const latest = yield* xrpc.query(Sync.getLatestCommit, {
     origin,
@@ -218,7 +217,7 @@ const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
     "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
   );
 
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
   const read = xrpc.query(Sync.getBlob, { origin, params: { did, cid } });
   // The stock PDS only serves a blob once a repository record references it.
   const missing = yield* Effect.flip(read);
@@ -299,7 +298,7 @@ const program = Effect.gen(function* () {
 
   const { origin } = fixture;
   const { did, created, record, accessJwt } = yield* seed(fixture);
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
 
   const handle = yield* Schema.decodeUnknownEffect(Syntax.Handle)(
     fixture.account.handle,

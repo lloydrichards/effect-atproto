@@ -2,7 +2,7 @@ import { Secp256k1Keypair } from "@atproto/crypto";
 import { Repo, MemoryBlockstore, verifyDiffCar } from "@atproto/repo";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { AccountVerifier, XrpcClient, type Xrpc } from "effect-atproto";
+import { XrpcServer, XrpcClient, type Xrpc } from "effect-atproto";
 import { getRecord, listRecords } from "@repo/domain/Post";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
@@ -66,7 +66,7 @@ interface TestPds {
 
 const start = Effect.fnUntraced(function* (
   config: TestPds,
-  verifier?: Layer.Layer<AccountVerifier>,
+  verifier?: Layer.Layer<XrpcServer.AccountVerifier>,
 ) {
   const accountVerifier =
     verifier ?? localSession(config.did, Redacted.make(config.token));
@@ -118,7 +118,7 @@ function create(
 
   if (swapCommit !== undefined) writeOptions.swapCommit = swapCommit;
 
-  return Effect.flatMap(XrpcClient, (client) =>
+  return Effect.flatMap(XrpcClient.Client, (client) =>
     client.procedure(createRecord, {
       origin,
       input: {
@@ -175,7 +175,7 @@ function run<A, E>(
   effect: Effect.Effect<
     A,
     E,
-    XrpcClient | Socket.WebSocketConstructor | FileSystem.FileSystem
+    XrpcClient.Client | Socket.WebSocketConstructor | FileSystem.FileSystem
   >,
 ) {
   return Effect.runPromise(
@@ -229,7 +229,7 @@ it("accepts only the correct account and emits signed public commits on two inde
         expect(wrongToken).toHaveProperty("_tag", "XrpcRemoteError");
         expect(wrongToken).toHaveProperty("status", 401);
 
-        const client = yield* XrpcClient;
+        const client = yield* XrpcClient.Client;
 
         const publication = {
           repo: alice.did,
@@ -423,7 +423,7 @@ it("limits create-only authorization to creating posts", () =>
           token: aliceToken,
         };
 
-        const verifier = Layer.succeed(AccountVerifier, {
+        const verifier = Layer.succeed(XrpcServer.AccountVerifier, {
           verify: Effect.fn("AccountVerifier.verify")(() =>
             Effect.succeed({
               account: { did: aliceDid, scopes: [CreatePostScope] },
@@ -433,7 +433,7 @@ it("limits create-only authorization to creating posts", () =>
         });
 
         const origin = yield* start(config, verifier);
-        const client = yield* XrpcClient;
+        const client = yield* XrpcClient.Client;
 
         const target = {
           repo: aliceDid,
@@ -486,7 +486,7 @@ it("keeps the head and replay intact across restart and checks the granted write
           token: aliceToken,
         };
 
-        const unprivileged = Layer.succeed(AccountVerifier, {
+        const unprivileged = Layer.succeed(XrpcServer.AccountVerifier, {
           verify: Effect.fn("AccountVerifier.verify")(() =>
             Effect.succeed({
               account: { did: config.did, scopes: [] },
@@ -532,7 +532,7 @@ it("keeps the head and replay intact across restart and checks the granted write
           "3jui7kd2z2y2f",
         );
 
-        const client = yield* XrpcClient;
+        const client = yield* XrpcClient.Client;
 
         const replay = yield* client
           .subscribe(subscribeRepos, {
@@ -571,7 +571,7 @@ it("reads records without authentication and resumes a page after reopening the 
           token: aliceToken,
         } as const;
 
-        const client = yield* XrpcClient;
+        const client = yield* XrpcClient.Client;
         const params = { repo: config.did, collection: PostCollection };
         const middleKey = "3jui7kd2z2y2f";
 
@@ -744,7 +744,7 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
           reason: { code: "InternalServerError" },
         });
 
-        const client = yield* XrpcClient;
+        const client = yield* XrpcClient.Client;
 
         const hidden = yield* Effect.flip(
           client.query(getRecord, {

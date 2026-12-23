@@ -3,14 +3,7 @@
  */
 import { type Head, RelayStore } from "./Store.js";
 import { decodeCommit, checkSignature, invalidSync } from "./SignedCommit.js";
-import {
-  Car,
-  LexCbor,
-  SignedRepo,
-  Syntax,
-  Tid,
-  XrpcClient,
-} from "effect-atproto";
+import { Car, LexCbor, SignedRepo, Syntax, XrpcClient } from "effect-atproto";
 import { type Commit, getRepo, SyncEvent } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
@@ -59,7 +52,7 @@ export const verifySync = Effect.fn("Relay.verifySync")(function* (
   if (
     obj.did !== source.did ||
     obj.rev !== event.rev ||
-    !Schema.is(Tid.Tid)(obj.rev)
+    !Schema.is(Syntax.Tid)(obj.rev)
   )
     return yield* invalidSync();
 
@@ -102,8 +95,6 @@ const tooLarge = () =>
 
 const downloadSnapshot = Effect.fn("Relay.downloadSnapshot")(
   function* (source: RelaySource) {
-    const client = yield* XrpcClient;
-
     const did = yield* Schema.decodeUnknownEffect(Syntax.Did)(source.did).pipe(
       Effect.mapError(
         (cause) =>
@@ -114,7 +105,7 @@ const downloadSnapshot = Effect.fn("Relay.downloadSnapshot")(
       ),
     );
 
-    const download = yield* client.query(getRepo, {
+    const download = yield* XrpcClient.query(getRepo, {
       origin: source.origin,
       params: { did },
     });
