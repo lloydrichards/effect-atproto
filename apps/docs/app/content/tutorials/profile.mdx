@@ -25,11 +25,11 @@ Save this program as `profile.mts` in `bluesky-profile`. The `output` schema tel
 ```ts file="profile.mts"
 import { Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+import { Xrpc, XrpcClient } from "effect-atproto";
 
 const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
   params: Schema.Struct({ actor: Schema.String }),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     Schema.Struct({ did: Schema.String, handle: Schema.String }),
   ),
 });
@@ -37,8 +37,7 @@ const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
-  const client = yield* XrpcClient;
-  const profile = yield* client.query(getProfile, {
+  const profile = yield* XrpcClient.query(getProfile, {
     origin: "https://public.api.bsky.app",
     params: { actor: "bsky.app" },
   });
@@ -66,7 +65,7 @@ Comment out the final line. Run `node profile.mts` again. Node defines the progr
 
 Restore the line. `Effect.runPromise` starts the program with the client supplied by `Effect.provide`. The layer connects that client to Node's Fetch implementation.
 
-Inside the program, `yield* XrpcClient` gets the client. `yield* client.query(getProfile, …)` runs the request. The first argument is a descriptor made with `Xrpc.query`. It names the operation and describes the parameters and reply. If the reply lacks `did`, the query fails with `XrpcResponseError` before the program can print a profile.
+Inside the program, `yield* XrpcClient.query(getProfile, …)` runs the request. The first argument is a descriptor made with `Xrpc.query`. It names the operation and describes the parameters and reply. If the reply lacks `did`, the query fails with `XrpcResponseError` before the program can print a profile.
 
 ## Find the same account by DID
 

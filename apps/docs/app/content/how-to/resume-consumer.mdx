@@ -70,8 +70,7 @@ const program = Effect.gen(function* () {
       ? yield* Schema.decodeEffect(View)(readFileSync(file, "utf8"))
       : undefined;
   if (view) yield* Console.log("Opened", view.seq, view.text);
-  const client = yield* XrpcClient;
-  const events = client.subscribe(Sync.subscribeRepos, {
+  const events = XrpcClient.subscribe(Sync.subscribeRepos, {
     origin,
     params: view ? { cursor: view.seq } : {},
   });

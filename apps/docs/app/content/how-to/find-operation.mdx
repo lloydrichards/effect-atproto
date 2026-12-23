@@ -4,18 +4,18 @@ import { Terminal } from "../../components/example";
 
 Find the operation's Lexicon, the JSON document that defines the request and reply. Match `defs.main.type` to the SDK method.
 
-| Type           | Client method                                               | Example                                                                                              |
-| -------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `query`        | `client.query` sends a GET request.                         | List records on an account's personal data server (PDS).                                             |
-| `procedure`    | `client.procedure` sends a POST request.                    | Create a record on the writer's PDS with an [authorized client](/docs/reference/xrpcsession#client). |
-| `subscription` | `client.subscribe` returns an Effect Stream over WebSocket. | [Follow repository changes](/docs/tutorials/subscribe) from a Relay.                                 |
+| Type           | Client method                                                   | Example                                                                                                  |
+| -------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `query`        | `XrpcClient.query` sends a GET request.                         | List records on an account's personal data server (PDS).                                                 |
+| `procedure`    | `XrpcClient.procedure` sends a POST request.                    | Create a record on the writer's PDS with an [authorized client](/docs/reference/xrpcclient#fromsession). |
+| `subscription` | `XrpcClient.subscribe` returns an Effect Stream over WebSocket. | [Follow repository changes](/docs/tutorials/subscribe) from a Relay.                                     |
 
 ## Find the operation in a Lexicon
 
 To list posts stored by an account, open [`listRecords.json`](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/listRecords.json) in [Bluesky's repository operations](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo). For posts with author profiles and reply counts, query the Bluesky AppView. The [feed example](/docs/tutorials/feed) reads only the text, URI, and CID. Extend its schema to read those extra fields.
 
 1. Read `id` for the full operation name, `com.atproto.repo.listRecords`. The client adds this name after `/xrpc/` in the request URL.
-2. Check `defs.main.type`. This operation is a `query`, so use `client.query` to send a GET request.
+2. Check `defs.main.type`. This operation is a `query`, so use `XrpcClient.query` to send a GET request.
 3. Find `parameters.required` under `defs.main`. Supply the account's handle or decentralized identifier (DID) as `repo` and the record type as `collection`. Set the optional `limit` to an integer from 1 to 100. The default is 50.
 4. Read `output.schema`. The JSON reply contains a `records` array and an optional `cursor` for the next page. Follow `#record` to `defs.record` for each record's address (`uri`), content identifier (`cid`) and data (`value`).
 5. Look for `defs.main.errors`. This query declares no operation-specific errors. The server can still reject a request.
@@ -60,10 +60,9 @@ const list = Effect.gen(function* () {
   }
   yield* Console.log("PDS", origin.value);
 
-  const client = yield* XrpcClient;
   let cursor: string | undefined;
   for (let n = 1; n <= maxPages; n++) {
-    const page = yield* client.query(posts, {
+    const page = yield* XrpcClient.query(posts, {
       origin: origin.value,
       params: cursor === undefined ? params : { ...params, cursor },
     });

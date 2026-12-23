@@ -24,7 +24,7 @@ Save all three files in this directory. Start with `query.ts`. The `listPosts` d
 
 ```ts file="query.ts"
 import { Schema } from "effect";
-import { Xrpc, XrpcBody } from "effect-atproto";
+import { Xrpc } from "effect-atproto";
 
 const Post = Schema.Struct({
   author: Schema.String,
@@ -36,7 +36,7 @@ export const listPosts = Xrpc.query("com.example.demo.listPosts", {
     limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2 })),
     cursor: Schema.optionalKey(Schema.String),
   }),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     Schema.Struct({
       posts: Schema.Array(Post),
       cursor: Schema.optionalKey(Schema.String),
@@ -50,14 +50,14 @@ Each request must specify a `limit` of 1 or 2. When another post remains, the re
 
 ## Start the server
 
-Save this file as `server.ts`. `XrpcGroup.make` creates a group with one query, `listPosts`. Its handler prints a line each time it receives decoded parameters.
+Save this file as `server.ts`. `XrpcServer.group` creates a group with one query, `listPosts`. Its handler prints a line each time it receives decoded parameters.
 
 ```ts file="server.ts"
 import { createServer } from "node:http";
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { Array as Arr, Console, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
-import { XrpcGroup, XrpcServer } from "effect-atproto";
+import { XrpcServer } from "effect-atproto";
 import { listPosts } from "./query.ts";
 
 const timeline = [
@@ -65,7 +65,7 @@ const timeline = [
   { author: "Alice", text: "Coffee at noon?" },
 ];
 
-const Posts = XrpcGroup.make("posts", listPosts);
+const Posts = XrpcServer.group("posts", listPosts);
 const handlers = XrpcServer.handlers(Posts, (builder) =>
   builder.handle(
     listPosts,
@@ -131,8 +131,7 @@ import { listPosts } from "./query.ts";
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 const program = Effect.gen(function* () {
-  const client = yield* XrpcClient;
-  const page = yield* client.query(listPosts, {
+  const page = yield* XrpcClient.query(listPosts, {
     origin: "http://127.0.0.1:14005",
     params: { limit: 2 },
   });

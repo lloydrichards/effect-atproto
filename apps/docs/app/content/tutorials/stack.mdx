@@ -30,10 +30,10 @@ Save `network.ts`. Start with `Post`. The `uri` identifies the post and the `tex
 ```ts file="network.ts"
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Layer, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 import { Socket } from "effect/socket";
-import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+import { Xrpc, XrpcClient } from "effect-atproto";
 
 export const Post = Schema.Struct({
   uri: Schema.String,
@@ -41,18 +41,18 @@ export const Post = Schema.Struct({
 });
 
 export const put = Xrpc.procedure("com.example.posts.put", {
-  input: XrpcBody.json(Schema.Struct({ text: Schema.String })),
-  output: XrpcBody.json(Post),
+  input: Xrpc.json(Schema.Struct({ text: Schema.String })),
+  output: Xrpc.json(Post),
 });
 export const get = Xrpc.query("com.example.posts.get", {
-  output: XrpcBody.json(Post),
+  output: Xrpc.json(Post),
 });
 export const watch = Xrpc.subscription("com.example.posts.watch", {
   message: { "#post": Post },
   errors: ["SourceUnavailable"],
 });
 export const timeline = Xrpc.query("com.example.posts.timeline", {
-  output: XrpcBody.json(Schema.Struct({ posts: Schema.Array(Post) })),
+  output: Xrpc.json(Schema.Struct({ posts: Schema.Array(Post) })),
 });
 
 export function serve(
@@ -69,9 +69,7 @@ export function serve(
 export function follow(port: number) {
   const origin = "http://127.0.0.1:" + port;
   const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
-  return Stream.unwrap(
-    Effect.map(XrpcClient, (api) => api.subscribe(watch, { origin })),
-  ).pipe(
+  return XrpcClient.subscribe(watch, { origin }).pipe(
     Stream.provide(client),
     Stream.provide(Socket.layerWebSocketConstructorGlobal),
   );
@@ -87,13 +85,13 @@ Save `authors.ts`. Each call to `author` creates a separate `SubscriptionRef`. T
 ```ts file="authors.ts"
 import { NodeRuntime } from "@effect/platform-node";
 import { Effect, Layer, Stream, SubscriptionRef } from "effect";
-import { XrpcGroup, XrpcServer } from "effect-atproto";
+import { XrpcServer } from "effect-atproto";
 import { get, put, serve, watch } from "./network.ts";
 
 const author = Effect.fnUntraced(function* (name: string, port: number) {
   const uri = "at://did:web:" + name + ".example/app.bsky.feed.post/first";
   const post = yield* SubscriptionRef.make({ uri, text: "" });
-  const group = XrpcGroup.make(name, get, put, watch);
+  const group = XrpcServer.group(name, get, put, watch);
   const handlers = XrpcServer.handlers(group, (builder) =>
     builder
       .handle(get, () => SubscriptionRef.get(post))
@@ -160,10 +158,10 @@ Save `relay.ts`. A Relay makes changes from several sources available through on
 ```ts file="relay.ts"
 import { NodeRuntime } from "@effect/platform-node";
 import { Console, Layer, Stream } from "effect";
-import { XrpcGroup, XrpcServer } from "effect-atproto";
+import { XrpcServer } from "effect-atproto";
 import { follow, serve, watch } from "./network.ts";
 
-const group = XrpcGroup.make("relay", watch);
+const group = XrpcServer.group("relay", watch);
 const handlers = XrpcServer.handlers(group, (builder) =>
   builder.handle(watch, () =>
     Stream.merge(follow(14001), follow(14002)).pipe(
@@ -193,7 +191,7 @@ Save `view.ts`. This process plays the role of an AppView. It consumes the Relay
 ```ts file="view.ts"
 import { NodeRuntime } from "@effect/platform-node";
 import { Console, Effect, Layer, Stream } from "effect";
-import { XrpcGroup, XrpcServer } from "effect-atproto";
+import { XrpcServer } from "effect-atproto";
 import { follow, Post, serve, timeline } from "./network.ts";
 
 const index = new Map<string, typeof Post.Type>();
@@ -203,7 +201,7 @@ const consume = Stream.runForEach(follow(14003), ({ payload }) => {
   return Console.log("Indexed", payload.uri, payload.text);
 });
 
-const group = XrpcGroup.make("view", timeline);
+const group = XrpcServer.group("view", timeline);
 const handlers = XrpcServer.handlers(group, (builder) =>
   builder.handle(timeline, () =>
     Effect.sync(() => ({ posts: Array.from(index.values()) })),

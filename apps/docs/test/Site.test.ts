@@ -30,13 +30,17 @@ test("the API index finds a service operation and opens its signature", ({
         "/docs/reference/xrpcclient#query",
       ),
     )
-    .then(() => page.getByRole("link", { name: "query", exact: true }).click())
+    .then(() =>
+      page
+        .locator('article li a[href="/docs/reference/xrpcclient#query"]')
+        .click(),
+    )
     .then(() =>
       expect(page).toHaveURL(/\/docs\/reference\/xrpcclient\/?#query$/u),
     )
     .then(() => expect(page.locator("#query")).toBeInViewport())
     .then(() =>
-      expect(page.locator("article")).toContainText("readonly query:"),
+      expect(page.locator("article")).toContainText("declare const query:"),
     );
 });
 
@@ -120,7 +124,7 @@ test("long signatures expand by keyboard and copy without their labels", ({
 }) => {
   const signature = page
     .locator("details.code-block")
-    .filter({ hasText: "declare const collection:" });
+    .filter({ hasText: "declare const endpoints:" });
 
   const summary = signature.locator("summary");
   const code = signature.locator("pre");
@@ -128,8 +132,8 @@ test("long signatures expand by keyboard and copy without their labels", ({
   return context
     .grantPermissions(["clipboard-read", "clipboard-write"])
     .then(() => page.setViewportSize({ width: 375, height: 760 }))
-    .then(() => page.goto("/docs/reference/repo#collection"))
-    .then(() => expect(page.locator("#collection")).toBeInViewport())
+    .then(() => page.goto("/docs/reference/repo#endpoints"))
+    .then(() => expect(page.locator("#endpoints")).toBeInViewport())
     .then(() => expect(summary).toHaveText(/Signature \(\d+ lines\)/u))
     .then(() => expect(code).toBeHidden())
     .then(() => summary.press("Enter"))
@@ -143,7 +147,7 @@ test("long signatures expand by keyboard and copy without their labels", ({
         element.ownerDocument.defaultView?.navigator.clipboard.readText(),
       ),
     )
-    .then((text) => expect(text).toMatch(/^declare const collection:/u))
+    .then((text) => expect(text).toMatch(/^declare const endpoints:/u))
     .then(() => summary.press("Space"))
     .then(() => expect(code).toBeHidden());
 });
@@ -154,7 +158,7 @@ test("reference callouts retain links and examples stay open alongside short sig
   const warning = page.getByRole("complementary", { name: "Gotchas" }).first();
 
   return page
-    .goto("/docs/reference/xrpcclient#query")
+    .goto("/docs/reference/xrpcclient#query-1")
     .then(() =>
       expect(
         page.getByText(
@@ -164,15 +168,13 @@ test("reference callouts retain links and examples stay open alongside short sig
     )
     .then(() =>
       expect(
-        page.locator("pre").filter({ hasText: "readonly query:" }),
+        page
+          .locator("pre")
+          .filter({ hasText: /^readonly query: <D extends Xrpc\.Query>/u }),
       ).toBeVisible(),
     )
-    .then(() =>
-      warning.getByRole("link", { name: "XrpcResponseError" }).click(),
-    )
-    .then(() =>
-      expect(page.locator("#xrpcresponseerror-class")).toBeInViewport(),
-    );
+    .then(() => warning.getByRole("link", { name: "ResponseError" }).click())
+    .then(() => expect(page.locator("#responseerror-class")).toBeInViewport());
 });
 
 test("the mobile menu reaches the diagram and the theme persists", ({
@@ -389,7 +391,7 @@ test("the mobile drawer restores focus on Escape and closes on navigation", ({
 
   return page
     .setViewportSize({ width: 360, height: 680 })
-    .then(() => page.goto("/docs/reference/xrpcclient#query"))
+    .then(() => page.goto("/docs/reference/xrpcclient#query-1"))
     .then(() => trigger.click())
     .then(() =>
       expect(dialog.locator('[aria-current="page"]')).toBeInViewport(),
@@ -541,13 +543,15 @@ test("the mobile outline reaches a grouped service operation and its related gui
     .setViewportSize({ width: 375, height: 720 })
     .then(() => page.goto("/docs/reference/xrpcclient"))
     .then(() => page.getByText("On this page", { exact: true }).first().click())
-    .then(() =>
-      outline.getByRole("link", { name: "subscribe", exact: true }).click(),
-    )
-    .then(() => expect(page).toHaveURL(/#subscribe$/u))
+    .then(() => outline.locator('a[href="#subscribe-1"]').click())
+    .then(() => expect(page).toHaveURL(/#subscribe-1$/u))
     .then(() =>
       expect(
-        article.getByRole("heading", { name: "subscribe", exact: true }),
+        article.getByRole("heading", {
+          name: "subscribe",
+          level: 4,
+          exact: true,
+        }),
       ).toBeInViewport(),
     )
     .then(() =>
@@ -705,7 +709,7 @@ test("server readers start with a handler and can use the same query from a clie
         .getByRole("link", { name: "How a client and server share a query" })
         .click(),
     )
-    .then(() => expect(article).toContainText("client.query"))
+    .then(() => expect(article).toContainText("XrpcClient.query"))
     .then(() =>
       page
         .locator(".adjacent")

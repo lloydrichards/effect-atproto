@@ -59,15 +59,14 @@ const read = Effect.gen(function* () {
     return yield* Effect.fail("No PDS origin in the DID document");
   }
 
-  const client = yield* XrpcClient;
   if (collection === "app.bsky.feed.post") {
-    const record = yield* client.query(post, {
+    const record = yield* XrpcClient.query(post, {
       origin: origin.value,
       params: { repo, collection, rkey },
     });
     yield* Console.log(record.uri, record.cid ?? "No CID", record.value.text);
   } else if (collection === "app.bsky.actor.profile" && rkey === "self") {
-    const record = yield* client.query(profile, {
+    const record = yield* XrpcClient.query(profile, {
       origin: origin.value,
       params: { repo, collection, rkey },
     });
@@ -190,8 +189,7 @@ const compare = Effect.gen(function* () {
     return yield* Console.log("No PDS origin in the DID document");
   }
 
-  const client = yield* XrpcClient;
-  const record = yield* client.query(post, {
+  const record = yield* XrpcClient.query(post, {
     origin: origin.value,
     params: { repo, collection, rkey },
   });

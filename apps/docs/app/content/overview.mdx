@@ -38,9 +38,9 @@ The SDK uses Effect Schema to check responses at runtime. For a feed query, `{"f
 
 ## Choose a service<span id="where-to-read-bobs-edit" />
 
-- **Read a feed from an AppView.** Use `client.query` with `app.bsky.feed.getAuthorFeed` to [fetch recent posts](/docs/tutorials/feed) from Bluesky.
-- **Read a record from a PDS.** Use `client.query` with `com.atproto.repo.getRecord` to [read the stored post](/docs/how-to/read-record), even if the feed omits it.
-- **Follow changes from a Relay.** Use `client.subscribe` with `com.atproto.sync.subscribeRepos` to receive an Effect Stream. The book club app could [decode the records](/docs/how-to/apply-posts) in each commit to update its index.
+- **Read a feed from an AppView.** Use `XrpcClient.query` with `app.bsky.feed.getAuthorFeed` to [fetch recent posts](/docs/tutorials/feed) from Bluesky.
+- **Read a record from a PDS.** Use `XrpcClient.query` with `com.atproto.repo.getRecord` to [read the stored post](/docs/how-to/read-record), even if the feed omits it.
+- **Follow changes from a Relay.** Use `XrpcClient.subscribe` with `com.atproto.sync.subscribeRepos` to receive an Effect Stream. The book club app could [decode the records](/docs/how-to/apply-posts) in each commit to update its index.
 
 <span id="check-a-handle" />
 Each post has an address called an AT URI. If you only know Alice's handle,
@@ -54,7 +54,7 @@ When Alice edits the post, the AT URI stays the same and the content identifier 
 - **For a single response**, [read a public Bluesky profile](/docs/tutorials/profile). Run your first query with Node.js and npm. You don't need a Bluesky account.
 - **For continuous updates**, [follow repository changes](/docs/tutorials/subscribe). Connect to a live Relay or a local replay. The tutorial limits the stream to one matching event.
 
-To call a different operation, [find its Lexicon](/docs/how-to/find-operation). A Lexicon describes the parameters, result, and errors. It also tells you which client method to use. For example, to publish a post, use `client.procedure` with an authorized client on the author's PDS.
+To call a different operation, [find its Lexicon](/docs/how-to/find-operation). A Lexicon describes the parameters, result, and errors. It also tells you which client method to use. For example, to publish a post, use `XrpcClient.procedure` with an authorized client on the author's PDS.
 
 ## Build a server<span id="build-a-local-network" />
 

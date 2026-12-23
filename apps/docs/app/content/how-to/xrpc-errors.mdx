@@ -6,7 +6,7 @@ When a handle lookup fails, show a missing-account message only if the provider 
 
 ## Catch the declared error
 
-Use `Effect.catchTag` to handle [`XrpcRemoteError`](/docs/reference/xrpcclient#xrpcremoteerror-class). Check `reason._tag` before reading the error code. `Declared` means the operation lists this code among its expected failures.
+Use `Effect.catchTag` to handle [`XrpcRemoteError`](/docs/reference/xrpcclient#remoteerror-class). Check `reason._tag` before reading the error code. `Declared` means the operation lists this code among its expected failures.
 
 Save this function as `lookup.mts` in [your Node.js project](/docs/how-to/workspace).
 
@@ -15,12 +15,10 @@ import { Console, Effect } from "effect";
 import { Identity, XrpcClient } from "effect-atproto";
 
 export const lookup = (origin: string) =>
-  XrpcClient.use((client) =>
-    client.query(Identity.resolveHandle, {
-      origin,
-      params: { handle: "bsky.app" },
-    }),
-  ).pipe(
+  XrpcClient.query(Identity.resolveHandle, {
+    origin,
+    params: { handle: "bsky.app" },
+  }).pipe(
     Effect.flatMap(({ did }) => Console.log(did)),
     Effect.catchTag("XrpcRemoteError", (error) => {
       const { reason } = error;
@@ -41,7 +39,7 @@ These two example responses both have HTTP status 400.
 
 ## Diagnose other failures
 
-Inspect the [error tag](/docs/reference/xrpcclient#xrpcerror-type-alias) first. The same status can mean different things depending on what the server returned.
+Inspect the [error tag](/docs/reference/xrpcclient#unaryerror-type-alias) first. The same status can mean different things depending on what the server returned.
 
 | Diagnostic                             | What to check                                                                                                          |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |

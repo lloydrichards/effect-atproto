@@ -8,7 +8,7 @@ In the [profile tutorial](/docs/tutorials/profile), [`Xrpc.query`](/docs/referen
 
 The public operation has a [Lexicon](/docs/how-to/find-operation#find-the-operation-in-a-lexicon), a JSON document that defines its contract. The descriptor expresses the part your app uses in TypeScript. The server can implement the same contract in any language.
 
-Creating the descriptor sends nothing. [`client.query(getProfile, { origin, params })`](/docs/reference/xrpcclient#query) returns an Effect. When the program runs that Effect, the client encodes the parameters in the URL and sends the request.
+Creating the descriptor sends nothing. [`XrpcClient.query(getProfile, { origin, params })`](/docs/reference/xrpcclient#query) returns an Effect. When the program runs that Effect, the client encodes the parameters in the URL and sends the request.
 
 ```http
 GET /xrpc/app.bsky.actor.getProfile?actor=bsky.app HTTP/1.1
@@ -27,7 +27,7 @@ Here's a shortened example of the JSON reply.
 }
 ```
 
-The client decodes the JSON with the schema in [`XrpcBody.json`](/docs/reference/xrpcbody#json). The program gets two strings, the account's decentralized identifier (`did`) and its `handle`. The server can send `displayName` even though the client leaves it out of the decoded profile. If `did` is missing, the query fails with `XrpcResponseError` even on HTTP 200.
+The client decodes the JSON with the schema in [`Xrpc.json`](/docs/reference/xrpc#json). The program gets two strings, the account's decentralized identifier (`did`) and its `handle`. The server can send `displayName` even though the client leaves it out of the decoded profile. If `did` is missing, the query fails with `XrpcResponseError` even on HTTP 200.
 
 ## Why the host stays separate
 
@@ -35,7 +35,7 @@ A Lexicon defines an operation independently of the server that offers it. Two a
 
 ## One descriptor on both sides<span id="one-query-two-callers" />
 
-When you control both programs, [the client and server can import the same descriptor](/docs/tutorials/serve-query). The server registers it in an [`XrpcGroup`](/docs/reference/xrpcgroup#make). Inside [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers), `builder.handle` pairs that descriptor with the function that answers the request.
+When you control both programs, [the client and server can import the same descriptor](/docs/tutorials/serve-query). The server registers it with [`XrpcServer.group`](/docs/reference/xrpcserver#group). Inside [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers), `builder.handle` pairs that descriptor with the function that answers the request.
 
 <span id="which-failures-belong-to-the-endpoint" />
 
