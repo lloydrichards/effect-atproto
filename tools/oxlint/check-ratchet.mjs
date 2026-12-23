@@ -19,6 +19,20 @@ const branch =
 
 // One rejected example and one nearby valid use, run with the project's plugin registrations.
 const examples = {
+  "effecttsgo/sql-tagged-row-type-to-sql-schema": [
+    'import { Effect } from "effect"; import { SqlClient } from "effect/sql"; export const rows = Effect.gen(function* () { const sql = yield* SqlClient.SqlClient; return yield* sql<{ id: string }>`SELECT id FROM item` })',
+    `import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+export const rows = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* Schema.decodeUnknownEffect(
+    Schema.Array(Schema.Struct({ id: Schema.String })),
+  )(yield* sql\`SELECT id FROM item\`);
+});`,
+  ],
+
   "effecttsgo/effect-do-notation": [
     "import { Effect } from \"effect\"; export const example = Effect.Do.pipe(Effect.bind('a', () => Effect.succeed(1)))",
     `import { Effect } from "effect";

@@ -17,6 +17,10 @@ import {
   Struct,
 } from "effect";
 import { SqlClient } from "effect/sql";
+import {
+  decodeEventRows,
+  decodeEventTip,
+} from "../../../../infra/RepoEventRows.js";
 import { rememberCommitSpan } from "../../../../infra/PostTraceContext.js";
 import {
   PostCollection,
@@ -45,9 +49,18 @@ interface RepoAccount {
   readonly key: SignedRepo.SigningKey;
 }
 
-type Head =
-  | { readonly cid: null; readonly car: null }
-  | { readonly cid: string; readonly car: Uint8Array };
+const Head = Schema.Union([
+  Schema.Struct({ cid: Schema.Null, car: Schema.Null }),
+  Schema.Struct({ cid: Schema.String, car: Schema.Uint8Array }),
+]);
+
+type Head = typeof Head.Type;
+
+const decodeHeads = Schema.decodeUnknownEffect(Schema.Array(Head));
+
+const decodeBindings = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ did: Schema.String, signer: Schema.String })),
+);
 
 interface StoredPost {
   readonly uri: string;
@@ -104,9 +117,12 @@ const initializeHead = Effect.fnUntraced(function* (
           (cid IS NULL AND car IS NULL AND ${emptyHistory})
         )`;
 
-  const [configured] = yield* sql<{ did: string; signer: string }>`
+  const [configured] = yield* sql`
           SELECT did, signer FROM pds_repo WHERE ${validHead}
-        `;
+        `.pipe(
+    Effect.flatMap(decodeBindings),
+    Effect.mapError(operationFailed),
+  );
 
   if (!configured) return yield* new RepositoryError({ reason: "MissingHead" });
 
@@ -184,7 +200,10 @@ export class PdsRepository extends Context.Service<
 
     const readHead = Effect.gen(function* () {
       const [head] =
-        yield* sql<Head>`SELECT cid, car FROM pds_repo WHERE ${validHead}`;
+        yield* sql`SELECT cid, car FROM pds_repo WHERE ${validHead}`.pipe(
+          Effect.flatMap(decodeHeads),
+          Effect.mapError(operationFailed),
+        );
 
       if (!head)
         return yield* new RepositoryError({
@@ -192,11 +211,7 @@ export class PdsRepository extends Context.Service<
         });
 
       return head;
-    }).pipe(
-      Effect.catchTag("SqlError", (cause) =>
-        Effect.fail(operationFailed(cause)),
-      ),
-    );
+    });
 
     const open = (head: Head) =>
       repository.open(
@@ -398,12 +413,9 @@ export class PdsRepository extends Context.Service<
 
     const next = Effect.fnUntraced(function* (after: number) {
       while (true) {
-        const [row] = yield* sql<{
-          seq: number;
-          body: Uint8Array;
-        }>`
+        const [row] = yield* sql`
               SELECT seq, body FROM pds_repo_event WHERE seq > ${after} ORDER BY seq LIMIT 1
-            `;
+            `.pipe(Effect.flatMap(decodeEventRows));
 
         if (row !== undefined) {
           const body = yield* decodeCommitBody(row.body);
@@ -419,11 +431,10 @@ export class PdsRepository extends Context.Service<
     const events = (cursor?: number) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          const [latest] = yield* sql<{
-            seq: number;
-          }>`SELECT COALESCE(MAX(seq), 0) AS seq FROM pds_repo_event`;
-
-          const tip = latest?.seq ?? 0;
+          const [{ seq: tip }] =
+            yield* sql`SELECT COALESCE(MAX(seq), 0) AS seq FROM pds_repo_event`.pipe(
+              Effect.flatMap(decodeEventTip),
+            );
 
           if (cursor !== undefined && cursor > tip)
             return yield* new FutureCursor();
