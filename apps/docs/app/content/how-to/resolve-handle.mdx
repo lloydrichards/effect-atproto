@@ -1,45 +1,80 @@
+import { Terminal } from "../../components/example";
+
 # Resolve a handle
 
-Use [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) to ask an XRPC provider for the decentralized identifier (DID) behind a handle.
+To find the account behind `@Bsky.app`, ask a provider for its decentralized identifier (DID). Then check whether the DID document claims the same handle.
+
+Use [`bluesky-profile`](/docs/how-to/workspace) with Node.js 24 or later. Each program runs once and exits. To try the check without a network connection, skip to [Test a conflicting claim](#test-a-conflicting-claim).
+
+## Check the input before a lookup
+
+Apps add `@` when they display a handle. Remove the prefix and use lowercase for the lookup. To check the format first, save this optional program as `handle.mts`.
+
+```ts file="handle.mts"
+import { Schema } from "effect";
+import { Syntax } from "effect-atproto";
+
+const isHandle = Schema.is(Syntax.Handle);
+
+console.log(isHandle("@Bsky.app"));
+console.log(isHandle("Bsky.app"));
+console.log(isHandle("missing.example.com"));
+```
+
+Run `node handle.mts`. [`Syntax.Handle`](/docs/reference/syntax#handle) accepts both strings without `@`. The check runs locally, so it can't tell you whether either account exists.
+
+<Terminal>{`false
+true
+true`}</Terminal>
 
 ## Query a provider
 
-[Set up a Node.js project](/docs/how-to/workspace) or use the same folder as the profile tutorial. Save this as `resolve.mts`. If you copied a display handle such as `@bsky.app`, remove the leading `@`.
+Save this as `resolve.mts`. The program converts `@Bsky.app` to `bsky.app` and sends it to the Bluesky AppView with [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1).
 
-```ts
-import { Console, Effect, Layer } from "effect";
+```ts file="resolve.mts"
+import { Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Identity, XrpcClient } from "effect-atproto";
+import { Identity, Syntax, XrpcClient } from "effect-atproto";
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const lookup = Effect.gen(function* () {
+  const display = process.argv[2] ?? "@Bsky.app";
+  const handle = yield* Schema.decodeUnknownEffect(Syntax.Handle)(
+    display.replace(/^@/, "").toLowerCase(),
+  );
   const client = yield* XrpcClient;
   const { did } = yield* client.query(Identity.resolveHandle, {
     origin: "https://public.api.bsky.app",
-    params: { handle: "bsky.app" },
+    params: { handle },
   });
-  yield* Console.log(did);
+  yield* Console.log(handle, did);
 });
 
 await Effect.runPromise(lookup.pipe(Effect.provide(layer)));
 ```
 
-Run `node resolve.mts`. Copy the DID to [read the profile record](/docs/how-to/read-record#read-a-profile-record). If the provider reports `HandleNotFound`, [handle the missing account](/docs/how-to/xrpc-errors).
+```sh
+node resolve.mts @Bsky.app
+```
+
+Copy both values. The program prints the lowercase handle followed by the DID from the provider.
+
+<Terminal>{`bsky.app did:plc:z72i7hdynmk6r22z27h6tvur`}</Terminal>
 
 ## Check the handle against the DID document
 
-If you need to verify the binding, use [`Identity.Resolver.resolveHandle`](/docs/reference/identity#resolvehandle). The default lookup expects the domain to serve `/.well-known/atproto-did` over HTTPS. For `bsky.app`, supply the provider's result through [`lookupHandle`](/docs/reference/identity#resolveroptions-interface) instead.
+Save this as `verify.mts`. [`Identity.Resolver.resolveHandle`](/docs/reference/identity#resolvehandle) lowercases the handle before it calls [`lookupHandle`](/docs/reference/identity#resolveroptions-interface). The callback supplies the DID you copied. The resolver skips the default HTTPS lookup at `/.well-known/atproto-did` and makes no second request to the AppView.
 
-Save this as `verify.mts`. Set `handle` and `did` to the pair from your lookup.
-
-```ts
+```ts file="verify.mts"
 import { Console, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Identity } from "effect-atproto";
 
-const handle = "bsky.app";
-const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
+const [handle, did] = process.argv.slice(2);
+if (!handle || !did)
+  throw new Error("Pass the handle and DID from resolve.mts");
+
 const layer = Identity.Resolver.layer({
   lookupHandle: (name) =>
     name === handle.toLowerCase()
@@ -56,20 +91,75 @@ const verify = Effect.gen(function* () {
 await Effect.runPromise(verify.pipe(Effect.provide(layer)));
 ```
 
-Run `node verify.mts`. The resolver lowercases the handle before calling `lookupHandle`. The callback supplies the DID you copied, so this step relies on the provider's answer. The resolver fetches the DID document and checks that the account claims the same handle. It doesn't repeat the original lookup. If the resolver reports `handle-mismatch`, reject the binding.
+Pass the pair from your successful lookup, without the leading `@`.
 
-## Check the input before a lookup
-
-You can check the format of a handle or DID locally with [`Syntax.AtIdentifier`](/docs/reference/syntax#atidentifier). Save this as `handle.mts` beside `resolve.mts`.
-
-```ts
-import { Schema } from "effect";
-import { Syntax } from "effect-atproto";
-
-const isIdentifier = Schema.is(Syntax.AtIdentifier);
-
-console.log(isIdentifier("bsky.app")); // true
-console.log(isIdentifier("@bsky.app")); // false
+```sh
+node verify.mts bsky.app did:plc:z72i7hdynmk6r22z27h6tvur
 ```
 
-Run `node handle.mts`. The two results tell you which string has a valid format. You still need a lookup to find out whether the provider knows that handle.
+For this DID, the resolver fetches the document from `plc.directory`. It checks that the document's `id` matches the DID. Then it compares the first valid `at://` handle in `alsoKnownAs` with the handle you looked up.
+
+If the program prints the same pair, the document confirms the provider's answer. You can use the DID to [read the stored profile](/docs/how-to/read-record#read-a-profile-record).
+
+## Diagnose a failed lookup
+
+Try `node resolve.mts missing.example.com`. The name passes the local check, but the provider can reject it. Without a DID, there's no document to check.
+
+Look for `reason.code` near the end of an `XrpcRemoteError`. If the provider returns `HandleNotFound`, [handle the missing account](/docs/how-to/xrpc-errors). The AppView can also return `InvalidRequest` with the message `Unable to resolve handle`. Keep that error visible because the operation doesn't declare it as a missing account.
+
+If you see [`XrpcTransportError`](/docs/how-to/xrpc-errors#diagnose-other-failures), the client didn't get a response. That tells you nothing about whether the handle exists.
+
+## Test a conflicting claim
+
+Save this offline example as `claim.mts`. The `lookupHandle` callback stands in for the provider and always maps `alice.example.com` to the same DID. A replacement for Fetch returns a DID document with the handle you pass on the command line.
+
+```ts file="claim.mts"
+import { Effect, Layer, Result } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Identity } from "effect-atproto";
+
+const did = "did:web:alice.example.com";
+const claim = process.argv[2] ?? "alice.example.com";
+const document = async () =>
+  Response.json({ id: did, alsoKnownAs: [`at://${claim}`] });
+
+const layer = Identity.Resolver.layer({
+  lookupHandle: (name) =>
+    name === "alice.example.com" ? Effect.succeedSome(did) : Effect.succeedNone,
+}).pipe(Layer.provide(FetchHttpClient.layer));
+
+const result = await Effect.runPromise(
+  Identity.Resolver.use((resolver) =>
+    resolver.resolveHandle("Alice.example.com"),
+  ).pipe(
+    Effect.provide(layer),
+    Effect.provideService(FetchHttpClient.Fetch, document),
+    Effect.result,
+  ),
+);
+
+if (Result.isFailure(result)) {
+  console.error(result.failure._tag, result.failure.reason);
+  process.exitCode = 1;
+} else {
+  console.log(result.success.handle, result.success.did);
+}
+```
+
+Start with a matching claim.
+
+```sh
+node claim.mts alice.example.com
+```
+
+<Terminal>{`alice.example.com did:web:alice.example.com`}</Terminal>
+
+Change only the handle in `alsoKnownAs`. Predict whether the resolver can still confirm the pair.
+
+```sh
+node claim.mts bob.example.com
+```
+
+<Terminal>{`IdentityResolutionError handle-mismatch`}</Terminal>
+
+The second run exits with status 1 and prints no pair. Reject the provider's answer for this handle even if the document lists a matching alias later.

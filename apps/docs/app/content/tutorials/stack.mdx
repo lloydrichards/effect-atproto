@@ -267,6 +267,6 @@ Press **Ctrl+C** in terminals 3, 2 and 1 in that order. Stopping the authors cle
 
 For multiple posts per author, add a record key to `put` and store one value per key. A new subscriber will need the current set of records or a way to read a snapshot before following changes. The [standalone pagination tutorial](/docs/tutorials/serve-query) uses a separate project and a fixed list. To adapt it here, keep the `{ uri, text }` fields, add a stable sort order, and extend `timeline` with a limit and a cursor.
 
-A personal data server (PDS) on AT Protocol also authenticates writers, stores a repository and signs updates. A Relay needs to verify those updates. The local `#post` message skips those steps and has no replay history. See [how a signed edit reaches a timeline](/docs/explanation/timeline) or [subscribe to repository changes](/docs/tutorials/subscribe) to compare a synthetic replay with a public Relay.
+A personal data server on AT Protocol also authenticates writers, stores a repository and signs updates. The local `#post` message skips those steps and has no replay history. To see what changes on the wire, [subscribe to repository changes](/docs/tutorials/subscribe). To see what survives a restart, [persist and verify a repository update](/docs/tutorials/verify-update) in a separate Node project.
 
 The [two-PDS example](https://github.com/lloydrichards/effect-atproto) is one larger implementation with sign-in and persistent storage.
