@@ -47,7 +47,7 @@ Readers start with Node.js and npm. Include the files and commands for a standal
 
 The site targets the SDK released alongside it. Use `effect-atproto@latest` with the exact Effect peer from the SDK manifest. Before publication, build the SDK, run `npm pack` in `packages/atproto` and substitute the tarball path for `effect-atproto@latest` in a clean project outside the workspace. Test the guide there to catch imports that only work with workspace dependencies.
 
-Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include a text description for readers who cannot see the diagram. The diagram shows its source until the first row comes into view. Mermaid then renders the SVG with the current theme.
+Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include an `accTitle` and a single-line `accDescr` in the diagram. The page shows the description until Mermaid renders the SVG. Without a description, the page shows the source.
 
 The [feed example](app/content/tutorials/feed.mdx) imports [the request](app/examples/feed.ts) as raw text and runs the same module in the [feed panel](app/components/bluesky-feed.tsx). The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
 

@@ -430,17 +430,15 @@ test("the navigation sheet closes when switching to the desktop sidebar", ({
     .then(() => expect(sheet).toBeHidden());
 });
 
-test("the sequence diagram renders on approach and follows the theme", ({
-  page,
-}) => {
-  const diagram = page.getByRole("region", { name: "Sequence diagram" });
-  const signal = diagram.locator(".messageLine0").first();
+test("the flowchart fits a phone and follows the theme", ({ page }) => {
+  const diagram = page.getByRole("region", { name: "Flowchart" });
+  const signal = diagram.locator(".flowchart-link").first();
 
   return page
-    .setViewportSize({ width: 375, height: 600 })
+    .setViewportSize({ width: 320, height: 600 })
     .then(() => page.emulateMedia({ colorScheme: "light" }))
     .then(() => page.goto("/docs"))
-    .then(() => expect(diagram.locator("pre")).toBeAttached())
+    .then(() => expect(diagram.locator("p")).toContainText("Two authors"))
     .then(() => expect(diagram.locator("svg")).toHaveCount(0))
     .then(() => diagram.scrollIntoViewIfNeeded())
     .then(() =>
@@ -448,11 +446,36 @@ test("the sequence diagram renders on approach and follows the theme", ({
         timeout: 12000,
       }),
     )
+    .then(() => expect(diagram.locator("p")).toBeHidden())
+    .then(() =>
+      expect(diagram.locator("svg title")).toHaveText("How posts reach a feed"),
+    )
+    .then(() =>
+      expect(diagram.locator(".node.service")).toHaveText([
+        "Alice's PDS",
+        "Bob's PDS",
+        "Relay",
+        "AppView",
+      ]),
+    )
+    .then(() =>
+      expect(diagram.locator(".node.consumer")).toHaveText("Book club app"),
+    )
+    .then(() =>
+      diagram.evaluate((element) => element.scrollWidth <= element.clientWidth),
+    )
+    .then((fits) => expect(fits).toBe(true))
     .then(() => page.getByRole("button", { name: "Dark mode" }).click())
     .then(() =>
       expect(diagram).toHaveCSS("background-color", "rgb(44, 41, 59)"),
     )
-    .then(() => expect(signal).toHaveCSS("stroke", "rgb(200, 179, 255)"));
+    .then(() => expect(signal).toHaveCSS("stroke", "rgb(200, 179, 255)"))
+    .then(() =>
+      expect(diagram.locator(".node.default tspan").first()).toHaveCSS(
+        "fill",
+        "rgb(249, 247, 238)",
+      ),
+    );
 });
 
 test("keyboard users can skip the sidebar without moving the toolbar", ({
