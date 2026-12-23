@@ -50,6 +50,7 @@
   --color-focus: light-dark(#4824de, #79f5ed);
   --color-muted-foreground: light-dark(#494650, #c4c2ce);
   --color-primary: light-dark(#4528aa, #c8b3ff);
+  --color-error: light-dark(oklch(0.44 0.16 25), oklch(0.81 0.11 25));
   --color-paper: light-dark(#f0ebfd, #2c293b);
   --color-ink: #16141c;
   --color-marker: #e1fc57;
@@ -77,6 +78,12 @@
 
 @layer components {
   :root {
+    --dot-grid: radial-gradient(
+        circle,
+        color-mix(in srgb, var(--color-primary) 18%, transparent) 1px,
+        transparent 1.25px
+      )
+      center / 12px 12px;
     --edge-width: 2px;
     --edge: var(--edge-width) solid var(--color-border);
   }
@@ -130,6 +137,24 @@
 
   .ds-link:hover {
     text-decoration: underline;
+  }
+
+  .ds-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+    border: var(--edge);
+    border-radius: var(--radius-base);
+    background: var(--color-secondary-background);
+    color: var(--color-foreground);
+    font: inherit;
+  }
+
+  .ds-input:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
   }
 
   .ds-button {

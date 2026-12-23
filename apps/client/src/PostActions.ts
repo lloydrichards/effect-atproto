@@ -109,10 +109,12 @@ export const PostActions = Html.component({
               .class("post-buttons")
               .children(
                 h.button
+                  .class("ds-button ds-button-neutral")
                   .attr("type", "button")
                   .on("click", Message.OpenEdit())
                   .children("Edit post"),
                 h.button
+                  .class("ds-button ds-button-neutral")
                   .attr("type", "button")
                   .on("click", Message.OpenDelete())
                   .children("Delete post"),
@@ -126,6 +128,7 @@ export const PostActions = Html.component({
                     h.label.children(
                       "Edit post text",
                       h.textarea
+                        .class("ds-input")
                         .value(text)
                         .disabled(pending)
                         .on("input", ({ value }) =>
@@ -136,6 +139,7 @@ export const PostActions = Html.component({
                 }),
                 h.div.class("post-buttons").children(
                   h.button
+                    .class("ds-button ds-button-primary")
                     .attr("type", "submit")
                     .disabled(pending)
                     .children(
@@ -144,6 +148,7 @@ export const PostActions = Html.component({
                         : "Confirm delete",
                     ),
                   h.button
+                    .class("ds-button ds-button-neutral")
                     .attr("type", "button")
                     .disabled(pending)
                     .on("click", Message.Cancel())

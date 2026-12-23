@@ -14,12 +14,6 @@
 }
 html {
   color-scheme: light dark;
-  --dot-grid: radial-gradient(
-      circle,
-      color-mix(in srgb, var(--color-primary) 18%, transparent) 1px,
-      transparent 1.25px
-    )
-    center / 12px 12px;
   scroll-padding-top: 1.6rem;
 }
 html[data-theme="light"] {

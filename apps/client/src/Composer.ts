@@ -8,6 +8,7 @@ import {
   PublishedTrace,
   RecentPostTrace,
 } from "./PublishedTrace";
+import { portrait } from "./PostFlow";
 import { accounts } from "./services";
 
 const Message = UiSchema.TaggedEnum({
@@ -208,23 +209,35 @@ const ComposerComponent = Html.component({
         .attr("role", "group")
         .attr("aria-label", "Publish as")
         .children(
-          Arr.map(accounts, ({ handle }) =>
+          Arr.map(accounts, ({ handle }, index) =>
             h.button
               .key(handle)
+              .class(
+                handle === model.handle
+                  ? "ds-button"
+                  : "ds-button ds-button-neutral",
+              )
               .attrs({
                 type: "button",
                 "aria-pressed": handle === model.handle ? "true" : "false",
               })
               .disabled(model.pending)
               .on("click", Message.SwitchedAccount({ handle }))
-              .children(handle),
+              .children(
+                portrait(h, index === 0 ? "Alice" : "Bob"),
+                h.span(handle),
+              ),
           ),
         ),
       h.div.class("sign-in").children(
         model.signedIn &&
           h.p.attr("role", "status").children("Signed in as " + model.handle),
         h.button
-          .class(model.signedIn ? "secondary" : "primary")
+          .class(
+            model.signedIn
+              ? "ds-button ds-button-neutral"
+              : "ds-button ds-button-primary",
+          )
           .attr("type", "button")
           .disabled(model.pending)
           .on("click", Message.ClickedSignIn())
@@ -239,12 +252,13 @@ const ComposerComponent = Html.component({
           .children(
             h.label.attr("for", "draft").children("Post text"),
             h.textarea
+              .class("ds-input")
               .attrs({ id: "draft", rows: "4", required: "" })
               .value(model.draft)
               .disabled(model.pending)
               .on("input", ({ value }) => Message.EditedPost({ text: value })),
             h.button
-              .class("primary")
+              .class("ds-button ds-button-primary")
               .attr("type", "submit")
               .disabled(model.pending)
               .children(model.pending ? "Publishing…" : "Publish post"),
@@ -260,7 +274,7 @@ const ComposerComponent = Html.component({
                   .children("Accepted by the PDS for " + model.handle + "."),
                 traceId !== undefined &&
                   h.button
-                    .class("secondary")
+                    .class("ds-button ds-button-neutral")
                     .attr("type", "button")
                     .on("click", Message.InspectTrace({ traceId }))
                     .children("View trace"),
@@ -271,7 +285,7 @@ const ComposerComponent = Html.component({
               h.p.class("error").attr("role", "alert").children(reason),
               traceId !== undefined &&
                 h.button
-                  .class("secondary")
+                  .class("ds-button ds-button-neutral")
                   .attr("type", "button")
                   .on("click", Message.InspectTrace({ traceId }))
                   .children("View trace"),

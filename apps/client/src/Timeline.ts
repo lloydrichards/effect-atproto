@@ -463,7 +463,7 @@ const pagination = TimelineComponent.fragment(
         h.p.class("error").attr("role", "status").children(more.error.message),
       !Predicate.isTagged(more, "End") &&
         h.button
-          .class("load-older")
+          .class("load-older ds-button ds-button-neutral")
           .attr("type", "button")
           .disabled(loading)
           .on("click", Message.LoadOlder())
@@ -539,6 +539,7 @@ export const Timeline = TimelineComponent.make({
           "Read-only",
           h.span.attr("aria-hidden", "true").children("·"),
           h.button
+            .class("ds-link")
             .attr("type", "button")
             .disabled(items === undefined)
             .on("click", Message.ToggleUpdates())

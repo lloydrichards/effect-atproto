@@ -15,7 +15,7 @@ html {
 }
 ```
 
-Apply `ds-focus` to the container that owns keyboard navigation. Use native links for navigation and buttons for actions.
+Apply `ds-focus` to the container that owns keyboard navigation. Use native links for navigation and buttons for actions. Add `ds-input` to text inputs, textareas and selects for a flat field with a single focus outline. Use `background: var(--dot-grid) var(--color-paper)` on diagrams and example headers.
 
 ```html
 <main class="ds-focus bg-background text-foreground">

@@ -400,7 +400,7 @@ const recordingControls = PostFlowComponent.fragment(
             current ? "Stop" : "Replay",
           ),
       h.button
-        .class("recording-toggle ds-button")
+        .class("recording-toggle ds-button ds-button-neutral")
         .attrs({
           type: "button",
           "aria-expanded": recording ? "true" : "false",

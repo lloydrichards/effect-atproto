@@ -73,62 +73,74 @@ export const App = Html.component({
         ),
     },
     view: (h, model) =>
-      h.main.class(viewer ? "workspace viewer ds-focus" : "workspace").children(
-        viewer
-          ? PostFlow(h, {})
-          : h.header
-              .class("page-header")
-              .children(
-                h.h1("AT Protocol stack"),
-                h.p(
-                  "Publish from either test account and follow both PDSes in one timeline.",
+      h.main
+        .class(viewer ? "workspace viewer ds-focus" : "workspace ds-focus")
+        .children(
+          viewer
+            ? PostFlow(h, {})
+            : h.header
+                .class("page-header")
+                .children(
+                  h.h1
+                    .class("ds-heading")
+                    .children(
+                      "Effect ",
+                      h.span.class("ds-mark").children("×"),
+                      " AT Protocol",
+                    ),
+                  h.p(
+                    "Publish from either test account and follow both PDSes in one timeline.",
+                  ),
                 ),
-              ),
-        h.div.class(viewer ? "demo-stream" : "columns").children(
-          !viewer &&
-            h.section
-              .class("surface")
-              .attr("aria-labelledby", "composer-title")
-              .children(
-                h.h2.attr("id", "composer-title").children("Write a post"),
-                Composer(h, {
+          h.div.class(viewer ? "demo-stream" : "columns").children(
+            !viewer &&
+              h.section
+                .class("surface ds-panel")
+                .attr("aria-labelledby", "composer-title")
+                .children(
+                  h.h2.attr("id", "composer-title").children("Write a post"),
+                  Composer(h, {
+                    onEmit: {
+                      ChangedAccount: ({ did }) =>
+                        Message.ChangedAccount({ did }),
+                      TracedPost: ({ trace }) => Message.TracedPost({ trace }),
+                      InspectTrace: ({ traceId }) =>
+                        Message.InspectTrace({ traceId }),
+                    },
+                  }),
+                ),
+            h.div.class("workspace-stream").children(
+              import.meta.env.VITE_POST_TRACE &&
+                Activity(h, {
+                  props: {
+                    recent: model.recent,
+                    selected: model.selectedTrace,
+                  },
                   onEmit: {
-                    ChangedAccount: ({ did }) =>
-                      Message.ChangedAccount({ did }),
-                    TracedPost: ({ trace }) => Message.TracedPost({ trace }),
-                    InspectTrace: ({ traceId }) =>
-                      Message.InspectTrace({ traceId }),
+                    Selected: ({ traceId }) =>
+                      Message.SelectedTrace({ traceId }),
                   },
                 }),
-              ),
-          h.div.class("workspace-stream").children(
-            import.meta.env.VITE_POST_TRACE &&
-              Activity(h, {
-                props: { recent: model.recent, selected: model.selectedTrace },
-                onEmit: {
-                  Selected: ({ traceId }) => Message.SelectedTrace({ traceId }),
-                },
-              }),
-            h.section
-              .class(viewer ? "surface ds-panel" : "surface")
-              .attr("aria-labelledby", "timeline-title")
-              .children(
-                h.h2
-                  .attrs({ id: "timeline-title", tabindex: "-1" })
-                  .children("AppView timeline"),
-                !viewer &&
-                  h.p
-                    .class("section-description")
-                    .children(
-                      "Posts from both PDSes appear here as the AppView indexes them.",
-                    ),
-                Timeline(h, {
-                  props: { accountDid: model.accountDid },
-                }),
-              ),
+              h.section
+                .class("surface ds-panel")
+                .attr("aria-labelledby", "timeline-title")
+                .children(
+                  h.h2
+                    .attrs({ id: "timeline-title", tabindex: "-1" })
+                    .children("AppView timeline"),
+                  !viewer &&
+                    h.p
+                      .class("section-description")
+                      .children(
+                        "Posts from both PDSes appear here as the AppView indexes them.",
+                      ),
+                  Timeline(h, {
+                    props: { accountDid: model.accountDid },
+                  }),
+                ),
+            ),
           ),
         ),
-      ),
   })
   .pipe(
     Component.provide(

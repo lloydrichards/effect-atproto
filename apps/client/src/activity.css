@@ -1,0 +1,574 @@
+.activity {
+  container: activity / inline-size;
+  overflow-wrap: anywhere;
+}
+.activity button {
+  font-family: inherit;
+  max-width: 100%;
+}
+.activity .ds-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.8125rem;
+  text-align: start;
+}
+#activity-title {
+  scroll-margin-top: 1rem;
+}
+.activity-empty {
+  margin: 0.5rem 0 0;
+  color: var(--color-muted-foreground);
+  line-height: 1.55;
+}
+.activity-content {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.trace-view {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.trace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.trace-actions button {
+  flex-wrap: wrap;
+  gap: 0.125rem 0.5rem;
+  padding: 0.375rem 0.625rem;
+}
+.activity .ds-button[aria-pressed="true"] {
+  color: var(--color-main-foreground);
+  background: var(--color-main);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.trace-actions button[aria-pressed="true"] time {
+  color: inherit;
+}
+.trace-actions time,
+.trace-axis,
+.trace-duration,
+.trace-checkpoints dd,
+.trace-overview {
+  font-variant-numeric: tabular-nums;
+}
+.trace-actions time,
+.trace-axis,
+.trace-duration {
+  font-size: 0.75rem;
+  color: var(--color-muted-foreground);
+}
+.trace-overview {
+  display: grid;
+  gap: 0.25rem;
+}
+.trace-overview p {
+  margin: 0;
+}
+.trace-status {
+  font-size: 1.125rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+.trace-delay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.625rem;
+  font-size: 0.875rem;
+}
+.trace-delay span,
+.trace-timing-note,
+.trace-critical-note {
+  color: var(--color-muted-foreground);
+}
+.trace-timing-note,
+.trace-critical-note {
+  font-size: 0.8125rem;
+}
+.trace-checkpoints {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.75rem;
+  background: var(--dot-grid) var(--color-paper);
+  font-size: 0.8125rem;
+}
+.trace-checkpoints dt {
+  font-weight: 700;
+}
+.trace-checkpoints dd {
+  margin: 0.125rem 0 0;
+  line-height: 1.35;
+}
+.trace-disclosure {
+  border-top: var(--edge);
+}
+.trace-disclosure > summary {
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  padding-block: 0.75rem;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 750;
+}
+.trace-disclosure > summary:hover {
+  color: var(--color-primary);
+}
+.trace-critical > summary {
+  font-size: 0.8125rem;
+}
+.trace-critical-content {
+  display: grid;
+  gap: 0.75rem;
+  padding-bottom: 0.625rem;
+}
+.trace-critical-note {
+  margin: 0;
+}
+.trace-critical-rail {
+  display: flex;
+  height: 0.625rem;
+  overflow: hidden;
+}
+.trace-critical [data-interval="work"] {
+  --interval-color: var(--color-primary);
+}
+.trace-critical [data-interval="handoff"] {
+  --interval-color: var(--color-muted-foreground);
+}
+.trace-critical [data-interval="wait"] {
+  --interval-color: color-mix(
+    in srgb,
+    var(--color-mint) 45%,
+    var(--color-foreground)
+  );
+}
+.trace-critical-rail > span {
+  flex-shrink: 0;
+  background: var(--interval-color);
+}
+.trace-critical-rail > [data-interval="wait"] {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--interval-color) 0 4px,
+    color-mix(in oklch, var(--interval-color) 78%, var(--color-card)) 4px 8px
+  );
+}
+.trace-critical-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  color: var(--color-muted-foreground);
+  font-size: 0.75rem;
+}
+.trace-critical-axis,
+.trace-critical-duration {
+  font-variant-numeric: tabular-nums;
+}
+.trace-critical-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+.trace-critical-steps li {
+  display: grid;
+  grid-template-columns: 0.5rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+  border-bottom: 1px solid var(--color-border);
+}
+.trace-critical-key {
+  height: 0.5rem;
+  background: var(--interval-color);
+}
+.trace-critical-duration {
+  white-space: nowrap;
+}
+.trace-id {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.5rem;
+  margin: 0.75rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted-foreground);
+  font-size: 0.75rem;
+}
+.trace-id code {
+  overflow-wrap: anywhere;
+}
+.trace-layout {
+  display: grid;
+  align-items: start;
+  min-width: 0;
+  margin-top: 0.5rem;
+}
+.trace-waterfall {
+  --trace-label: minmax(12.75rem, 36%);
+  --trace-timing: 6.5rem;
+  container-type: inline-size;
+  min-width: 0;
+}
+.trace-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.trace-filter-search {
+  grid-column: 1 / -1;
+}
+.trace-filters label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--color-muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.trace-filters .ds-input {
+  width: 100%;
+  min-width: 0;
+}
+.trace-filters .ds-button,
+.trace-ruler-toolbar .ds-button {
+  padding-inline: 0.625rem;
+  font-size: 0.8125rem;
+}
+.trace-filter-summary {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--color-muted-foreground);
+  font-size: 0.8125rem;
+}
+.trace-filter-empty {
+  margin: 1rem 0 0.5rem;
+  color: var(--color-muted-foreground);
+  font-size: 0.875rem;
+}
+.trace-ruler {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: grid;
+  gap: 0.375rem;
+  margin-bottom: 0.5rem;
+  padding: 0.375rem 0 0.5rem;
+  border-bottom: var(--edge);
+  background: var(--color-card);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.trace-ruler-toolbar {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.625rem;
+}
+.trace-axis {
+  position: relative;
+  grid-column: 1 / -1;
+  min-height: 1.125rem;
+  font-weight: 400;
+}
+.trace-axis span {
+  position: absolute;
+  white-space: nowrap;
+}
+.trace-axis span:first-child {
+  left: 0;
+}
+.trace-axis span:nth-child(2) {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.trace-axis span:last-child {
+  right: 0;
+}
+.trace-read-note {
+  margin: 0.375rem 0;
+  color: var(--color-muted-foreground);
+  font-size: 0.8125rem;
+}
+.trace-branch h3 {
+  margin: 1rem 0 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 750;
+}
+.trace-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trace-rows > li {
+  border-top: 1px solid var(--color-border);
+}
+.trace-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  gap: 0.25rem 0.5rem;
+  padding: 0.625rem 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  scroll-margin-top: 5.5rem;
+}
+.trace-row:hover {
+  background: var(--color-paper);
+}
+.trace-row:active,
+.trace-row[aria-pressed="true"] {
+  background: var(--color-mint);
+  color: var(--color-ink);
+}
+.trace-row[aria-pressed="true"] .trace-span-name {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+[data-filter-result="match"] .trace-span-name {
+  font-weight: 700;
+  color: var(--color-primary);
+}
+.trace-row:is(:active, [aria-pressed="true"])
+  :is(
+    .trace-span-service,
+    .trace-span-error,
+    .trace-span-name,
+    .trace-duration,
+    strong
+  ) {
+  color: inherit;
+}
+.trace-operation {
+  position: relative;
+  display: grid;
+  padding-inline-start: calc(var(--span-depth) * 0.5rem);
+}
+.trace-rows > li:not([data-depth="0"]) .trace-operation::before {
+  position: absolute;
+  top: 0.125rem;
+  inset-inline-start: calc(var(--span-depth) * 0.5rem - 0.375rem);
+  width: 0.25rem;
+  height: 0.375rem;
+  border-inline-start: 1px solid var(--color-muted-foreground);
+  border-bottom: 1px solid var(--color-muted-foreground);
+  content: "";
+}
+.trace-span-service {
+  color: var(--color-muted-foreground);
+  font-size: 0.75rem;
+}
+.trace-ancestor,
+.trace-span-error {
+  margin-inline-start: 0.5rem;
+  font-weight: 600;
+}
+.trace-span-error {
+  color: var(--color-error);
+}
+.trace-span-name,
+.trace-inspector-operation,
+.trace-attribute code {
+  overflow-wrap: anywhere;
+}
+.trace-inspector {
+  min-width: 0;
+  padding: 0.75rem;
+  border: var(--edge);
+  background: var(--color-paper);
+  scroll-margin-top: 5.5rem;
+}
+.trace-inspector-inline {
+  margin: 0.375rem 0 0.75rem;
+}
+.trace-inspector-side {
+  display: none;
+}
+.trace-inspector-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+.trace-inspector-header h3,
+.trace-inspector p {
+  margin: 0;
+}
+.trace-inspector-header h3 {
+  font-size: 0.875rem;
+}
+.trace-parent-link {
+  justify-self: start;
+  text-align: start;
+}
+.trace-inspector-content {
+  display: grid;
+  gap: 0.125rem;
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+}
+.trace-span-details {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.625rem 0 0;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted-foreground);
+  font-size: 0.75rem;
+}
+.trace-attribute {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0.125rem 0.5rem;
+}
+.trace-attribute dt {
+  overflow-wrap: anywhere;
+}
+.trace-attribute dd {
+  margin: 0;
+  color: var(--color-foreground);
+}
+.trace-track {
+  position: relative;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  height: 0.625rem;
+  overflow: hidden;
+  background: linear-gradient(
+      to right,
+      transparent calc(50% - 0.5px),
+      var(--color-border) calc(50% - 0.5px) calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    )
+    var(--color-background);
+}
+.trace-bar {
+  position: absolute;
+  height: 100%;
+  min-width: 2px;
+  background: var(--color-primary);
+}
+.trace-duration {
+  display: grid;
+  justify-items: end;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.trace-duration strong {
+  color: var(--color-foreground);
+}
+@container (width < 19rem) {
+  .trace-checkpoints,
+  .trace-filters,
+  .trace-row,
+  .trace-attribute {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trace-duration {
+    justify-items: start;
+    text-align: start;
+  }
+  .trace-axis span:nth-child(2) {
+    display: none;
+  }
+  .trace-critical-steps li {
+    grid-template-columns: 0.5rem minmax(0, 1fr);
+  }
+  .trace-critical-duration {
+    grid-column: 2;
+    white-space: normal;
+  }
+}
+@container (width < 13rem) {
+  .trace-ruler {
+    position: static;
+  }
+  .trace-axis {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .trace-axis span {
+    position: static;
+    white-space: normal;
+  }
+}
+@media (forced-colors: active) {
+  .trace-bar,
+  .trace-critical-rail > span,
+  .trace-critical-key {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .activity button[aria-pressed="true"]:not(:focus-visible) {
+    outline: 3px double ButtonText;
+    outline-offset: -3px;
+  }
+}
+@container (min-width: 27rem) {
+  .trace-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(6.5rem, 26%) auto;
+  }
+  .trace-filter-search {
+    grid-column: auto;
+  }
+}
+@container (min-width: 32rem) {
+  .trace-row,
+  .trace-ruler {
+    grid-template-columns: var(--trace-label) minmax(0, 1fr) var(--trace-timing);
+    gap: 0.5rem;
+  }
+  .trace-track {
+    grid-area: auto;
+  }
+  .trace-axis {
+    grid-column: 2;
+  }
+}
+@container activity (min-width: 38rem) {
+  .trace-layout[data-inspecting="true"] {
+    grid-template-columns: minmax(0, 1fr) 12.5rem;
+    gap: 1rem;
+  }
+  .trace-inspector-side {
+    position: sticky;
+    top: 0.5rem;
+    display: block;
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+  .trace-inspector-inline {
+    display: none;
+  }
+  .trace-inspector-side .trace-attribute {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
