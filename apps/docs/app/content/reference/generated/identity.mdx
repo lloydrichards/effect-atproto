@@ -47,7 +47,7 @@ from a handle, or `Resolver.resolveDid` to check a DID's handle.
 declare class Resolver
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L392)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L395)
 
 #### layer (static method)
 
@@ -85,7 +85,7 @@ const checkPair = (handle: string, did: string) => {
 declare const layer: (options?: ResolverOptions) => Layer.Layer<Resolver, never, HttpClient.HttpClient>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L491)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L494)
 
 #### resolveDidDocument
 
@@ -105,7 +105,7 @@ readonly resolveDidDocument: (
 ) => Effect.Effect<DidDocument, ResolutionError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L404)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L407)
 
 #### resolveHandle
 
@@ -140,7 +140,7 @@ readonly resolveHandle: (
 ) => Effect.Effect<ResolvedIdentity, ResolutionError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L431)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L434)
 
 #### resolveDid
 
@@ -168,7 +168,7 @@ readonly resolveDid: (
 ) => Effect.Effect<ResolvedIdentity, ResolutionError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L451)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L454)
 
 ### ResolverOptions (interface)
 
@@ -192,7 +192,7 @@ export interface ResolverOptions {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L373)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L376)
 
 ### ResolvedIdentity (interface)
 
@@ -210,7 +210,7 @@ export interface ResolvedIdentity {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L362)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L365)
 
 ## DID documents
 
@@ -255,7 +255,7 @@ declare const DidDocument: Schema.Struct<{
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L99)
 
-### DidDocument (type alias)
+### DidDocument (interface)
 
 The discovery fields decoded by [`DidDocument`](#diddocument). Use
 [`pdsOrigin`](#pdsorigin) and [`signingKeys`](#signingkeys) to inspect the service
@@ -264,15 +264,9 @@ endpoints and verification methods.
 **Signature**
 
 ```ts
-type DidDocument = {
-    readonly id: `did:${string}:${string}`;
-    readonly alsoKnownAs?: readonly string[] | undefined;
-    readonly service?: readonly {
-        readonly id: string;
-        readonly type: string | readonly string[];
-        readonly serviceEndpoint: unknown;
-    }[] | undefined;
-    readonly verificationMethod?: readonly unknown[] | undefined;
+export interface DidDocument extends Schema.Schema.Type<typeof DidDocument> {
+  /** The only required field. The resolver checks it against the requested DID. */
+  readonly id: Did
 }
 ```
 
@@ -310,7 +304,7 @@ declare const parseWebDid: (
 ) => Option.Option<{ readonly did: `did:web:${string}`; readonly url: URL }>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L267)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L270)
 
 ### pdsOrigin
 
@@ -351,7 +345,7 @@ declare const pdsOrigin: (
 ) => Option.Option<string>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L316)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L319)
 
 ### signingKeys
 
@@ -381,7 +375,7 @@ const candidates = (did: string) =>
 declare const signingKeys: (document: DidDocument) => ReadonlyArray<string>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L155)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L158)
 
 ## XRPC descriptors
 
@@ -475,7 +469,7 @@ export class ResolutionError extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L193)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L196)
 
 ## Related guides
 

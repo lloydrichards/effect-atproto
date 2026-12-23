@@ -37,12 +37,11 @@ export type Operation = Endpoint | Xrpc.Subscription;
 /**
  * Registration binds one descriptor identity at a time.
  */
-export type SingleOperation<D extends Operation> = D &
-  (string extends D["nsid"]
+export type SingleOperation<D extends Operation> = string extends D["nsid"]
+  ? never
+  : true extends Types.IsUnion<D> | Types.IsUnion<D["nsid"]>
     ? never
-    : true extends Types.IsUnion<D> | Types.IsUnion<D["nsid"]>
-      ? never
-      : D);
+    : D;
 
 type Field<D, K extends PropertyKey> = D extends unknown
   ? D[K & keyof D]

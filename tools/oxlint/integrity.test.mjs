@@ -264,6 +264,35 @@ it("checks the exported model, its type and their documentation independently", 
   ]);
 });
 
+it("accepts only the exact decoded shape as a named schema interface", () => {
+  const issues = publicIssues(`
+    interface Shape { readonly id: string }
+    interface Unrelated { readonly id: string }
+    /** Decodes a document. */
+    export declare const Document: Schema<Shape>
+    /** The decoded {@link Document}. */
+    export interface Document extends Shape { readonly id: string }
+    /** Decodes a record. */
+    export declare const Record: Schema<Shape>
+    /** Adds a field missing from {@link Record}. */
+    export interface Record extends Shape { readonly extra?: string }
+    /** Decodes a handle. */
+    export declare const Handle: Schema<Shape>
+    /** Narrows the id in {@link Handle}. */
+    export interface Handle extends Shape { readonly id: "self" }
+    /** Decodes a key. */
+    export declare const Key: Schema<Shape>
+    /** Duplicates the fields of {@link Key}. */
+    export interface Key extends Unrelated {}
+  `);
+
+  expect(issues).toEqual([
+    expect.stringContaining("Record needs export type Record"),
+    expect.stringContaining("Handle needs export type Handle"),
+    expect.stringContaining("Key needs export type Key"),
+  ]);
+});
+
 it("accepts documented models, native interfaces and conversion codecs", () => {
   expect(
     publicIssues(`

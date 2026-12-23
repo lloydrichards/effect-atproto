@@ -158,6 +158,8 @@ The record CID identifies the post's encoded contents. Your commit CID will diff
 
 Staging gives the writer a full snapshot in memory. The writer saves only the diff in `local/update.cbor`. It leaves `local/verified.cbor` alone.
 
+When you edit a record, keep its extra fields. Each [record value](/docs/reference/signedrepo#recordvalue-type-alias) can contain nested bytes and CID links. If you copy the record with `structuredClone`, `stageCreate` and `stageUpdate` restore the CID links before writing and leave your copy unchanged.
+
 ## Verify and save the first commit
 
 Save `verify.ts`. On the first run, `previous` is `Option.none()`. [Repository.verify](/docs/reference/signedrepo#verify) checks the signature and compares the advertised operations with the changes in the blocks. It returns the full repository as a content-addressed archive (CAR).

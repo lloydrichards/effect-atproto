@@ -35,6 +35,7 @@ import {
   Predicate,
   Record as Rec,
   Schema,
+  SchemaAST,
   String as Text,
 } from "effect";
 import { Cid, Nsid, RecordKey, Tid } from "./Syntax.js";
@@ -163,7 +164,13 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
   return Schema.Union([...members, future]);
 }
 
-type KeyRule = "tid" | "any" | Schema.Codec<string, string>;
+type KeyRule =
+  | "tid"
+  | "any"
+  | (Schema.Codec<string, string> & {
+      readonly "~type.optionality": "required";
+      readonly "~encoded.optionality": "required";
+    });
 
 type CollectionKey<Key extends KeyRule> =
   Key extends Schema.Codec<string>
@@ -202,6 +209,12 @@ function keySchemas(rule: KeyRule) {
     return { key, createKey: Schema.optionalKey(key) };
   }
 
+  if (
+    SchemaAST.isOptional(rule.ast) ||
+    SchemaAST.isOptional(SchemaAST.toEncoded(rule.ast))
+  )
+    return invalidDefinition("A custom collection key must be required.");
+
   const key = RecordKey.pipe(Schema.decodeTo(rule));
 
   return { key, createKey: key };
@@ -222,8 +235,8 @@ function keySchemas(rule: KeyRule) {
  *
  * **Gotchas**
  *
- * An invalid NSID or a `$type` field in `fields` throws when you define the
- * collection. Supply the discriminator as `$type: definition.nsid` on each
+ * An invalid NSID, an optional key schema or a `$type` field in `fields`
+ * throws when you define the collection. Supply `$type: definition.nsid` on each
  * record. The JSON or CBOR transport validates the surrounding AT data model.
  *
  * **Example** (Define a singleton profile)

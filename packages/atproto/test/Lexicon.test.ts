@@ -63,7 +63,7 @@ it.each([
   },
 );
 
-const define = (key: Schema.Codec<string> | "tid" | "any") =>
+const define = (key: Parameters<typeof Lexicon.collection>[1]["key"]) =>
   Lexicon.collection("com.example.entry", { key, fields: {} });
 
 it("validates collection definitions and enforces record key syntax alongside the key rule", () => {
@@ -78,6 +78,10 @@ it("validates collection definitions and enforces record key syntax alongside th
   expect(() =>
     Lexicon.collection("invalid", { key: Syntax.RecordKey, fields: {} }),
   ).toThrow();
+  expect(() =>
+    // @ts-expect-error -- Custom keys require an explicit record key.
+    define(Schema.optionalKey(Schema.Literal("self"))),
+  ).toThrow("A custom collection key must be required.");
   expect(() =>
     Lexicon.collection("com.example.entry", {
       key: Syntax.RecordKey,

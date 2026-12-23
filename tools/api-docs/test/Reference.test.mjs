@@ -115,6 +115,18 @@ it("indexes grouped service operations with their own descriptions", () => {
 });
 
 it.each([
+  [
+    "Identity",
+    "DID documents",
+    "DidDocument (interface)",
+    "diddocument-interface",
+  ],
+  [
+    "SignedRepo",
+    "Writes",
+    "RecordValue (type alias)",
+    "recordvalue-type-alias",
+  ],
   ["Lexicon", "Schemas", "Collection (interface)", "collection-interface"],
   ["Lexicon", "Schemas", "TypedObject (type alias)", "typedobject-type-alias"],
   ["Repo", "Collections", "Endpoints (type alias)", "endpoints-type-alias"],

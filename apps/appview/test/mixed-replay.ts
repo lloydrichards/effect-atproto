@@ -258,6 +258,16 @@ const run = Effect.gen(function* () {
     })
     .pipe(auth);
 
+  const pages = yield* Repo.streamRecords(stockPosts.listRecords, {
+    origin,
+    params: { ...target, limit: 1 },
+  }).pipe(Stream.runCollect);
+
+  assert.deepEqual(
+    Arr.map(pages, (record) => record.cid),
+    [temporary.cid, created.cid],
+  );
+
   // Distinct cursors expose accidental reuse across the demo subscriptions.
   const initial = yield* post(a, "First from A", "2026-12-17T12:00:00Z");
   const text = "Edited on A before shutdown";

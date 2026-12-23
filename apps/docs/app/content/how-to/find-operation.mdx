@@ -32,7 +32,7 @@ If the SDK has no descriptor, define one with the published Lexicon. The [profil
 
 [Set up a Node.js project](/docs/how-to/workspace) or reuse your profile project. This program contacts public services without signing in.
 
-Save the program as `list.mts`. `Layer.merge` gives the program both an identity resolver and an XRPC client. They share the HTTP client supplied by `FetchHttpClient.layer`. For the example DID, `resolveDidDocument` fetches the account's DID document from `plc.directory`. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the PDS address from that document.
+Save the program as `list.mts`. `Layer.merge` gives the program both an identity resolver and an XRPC client. They share the HTTP client supplied by `FetchHttpClient.layer`. For the example DID, `resolveDidDocument` fetches the account's [DID document](/docs/reference/identity#diddocument-interface) from `plc.directory`. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the PDS address from that document.
 
 ```ts file="list.mts"
 import { Console, Effect, Layer, Option, Schema } from "effect";

@@ -77,7 +77,7 @@ declare const group: <const Name extends string, const Endpoints extends Readonl
 
 - `Operation` — A descriptor for any supported XRPC operation.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L216)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L220)
 
 ### Group (interface)
 
@@ -89,6 +89,10 @@ policy unchanged. Use [`RequireAccount`](#requireaccount-type-alias) for the met
 
 Protected handlers can read [`CurrentAccount`](#currentaccount-class) after authentication.
 The application still decides which operations that account may perform.
+
+A generic helper can use the second type argument to specify its endpoint
+tuple. The third names the endpoints that already require an account and
+defaults to `never` for a public group.
 
 **Gotchas**
 
@@ -116,7 +120,7 @@ export interface Group<
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L113)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L117)
 
 ### RequireAccount (type alias)
 
@@ -138,7 +142,7 @@ const secured = protectWrites(api.requireAccount)
 **Signature**
 
 ```ts
-type RequireAccount<G extends GroupPolicy> = <D extends Extract<G["endpoints"][number], Endpoint>>(
+type RequireAccount<G extends GroupPolicy> = <D extends G["endpoints"][number] & Endpoint>(
   endpoint: SingleOperation<D>
 ) => Group<G["name"], G["endpoints"], ProtectedEndpoint<G> | D>
 ```
@@ -148,7 +152,7 @@ type RequireAccount<G extends GroupPolicy> = <D extends Extract<G["endpoints"][n
 - `Endpoint` — An XRPC query or procedure served over HTTP.
 - `SingleOperation` — Registration binds one descriptor identity at a time.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L148)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L152)
 
 ### layer
 
@@ -223,7 +227,7 @@ declare const layer: <G extends GroupPolicy, R>(
 ) => Layer.Layer<never, never, HttpRouter.HttpRouter | RequiredVerifier<G> | Exclude<R, Scope.Scope>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L773)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L777)
 
 ## Accounts
 
@@ -251,7 +255,7 @@ const caller = Effect.gen(function* () {
 declare class CurrentAccount
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L257)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L261)
 
 #### did
 
@@ -263,7 +267,7 @@ The verified account DID for this request.
 readonly did: string;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L231)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L235)
 
 #### scopes
 
@@ -276,7 +280,7 @@ required for the requested operation.
 readonly scopes: ReadonlyArray<string>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L237)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L241)
 
 ### AccountVerifier (class)
 
@@ -290,7 +294,7 @@ when the group requires an account on any endpoint.
 declare class AccountVerifier
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L325)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L329)
 
 #### verify
 
@@ -310,7 +314,7 @@ readonly verify: (
 >;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L334)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L338)
 
 ### AccountRequest (interface)
 
@@ -328,7 +332,7 @@ export interface AccountRequest {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L267)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L271)
 
 ### VerifiedAccount (interface)
 
@@ -352,7 +356,7 @@ export interface VerifiedAccount {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L227)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L231)
 
 ### VerifiedAccountRequest (interface)
 
@@ -369,7 +373,7 @@ export interface VerifiedAccountRequest {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L278)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L282)
 
 ## Errors
 
@@ -417,7 +421,7 @@ declare const error: <const Code extends string>(
 ) => DeclaredError<Code>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L458)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L462)
 
 ### DeclaredError (interface)
 
@@ -436,7 +440,7 @@ export interface DeclaredError<Code extends string> extends Data.TaggedEnum<{
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L411)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L415)
 
 ### AccountChallenge (class)
 
@@ -467,7 +471,7 @@ export class AccountChallenge extends Data.TaggedError("XrpcAccountChallenge")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L303)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L307)
 
 ### AccountVerifierUnavailable (class)
 
@@ -486,7 +490,7 @@ export class AccountVerifierUnavailable extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L313)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L317)
 
 ## Related guides
 
