@@ -4,8 +4,7 @@ import { equivalent, isCborCid, isDaslCid, type CborCid } from "./cid.js";
 import { Array as Arr, Effect, Option, Schema, String as Text } from "effect";
 import * as Car from "../Car.js";
 import type * as LexCbor from "../LexCbor.js";
-import { Nsid, RecordKey } from "../Syntax.js";
-import { Tid } from "../Tid.js";
+import { Nsid, RecordKey, Tid } from "../Syntax.js";
 
 import type {
   RecordOperation,

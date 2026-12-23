@@ -1,7 +1,7 @@
 /**
  * Defines the local AppView's public {@link getTimeline} query.
  */
-import { Xrpc, XrpcBody } from "effect-atproto";
+import { Xrpc } from "effect-atproto";
 import { Effect, Schema } from "effect";
 import { RepoTimestamp } from "./RepoStream.js";
 
@@ -39,7 +39,7 @@ export const getTimeline = Xrpc.query("com.example.appview.getTimeline", {
     ),
     cursor: Schema.optionalKey(Schema.String),
   }),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     Schema.Struct({
       posts: Schema.Array(TimelinePost),
       cursor: Schema.optionalKey(Schema.String),

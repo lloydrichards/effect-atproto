@@ -50,7 +50,7 @@ export const post = Effect.fn("Test.post")(function* (
   text: string,
   createdAt: string,
 ) {
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
 
   const result = yield* xrpc
     .procedure(createRecord, {
@@ -75,13 +75,7 @@ export const post = Effect.fn("Test.post")(function* (
 export const readTimeline = (
   origin: string,
   params: { readonly limit?: number; readonly cursor?: string } = {},
-) =>
-  XrpcClient.use((client) =>
-    client.query(getTimeline, {
-      origin,
-      params,
-    }),
-  );
+) => XrpcClient.query(getTimeline, { origin, params });
 
 export const readCheckpoint = Effect.fnUntraced(function* (
   database: string,

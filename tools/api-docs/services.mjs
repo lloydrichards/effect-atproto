@@ -102,9 +102,31 @@ function layerOf(declaration) {
   return declaration?.members.find((node) => node.name?.text === "layer");
 }
 
-export function serviceMembers(source, name, declarationSource, checker) {
+// Interfaces for acquired and session-bound clients carry their own method docs.
+export function isOperationInterface(node) {
+  return (
+    ts.isInterfaceDeclaration(node) &&
+    node.members.length > 0 &&
+    Arr.every(
+      node.members,
+      (member) =>
+        ts.isPropertySignature(member) &&
+        member.type &&
+        ts.isFunctionTypeNode(member.type),
+    )
+  );
+}
+
+export function serviceMembers(source, item, declarationSource, checker) {
+  const { name, title } = item;
   const declaration = findClass(source, name);
-  const contract = declaration && serviceContract(source, declaration);
+
+  const contract = declaration
+    ? serviceContract(source, declaration)
+    : title.endsWith("(interface)") &&
+      source.statements.find(
+        (node) => isOperationInterface(node) && node.name.text === name,
+      );
 
   if (!contract?.members) return "";
 

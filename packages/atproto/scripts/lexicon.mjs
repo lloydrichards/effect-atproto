@@ -7,7 +7,10 @@ const run = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const args = yield* (yield* Stdio.Stdio).args;
   const root = new URL("../", import.meta.url);
-  const destination = fileURLToPath(new URL("src/RepoLexicons.ts", root));
+
+  const destination = fileURLToPath(
+    new URL("src/internal/RepoLexicons.ts", root),
+  );
 
   /** @param {string} message @param {unknown} [cause] */
   const failed = (message, cause) =>
@@ -28,7 +31,7 @@ const run = Effect.gen(function* () {
     );
   });
 
-  const source = yield* generate(sources);
+  const source = yield* generate(sources, "internal");
 
   const formatted = Bun.spawnSync(
     ["oxfmt", `--stdin-filepath=${destination}`],

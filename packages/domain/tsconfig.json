@@ -9,7 +9,8 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
     "paths": {
-      "effect-atproto": ["../../packages/atproto/src/index.ts"]
+      "effect-atproto": ["../../packages/atproto/src/index.ts"],
+      "effect-atproto/LexCbor": ["../../packages/atproto/src/LexCbor.ts"]
     }
   },
   "include": ["src", "../atproto/src/**/*"],

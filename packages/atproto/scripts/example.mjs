@@ -2,16 +2,15 @@ import { Console, Data, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 
 /** @type {typeof import("../src/index.js")} */
-const { Xrpc, XrpcBody, XrpcClient, XrpcGroup, XrpcServer } =
-  await import("effect-atproto");
+const { Xrpc, XrpcClient, XrpcServer } = await import("effect-atproto");
 
 class DisposalError extends Data.TaggedError("DisposalError") {}
 
 const status = Xrpc.query("com.example.service.getStatus", {
-  output: XrpcBody.json(Schema.Struct({ ready: Schema.Boolean })),
+  output: Xrpc.json(Schema.Struct({ ready: Schema.Boolean })),
 });
 
-const api = XrpcGroup.make("status", status);
+const api = XrpcServer.group("status", status);
 
 const handlers = XrpcServer.handlers(api, (builder) =>
   builder.handle(status, () => Effect.succeed({ ready: true })),
@@ -35,10 +34,8 @@ const queryStatus = Effect.scoped(
         }).pipe(Effect.orDie),
     );
 
-    const ready = yield* Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
-
-      return yield* xrpc.query(status, { origin: "https://status.test" });
+    const ready = yield* XrpcClient.query(status, {
+      origin: "https://status.test",
     }).pipe(
       Effect.provideService(FetchHttpClient.Fetch, (input, init) =>
         app.handler(new Request(input, init)),

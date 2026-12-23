@@ -149,7 +149,7 @@ function page(definition, modules, types) {
 
     return Arr.map(originals, (item) => {
       const body = expandSignature(item, symbol, checker);
-      const service = serviceMembers(owner, item.name, declaration, checker);
+      const service = serviceMembers(owner, item, declaration, checker);
 
       return {
         ...item,

@@ -4,6 +4,15 @@ title: Agreed Effect XRPC API
 description: Shared operation descriptors, an explicit-origin client, and typed server handlers over the same contract.
 tags: [atproto, effect, xrpc, api]
 sources:
+  - id: descriptors
+    resource: ../../../../packages/atproto/src/Xrpc.ts
+    title: XRPC operations and body descriptors
+  - id: client
+    resource: ../../../../packages/atproto/src/XrpcClient.ts
+    title: Client accessors, session binding and typed failures
+  - id: server
+    resource: ../../../../packages/atproto/src/XrpcServer.ts
+    title: Groups, account verification and route registration
   - id: lexicon
     resource: https://atproto.com/specs/lexicon#query-and-procedure-http-api
     title: Lexicon query, procedure, and subscription definitions
@@ -83,7 +92,7 @@ sources:
 
 # Agreed Effect XRPC API
 
-This is the design for the first public Effect AT Protocol XRPC API. The [end-to-end slices](public-xrpc-api.md) implement JSON and byte-body calls, request-local account middleware for unary endpoints, and public subscriptions. The [API questions](../research-questions.md#api-decisions-before-implementation) track signatures and behavior still to settle.
+The SDK separates the contract (`Xrpc`), calls (`XrpcClient`) and routing (`XrpcServer`). The client calls a descriptor directly. Only a server needs a group to check handler coverage and decide which routes require an account.[^descriptors][^client][^server] The [end-to-end slices](public-xrpc-api.md) implement JSON and byte-body calls, request-local account middleware for unary endpoints, and public subscriptions. The [API questions](../research-questions.md#api-decisions-before-implementation) track signatures and behavior still to settle.
 
 ## Shared descriptors and explicit destinations
 
@@ -92,13 +101,13 @@ Use `Xrpc.query`, `Xrpc.procedure`, and `Xrpc.subscription` to build one family 
 ```ts
 const getRepo = Xrpc.query("com.atproto.sync.getRepo", {
   params: GetRepoParams,
-  output: XrpcBody.bytes("application/vnd.ipld.car"),
+  output: Xrpc.bytes("application/vnd.ipld.car"),
   errors: GetRepoErrorCodes,
 });
 
 const createRecord = Xrpc.procedure("com.atproto.repo.createRecord", {
-  input: XrpcBody.json(CreateRecordInput),
-  output: XrpcBody.json(CreateRecordResult),
+  input: Xrpc.json(CreateRecordInput),
+  output: Xrpc.json(CreateRecordResult),
 });
 
 const subscribeRepos = Xrpc.subscription("com.atproto.sync.subscribeRepos", {
@@ -114,17 +123,21 @@ const subscribeRepos = Xrpc.subscription("com.atproto.sync.subscribeRepos", {
 });
 ```
 
-The core client takes `origin` on every call and builds the fixed top-level `/xrpc/<nsid>` path. An [OAuth session client](oauth-client-api-design.md) supplies its own verified PDS origin when it uses the same core. Generated Lexicons and handwritten definitions should produce the same descriptors.[^xrpc]
+Provide `XrpcClient.layer` with an Effect HTTP client. The accessors `XrpcClient.query`, `XrpcClient.procedure` and `XrpcClient.subscribe` look up `XrpcClient.Client` when the operation runs. For several calls, retrieve it once with `const client = yield* XrpcClient.Client`.[^client]
+
+The core client takes `origin` on every call and builds the fixed top-level `/xrpc/<nsid>` path. For JSON and empty bodies, `XrpcClient.fromSession` binds an [OAuth session client](oauth-client-api-design.md#authenticate-at-the-pds) to its verified PDS origin. Generated Lexicons and handwritten definitions should produce the same descriptors.[^xrpc]
 
 ### Request fields follow the descriptor
 
 The descriptor controls which request fields exist. A descriptor with a params schema requires `params`, even when every field of that schema is optional. In that case `params: {}` goes through normal XRPC query encoding. A descriptor without a params schema omits the `params` field. Apply the same rule to the procedure's `input` field. Handlers receive the corresponding decoded fields. This follows Effect `HttpApi`, where declaring a query or payload schema requires its enclosing request field and the schema determines which values can be omitted inside it.[^http-api-request][^http-api-handler-request]
 
 ```ts
-yield * xrpc.query(getServerInfo, { origin });
-yield * xrpc.query(listPosts, { origin, params: {} });
-yield * xrpc.procedure(refreshIndex, { origin });
-yield * xrpc.procedure(createRecord, { origin, input: record });
+const calls = Effect.gen(function* () {
+  yield* XrpcClient.query(getServerInfo, { origin });
+  yield* XrpcClient.query(listPosts, { origin, params: {} });
+  yield* XrpcClient.procedure(refreshIndex, { origin });
+  yield* XrpcClient.procedure(createRecord, { origin, input: record });
+});
 ```
 
 ### Query parameter cardinality
@@ -145,27 +158,27 @@ After conversion, use `Schema.Int` and the field's declared bounds or other cons
 
 ## HTTP bodies and event streams
 
-| Operation               | Contract                                                                                                                                                                                                                                                            |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| JSON query or procedure | `XrpcBody.json(schema)` preserves the schema and the caller gets the decoded value in an `Effect`. An omitted input represents an absent request body. An omitted output succeeds with `void`.                                                                      |
-| Byte upload             | `XrpcBody.bytes(mediaType)` describes an exact type or wildcard pattern. The core takes a byte stream for a single attempt. A wildcard upload supplies a concrete content type per call and may supply a known length. Sending the length depends on the transport. |
-| Byte download           | The opening `Effect` requires a `Scope` and returns the actual content type, optional reported length, and a byte `Stream`. Validate status and media type before handing back the stream. Read or discard the body inside the scope.                               |
-| Subscription            | The client returns a `Stream` of decoded messages. Each run opens one WebSocket and owns its cleanup. Callers choose reconnect behavior and resume cursors.                                                                                                         |
+| Operation               | Contract                                                                                                                                                                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JSON query or procedure | `Xrpc.json(schema)` preserves the schema and the caller gets the decoded value in an `Effect`. An omitted input represents an absent request body. An omitted output succeeds with `void`.                                                                      |
+| Byte upload             | `Xrpc.bytes(mediaType)` describes an exact type or wildcard pattern. The core takes a byte stream for a single attempt. A wildcard upload supplies a concrete content type per call and may supply a known length. Sending the length depends on the transport. |
+| Byte download           | The opening `Effect` requires a `Scope` and returns the actual content type, optional reported length, and a byte `Stream`. Validate status and media type before handing back the stream. Read or discard the body inside the scope.                           |
+| Subscription            | The client returns a `Stream` of decoded messages. Each run opens one WebSocket and owns its cleanup. Callers choose reconnect behavior and resume cursors.                                                                                                     |
 
 An HTTP query can download a CAR and a procedure can upload streamed bytes. A subscription delivers messages over WebSocket.[^xrpc][^events]
 
 ### Media types and byte-body lifetime
 
-An exact descriptor supplies the outgoing `Content-Type`. With `image/*` or `*/*`, the caller or handler supplies a concrete `contentType` in its outgoing body. Validate the complete header, then compare type and subtype case-insensitively. Parameters such as `charset` stay in received metadata. Missing, malformed, wildcard, and mismatched headers fail before the SDK hands out the body. An invalid outgoing client body fails with `XrpcRequestError`. An invalid incoming upload returns HTTP 415, and an invalid download header fails the opening call with `XrpcResponseError` and reason `media-type`. An invalid body returned by a server handler becomes HTTP 500. The optional `contentLength` reports header metadata and the HTTP transport controls whether it sends that header.[^xrpc]
+An exact descriptor supplies the outgoing `Content-Type`. With `image/*` or `*/*`, the caller or handler supplies a concrete `contentType` in its outgoing body. Validate the complete header, then compare type and subtype case-insensitively. Parameters such as `charset` stay in received metadata. Missing, malformed, wildcard, and mismatched headers fail before the SDK hands out the body. An invalid outgoing client body fails with `XrpcClient.RequestError`. An invalid incoming upload returns HTTP 415, and an invalid download header fails the opening call with `XrpcClient.ResponseError` and reason `media-type`. An invalid body returned by a server handler becomes HTTP 500. The optional `contentLength` reports header metadata and the HTTP transport controls whether it sends that header.[^xrpc]
 
-Each core upload runs in one HTTP attempt. Closing that attempt releases the source on the supported streaming transport, including when a server rejects an unfinished upload. A successful download returns headers and a one-shot `Stream` in the caller's scope. The attempt closes when reading completes, fails, stops early, or is interrupted. Closing the caller's scope releases an unread download. A response stream returned by a server handler runs with the request's scope and services, including `CurrentAccount` for a protected endpoint. Failures after the response opens flow through the body stream.[^scope]
+Each core upload runs in one HTTP attempt. Closing that attempt releases the source on the supported streaming transport, including when a server rejects an unfinished upload. A successful download returns headers and a one-shot `Stream` in the caller's scope. The attempt closes when reading completes, fails, stops early, or is interrupted. Closing the caller's scope releases an unread download. A response stream returned by a server handler runs with the request's scope and services, including `XrpcServer.CurrentAccount` for a protected endpoint. Failures after the response opens flow through the body stream.[^scope]
 
 See the [streaming comparison](xrpc-streaming.md) for the transport experiments and the [byte-body implementation](public-xrpc-api.md#streaming-http-bodies) for the in-process checks.
 
 ```ts
 const saveRepo = Effect.scoped(
   Effect.gen(function* () {
-    const download = yield* xrpc.query(getRepo, {
+    const download = yield* XrpcClient.query(getRepo, {
       origin: pds,
       params: { did },
     });
@@ -176,7 +189,7 @@ const saveRepo = Effect.scoped(
 
 ### Subscription messages and socket lifetime
 
-The descriptor maps wire fragments such as `#commit` to payload schemas. `xrpc.subscribe(descriptor, { origin, params })` returns a `Stream` of `{ _tag, payload }`, where `_tag` selects the payload type. Each binary WebSocket message contains two DRISL-CBOR maps in order. The header selects the operation and schema, and the second map is the payload. Ignore valid frames with unknown operations or message tags. Malformed framing and invalid known payloads fail the attempt. Error frames preserve their declared or undeclared remote code and terminate the stream.[^events]
+The descriptor maps wire fragments such as `#commit` to payload schemas. `XrpcClient.subscribe(descriptor, { origin, params })` returns a `Stream` of `{ _tag, payload }`, where `_tag` selects the payload type. Each binary WebSocket message contains two DRISL-CBOR maps in order. The header selects the operation and schema, and the second map is the payload. Ignore valid frames with unknown operations or message tags. Malformed framing and invalid known payloads fail the attempt. Error frames preserve their declared or undeclared remote code and terminate the stream.[^events]
 
 Each run opens one socket. Closing the stream scope releases it, including after early consumption or interruption during the handshake or a pending read. A peer close is a typed `Closed` reason with its code, including code 1000. Bounded buffering uses Effect's socket reader and surfaces overflow as a read failure if the runtime cannot pause the source. The public server registers a handler with `.handle(descriptor, fn)` and takes a message `Stream`. It writes declared failures as terminal error frames and interrupts waiting handlers on peer disconnect. An upgrade-capable HTTP runtime supplies the server socket.[^events][^sockets]
 
@@ -188,36 +201,36 @@ The [subscription implementation](public-xrpc-api.md#websocket-subscriptions) re
 
 ## Typed failures
 
-- Keep four broad call error tags for request, transport, response, and remote failures. A remote failure comes from a valid XRPC error envelope. A malformed or non-JSON error response uses the response error and retains its HTTP metadata.
-- Use one `XrpcRemoteError` with `Declared` and `Undeclared` reasons. The declared code is inferred from the descriptor. The undeclared branch preserves the original server code. Use `Effect.catchIf` for one code and `Effect.catchReason` for a whole reason. Preserve the observed HTTP status and raw `Retry-After` when present. Server bindings choose HTTP status for their errors because Lexicon declares names without assigning statuses.
-- The download-opening `Effect` reports failures up to exposing the response. A later byte-read failure goes through the body stream. A subscription reports upgrade, socket, frame-decoding, and remote error-frame failures through its stream. An error frame carries the remote name and message. HTTP metadata comes from an HTTP response where the adapter exposes it. Fiber interruption uses Effect's interruption semantics.
+- `XrpcClient.UnaryError` covers `RequestError`, `TransportError`, `ResponseError` and `RemoteError`. The classes retain their XRPC error tags, so `Effect.catchTag("XrpcRemoteError", ...)` still matches a remote failure.[^client] A remote failure comes from a valid XRPC error envelope. A malformed or non-JSON error response uses the response error and retains its HTTP metadata.
+- Use `XrpcClient.RemoteError` with `Declared` and `Undeclared` reasons. The declared code is inferred from the descriptor. The undeclared branch preserves the original server code. Use `Effect.catchIf` for one code and `Effect.catchReason` for a whole reason. Preserve the observed HTTP status and raw `Retry-After` when present. Server bindings choose HTTP status for their errors because Lexicon declares names without assigning statuses.
+- The download-opening `Effect` reports failures up to exposing the response. A later byte-read failure goes through the body stream. A subscription reports invalid requests as `XrpcClient.RequestError` and socket, frame and remote failures as `XrpcClient.SubscriptionError` through its stream.[^client] An error frame carries the remote name and message. HTTP metadata comes from an HTTP response where the adapter exposes it. Fiber interruption uses Effect's interruption semantics.
 
 The [buffered comparison](xrpc-client.md) covers distinct codes sharing one status, unknown JSON names, and plain-text proxy failures. Effect's MCP client uses a predicate to recover from one protocol code alongside transport context.[^lexicon][^xrpc][^events][^remote-code]
 
 ## Server contract, handlers, and routes
 
-Export an `XrpcGroup` as the shared contract for each deployed service. The server provides a separate handler layer and mounts it on Effect's `HttpRouter`. Implement the group with a checked `.handle(descriptor, fn)` chain. Require a handler for each declared operation and reject duplicate NSIDs on one router. A PDS and Relay can implement the same subscription descriptor on their own origins.[^http-api][^rpc][^xrpc]
+Build a group with `XrpcServer.group` for each deployed service. The server provides a separate handler layer and mounts it on Effect's `HttpRouter`. Implement the group with a checked `.handle(descriptor, fn)` chain. Require a handler for each declared operation and reject duplicate NSIDs on one router. A PDS and Relay can implement the same subscription descriptor on their own origins.[^http-api][^rpc][^xrpc]
 
 ```ts
-// Shared contract
-const PdsApi = XrpcGroup.make(
+// Server group
+const PdsApi = XrpcServer.group(
   "pds",
   getRepo,
   createRecord,
   subscribeRepos,
-).middleware(createRecord, RequireAccount);
+).requireAccount(createRecord);
 
 // Server implementation
 const PdsHandlers = XrpcServer.handlers(PdsApi, (handlers) =>
   handlers
-    .handle(getRepo, serveCar)
+    .handle(getRepo, serveCar, { errorStatus: getRepoStatuses })
     .handle(createRecord, createAuthorizedRecord)
     .handle(subscribeRepos, serveRepoEvents),
 );
 
 // Route wiring
 const PdsRoutes = XrpcServer.layer(PdsApi).pipe(
-  Layer.provide([PdsHandlers, RequireAccountLive]),
+  Layer.provide(PdsHandlers),
   Layer.provide(PdsServices),
 );
 ```
@@ -226,9 +239,9 @@ Handlers receive decoded parameters and input. HTTP handlers return an `Effect` 
 
 ### Protected unary endpoints
 
-Attach the built-in `RequireAccount` to the individual protected endpoint. Provide `RequireAccount.layer` with the application's `AccountVerifier`. The verifier receives the HTTP method, request target, and headers. It uses the deployment's trusted public origin and expected audience when checking the credentials. After verification, middleware provides `CurrentAccount` with the verified DID and granted scopes to that request. A handler checks those grants against the decoded repo, collection, and operation before mutation.[^auth][^permissions]
+Call `.requireAccount(endpoint)` with the same query or procedure object registered in the group. Use the returned group for handlers and routes. The original group keeps its policy. Only protected groups require the application to supply `XrpcServer.AccountVerifier` to `XrpcServer.layer`.[^server] The verifier receives the HTTP method, request target, and headers. It uses the deployment's trusted public origin and expected audience when checking the credentials. After verification, middleware provides `XrpcServer.CurrentAccount` with the verified DID and granted scopes to that request. A handler checks those grants against the decoded repo, collection, and operation before mutation.[^auth][^permissions]
 
-Resolve the account requirement for each endpoint before combining the group's Layer dependencies. A handler or codec that requires `CurrentAccount` on a public endpoint fails the handler registration type check, including when a sibling endpoint is protected. Request decoding, the handler, and response encoding share the current request's verified account. Deployment Layers supply ordinary services such as storage and the verifier.[^http-api][^rpc]
+Resolve the account requirement for each endpoint before combining the group's Layer dependencies. A handler or codec that requires `XrpcServer.CurrentAccount` on a public endpoint fails the handler registration type check, including when a sibling endpoint is protected. Request decoding, the handler, and response encoding share the current request's verified account. Deployment Layers supply ordinary services such as storage and the verifier.[^http-api][^rpc]
 
 Authenticate before consuming the request body or invoking the handler. A nonce challenge returns HTTP 401 and JSON `{ "error": "use_dpop_nonce" }` with `WWW-Authenticate: DPoP error="use_dpop_nonce"` and `DPoP-Nonce`. The middleware also maps missing credentials and invalid tokens to 401 challenges. A verifier outage returns a generic 500. These responses use middleware mappings. Handler errors continue to use their endpoint's `errorStatus` binding.[^resource-challenge][^xrpc]
 
@@ -256,6 +269,12 @@ handlers.handle(
 ```
 
 Here `getRecord` declares `RecordNotFound`. The reference PDS also uses HTTP 400 for this code. The handler can compose independently of that choice, and the client preserves the status it observes. The status map covers unary responses. A declared error sent after a subscription has upgraded travels in an error frame.[^get-record-server][^reference-invalid-request][^events]
+
+[^descriptors]: Shared JSON, byte and operation descriptors.
+
+[^client]: Service requirements, typed errors and verified-origin session calls.
+
+[^server]: Immutable account policy, descriptor identity and verifier requirements.
 
 [^lexicon]: Lexicon definitions for queries, procedures, and subscriptions.
 

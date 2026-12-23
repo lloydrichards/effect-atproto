@@ -10,7 +10,7 @@ import {
   String as Text,
 } from "effect";
 import { expect, it } from "vitest";
-import { Car, LexCbor, LexiconJson, Syntax } from "../src/index.js";
+import { Car, LexCbor, Lexicon, Syntax } from "../src/index.js";
 import {
   fixtureValue,
   parseLink,
@@ -137,9 +137,7 @@ function nativeFixture(value: Schema.Json): Native {
 it.each(fixtures)("matches official JSON, CBOR and block CID $cid", (fixture) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const json = yield* Schema.decodeEffect(LexiconJson.JsonObject)(
-        fixture.json,
-      );
+      const json = yield* Schema.decodeEffect(Lexicon.JsonObject)(fixture.json);
 
       const expected = nativeFixture(json);
       const bytes = fromBase64(fixture.cbor_base64);

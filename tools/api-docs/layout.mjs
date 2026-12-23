@@ -8,9 +8,6 @@ const groups = {
     Types: ["Archive", "Block"],
     Errors: ["DecodeError", "EncodeError"],
   },
-  Collection: {
-    Constructors: ["make"],
-  },
   Identity: {
     Resolution: ["Resolver", "ResolverOptions", "ResolvedIdentity"],
     "DID documents": ["DidDocument", "parseWebDid", "pdsOrigin", "signingKeys"],
@@ -22,7 +19,8 @@ const groups = {
     "CID links": ["CidLink", "CidLinkFromString"],
   },
   Lexicon: {
-    Schemas: ["openUnion", "typedObject"],
+    Schemas: ["collection", "openUnion", "typedObject"],
+    "JSON values": ["JsonObject", "JsonValue"],
   },
   SignedRepo: {
     Services: ["Repository"],
@@ -44,7 +42,7 @@ const groups = {
   },
   Tid: {
     Generation: ["Generator"],
-    Schemas: ["Tid", "PartsFromString"],
+    Schemas: ["PartsFromString"],
   },
   Xrpc: {
     Queries: ["query", "Query", "QueryOptions"],
@@ -55,42 +53,40 @@ const groups = {
       "SubscriptionOptions",
       "SubscriptionMessage",
     ],
-  },
-  XrpcBody: {
+
     "Byte streams": ["bytes", "Bytes", "ByteBody"],
     "JSON bodies": ["json", "Json"],
   },
-  XrpcGroup: {
-    Contracts: ["make", "Group"],
-  },
   XrpcServer: {
-    Routing: ["handlers", "layer"],
-    Errors: ["error", "DeclaredError"],
-  },
-  XrpcSession: {
-    Sessions: ["client", "Client", "Session"],
-    Errors: ["OriginError", "TransportError"],
-  },
-  RequireAccount: {
-    Middleware: ["RequireAccount", "CurrentAccount"],
-    Verification: [
+    Routing: ["group", "Group", "handlers", "layer"],
+    Accounts: [
+      "CurrentAccount",
       "AccountVerifier",
       "AccountRequest",
       "VerifiedAccount",
       "VerifiedAccountRequest",
     ],
-    Errors: ["AccountChallenge", "AccountVerifierUnavailable"],
+    Errors: [
+      "error",
+      "DeclaredError",
+      "AccountChallenge",
+      "AccountVerifierUnavailable",
+    ],
   },
   XrpcClient: {
-    Services: ["XrpcClient"],
+    Operations: ["query", "procedure", "subscribe"],
+    Services: ["layer", "Client"],
+    Sessions: ["fromSession", "SessionClient", "Session"],
     Errors: [
-      "XrpcRequestError",
-      "XrpcTransportError",
-      "XrpcRemoteError",
-      "XrpcResponseError",
-      "XrpcSubscriptionError",
+      "UnaryError",
+      "RequestError",
+      "TransportError",
+      "RemoteError",
+      "ResponseError",
+      "SubscriptionError",
+      "SessionOriginError",
+      "SessionTransportError",
     ],
-    Types: ["XrpcError"],
   },
   Repo: {
     "Read records": [
@@ -99,7 +95,7 @@ const groups = {
       "listRecords",
       "streamRecords",
     ],
-    Collections: ["collection"],
+    Collections: ["endpoints"],
     "Write records": [
       "createRecord",
       "putRecord",
@@ -146,27 +142,21 @@ const descriptors = [
 
 const guides = {
   Car: [decode],
-  Collection: [record],
   Identity: [resolve, record],
   LexCbor: [decode],
-  Lexicon: [record, feed],
-  LexiconJson: [record, descriptors],
+  Lexicon: [record, feed, descriptors],
   Repo: [record, find],
-  RequireAccount: [descriptors],
   SignedRepo: [verify],
   Sync: [subscribe, resume],
   Syntax: [resolve, record],
   Tid: [record],
   Xrpc: [descriptors, profile, feed],
-  XrpcBody: [descriptors, feed],
   XrpcClient: [profile, find, errors, descriptors],
-  XrpcGroup: [serve, descriptors],
   XrpcServer: [serve, descriptors, errors],
-  XrpcSession: [errors, find],
 };
 
 function orderSections(name, sections) {
-  if (name === "Syntax" || name === "LexiconJson") {
+  if (name === "Syntax") {
     return Arr.map(sections, (section) => ({
       ...section,
       category: Text.endsWith(section.title, "(type alias)")

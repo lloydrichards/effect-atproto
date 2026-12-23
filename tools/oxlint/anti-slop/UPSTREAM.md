@@ -38,7 +38,7 @@ The local [telemetry rule](effect/rules/no-redacted-telemetry.ts) checks values 
 
 The local [resource lifetime rules](effect/rules/resource-lifetime.ts) check detached forks and unbounded buffers against Effect 4.2.0. They reuse the existing binding and mutation checks.
 
-The local [transaction rule](effect/rules/no-network-in-transaction.ts) checks identifiable Effect HTTP and SDK client operations within SQL transactions. The advisory JEV question also covers indirect calls and other I/O.
+The local [transaction rule](effect/rules/no-network-in-transaction.ts) checks identifiable Effect HTTP and SDK client operations within SQL transactions. The SDK matcher recognizes module accessors and the Client service through root and subpath imports. The advisory JEV question also covers indirect calls and other I/O.
 
 ## JEV questions
 

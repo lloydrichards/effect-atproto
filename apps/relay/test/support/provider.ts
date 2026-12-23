@@ -5,7 +5,6 @@ import {
   Sync,
   Syntax,
   type Xrpc,
-  XrpcGroup,
   XrpcServer,
 } from "effect-atproto";
 import { subscribeRepos } from "@repo/domain/RepoStream";
@@ -67,7 +66,7 @@ export const provider = Effect.fnUntraced(function* (
     cursor: number,
   ) => Stream.Stream<Message, XrpcServer.DeclaredError<"InternalServerError">>,
 ) {
-  const group = XrpcGroup.make("test-provider", feed);
+  const group = XrpcServer.group("test-provider", feed);
   const cursors: Array<number> = [];
 
   const handlers = XrpcServer.handlers<typeof group, never>(group, (builder) =>

@@ -19,7 +19,7 @@ import {
 import { FetchHttpClient } from "effect/http";
 
 const origin = "http://127.0.0.1:9001";
-const posts = Repo.collection(FeedPost);
+const posts = Repo.endpoints(FeedPost);
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 class MissingCid extends Data.TaggedError("MissingCid") {
@@ -33,7 +33,7 @@ class InvalidCommand extends Data.TaggedError("InvalidCommand") {
 
 const present = Effect.gen(function* () {
   const [action, first, text] = yield* (yield* Stdio.Stdio).args;
-  const client = yield* XrpcClient;
+  const client = yield* XrpcClient.Client;
 
   const repo = yield* Schema.decodeUnknownEffect(Syntax.Did)(
     yield* Config.NonEmptyString("PDS_DID"),

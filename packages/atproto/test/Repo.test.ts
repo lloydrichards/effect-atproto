@@ -2,15 +2,18 @@
 import {
   Array as Arr,
   Effect,
+  Equal,
   Layer,
   Record as Rec,
   Schema,
+  SchemaGetter,
   Stream,
 } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { assert, expect, expectTypeOf, it, vi } from "vitest";
-import { Repo, XrpcClient } from "../src/index.js";
-import { scriptedHttp, type Fetch, respond } from "./support/http.js";
+import { Lexicon, Repo, Syntax, XrpcClient, XrpcServer } from "../src/index.js";
+import { check, extension } from "./support/properties.js";
+import { scriptedHttp, type Fetch, respond, web } from "./support/http.js";
 
 const isUrl = Schema.is(Schema.instanceOf(URL));
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
@@ -37,7 +40,10 @@ const readJsonBody = Effect.fnUntraced(function* (body: RequestInit["body"]) {
   );
 });
 
-const run = <A, E>(program: Effect.Effect<A, E, XrpcClient>, request: Fetch) =>
+const run = <A, E>(
+  program: Effect.Effect<A, E, XrpcClient.Client>,
+  request: Fetch,
+) =>
   Effect.runPromise(
     program.pipe(
       Effect.provideService(FetchHttpClient.Fetch, request),
@@ -69,7 +75,7 @@ it("describes a repository by DID or handle and preserves the provider's handle 
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const describe = (identifier: typeof repo | typeof handle) =>
         xrpc.query(Repo.describeRepo, { origin, params: { repo: identifier } });
@@ -101,7 +107,7 @@ it("reads a record at a CID and decodes its value with the supplied schema", () 
 
   return run(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const result = yield* xrpc.query(Repo.getRecord(record), {
         origin,
@@ -161,7 +167,7 @@ it("passes an opaque cursor unchanged and applies the default page size", () => 
 
   return run(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const first = yield* xrpc.query(endpoint, {
         origin,
@@ -192,7 +198,7 @@ it("rejects out-of-range page sizes before dispatch", () => {
 
   return run(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const invalid = yield* Effect.flip(
         xrpc.query(Repo.listRecords(record), {
@@ -297,7 +303,7 @@ it("decodes the external commit schema and keeps new validation statuses open", 
 
   return run(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const result = yield* xrpc.procedure(endpoint, {
         origin,
@@ -321,7 +327,7 @@ it("rejects a record whose encoded shape omits its type", () => {
 
   return run(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const error = yield* Effect.flip(
         xrpc.procedure(endpoint, {
@@ -342,7 +348,7 @@ it("encodes a nullable record precondition for put", () => {
 
   return run(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
       const input = { repo, collection, rkey } as const;
 
       const result = yield* xrpc.procedure(Repo.putRecord(record), {
@@ -370,7 +376,7 @@ it("accepts an absent commit in the delete response", () => {
 
   return run(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
       const input = { repo, collection, rkey } as const;
 
       const deleted = yield* xrpc.procedure(Repo.deleteRecord, {
@@ -397,7 +403,7 @@ it("encodes the record on create and reports InvalidSwap as a declared error", (
 
   return run(
     Effect.gen(function* () {
-      const xrpc = yield* XrpcClient;
+      const xrpc = yield* XrpcClient.Client;
 
       const error = yield* Effect.flip(
         xrpc.procedure(Repo.createRecord(record), {
@@ -478,5 +484,301 @@ it("enforces the generated closed unions in batch requests and responses", () =>
   ).toBe("Failure");
   expect(response({ results: [{ $type: "com.example.future" }] })._tag).toBe(
     "Failure",
+  );
+});
+
+// https://atproto.com/specs/lexicon — preserve extensions during record edits.
+const profile = Lexicon.collection("com.example.profile", {
+  key: Schema.Literal("self"),
+  fields: { count: Schema.FiniteFromString },
+});
+
+const endpoints = Repo.endpoints(profile);
+const target = { repo, collection: profile.nsid, rkey: "self" } as const;
+const profileUri = `at://${repo}/${profile.nsid}/self`;
+
+const profileValue = {
+  $type: profile.nsid,
+  count: "23",
+  future: { color: "red" },
+};
+
+it("preserves extensions and transforms known fields across a collection read and edit", () => {
+  const { getRecord, putRecord } = endpoints;
+  const group = XrpcServer.group("profiles", getRecord, putRecord);
+
+  const edit = Effect.fnUntraced(function* (future: typeof extension.Type) {
+    const original = { $type: profile.nsid, count: 23, future } as const;
+
+    const handlers = XrpcServer.handlers(group, (builder) =>
+      builder
+        .handle(
+          getRecord,
+          () => Effect.succeed({ uri: profileUri, value: original }),
+          {
+            errorStatus: { RecordNotFound: 404 },
+          },
+        )
+        .handle(putRecord, () => Effect.succeed({ uri: profileUri, cid }), {
+          errorStatus: { InvalidSwap: 409 },
+        }),
+    );
+
+    const routes = XrpcServer.layer(group).pipe(
+      Layer.provide([handlers, HttpServer.layerServices]),
+    );
+
+    const app = yield* Effect.acquireRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(routes)),
+      (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
+    );
+
+    const xrpc = yield* XrpcClient.Client;
+    const writes: Array<Request> = [];
+
+    const transport: Fetch = (url, init) => {
+      const request = new Request(url, init);
+
+      if (request.method === "POST") writes.push(request.clone());
+
+      return app.handler(request);
+    };
+
+    const found = yield* xrpc
+      .query(getRecord, { origin, params: target })
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, transport));
+
+    expectTypeOf(found.value.$type).toEqualTypeOf<"com.example.profile">();
+    expectTypeOf(found.value.count).toEqualTypeOf<number>();
+
+    const result = yield* xrpc
+      .procedure(putRecord, {
+        origin,
+        input: {
+          ...target,
+          record: { ...found.value, count: found.value.count + 1 },
+          swapRecord: cid,
+        },
+      })
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, transport));
+
+    const [write] = writes;
+
+    if (!write) return false;
+    const sent: unknown = yield* web(() => write.json());
+
+    return (
+      result.uri === profileUri &&
+      Equal.equals(found.value, original) &&
+      Equal.equals(sent, {
+        ...target,
+        record: { ...original, count: "24" },
+        swapRecord: cid,
+      })
+    );
+  }, Effect.scoped);
+
+  return check(extension, edit, 30).pipe(
+    Effect.provide(layer),
+    Effect.runPromise,
+  );
+});
+
+it("binds the collection, discriminator and key on reads and writes", () => {
+  type Input = typeof endpoints.putRecord.input.schema.Type;
+
+  expectTypeOf<Input["rkey"]>().toEqualTypeOf<"self">();
+  expectTypeOf<Input["collection"]>().toEqualTypeOf<"com.example.profile">();
+  const write = { ...target, record: profileValue };
+
+  for (const schema of [
+    endpoints.createRecord.input.schema,
+    endpoints.putRecord.input.schema,
+  ]) {
+    const parse = Schema.decodeUnknownResult(schema);
+    expect(parse(write)._tag).toBe("Success");
+    expect(parse({ ...write, rkey: "other" })._tag).toBe("Failure");
+    expect(parse({ ...write, rkey: undefined })._tag).toBe("Failure");
+    expect(parse({ ...write, collection: "com.example.other" })._tag).toBe(
+      "Failure",
+    );
+    expect(
+      parse({
+        ...write,
+        record: { ...profileValue, $type: "com.example.other" },
+      })._tag,
+    ).toBe("Failure");
+  }
+
+  expect(
+    Schema.is(endpoints.deleteRecord.input.schema)({
+      ...target,
+      rkey: "other",
+    }),
+  ).toBe(false);
+  expect(
+    Schema.is(endpoints.getRecord.params)({ ...target, rkey: "other" }),
+  ).toBe(false);
+  expect(
+    Schema.is(endpoints.listRecords.params)({
+      repo,
+      collection: "com.example.other",
+      limit: 50,
+    }),
+  ).toBe(false);
+  const read = Schema.decodeUnknownResult(endpoints.getRecord.output.schema);
+  expect(read({ uri: profileUri + "2", value: profileValue })._tag).toBe(
+    "Failure",
+  );
+
+  const page = Schema.decodeUnknownResult(endpoints.listRecords.output.schema);
+
+  expect(
+    page({
+      records: [
+        {
+          uri: `at://${repo}/com.example.other/self`,
+          value: profileValue,
+          cid,
+        },
+      ],
+    })._tag,
+  ).toBe("Failure");
+});
+
+it("guards the decoded response URI syntax and collection synchronously", () => {
+  const isResponse = Schema.is(endpoints.getRecord.output.schema);
+  const decoded = { ...profileValue, count: 23 };
+
+  expect(isResponse({ uri: profileUri, value: decoded })).toBe(true);
+  expect(isResponse({ uri: "invalid", value: decoded })).toBe(false);
+  expect(
+    isResponse({
+      uri: `at://${repo}/com.example.other/self`,
+      value: decoded,
+    }),
+  ).toBe(false);
+});
+
+it("rejects a bad TID before dispatching an authenticated create", () => {
+  const request = vi.fn<Fetch>();
+
+  const posts = Lexicon.collection("com.example.post", {
+    key: Syntax.Tid,
+    fields: { text: Schema.String },
+  });
+
+  const { createRecord } = Repo.endpoints(posts);
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient.Client;
+
+      const failure = yield* Effect.flip(
+        xrpc.procedure(createRecord, {
+          origin,
+          input: {
+            repo,
+            collection: posts.nsid,
+            rkey: "self",
+            record: { $type: posts.nsid, text: "test" },
+          },
+        }),
+      );
+
+      expect(failure._tag).toBe("XrpcRequestError");
+      expect(request).not.toHaveBeenCalled();
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, request),
+      Effect.provide(layer),
+    ),
+  );
+});
+
+const defineRepo = (key: Schema.Codec<string>) =>
+  Repo.endpoints(Lexicon.collection(profile.nsid, { key, fields: {} }));
+
+it("requires explicit singleton and NSID keys before dispatch but allows generated TIDs", () => {
+  const request = vi.fn<Fetch>();
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient.Client;
+
+      const input = {
+        repo,
+        collection: profile.nsid,
+        record: { ...profileValue, count: 23 },
+      } as const;
+
+      const failure = yield* Effect.flip(
+        xrpc.procedure(endpoints.createRecord, { origin, input }),
+      );
+
+      expect(failure._tag).toBe("XrpcRequestError");
+      expect(request).not.toHaveBeenCalled();
+      expect(
+        Schema.is(defineRepo(Syntax.Nsid).createRecord.input.schema)(input),
+      ).toBe(false);
+
+      yield* Effect.forEach(
+        [Syntax.Tid, Syntax.RecordKey, Schema.String],
+        (rule) => {
+          request.mockResolvedValueOnce(
+            Response.json({
+              uri: `at://${repo}/${profile.nsid}/3jui7kd2z2y2e`,
+              cid,
+            }),
+          );
+
+          return xrpc.procedure(defineRepo(rule).createRecord, {
+            origin,
+            input,
+          });
+        },
+        { discard: true },
+      );
+
+      expect(request).toHaveBeenCalledTimes(3);
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, request),
+      Effect.provide(layer),
+    ),
+  );
+});
+
+it("awaits asynchronous key validation on repository response URIs", () => {
+  const key = Schema.String.pipe(
+    Schema.decodeTo(Schema.String.check(Schema.isPattern(/^self$/)), {
+      decode: SchemaGetter.transformEffect((s: string) =>
+        Effect.as(Effect.yieldNow, s),
+      ),
+      encode: SchemaGetter.passthrough(),
+    }),
+  );
+
+  const { getRecord } = Repo.endpoints(
+    Lexicon.collection(profile.nsid, { key, fields: {} }),
+  );
+
+  const request = vi
+    .fn<Fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ uri: profileUri, value: profileValue }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ uri: profileUri + "2", value: profileValue }),
+    );
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const xrpc = yield* XrpcClient.Client;
+      const query = xrpc.query(getRecord, { origin, params: target });
+      expect((yield* query).uri).toBe(profileUri);
+      expect((yield* Effect.flip(query))._tag).toBe("XrpcResponseError");
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, request),
+      Effect.provide(layer),
+    ),
   );
 });

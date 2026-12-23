@@ -126,3 +126,9 @@ it.each([
 ])("rejects a malformed public AT URI %s", (wire) => {
   expect(Schema.is(Syntax.AtUri)(wire)).toBe(false);
 });
+
+// https://atproto.com/specs/tid
+it.each(["k222222222222", "3jzfcijpj2z2a\n"])(
+  "rejects malformed TID %j",
+  (wire) => expect(Schema.is(Syntax.Tid)(wire)).toBe(false),
+);

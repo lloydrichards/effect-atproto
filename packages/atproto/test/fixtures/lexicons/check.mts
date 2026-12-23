@@ -1,6 +1,6 @@
 // https://atproto.com/specs/lexicon — exercise the generated contracts in a clean installation.
 import { Predicate, Result, Schema } from "effect";
-import { LexCbor } from "effect-atproto";
+import { LexCbor, Repo } from "effect-atproto";
 import { endpoints } from "./Operations.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections } from "./Collections.js";
@@ -135,6 +135,18 @@ check(anyKey("custom:key") && !anyKey(".."), "Arbitrary record key");
 check(nsid("com.example.entry") && !nsid("self"), "NSID record key");
 
 check(tid("3jzfcijpj2z2a") && !tid("self"), "TID record key");
+
+const note = collections["com.example.note"];
+const create = Repo.endpoints(note).createRecord;
+
+check(
+  Schema.is(create.input.schema)({
+    repo: "alice.example.com",
+    collection: note.nsid,
+    record: { $type: note.nsid, text: "Hello" },
+  }),
+  "Generated TID collections can omit the key on create",
+);
 
 const follow = follows["com.example.follow"];
 const subject = Schema.is(follow.record);

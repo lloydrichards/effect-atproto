@@ -2,13 +2,7 @@ import type {
   HandleResolver,
   OAuthSession,
 } from "@atproto/oauth-client-browser";
-import {
-  Identity,
-  Syntax,
-  XrpcClient,
-  XrpcSession,
-  type XrpcError,
-} from "effect-atproto";
+import { Identity, Syntax, XrpcClient } from "effect-atproto";
 import {
   createRecord,
   deleteRecord,
@@ -63,7 +57,7 @@ const sampledTraceParent =
 type Fetch = typeof FetchHttpClient.Fetch.Service;
 
 type ProvideBrowser = <A, E>(
-  effect: Effect.Effect<A, E, XrpcClient | Browser>,
+  effect: Effect.Effect<A, E, XrpcClient.Client | Browser>,
 ) => Effect.Effect<A, E>;
 
 function tracedResourceFetch(previewFetch: Fetch, provide: ProvideBrowser) {
@@ -152,25 +146,22 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
     )
       return Option.none();
 
-    const xrpc = yield* XrpcClient;
     const { fetch: previewFetch } = yield* Browser;
     const { origin } = account.value;
 
-    const response = yield* xrpc
-      .query(Identity.resolveHandle, {
-        origin,
-        params: { handle },
-      })
-      .pipe(
-        browserRequest({}),
-        Effect.provideService(FetchHttpClient.Fetch, previewFetch),
-        Effect.asSome,
-        Effect.catchTag("XrpcRemoteError", (error) =>
-          error.reason.code === "HandleNotFound"
-            ? Effect.succeedNone
-            : Effect.fail(error),
-        ),
-      );
+    const response = yield* XrpcClient.query(Identity.resolveHandle, {
+      origin,
+      params: { handle },
+    }).pipe(
+      browserRequest({}),
+      Effect.provideService(FetchHttpClient.Fetch, previewFetch),
+      Effect.asSome,
+      Effect.catchTag("XrpcRemoteError", (error) =>
+        error.reason.code === "HandleNotFound"
+          ? Effect.succeedNone
+          : Effect.fail(error),
+      ),
+    );
 
     if (Option.isNone(response)) return Option.none();
 
@@ -208,7 +199,7 @@ function oauthAdapters(previewFetch: Fetch, provide: ProvideBrowser) {
 }
 
 const BrowserIdentity = Layer.unwrap(
-  Effect.map(Effect.context<XrpcClient | Browser>(), (context) =>
+  Effect.map(Effect.context<XrpcClient.Client | Browser>(), (context) =>
     Identity.Resolver.layer({
       ...development,
       lookupHandle: (handle) =>
@@ -237,7 +228,7 @@ export const SessionAccount = Schema.Struct({
 export type SessionAccount = typeof SessionAccount.Type;
 
 const finishWrite = <A>(
-  request: Effect.Effect<A, XrpcError>,
+  request: Effect.Effect<A, XrpcClient.UnaryError>,
   propagate = false,
 ) =>
   request.pipe(
@@ -321,7 +312,9 @@ export class BrowserLogin extends Context.Service<
 
     const adapters = oauthAdapters(
       previewFetch,
-      Effect.provideContext(yield* Effect.context<XrpcClient | Browser>()),
+      Effect.provideContext(
+        yield* Effect.context<XrpcClient.Client | Browser>(),
+      ),
     );
 
     const active = yield* Ref.make(
@@ -493,7 +486,7 @@ export class BrowserLogin extends Context.Service<
         ): ReturnType<OAuthSession["fetchHandler"]>;
       } = session;
 
-      return yield* XrpcSession.client({
+      return yield* XrpcClient.fromSession({
         origin: aud,
         send: (url, init) =>
           Effect.tryPromise({

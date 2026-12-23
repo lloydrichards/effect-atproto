@@ -1,8 +1,5 @@
 {
   "apps/pds/src/pds/LocalSession.ts": [
     "oxlint-disable-next-line effecttsgo/node-builtin-import -- Node crypto supplies the fixed-length constant-time comparison for local session tokens.\nimport { timingSafeEqual } from \"node:crypto\";"
-  ],
-  "packages/atproto/src/XrpcClient.ts": [
-    "oxlint-disable-next-line effecttsgo/leaking-requirements -- Callers supply the requirements of their endpoint schemas. The layer supplies only the HTTP transport.\nexport class XrpcClient extends Context.Service<"
   ]
 }

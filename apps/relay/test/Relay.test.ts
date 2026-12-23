@@ -7,7 +7,6 @@ import {
   SignedRepo,
   type Xrpc,
   XrpcClient,
-  XrpcGroup,
   XrpcServer,
 } from "effect-atproto";
 import { subscribeRepos, Commit } from "@repo/domain/RepoStream";
@@ -147,7 +146,7 @@ const post = Effect.fn("Test.post")(function* (
   source: RelaySource,
   text: string,
 ) {
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
 
   return yield* xrpc
     .procedure(createRecord, {
@@ -170,7 +169,7 @@ const replay = Effect.fn("Test.replay")(function* (
   count: number,
   cursor: number = 0,
 ) {
-  const xrpc = yield* XrpcClient;
+  const xrpc = yield* XrpcClient.Client;
 
   return yield* xrpc
     .subscribe(subscribeRepos, { origin, params: { cursor } })
@@ -191,7 +190,7 @@ function run<A, E>(
     E,
     | FileSystem.FileSystem
     | Socket.WebSocketConstructor
-    | XrpcClient
+    | XrpcClient.Client
     | SignedRepo.Repository
   >,
 ) {
@@ -312,7 +311,7 @@ it("resumes one shared subscription and verifies each DID against its own previo
         const commit = (payload: Commit, seq: number) =>
           messages["#commit"]({ payload: { ...payload, seq } });
 
-        const upstream = XrpcGroup.make("shared-pds", subscribeRepos);
+        const upstream = XrpcServer.group("shared-pds", subscribeRepos);
         const saved = commit(firstB, 21);
 
         const handlers = XrpcServer.handlers<typeof upstream, never>(
@@ -485,7 +484,7 @@ it("backfills edits and deletes across a pruned gap and resumes from the matched
           }),
         );
 
-        const xrpc = yield* XrpcClient;
+        const xrpc = yield* XrpcClient.Client;
         const prefixLength = `at://${source.did}/${PostCollection}/`.length;
 
         const edited = yield* xrpc
@@ -719,7 +718,7 @@ const startReplay = Effect.fnUntraced(function* (policy: Replay) {
 
   const commit = (payload: Commit) => messages["#commit"]({ payload });
   const released = yield* Latch.make();
-  const upstream = XrpcGroup.make("transient-upstream", subscribeRepos);
+  const upstream = XrpcServer.group("transient-upstream", subscribeRepos);
 
   const saved = commit(boundary);
 

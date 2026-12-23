@@ -49,7 +49,7 @@ import {
   type HttpClientError,
   type HttpClientResponse,
 } from "effect/http";
-import { endpoints } from "./RepoLexicons.js";
+import { endpoints } from "./internal/RepoLexicons.js";
 import { Did, Handle } from "./Syntax.js";
 
 /**
@@ -69,12 +69,10 @@ import { Did, Handle } from "./Syntax.js";
  * import { Identity, type Syntax, XrpcClient } from "effect-atproto";
  *
  * const lookup = (handle: Syntax.Handle) =>
- *   XrpcClient.use((client) =>
- *     client.query(Identity.resolveHandle, {
- *       origin: "https://public.api.bsky.app",
- *       params: { handle },
- *     }),
- *   );
+ *   XrpcClient.query(Identity.resolveHandle, {
+ *     origin: "https://public.api.bsky.app",
+ *     params: { handle },
+ *   });
  * ```
  */
 export const resolveHandle = endpoints["com.atproto.identity.resolveHandle"];

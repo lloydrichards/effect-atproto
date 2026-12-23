@@ -76,9 +76,20 @@ export function isEffectPipe(source: SourceCode, callee: ESTree.Expression) {
     || effectMethod(source, callee, "Function") === "pipe";
 }
 
-export function isXrpcClient(source: SourceCode, node: ESTree.Expression) {
+export function xrpcClientMember(source: SourceCode, node: ESTree.Expression) {
+  const field = selection(source, node);
+  if (field) {
+    const owner = resolveConst(source, field.object);
+    const binding = importBinding(source, owner);
+    if (binding?.source === "effect-atproto" && importedName(binding.specifier) === "XrpcClient")
+      return field.key;
+    if (binding?.source === "effect-atproto/XrpcClient" && binding.specifier.type === "ImportNamespaceSpecifier")
+      return field.key;
+    const module = selection(source, owner);
+    if (module?.key === "XrpcClient" && isAtprotoNamespace(source, module.object)) return field.key;
+  }
   const binding = importBinding(source, node);
-  return binding?.source === "effect-atproto" && importedName(binding.specifier) === "XrpcClient";
+  return binding?.source === "effect-atproto/XrpcClient" ? importedName(binding.specifier) : undefined;
 }
 
 function isAtprotoNamespace(source: SourceCode, expression: ESTree.Expression) {
@@ -101,7 +112,11 @@ function nestedXrpcError(source: SourceCode, callee: ESTree.Expression) {
 
 export function isXrpcError(source: SourceCode, callee: ESTree.Expression) {
   const field = selection(source, callee);
-  if (!field) return nestedXrpcError(source, callee);
+  if (!field) {
+    const binding = importBinding(source, callee);
+    return (binding?.source === "effect-atproto/XrpcServer" && importedName(binding.specifier) === "error")
+      || nestedXrpcError(source, callee);
+  }
   if (field.key !== "error") return false;
   const receiver = resolveConst(source,field.object);
   const server = selection(source,receiver);

@@ -26,7 +26,7 @@ it("requests a public blob by DID and raw CID and streams the reported media typ
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
 
       const call = client.query(Sync.getBlob, {
         origin,
@@ -59,7 +59,7 @@ it("rejects malformed blob CIDs before dispatch and reports BlobNotFound for a m
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
 
       const read = (cid: string) =>
         client.query(Sync.getBlob, { origin, params: { did, cid } });
@@ -81,7 +81,7 @@ it("reads the current commit CID and revision by DID", () => {
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
 
       const latest = client.query(Sync.getLatestCommit, {
         origin,
@@ -105,7 +105,7 @@ it.each([
 ])("rejects malformed commit metadata %o", (body) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
 
       const error = yield* Effect.flip(
         client.query(Sync.getLatestCommit, { origin, params: { did } }),
@@ -129,7 +129,7 @@ it("accepts absent and new inactivity reasons and reports missing repositories s
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
 
       const status = client.query(Sync.getRepoStatus, {
         origin,
@@ -158,7 +158,7 @@ it("keeps the page cursor intact and defaults to 500 repositories", () => {
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
       const first = yield* client.query(Sync.listRepos, { origin, params: {} });
 
       expect(first).toEqual({ repos: [repo], cursor });
@@ -193,7 +193,7 @@ it("rejects repository page sizes outside 1 to 1000 before dispatch", () => {
 
   return Effect.runPromise(
     Effect.gen(function* () {
-      const client = yield* XrpcClient;
+      const client = yield* XrpcClient.Client;
 
       yield* Effect.forEach(
         [0, 1.5, 1001],
@@ -263,7 +263,7 @@ it("decodes generated repo stream messages from CBOR frames", () => {
   });
 
   const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient;
+    const xrpc = yield* XrpcClient.Client;
 
     const events = xrpc.subscribe(Sync.subscribeRepos, {
       origin,

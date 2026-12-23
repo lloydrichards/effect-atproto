@@ -1,4 +1,5 @@
 // https://atproto.com/specs/xrpc
+import { frame, scriptedSocket } from "./support/socket.js";
 import { type Fetch, web, withXrpcClient } from "./support/http.js";
 import {
   Context,
@@ -8,23 +9,19 @@ import {
   Result,
   Schema,
   SchemaGetter,
+  Stream,
 } from "effect";
 import type { Scope } from "effect/Scope";
+import { Socket } from "effect/socket";
 import { FetchHttpClient } from "effect/http";
 import { assert, expect, expectTypeOf, it, vi } from "vitest";
-import {
-  Xrpc,
-  XrpcBody,
-  XrpcClient,
-  type XrpcError,
-  type XrpcResponseError,
-} from "../src/index.js";
+import { Xrpc, XrpcClient } from "../src/index.js";
 
 const isUrl = Schema.is(Schema.instanceOf(URL));
 
 const profile = Xrpc.query("app.bsky.actor.getProfile", {
   params: Schema.Struct({ actor: Schema.String }),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     Schema.Struct({
       did: Schema.String,
       handle: Schema.String,
@@ -38,7 +35,7 @@ const record = Xrpc.query("com.atproto.repo.getRecord", {
     collection: Schema.String,
     rkey: Schema.String,
   }),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     Schema.Struct({ uri: Schema.String, value: Schema.Unknown }),
   ),
 });
@@ -52,19 +49,22 @@ const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const postUri = `at://${did}/app.bsky.feed.post/3jui7kd2z2y2e`;
 
 const queryProfile = Effect.gen(function* () {
-  const client = yield* XrpcClient;
+  const client = yield* XrpcClient.Client;
   const query = client.query(profile, options);
   expectTypeOf(query).toEqualTypeOf<
     Effect.Effect<
       { readonly did: string; readonly handle: string },
-      XrpcError<never>
+      XrpcClient.UnaryError<never>
     >
   >();
 
   return yield* query;
 });
 
-const run = <A, E>(program: Effect.Effect<A, E, XrpcClient>, request: Fetch) =>
+const run = <A, E>(
+  program: Effect.Effect<A, E, XrpcClient.Client>,
+  request: Fetch,
+) =>
   program.pipe(
     withXrpcClient,
     Effect.provideService(FetchHttpClient.Fetch, request),
@@ -85,7 +85,7 @@ it("reads a profile from an AppView and a record from a PDS through one service"
 
       const result = yield* run(
         Effect.gen(function* () {
-          const client = yield* XrpcClient;
+          const client = yield* XrpcClient.Client;
           const actor = yield* queryProfile;
 
           const post = yield* client.query(record, {
@@ -152,14 +152,14 @@ it("encodes repeated keys and booleans and omits absent parameters", () =>
           includeExpired: Schema.Boolean,
           cursor: Schema.optionalKey(Schema.String),
         }),
-        output: XrpcBody.json(
+        output: Xrpc.json(
           Schema.Struct({ labels: Schema.Array(Schema.Unknown) }),
         ),
       });
 
       const result = yield* run(
         Effect.gen(function* () {
-          const client = yield* XrpcClient;
+          const client = yield* XrpcClient.Client;
 
           return yield* client.query(labels, {
             origin: options.origin,
@@ -208,7 +208,7 @@ it.each([
 
         const result = yield* run(
           Effect.gen(function* () {
-            const client = yield* XrpcClient;
+            const client = yield* XrpcClient.Client;
 
             return yield* client.query(
               {
@@ -350,22 +350,19 @@ it("uses the caller's encoder for procedure parameters and JSON input", () =>
     Effect.gen(function* () {
       const save = Xrpc.procedure("com.example.profile.save", {
         params: Schema.Struct({ actor: prefixed(ActorPrefix) }),
-        input: XrpcBody.json(
-          Schema.Struct({ handle: prefixed(DisplayPrefix) }),
-        ),
+        input: Xrpc.json(Schema.Struct({ handle: prefixed(DisplayPrefix) })),
       });
 
       const request = vi.fn<Fetch>().mockResolvedValue(new Response());
-      const client = yield* XrpcClient;
 
-      const call = client.procedure(save, {
+      const call = XrpcClient.procedure(save, {
         origin: options.origin,
         params: { actor: "alice" },
         input: { handle: "bob" },
       });
 
       expectTypeOf<Effect.Services<typeof call>>().toEqualTypeOf<
-        ActorPrefix | DisplayPrefix
+        XrpcClient.Client | ActorPrefix | DisplayPrefix
       >();
       yield* call.pipe(
         Effect.provideService(ActorPrefix, "did:"),
@@ -414,18 +411,16 @@ it("keeps the response schema's services and resource lifetime in the caller", (
         .mockResolvedValue(Response.json({ handle: "bsky.app" }));
 
       const program = Effect.gen(function* () {
-        const client = yield* XrpcClient;
-
-        const query = client.query(
-          { ...profile, output: XrpcBody.json(Schema.Struct({ handle })) },
+        const query = XrpcClient.query(
+          { ...profile, output: Xrpc.json(Schema.Struct({ handle })) },
           options,
         );
 
         expectTypeOf(query).toEqualTypeOf<
           Effect.Effect<
             { readonly handle: string },
-            XrpcError<never>,
-            DisplayPrefix | Scope
+            XrpcClient.UnaryError<never>,
+            XrpcClient.Client | DisplayPrefix | Scope
           >
         >();
         expect(yield* query).toEqual({ handle: "@bsky.app" });
@@ -441,17 +436,17 @@ it("retains results and services when choosing a query at runtime", () =>
   Effect.runPromise(
     run(
       Effect.gen(function* () {
-        const client = yield* XrpcClient;
+        const client = yield* XrpcClient.Client;
         const { origin } = options;
 
         const named = Xrpc.query("com.example.profile.name", {
-          output: XrpcBody.json(scopedHandle(vi.fn())),
+          output: Xrpc.json(scopedHandle(vi.fn())),
         });
 
         const empty = Xrpc.query(named.nsid, {});
 
         const photo = Xrpc.query("com.example.profile.photo", {
-          output: XrpcBody.bytes("image/png"),
+          output: Xrpc.bytes("image/png"),
         });
 
         const read = (enabled: boolean) =>
@@ -475,7 +470,7 @@ it("retains results and services when choosing a query at runtime", () =>
         >();
         expectTypeOf<
           Effect.Success<ReturnType<typeof download>>
-        >().toEqualTypeOf<XrpcBody.ByteBody<XrpcResponseError> | NoBody>();
+        >().toEqualTypeOf<Xrpc.ByteBody<XrpcClient.ResponseError> | NoBody>();
         expectTypeOf<
           Effect.Services<ReturnType<typeof download>>
         >().toEqualTypeOf<Scope>();
@@ -494,11 +489,11 @@ it("retains results and services when choosing a query at runtime", () =>
 it("requires arguments accepted by every possible query", () => {
   const named = Xrpc.query(profile.nsid, {
     params: Schema.Struct({ name: Schema.String }),
-    output: XrpcBody.json(Schema.String),
+    output: Xrpc.json(Schema.String),
   });
 
   const choose = (
-    client: typeof XrpcClient.Service,
+    client: typeof XrpcClient.Client.Service,
     endpoint: typeof named | typeof profile,
   ) => {
     return client.query(endpoint, {
@@ -510,3 +505,195 @@ it("requires arguments accepted by every possible query", () => {
 
   expectTypeOf(choose).toBeFunction();
 });
+
+// https://atproto.com/specs/event-stream
+it("uses the provided client and scopes the socket when taking one event", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const events = Xrpc.subscription("com.example.notes.events", {
+        message: { "#ready": Schema.Struct({ seq: Schema.Int }) },
+        errors: ["FutureCursor"],
+      });
+
+      const fixture = scriptedSocket((socket) => {
+        socket.open();
+        socket.message(frame({ op: 1, t: "#ready" }, { seq: 5 }));
+      });
+
+      const stream = XrpcClient.subscribe(events, { origin: options.origin });
+      expectTypeOf(stream).toEqualTypeOf<
+        Stream.Stream<
+          Xrpc.SubscriptionMessage<typeof events>,
+          | XrpcClient.RequestError
+          | XrpcClient.SubscriptionError<"FutureCursor">,
+          XrpcClient.Client | Socket.WebSocketConstructor
+        >
+      >();
+      expect(fixture.connections).toHaveLength(0);
+
+      const first = yield* Stream.runHead(stream).pipe(
+        Effect.provideService(Socket.WebSocketConstructor, fixture.construct),
+      );
+
+      expect(Option.getOrUndefined(first)).toMatchObject({
+        _tag: "#ready",
+        payload: { seq: 5 },
+      });
+      expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
+    }).pipe(withXrpcClient),
+  ));
+
+// https://atproto.com/specs/oauth — resource server nonce and authorization failures.
+const origin = "https://pds.example.com";
+const nonce = { "DPoP-Nonce": "resource-nonce" };
+
+const create = Xrpc.procedure("com.example.record.create", {
+  input: Xrpc.json(Schema.Struct({ count: Schema.FiniteFromString })),
+  output: Xrpc.json(Schema.Struct({ count: Schema.FiniteFromString })),
+  errors: ["Denied"] as const,
+});
+
+const get = Xrpc.query("com.example.record.get", {
+  params: Schema.Struct({ key: Schema.String }),
+  output: Xrpc.json(Schema.Struct({ count: Schema.FiniteFromString })),
+});
+
+it("restricts session clients to buffered queries and procedures", () => {
+  const download = Xrpc.query("com.example.avatar.download", {
+    output: Xrpc.bytes("image/png"),
+  });
+
+  const upload = Xrpc.procedure("com.example.avatar.upload", {
+    input: Xrpc.bytes("image/png"),
+  });
+
+  expectTypeOf(download).not.toExtend<
+    Parameters<XrpcClient.SessionClient["query"]>[0]
+  >();
+  expectTypeOf(upload).not.toExtend<
+    Parameters<XrpcClient.SessionClient["procedure"]>[0]
+  >();
+  expectTypeOf<XrpcClient.SessionClient>().not.toHaveProperty("subscribe");
+});
+
+it("sends schema-encoded writes and queries to the verified PDS", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const send = vi
+        .fn<XrpcClient.Session<never>["send"]>()
+        .mockImplementation(() =>
+          Effect.succeed(Response.json({ count: "5" }, { headers: nonce })),
+        );
+
+      const account = yield* XrpcClient.fromSession({ origin, send });
+
+      const writeOptions = {
+        origin: "https://elsewhere.example.com",
+        input: { count: 5 },
+      };
+
+      const operation = account.procedure(create, writeOptions);
+
+      expectTypeOf(operation).toEqualTypeOf<
+        Effect.Effect<
+          { readonly count: number },
+          XrpcClient.UnaryError<"Denied">
+        >
+      >();
+
+      expect(yield* operation).toEqual({ count: 5 });
+      expect(yield* account.query(get, { params: { key: "a&b" } })).toEqual({
+        count: 5,
+      });
+
+      const [write, read] = send.mock.calls;
+
+      expect(write?.[0]).toBe(`${origin}/xrpc/${create.nsid}`);
+      expect(write?.[1]).toMatchObject({
+        method: "POST",
+        body: '{"count":"5"}',
+        credentials: "omit",
+        redirect: "error",
+      });
+      expect(write?.[1]?.signal).toBeInstanceOf(AbortSignal);
+      expect(new Headers(write?.[1]?.headers).get("content-type")).toBe(
+        "application/json",
+      );
+      expect(read?.[0]).toBe(`${origin}/xrpc/${get.nsid}?key=a%26b`);
+      expect(read?.[1]?.method).toBe("GET");
+    }),
+  ));
+
+it.each([
+  "https://pds.example.com/xrpc",
+  "https://user:password@pds.example.com",
+  "http://pds.example.com",
+  "http://127.evil.example.com",
+  "file:///",
+])("rejects the PDS origin %s before invoking the transport", (invalidOrigin) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const send = vi.fn<XrpcClient.Session<never>["send"]>();
+
+      const failure = yield* Effect.flip(
+        XrpcClient.fromSession({ origin: invalidOrigin, send }),
+      );
+
+      expect(failure).toBeInstanceOf(XrpcClient.SessionOriginError);
+      expect(failure._tag).toBe("XrpcSessionOriginError");
+      expect(send).not.toHaveBeenCalled();
+    }),
+  ),
+);
+
+it("requires the resource-server nonce before decoding an XRPC response", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const cancel = vi.fn();
+
+      const send = vi.fn(() =>
+        Effect.succeed(new Response(new ReadableStream({ cancel }))),
+      );
+
+      const account = yield* XrpcClient.fromSession({ origin, send });
+
+      const failure = yield* Effect.flip(
+        account.procedure(create, { input: { count: 5 } }),
+      );
+
+      expect(failure).toBeInstanceOf(XrpcClient.TransportError);
+      expect(failure).toHaveProperty(
+        "cause.reason.cause",
+        expect.any(XrpcClient.SessionTransportError),
+      );
+      expect(failure).toHaveProperty(
+        "cause.reason.cause.reason",
+        "missing-nonce",
+      );
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledOnce();
+    }),
+  ));
+
+it("leaves authorization failures visible and attempts the write once", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const send = vi.fn(() =>
+        Effect.succeed(
+          Response.json({ error: "Denied" }, { status: 403, headers: nonce }),
+        ),
+      );
+
+      const account = yield* XrpcClient.fromSession({ origin, send });
+
+      const failure = yield* Effect.flip(
+        account.procedure(create, { input: { count: 5 } }),
+      );
+
+      expect(failure).toBeInstanceOf(XrpcClient.RemoteError);
+      expect(failure).toHaveProperty("status", 403);
+      expect(failure).toHaveProperty("reason._tag", "Declared");
+      expect(failure).toHaveProperty("reason.code", "Denied");
+      expect(send).toHaveBeenCalledOnce();
+    }),
+  ));

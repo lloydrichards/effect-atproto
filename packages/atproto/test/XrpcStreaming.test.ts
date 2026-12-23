@@ -30,20 +30,7 @@ import {
   HttpServerRequest,
 } from "effect/http";
 import { assert, expect, expectTypeOf, it, vi } from "vitest";
-import {
-  AccountChallenge,
-  AccountVerifier,
-  CurrentAccount,
-  RequireAccount,
-  Xrpc,
-  XrpcBody,
-  XrpcClient,
-  XrpcGroup,
-  XrpcServer,
-  type AccountRequest,
-  type XrpcError,
-  type XrpcResponseError,
-} from "../src/index.js";
+import { XrpcServer, Xrpc, XrpcClient } from "../src/index.js";
 
 const origin = "https://blobs.test";
 const uploadPath = "/xrpc/com.example.blobs.upload";
@@ -52,28 +39,30 @@ const downloadPath = "/xrpc/com.example.blobs.download";
 const png = 'Image/PNG; label="test; value"';
 const data = new Uint8Array([1, 2, 3]);
 
-const uploadResult = XrpcBody.json(
+const uploadResult = Xrpc.json(
   Schema.Struct({ size: Schema.Int, contentType: Schema.String }),
 );
 
 const upload = Xrpc.procedure("com.example.blobs.upload", {
-  input: XrpcBody.bytes("image/*"),
+  input: Xrpc.bytes("image/*"),
   output: uploadResult,
 });
 
 const replace = Xrpc.procedure("com.example.blobs.replace", {
-  input: XrpcBody.bytes("image/png"),
+  input: Xrpc.bytes("image/png"),
   output: uploadResult,
 });
 
 const download = Xrpc.query("com.example.blobs.download", {
-  output: XrpcBody.bytes("*/*"),
+  output: Xrpc.bytes("*/*"),
 });
 
-const Blobs = XrpcGroup.make("blobs", upload, replace, download).middleware(
+const Blobs = XrpcServer.group(
+  "blobs",
+  upload,
+  replace,
   download,
-  RequireAccount,
-);
+).requireAccount(download);
 
 class UploadData extends Context.Service<UploadData, Uint8Array>()(
   "test/UploadData",
@@ -98,7 +87,7 @@ function withFetch<A, E, R>(test: Effect.Effect<A, E, R>, transport: Fetch) {
 const receiveUpload = Effect.fnUntraced(function* <E>({
   input,
 }: {
-  readonly input: XrpcBody.ByteBody<E>;
+  readonly input: Xrpc.ByteBody<E>;
 }) {
   const size = yield* Stream.runFold(
     input.body,
@@ -115,7 +104,7 @@ function routes(released: Latch.Latch) {
 
     const body = Stream.fromEffect(
       Effect.gen(function* () {
-        const { did } = yield* CurrentAccount;
+        const { did } = yield* XrpcServer.CurrentAccount;
 
         return encodeText(`${yield* DownloadLabel} ${did}`);
       }),
@@ -135,24 +124,22 @@ function routes(released: Latch.Latch) {
     Layer.Services<typeof handlers>
   >().toEqualTypeOf<DownloadLabel>();
 
-  const auth = RequireAccount.layer.pipe(
-    Layer.provide(
-      Layer.succeed(AccountVerifier, {
-        verify: Effect.fnUntraced(function* ({ headers }: AccountRequest) {
-          if (headers["authorization"] !== "DPoP fixture")
-            return yield* new AccountChallenge({
-              reason: "MissingCredentials",
-              nonce: "test-nonce",
-            });
+  const auth = Layer.succeed(XrpcServer.AccountVerifier, {
+    verify: Effect.fnUntraced(function* ({
+      headers,
+    }: XrpcServer.AccountRequest) {
+      if (headers["authorization"] !== "DPoP fixture")
+        return yield* new XrpcServer.AccountChallenge({
+          reason: "MissingCredentials",
+          nonce: "test-nonce",
+        });
 
-          return {
-            account: { did: "did:plc:fixture", scopes: ["atproto"] },
-            nonce: "next-nonce",
-          };
-        }),
-      }),
-    ),
-  );
+      return {
+        account: { did: "did:plc:fixture", scopes: ["atproto"] },
+        nonce: "next-nonce",
+      };
+    }),
+  });
 
   return XrpcServer.layer(Blobs).pipe(
     Layer.provide([handlers, auth]),
@@ -207,7 +194,7 @@ it("streams fixed and wildcard uploads through shared descriptors", () =>
   Effect.runPromise(
     withBlobs(({ sent }) =>
       Effect.gen(function* () {
-        const xrpc = yield* XrpcClient;
+        const xrpc = yield* XrpcClient.Client;
 
         const release = vi.fn();
 
@@ -283,7 +270,7 @@ it("rejects invalid upload metadata before dispatch or reading the source", () =
   Effect.runPromise(
     withBlobs(({ sent }) =>
       Effect.gen(function* () {
-        const xrpc = yield* XrpcClient;
+        const xrpc = yield* XrpcClient.Client;
         const pull = vi.fn(() => data);
         const body = Stream.fromEffect(Effect.sync(pull));
 
@@ -337,12 +324,12 @@ it("streams a protected handler's account and closes its request scope when the 
   Effect.runPromise(
     withBlobs(({ sent, responses, released }) =>
       Effect.gen(function* () {
-        const xrpc = yield* XrpcClient;
+        const xrpc = yield* XrpcClient.Client;
         const call = xrpc.query(download, { origin });
         expectTypeOf(call).toEqualTypeOf<
           Effect.Effect<
-            XrpcBody.ByteBody<XrpcResponseError>,
-            XrpcError<never>,
+            Xrpc.ByteBody<XrpcClient.ResponseError>,
+            XrpcClient.UnaryError<never>,
             Scope.Scope
           >
         >();
@@ -373,7 +360,7 @@ it("releases a server response when the client leaves its scope without reading"
       Effect.gen(function* () {
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const xrpc = yield* XrpcClient;
+            const xrpc = yield* XrpcClient.Client;
             const opened = yield* xrpc.query(download, { origin });
             expect(opened.contentType).toBe("text/plain; charset=utf-8");
             expect(sent[0]?.signal.aborted).toBe(false);
@@ -425,7 +412,7 @@ function downloadTransport(
 }
 
 const pngDownload = Xrpc.query("com.example.blobs.png", {
-  output: XrpcBody.bytes("image/png"),
+  output: Xrpc.bytes("image/png"),
 });
 
 it.each([
@@ -444,7 +431,7 @@ it.each([
           const fixture = downloadTransport(pulled, "hold", contentType);
 
           const error = yield* withFetch(
-            Effect.flatMap(XrpcClient, (xrpc) =>
+            Effect.flatMap(XrpcClient.Client, (xrpc) =>
               Effect.flip(xrpc.query(pngDownload, { origin })),
             ),
             fixture.transport,
@@ -471,7 +458,7 @@ it("opens a download without pulling and aborts it when the owning scope closes 
       const opened = yield* Effect.scoped(
         withFetch(
           Effect.gen(function* () {
-            const xrpc = yield* XrpcClient;
+            const xrpc = yield* XrpcClient.Client;
             const result = yield* xrpc.query(pngDownload, { origin });
             expect(result).toMatchObject({
               contentType: png,
@@ -505,7 +492,7 @@ it.each(["done", "fail"] as const)(
           const fixture = downloadTransport(pulled, mode, png);
 
           const opened = yield* withFetch(
-            Effect.flatMap(XrpcClient, (xrpc) =>
+            Effect.flatMap(XrpcClient.Client, (xrpc) =>
               xrpc.query(pngDownload, { origin }),
             ),
             fixture.transport,
@@ -534,7 +521,7 @@ it.each(["0", "3"])(
       Effect.scoped(
         withFetch(
           Effect.gen(function* () {
-            const xrpc = yield* XrpcClient;
+            const xrpc = yield* XrpcClient.Client;
             const opened = yield* xrpc.query(pngDownload, { origin });
 
             const result = yield* Effect.result(Stream.runCollect(opened.body));
@@ -567,7 +554,7 @@ it("cancels a pending download read and aborts the attempt when the reader fiber
         const fixture = downloadTransport(pulled, "hold", png);
 
         const opened = yield* withFetch(
-          Effect.flatMap(XrpcClient, (xrpc) =>
+          Effect.flatMap(XrpcClient.Client, (xrpc) =>
             xrpc.query(pngDownload, { origin }),
           ),
           fixture.transport,
@@ -614,7 +601,7 @@ function uploadTransport(entered: Latch.Latch, mode: "reject" | "hold") {
 }
 
 const uploadCall = (released: Latch.Latch) =>
-  Effect.flatMap(XrpcClient, (xrpc) =>
+  Effect.flatMap(XrpcClient.Client, (xrpc) =>
     xrpc.procedure(upload, {
       origin,
       input: {
@@ -682,7 +669,7 @@ it.each([
   (stage) =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const group = XrpcGroup.make("broken", download);
+        const group = XrpcServer.group("broken", download);
         const defect = Effect.die("late defect");
 
         const run = Effect.fnUntraced(function* () {

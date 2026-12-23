@@ -781,13 +781,25 @@ checkCases(
     'import {SqlClient as Db} from "effect/sql"; import {HttpClient as H} from "effect/http"; function store(sql: Db.SqlClient, http: H.HttpClient){ return sql.withTransaction(http.execute(request)) }',
     'import { XrpcClient as X } from "effect-atproto"; ' +
       sqlBody(
-        "const api = yield* X; yield* sql.withTransaction(api.procedure(endpoint, options))",
+        "const api = yield* X.Client; yield* sql.withTransaction(api.procedure(endpoint, options))",
       ),
+    'import { XrpcClient as X } from "effect-atproto"; ' +
+      sqlBody("yield* sql.withTransaction(X.query(endpoint, options))"),
+    'import { procedure as send } from "effect-atproto/XrpcClient"; ' +
+      sqlBody("yield* sql.withTransaction(send(endpoint, options))"),
+    'import * as X from "effect-atproto/XrpcClient"; ' +
+      sqlBody("yield* sql.withTransaction(X.procedure(endpoint, options))"),
     sqlBody(
       "yield* pipe(job, Effect.flatMap(HttpClient.execute), sql.withTransaction)",
     ),
   ],
   [
+    'import { Xrpc as X } from "effect-atproto"; ' +
+      sqlBody("yield* sql.withTransaction(X.query(nsid, options))"),
+    'import { XrpcClient as X } from "effect-atproto"; ' +
+      sqlBody(
+        "const X = local; yield* sql.withTransaction(X.query(endpoint, options))",
+      ),
     sqlBody(
       "const request = yield* sql.withTransaction(Effect.as(write, HttpClient.get(url))); yield* request",
     ),

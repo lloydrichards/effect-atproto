@@ -114,8 +114,8 @@ export type Did = typeof Did.Type;
  *
  * **Details**
  *
- * {@link Collection.make} applies the collection's key rule after this
- * check. A collection can require a {@link Tid.Tid} or a literal such as
+ * {@link Lexicon.collection} applies the collection's key rule after this
+ * check. A collection can require a {@link Tid} or a literal such as
  * `self`.
  *
  * **Example** (Check a key before adding it to a record path)
@@ -139,6 +139,34 @@ export const RecordKey = Schema.String.check(
  * A {@link RecordKey} string that identifies a record within a collection.
  */
 export type RecordKey = typeof RecordKey.Type;
+
+/**
+ * Check that a TID has 13 characters in the sortable base32 alphabet
+ * and a valid first digit. Decoding preserves the string. Use
+ * {@link Tid.PartsFromString} to check the reserved bit and read the timestamp.
+ *
+ * **Example** (Use a timestamp identifier as a key rule)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Lexicon, Syntax } from "effect-atproto";
+ *
+ * const notes = Lexicon.collection("com.example.note", {
+ *   key: Syntax.Tid,
+ *   fields: { text: Schema.String },
+ * });
+ * console.log(Schema.is(notes.key)("3jzfcijpj2z2a")); // true
+ * console.log(Schema.is(notes.key)("self")); // false
+ * ```
+ */
+export const Tid = Schema.String.check(
+  Schema.isPattern(/^[2-7a-j][2-7a-z]{12}$/),
+);
+
+/**
+ * A decoded {@link Tid} string suitable for use as a record key or revision.
+ */
+export type Tid = typeof Tid.Type;
 
 /**
  * Validates a namespaced identifier (NSID) for a Lexicon. The authority

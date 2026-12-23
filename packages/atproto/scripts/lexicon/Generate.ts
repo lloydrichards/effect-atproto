@@ -12,7 +12,6 @@ import {
   String as Text,
 } from "effect";
 import * as Syntax from "../../src/Syntax.js";
-import { Tid } from "../../src/Tid.js";
 import { Document, Node, Operation, RecordNode } from "./Document.js";
 
 export interface Source {
@@ -37,7 +36,7 @@ const formats = {
   handle: ["Syntax.Handle", Schema.is(Syntax.Handle)],
   nsid: ["Syntax.Nsid", Schema.is(Syntax.Nsid)],
   "record-key": ["Syntax.RecordKey", Schema.is(Syntax.RecordKey)],
-  tid: ["Tid", Schema.is(Tid)],
+  tid: ["Syntax.Tid", Schema.is(Syntax.Tid)],
 } as const;
 
 const strict = { onExcessProperty: "error" } as const;
@@ -126,8 +125,6 @@ function stringSchema(
     node.format === undefined ? "Schema.String" : formats[node.format][0];
 
   if (Text.startsWith(schema, "Syntax.")) ctx.imports.add("Syntax");
-
-  if (schema === "Tid") ctx.imports.add("Tid");
 
   const checks = byteLengthBounds(node.minLength, node.maxLength);
 
@@ -270,10 +267,10 @@ const emitUnion = Effect.fnUntraced(function* (
   const union = `${node.closed ? "Schema.Union" : "Lexicon.openUnion"}([${Arr.join(members, ", ")}])`;
 
   if (mode === "cbor") return union;
-  ctx.imports.add("LexiconJson");
+  ctx.imports.add("Lexicon");
   ctx.imports.add("Schema");
 
-  return `LexiconJson.JsonObject.pipe(Schema.decodeTo(${union}))`;
+  return `Lexicon.JsonObject.pipe(Schema.decodeTo(${union}))`;
 });
 
 const emitArray = Effect.fnUntraced(function* (
@@ -359,9 +356,9 @@ const emit = Effect.fnUntraced(function* (
       break;
     case "unknown":
       if (mode === "json") {
-        ctx.imports.add("LexiconJson");
+        ctx.imports.add("Lexicon");
 
-        return "LexiconJson.JsonObject";
+        return "Lexicon.JsonObject";
       }
 
       break;
@@ -530,8 +527,8 @@ const emitRecord = Effect.fnUntraced(function* (
 
   switch (node.key) {
     case "tid":
-      ctx.imports.add("Tid");
-      rule = "Tid";
+      ctx.imports.add("Syntax");
+      rule = "Syntax.Tid";
       break;
     case "nsid":
     case "any":
@@ -551,7 +548,7 @@ const emitRecord = Effect.fnUntraced(function* (
     }
   }
 
-  ctx.imports.add("Collection");
+  ctx.imports.add("Lexicon");
 
   const fields = yield* emitFields(
     ctx,
@@ -560,7 +557,7 @@ const emitRecord = Effect.fnUntraced(function* (
     "json",
   );
 
-  return `${key(document.id)}: Collection.make(${literal(document.id)}, {key: ${rule}, fields: ${fields}})`;
+  return `${key(document.id)}: Lexicon.collection(${literal(document.id)}, {key: ${rule}, fields: ${fields}})`;
 });
 
 type SubscriptionUnion = Extract<
@@ -650,10 +647,8 @@ const emitOperation = Effect.fnUntraced(function* (
         Effect.gen(function* () {
           if (body === undefined) return undefined;
 
-          ctx.imports.add("XrpcBody");
-
           if (!("schema" in body)) {
-            fields.push(`${role}: XrpcBody.bytes(${literal(body.encoding)})`);
+            fields.push(`${role}: Xrpc.bytes(${literal(body.encoding)})`);
 
             return undefined;
           }
@@ -673,7 +668,7 @@ const emitOperation = Effect.fnUntraced(function* (
 
           const schema = yield* emit(ctx, position, node, "json");
 
-          fields.push(`${role}: XrpcBody.json(${schema})`);
+          fields.push(`${role}: Xrpc.json(${schema})`);
 
           return undefined;
         }),
@@ -692,7 +687,10 @@ const emitOperation = Effect.fnUntraced(function* (
   return `${key(document.id)}: Xrpc.${operation.type}(${literal(document.id)}, { ${Arr.join(fields, ", ")} })`;
 });
 
+type Target = "package" | "internal";
+
 function moduleSource(
+  target: Target,
   imports: ReadonlySet<string>,
   operations: ReadonlyArray<string>,
   collections: ReadonlyArray<string>,
@@ -706,23 +704,17 @@ function moduleSource(
       `import { ${imports.has("Effect") ? "Effect, " : ""}Schema } from "effect";`,
     );
 
-  if (operations.length > 0) lines.push('import * as Xrpc from "./Xrpc.js";');
-
-  if (imports.has("Tid")) lines.push('import { Tid } from "./Tid.js";');
-
-  const modules = [
-    "Collection",
-    "Lexicon",
-    "LexCbor",
-    "LexiconJson",
-    "Syntax",
-    "XrpcBody",
-  ];
+  const modules = ["Xrpc", "Lexicon", "LexCbor", "Syntax"];
 
   lines.push(
     ...Arr.map(
       Arr.filter(modules, (name) => imports.has(name)),
-      (name) => `import * as ${name} from "./${name}.js";`,
+      (name) => {
+        const path =
+          target === "internal" ? `../${name}.js` : `effect-atproto/${name}`;
+
+        return `import * as ${name} from "${path}";`;
+      },
     ),
   );
 
@@ -731,7 +723,9 @@ function moduleSource(
   if (collections.length > 0)
     lines.push(
       "",
-      "/** Record collections generated from the bundled Lexicons. */",
+      target === "internal"
+        ? "/** @internal */"
+        : "/** Record collections generated from the bundled Lexicons. */",
       "export const collections = {",
       Arr.join(collections, ",\n"),
       "};",
@@ -740,7 +734,9 @@ function moduleSource(
   if (operations.length > 0)
     lines.push(
       "",
-      "/** XRPC contracts generated from the bundled Lexicons. */",
+      target === "internal"
+        ? "/** @internal */"
+        : "/** XRPC contracts generated from the bundled Lexicons. */",
       "export const endpoints = {",
       Arr.join(operations, ",\n"),
       "};",
@@ -751,6 +747,7 @@ function moduleSource(
 
 export const generate = Effect.fn("Lexicon.generate")(function* (
   sources: ReadonlyArray<Source>,
+  target: Target = "package",
 ) {
   const documents = new Map<string, Document>();
 
@@ -817,5 +814,7 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
       message: "No XRPC operations or records to generate.",
     });
 
-  return moduleSource(imports, operations, collections);
+  if (operations.length > 0) imports.add("Xrpc");
+
+  return moduleSource(target, imports, operations, collections);
 });

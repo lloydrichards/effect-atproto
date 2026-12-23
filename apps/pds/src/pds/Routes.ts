@@ -1,13 +1,7 @@
 /**
  * Mounts the protected post write, public reads, and repository event stream.
  */
-import {
-  CurrentAccount,
-  RequireAccount,
-  Sync,
-  XrpcServer,
-  type Xrpc,
-} from "effect-atproto";
+import { XrpcServer, Sync, type Xrpc } from "effect-atproto";
 import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Data,
@@ -59,7 +53,7 @@ const writableRepository = Effect.fnUntraced(function* (
   input: { readonly repo: string; readonly collection: string },
   operation: "create" | "put" | "delete",
 ) {
-  const account = yield* CurrentAccount;
+  const account = yield* XrpcServer.CurrentAccount;
   const repository = yield* PdsRepository;
 
   if (
@@ -311,6 +305,4 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
 );
 
 /** Supply the PDS repository and an account verifier to mount the routes. */
-export const PdsRoutes = XrpcServer.layer(PdsApi).pipe(
-  Layer.provide([Handlers, RequireAccount.layer]),
-);
+export const PdsRoutes = XrpcServer.layer(PdsApi).pipe(Layer.provide(Handlers));

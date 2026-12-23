@@ -62,6 +62,54 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./Car": {
+      "types": "./dist/Car.d.ts",
+      "import": "./dist/Car.js"
+    },
+    "./Identity": {
+      "types": "./dist/Identity.d.ts",
+      "import": "./dist/Identity.js"
+    },
+    "./LexCbor": {
+      "types": "./dist/LexCbor.d.ts",
+      "import": "./dist/LexCbor.js"
+    },
+    "./Lexicon": {
+      "types": "./dist/Lexicon.d.ts",
+      "import": "./dist/Lexicon.js"
+    },
+    "./Repo": {
+      "types": "./dist/Repo.d.ts",
+      "import": "./dist/Repo.js"
+    },
+    "./SignedRepo": {
+      "types": "./dist/SignedRepo.d.ts",
+      "import": "./dist/SignedRepo.js"
+    },
+    "./Sync": {
+      "types": "./dist/Sync.d.ts",
+      "import": "./dist/Sync.js"
+    },
+    "./Syntax": {
+      "types": "./dist/Syntax.d.ts",
+      "import": "./dist/Syntax.js"
+    },
+    "./Tid": {
+      "types": "./dist/Tid.d.ts",
+      "import": "./dist/Tid.js"
+    },
+    "./Xrpc": {
+      "types": "./dist/Xrpc.d.ts",
+      "import": "./dist/Xrpc.js"
+    },
+    "./XrpcClient": {
+      "types": "./dist/XrpcClient.d.ts",
+      "import": "./dist/XrpcClient.js"
+    },
+    "./XrpcServer": {
+      "types": "./dist/XrpcServer.d.ts",
+      "import": "./dist/XrpcServer.js"
     }
   }
 }

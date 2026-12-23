@@ -1,4 +1,4 @@
-import { LexCbor, XrpcClient, XrpcGroup, XrpcServer } from "effect-atproto";
+import { LexCbor, XrpcClient, XrpcServer } from "effect-atproto";
 import { followSubscription } from "../../../infra/Subscription.js";
 import { PostTraceSpan } from "@repo/domain/PostTrace";
 import {
@@ -17,7 +17,7 @@ const encodeBoundary = Schema.encodeEffect(
 
 const follow = Effect.fn("AppView.follow")(function* (origin: string) {
   const store = yield* AppViewStore;
-  const client = yield* XrpcClient;
+  const client = yield* XrpcClient.Client;
 
   const attempt = Effect.gen(function* () {
     const checkpoint = yield* store.checkpoint;
@@ -139,7 +139,7 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
 export const ingestion = (origin: string) =>
   Layer.effectDiscard(Effect.forkScoped(follow(origin)));
 
-const Timeline = XrpcGroup.make("timeline", getTimeline);
+const Timeline = XrpcServer.group("timeline", getTimeline);
 
 const Handlers = XrpcServer.handlers(Timeline, (builder) =>
   builder.handle(

@@ -17,6 +17,18 @@ sources:
   - id: exports
     resource: ../../../../packages/atproto/src/index.ts
     title: Public Effect modules
+  - id: definitions
+    resource: ../../../../packages/atproto/src/Lexicon.ts
+    title: Record schemas, collection key policy and JSON validation
+  - id: repository-api
+    resource: ../../../../packages/atproto/src/Repo.ts
+    title: Collection-specific record endpoints and pagination
+  - id: identifiers
+    resource: ../../../../packages/atproto/src/Tid.ts
+    title: TID conversion and generation using the shared Syntax schema
+  - id: operations
+    resource: ../../../../packages/atproto/src/internal/RepoLexicons.ts
+    title: Generated operation registry
   - id: generator
     resource: ../../../../packages/atproto/scripts/lexicon/Generate.ts
     title: Effect Lexicon generation
@@ -71,11 +83,13 @@ This recommendation builds on the [SDK design map](../effect-sdk-map.md) and the
 
 A browser signs in with the official browser client and writes through an Effect XRPC session. Each local PDS stores a signed snapshot and its event together. The Relay verifies the transition before publishing it under its own sequence. The AppView updates its text index and checkpoint together. The UI reads a custom public timeline. This demonstrates the write, replay and indexing path for a controlled network.
 
-The package exports **eight generated operations** through `Repo` and `Sync`. They cover create, put, delete, get and list records, batch writes, a CAR download and a repository subscription. The ninth bundled document supplies shared definitions. All nine matched the upstream documents after removing description strings. Callers can already define additional XRPC endpoints by hand.
+The checkout now includes 14 generated operations. `Identity.resolveHandle`, `Repo.describeRepo`, `Sync.getLatestCommit`, `Sync.getRepoStatus`, `Sync.listRepos` and `Sync.getBlob` extend the eight in the original assessment.[^operations]
+
+The original assessment covered **eight generated operations** through `Repo` and `Sync`. They covered create, put, delete, get and list records, batch writes, a CAR download and a repository subscription. The ninth bundled document supplied shared definitions. All nine matched the upstream documents after removing description strings. Callers can already define additional XRPC endpoints by hand.
 
 ### What the generator can produce
 
-The probe ran each query, procedure and subscription separately with the definitions reachable from its `main`. It counted source emission, including deprecated methods. Record definitions, permission sets and shared types do not count as operations. After adding nested unions, operation coverage increased from 124 to 129. The separate record pass generated 2 of 4 protocol and 12 of 20 Bluesky collections. All 143 generated modules compiled in a temporary copy of the package with its declaration build enabled. Only the eight bundled operations ship here. An emitted descriptor still needs wire tests and a caller or handler.
+The probe ran each query, procedure and subscription separately with the definitions reachable from its `main`. It counted source emission, including deprecated methods. Record definitions, permission sets and shared types do not count as operations. After adding nested unions, operation coverage increased from 124 to 129. The separate record pass generated 2 of 4 protocol and 12 of 20 Bluesky collections. All 143 generated modules compiled in a temporary copy of the package with its declaration build enabled. The bundled column records the eight operations available at measurement time. An emitted descriptor still needs wire tests and a caller or handler.
 
 | Catalog                                                                                                                     | Bundled | Generated | What the count reveals                                                                                                              |
 | --------------------------------------------------------------------------------------------------------------------------- | ------: | --------: | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -104,10 +118,10 @@ Use the [official Lex SDK](official-lex-sdk.md) as the TypeScript baseline and [
 | Official packages and responsibilities                                                                                                                                      | Effect boundary and remaining work                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `syntax`, `did`, `identity` and the `@atproto-labs` resolvers parse identifiers, resolve handles and verify bindings.                                                       | Keep `Syntax`, `Tid` and `Identity.Resolver`. Add URI and language formats, record URI construction, DNS TXT lookup, cache expiry and forced refresh. Keep network policy in the resolver Layer. Use the [official resolver](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/packages/identity) or guarded outbound transport for untrusted hosts. |
-| `lex-data`, `lex-json`, `lex-cbor` and `car` handle data values, links, bytes and archives.                                                                                 | Keep `LexiconJson` wire validation, `LexCbor.from` and `Car`. The SDK now handles CBOR and CID links locally. Add typed blob and strong references, JSON-to-native round trips and bounded CAR reading. Compare with the official codecs before adding custom conversions.                                                                                                                 |
+| `lex-data`, `lex-json`, `lex-cbor` and `car` handle data values, links, bytes and archives.                                                                                 | Use `Lexicon.JsonValue` and `Lexicon.JsonObject` for wire JSON, `LexCbor.from` for CBOR and `Car` for archives. The SDK now handles CBOR and CID links locally. Add typed blob and strong references, JSON-to-native round trips and bounded CAR reading. Compare with the official codecs before adding custom conversions.                                                               |
 | `lex`, `lex-installer`, `lex-resolver`, `lex-document`, `lex-builder` and `lex-schema` supply CLI, acquisition, validation, generation and runtime schemas.                 | Reuse installation and CID pinning for wider catalogs. Generate Effect Schema and XRPC values from reviewed inputs. Records, key rules and nested unions now work for supported fields. Add named scalar refs, constants, enums, defaults and lazy recursive refs. Keep unsupported nodes as located errors.                                                                               |
-| `lex-rpc`, `lex-client`, `ws-client` and `lex-server` cover routing, transport, subscriptions, account helpers and handlers. The reference services also use `xrpc-server`. | Keep `Xrpc`, `XrpcBody`, `XrpcClient`, `XrpcGroup` and `XrpcServer`. Share descriptors and typed failures across both sides. Add typed proxy and labeler headers, response metadata such as repository revision, and a reconnect policy above single-socket streams.                                                                                                                       |
-| `oauth-client` with browser, Node and Expo adapters, `oauth-provider`, `oauth-resolver`, `oauth-scopes`, `oauth-types` and the JWK packages implement authorization.        | Use the [agreed session API](../effect/oauth-client-api-design.md) around official clients. Keep `XrpcSession`, `RequireAccount`, `AccountVerifier` and `CurrentAccount`. The app supplies grant policy. Reuse discovery, PAR, PKCE, DPoP, refresh and verification. Give each session a single owner for refresh and replay.                                                              |
+| `lex-rpc`, `lex-client`, `ws-client` and `lex-server` cover routing, transport, subscriptions, account helpers and handlers. The reference services also use `xrpc-server`. | Share `Xrpc` descriptors between `XrpcClient` and `XrpcServer`. Keep grouping and handler coverage on the [server](../effect/xrpc-api-design.md#server-contract-handlers-and-routes). Add typed proxy and labeler headers, response metadata such as repository revision, and a reconnect policy above single-socket streams.                                                              |
+| `oauth-client` with browser, Node and Expo adapters, `oauth-provider`, `oauth-resolver`, `oauth-scopes`, `oauth-types` and the JWK packages implement authorization.        | Use the [agreed session API](../effect/oauth-client-api-design.md) around official clients. Bind sessions with `XrpcClient.fromSession`. Protect routes with `.requireAccount` and supply `XrpcServer.AccountVerifier`. The app supplies grant policy. Reuse discovery, PAR, PKCE, DPoP, refresh and verification. Give each session a single owner for refresh and replay.                |
 | `repo`, `crypto` and `car` implement block storage, Merkle Search Trees, signing, diffs and proofs.                                                                         | Keep remote CRUD and pagination in `Repo`. Keep `SignedRepo.Repository` as an optional adapter for local staged writes, verification and recovery. Add batch staging and a durable block store before large repositories. Reuse official signing, tree updates and proof verification.                                                                                                     |
 | `sync` consumes the firehose, `tap` connects to a separate verified sync service and `@bsky/jetstream` consumes filtered JSON.                                              | Keep raw `Sync` descriptors independent of the processing strategy. Provide scoped streams and explicit checkpoint ownership. Use [Tap](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/tap) for a filtered backfill experiment. Use Jetstream where the application trusts decoded events. Keep raw CARs for independent verification.         |
 | `@bsky/sdk` provides application Lexicons, actions, rich text and moderation. The [legacy Agent](official-legacy-api.md) uses `api`, `lexicon`, `xrpc` and `lex-cli`.       | Adapt official Bluesky actions where needed. Keep facets, preferences and moderation policy out of the protocol runtime. Avoid reproducing the Agent namespace, password session stack or a second CLI for resolving Lexicons.                                                                                                                                                             |
@@ -115,7 +129,7 @@ Use the [official Lex SDK](official-lex-sdk.md) as the TypeScript baseline and [
 
 ### Three reusable primitives
 
-1. **Collection descriptor.** `Collection.make` binds the collection NSID, required record `$type`, record-key rule and schema. `Repo.collection` specializes five CRUD descriptors. Infer a key such as `self` for a profile or a TID for a post. Let CRUD, batch writes and projections share it. Check the collection, key and record together. Preserve caller-supplied codec requirements and open fields on edits. Use the [open union probe](../lexicon-open-union-probe.md) to reject invalid known variants while retaining future ones.
+1. **Collection descriptor.** `Lexicon.collection` binds the collection NSID, required record `$type`, record-key rule and schema. `Repo.endpoints` specializes five CRUD descriptors. A projection can decode `definition.record.schema` without constructing any endpoints. Use `Syntax.Tid` to validate post keys and `Tid.Generator` to allocate them. A singleton profile can require the literal key `self`.[^definitions][^repository-api][^identifiers] Let CRUD, batch writes and projections share it. Check the collection, key and record together. Preserve caller-supplied codec requirements and open fields on edits. Use the [open union probe](../lexicon-open-union-probe.md) to reject invalid known variants while retaining future ones.
 2. **Session-bound operations.** Expose account selection, login, callback, restore and sign-out through a scoped adapter. For proxied queries keep the verified PDS origin fixed and express the target as a service DID and fragment. Extend authenticated byte uploads with a replayable body factory or an explicit non-replayable error. Test nonce retry, cancellation and an ambiguous write outcome before retrying a mutation. The [OAuth experiment](../effect/oauth-reference-spike.md) showed that a late replacement token can stay valid after the cleanup deadline even though local sign-out succeeded.
 3. **Checkpointed stream consumption.** Separate the upstream sequence, per-DID head and downstream sequence. Let the app persist its changes and checkpoint in one transaction. Bound queued work, serialize updates for one DID, and advance only past completed events. Handle `#identity` by refreshing bindings, `#account` by applying hosting status, and `#sync` by reconciling repository state. Distinguish verified, trusted and unverified inputs at the consumer boundary.
 
@@ -132,7 +146,11 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 
 ## Package decision and order of work
 
-All four apps share one runtime. Effect is the only required peer. Only the signed repository Layer loads `@atproto/repo`. OAuth dependencies live in the apps.
+All four apps share one runtime. Effect is the only required peer. Only the signed repository Layer loads `@atproto/repo`. OAuth dependencies live in the apps.[^package]
+
+The checkout exposes twelve ES modules from `effect-atproto`. Each has a matching public subpath. For example, `import { Xrpc } from "effect-atproto"` and `import * as Xrpc from "effect-atproto/Xrpc"` give callers the same module. Use module members such as `Xrpc.Query` and `LexCbor.CidLink` for types. Explicit subpaths let TypeScript name inferred types in downstream declarations while the generated registry and transport helpers remain private.[^exports][^package][^package-check]
+
+The [XRPC design](../effect/xrpc-api-design.md) groups body constructors with operations, calls with session binding, and server groups with account policy. The collection API follows the same rule. A shared schema belongs with `Lexicon`, and its record operations belong with `Repo`.[^definitions][^repository-api]
 
 The [package comparison for #30](https://github.com/lloydrichards/effect-atproto/issues/30) shows that removing the two Lex dependencies eliminated six packages from a clean client install. The minified browser example shrank by 12% while the SDK's declarations grew by 14%. Keep one runtime and measure the cost of generated modules separately before splitting the package.
 
@@ -142,13 +160,13 @@ The [package comparison for #30](https://github.com/lloydrichards/effect-atproto
 | Minified browser bundle (bytes)             |         273,570 |                     240,068 |
 | SDK declarations (bytes)                    |         100,254 |                     114,037 |
 
-To reproduce, install each tarball in a separate empty project with npm 11.20.0 and omit the optional peer. Count installed packages in the lockfile and sum the sizes of all `dist/**/*.d.ts` files in the SDK. Use Bun 1.4.2 to run `bun build browser.mjs --target=browser --minify --outdir=dist` on the package check's entry point, which re-exports `Collection`, `Lexicon`, `Repo`, `SignedRepo` and `XrpcClient`. Application bundles vary with the imports they use.[^package-check] [^published-sdk]
+To reproduce, install each tarball in a separate empty project with npm 11.20.0 and omit the optional peer. Count installed packages in the lockfile and sum the sizes of all `dist/**/*.d.ts` files in the SDK. Use Bun 1.4.2 to run `bun build browser.mjs --target=browser --minify --outdir=dist` on the original measurement entry point, which re-exported `Collection`, `Lexicon`, `Repo`, `SignedRepo` and `XrpcClient`. Application bundles vary with the imports they use.[^package-check] [^published-sdk]
 
-1. **Keep the root stable.** Import from `effect-atproto` in 0.1.0. Add explicit subpaths such as `effect-atproto/Repo`, `/Sync` and `/XrpcClient` as consumers need them. Re-export the same values and service identifiers. Keep `@repo/domain` private for demo policy. Test the packed root with and without the optional backend and bundle the browser client without it.
+1. **Verify both import forms.** Check root and subpath identity, then emit a library declaration for queries, writes, subscriptions and byte streams. Compile a downstream consumer against that declaration.[^package-check] Keep `@repo/domain` private for demo policy. Test the packed root with and without the optional backend and bundle the browser client without it.
 2. **Extract tooling first when another project generates its own Lexicons.** A proposed `@effect-atproto/codegen` can depend on installer and document tooling at build time. Generated modules should import public runtime entry points. Today's generator emits relative imports into the package itself.
 3. **Split by dependencies when justified.** A proposed `@effect-atproto/core` would own syntax, wire data and descriptors. Client and server modules would depend on core. A repository backend could own `@atproto/repo` if its peer versions or runtime needs diverge. OAuth browser and Node adapters can ship independently when reused. Keep Bluesky bindings separate if generated volume or release cadence warrants it. Retain `effect-atproto` as a compatibility entry. Measure browser bundles, clean installs and declaration size before taking on multiple releases.
 
-**Suggested delivery order.** First add `resolveHandle`, `describeRepo`, `getLatestCommit`, `getRepoStatus`, `listRepos` and `getBlob` with official response fixtures. Extend the current projection with external replay handling. Add blob schemas, authenticated upload and local batch staging. Finally expand the private Relay and PDS using the restart and migration tests above. Skip deprecated `getHead` and `getCheckout`.
+**Suggested delivery order.** With the six discovery reads in place, extend the current projection with external replay handling. Add blob schemas, authenticated upload and local batch staging. Finally expand the private Relay and PDS using the restart and migration tests above. Skip deprecated `getHead` and `getCheckout`.
 
 ## Release roadmap
 
@@ -162,7 +180,7 @@ The collection API, nested unions and rich post ingestion (#20–22) have landed
 
 ## Assessment revisions and current checks
 
-Use the reference instructions in the root contributor guide. The checkouts used here were [atproto c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff), [bsky 54361bc](https://github.com/bluesky-social/bsky/tree/54361bce6296160fee0f836b992013e9cdf40b75), [indigo 1d18feb](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92) and [interop fixtures 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b). The workspace pins [repo 0.12.2](https://github.com/bluesky-social/atproto/tree/5f7d2bfb9a7e1eb7f48f13e11867163a8d627498/packages/repo). The scanned branch has 0.13.0, which adds `BlobStore.deleteAll`. Keep version upgrades separate from the API port.
+Use the reference instructions in the root contributor guide. The checkouts used here were [atproto c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff), [bsky 54361bc](https://github.com/bluesky-social/bsky/tree/54361bce6296160fee0f836b992013e9cdf40b75), [indigo 1d18feb](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92) and [interop fixtures 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b). The assessment used [repo 0.12.2](https://github.com/bluesky-social/atproto/tree/5f7d2bfb9a7e1eb7f48f13e11867163a8d627498/packages/repo). The checkout now pins the optional peer to 0.13.0, matching the scanned branch.[^package]
 
 The original catalog measurements and browser OAuth run used archived scripts.[^measurement] The current interoperability checks use disposable loopback accounts and native SQLite bindings.[^interop-probes][^release-checks]
 
@@ -173,6 +191,18 @@ bun run test:interop
 ```
 
 The original workspace run and reference probes passed with the two telemetry checks skipped. The local probes leave public federation, production load, wire behavior across the full catalog and Bluesky feature parity untested.
+
+[^package]: Explicit module subpaths and required and optional peer versions.
+
+[^exports]: The root exposes a module namespace for each public concept.
+
+[^definitions]: The collection key and record schema can be used independently of the XRPC endpoints.
+
+[^repository-api]: The repository module binds a collection to five typed operations.
+
+[^identifiers]: The TID module uses the shared identifier schema for conversion and generation.
+
+[^operations]: The generated registry contains one identity, seven repository and six sync operations.
 
 [^measurement]: The archived SDK coverage script measured catalog support and compared fixture classifications.
 

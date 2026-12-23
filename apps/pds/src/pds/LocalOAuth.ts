@@ -6,16 +6,7 @@ import {
   OAuthProvider,
 } from "@atproto/oauth-provider/provider";
 import { atprotoLoopbackClientMetadata } from "@atproto/oauth-types";
-import {
-  AccountChallenge,
-  AccountVerifier,
-  AccountVerifierUnavailable,
-  Identity,
-  type Syntax,
-  XrpcGroup,
-  XrpcServer,
-  type AccountRequest,
-} from "effect-atproto";
+import { XrpcServer, Identity, type Syntax } from "effect-atproto";
 import { CreatePostScope, PostWriteScope } from "@repo/domain/Post";
 import {
   Array as Arr,
@@ -32,7 +23,7 @@ import { createServer } from "node:http";
 import { localOAuthStore } from "./OAuthStore.js";
 
 const localHost = "127.0.0.1";
-const IdentityApi = XrpcGroup.make("local-identity", Identity.resolveHandle);
+const IdentityApi = XrpcServer.group("local-identity", Identity.resolveHandle);
 
 interface OAuthConfig {
   readonly resourcePort: number;
@@ -292,31 +283,34 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
 
   const routes = identityRoutes(config, issuer);
 
-  const verifier = Layer.succeed(AccountVerifier, {
+  const verifier = Layer.succeed(XrpcServer.AccountVerifier, {
     verify: Effect.fn("Pds.verifyOAuth")(function* ({
       method,
       target,
       headers,
-    }: AccountRequest) {
+    }: XrpcServer.AccountRequest) {
       const nonce = provider.nextDpopNonce();
 
-      if (!nonce) return yield* new AccountVerifierUnavailable({});
+      if (!nonce) return yield* new XrpcServer.AccountVerifierUnavailable({});
 
       const authorization = headers["authorization"];
 
       if (!authorization)
-        return yield* new AccountChallenge({
+        return yield* new XrpcServer.AccountChallenge({
           reason: "MissingCredentials",
           nonce,
         });
 
       if (!Text.startsWith(authorization, "DPoP "))
-        return yield* new AccountChallenge({ reason: "InvalidToken", nonce });
+        return yield* new XrpcServer.AccountChallenge({
+          reason: "InvalidToken",
+          nonce,
+        });
 
       const url = URL.parse(target, origin);
 
       if (url?.origin !== origin)
-        return yield* new AccountVerifierUnavailable({ nonce });
+        return yield* new XrpcServer.AccountVerifierUnavailable({ nonce });
 
       const token = yield* Effect.tryPromise({
         try: () =>
@@ -331,14 +325,14 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
           ),
         catch: (cause) =>
           isOAuthError(cause)
-            ? new AccountChallenge({
+            ? new XrpcServer.AccountChallenge({
                 reason:
                   cause.error === "use_dpop_nonce"
                     ? "NonceRequired"
                     : "InvalidToken",
                 nonce,
               })
-            : new AccountVerifierUnavailable({ nonce, cause }),
+            : new XrpcServer.AccountVerifierUnavailable({ nonce, cause }),
       }).pipe(
         Effect.tapError((failure) =>
           Predicate.isTagged(failure, "XrpcAccountChallenge") &&
@@ -352,7 +346,10 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
       );
 
       if (token.sub !== did)
-        return yield* new AccountChallenge({ reason: "InvalidToken", nonce });
+        return yield* new XrpcServer.AccountChallenge({
+          reason: "InvalidToken",
+          nonce,
+        });
 
       const scopes = token.scope
         ? Text.split(token.scope, " ")

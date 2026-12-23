@@ -14,7 +14,7 @@ The probe publishes a post with a language tag. It resolves the fixture handle w
 
 The probe compares `Sync.getLatestCommit` with the snapshot head and checks the active revision through `Sync.getRepoStatus`. It creates and deactivates a second account, then checks its inactive status and the `RepoDeactivated` response to a public commit read. It follows the `Sync.listRepos` cursor across two one-account pages.
 
-The probe reads the same record with `Repo.collection`, moves it to a new key with a delete and create in one `Repo.applyWrites` batch, then checks the ordered result tags and retained fields.
+The probe reads the same record with `Repo.endpoints`, moves it to a new key with a delete and create in one `Repo.applyWrites` batch, then checks the ordered result tags and retained fields.
 
 The official `@atproto/lex` client uploads three bytes. Before any record references the blob, an anonymous `Sync.getBlob` query returns `BlobNotFound`. Once the client publishes the reference, the probe checks the same raw CID, response type, length and bytes without credentials. The SDK's loopback HTTP test checks that interrupting a reader releases the server stream.
 

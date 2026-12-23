@@ -1,7 +1,7 @@
 /**
  * Defines the demo's text-only post and shared repository endpoints.
  */
-import { Collection, Repo, Tid, Xrpc, XrpcBody } from "effect-atproto";
+import { Lexicon, Repo, Syntax, Xrpc } from "effect-atproto";
 import { Array as Arr, Schema } from "effect";
 import { RepoTimestamp } from "./RepoStream.js";
 
@@ -36,8 +36,8 @@ const Text = Schema.String.check(
  * Read the text and timestamp of a Bluesky post while retaining extensions
  * such as self-labels, facets and embeds for projection policy.
  */
-export const FeedPost = Collection.make(PostCollection, {
-  key: Tid.Tid,
+export const FeedPost = Lexicon.collection(PostCollection, {
+  key: Syntax.Tid,
   fields: { text: Text, createdAt: RepoTimestamp },
 });
 
@@ -93,18 +93,18 @@ export type PostCreated = typeof PostCreated.Type;
  * The demo PDS requires validation and rejects `validate: false`.
  */
 export const createRecord = Xrpc.procedure(CoreCreateRecord.nsid, {
-  input: XrpcBody.json(
+  input: Xrpc.json(
     // The PDS checks the account and collection before validating record data.
     CoreCreateRecord.input.schema.mapFields((fields) => ({
       ...fields,
       repo: Schema.String,
       collection: Schema.String,
       record: Schema.Unknown,
-      rkey: Schema.optionalKey(Tid.Tid),
+      rkey: Schema.optionalKey(Syntax.Tid),
       swapCommit: Schema.optionalKey(Schema.String),
     })),
   ),
-  output: XrpcBody.json(PostCreated),
+  output: Xrpc.json(PostCreated),
   errors: [
     "Forbidden",
     "InvalidRequest",
@@ -129,13 +129,13 @@ const CorePutRecord = Repo.putRecord(Schema.Unknown);
  * edit the version that was read. The server requires {@link PostWriteScope}.
  */
 export const putRecord = Xrpc.procedure(CorePutRecord.nsid, {
-  input: XrpcBody.json(
+  input: Xrpc.json(
     CorePutRecord.input.schema.mapFields((fields) => ({
       ...fields,
       record: Schema.Unknown,
     })),
   ),
-  output: XrpcBody.json(PostCreated),
+  output: Xrpc.json(PostCreated),
   errors: [...CorePutRecord.errors, ...writeErrors],
 });
 

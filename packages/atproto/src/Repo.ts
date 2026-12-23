@@ -3,9 +3,9 @@
  * {@link getRecord} and {@link listRecords} decode records with a schema
  * you supply. {@link streamRecords} follows pages automatically.
  *
- * Use {@link collection} to check the collection name and record key on
+ * Use {@link endpoints} to check the collection name and record key on
  * each request. Writes require an authenticated client for the account,
- * such as one created by {@link XrpcSession.client}.
+ * such as one created by {@link XrpcClient.fromSession}.
  *
  * ## Quickstart
  *
@@ -20,8 +20,7 @@
  *
  * const collections = (origin: string, repo: Syntax.AtIdentifier) =>
  *   Effect.gen(function* () {
- *     const client = yield* XrpcClient;
- *     const info = yield* client.query(Repo.describeRepo, {
+ *     const info = yield* XrpcClient.query(Repo.describeRepo, {
  *       origin,
  *       params: { repo },
  *     });
@@ -39,11 +38,11 @@ import {
   Stream,
   String as Text,
 } from "effect";
-import { XrpcClient } from "./XrpcClient.js";
+import * as XrpcClient from "./XrpcClient.js";
 import type { ParamsInput } from "./XrpcTypes.js";
-import { endpoints } from "./RepoLexicons.js";
+import { endpoints as registry } from "./internal/RepoLexicons.js";
 import { AtUri, Nsid } from "./Syntax.js";
-import * as XrpcBody from "./XrpcBody.js";
+import * as Xrpc from "./Xrpc.js";
 
 /**
  * Query a PDS by handle or DID for the account's DID document and the
@@ -51,12 +50,12 @@ import * as XrpcBody from "./XrpcBody.js";
  * the PDS's own handle check. {@link Identity.Resolver} can verify the
  * binding independently.
  */
-export const describeRepo = endpoints["com.atproto.repo.describeRepo"];
+export const describeRepo = registry["com.atproto.repo.describeRepo"];
 
-const get = endpoints["com.atproto.repo.getRecord"];
-const list = endpoints["com.atproto.repo.listRecords"];
-const create = endpoints["com.atproto.repo.createRecord"];
-const put = endpoints["com.atproto.repo.putRecord"];
+const get = registry["com.atproto.repo.getRecord"];
+const list = registry["com.atproto.repo.listRecords"];
+const create = registry["com.atproto.repo.createRecord"];
+const put = registry["com.atproto.repo.putRecord"];
 
 const recordUri = AtUri.check(
   Schema.makeFilter((uri) => Text.split(uri, "/").length === 5, {
@@ -96,8 +95,7 @@ const writeRecord = recordSchema.check(
  *
  * const displayName = (origin: string, repo: Syntax.AtIdentifier) =>
  *   Effect.gen(function* () {
- *     const client = yield* XrpcClient;
- *     const result = yield* client.query(profile, {
+ *     const result = yield* XrpcClient.query(profile, {
  *       origin,
  *       params: { repo, collection, rkey: "self" },
  *     });
@@ -107,7 +105,7 @@ const writeRecord = recordSchema.check(
  */
 export const getRecord = <S extends Schema.Top>(record: S) => ({
   ...get,
-  output: XrpcBody.json(
+  output: Xrpc.json(
     get.output.schema.mapFields((fields) => ({
       ...fields,
       uri: recordUri,
@@ -131,29 +129,26 @@ export const getRecord = <S extends Schema.Top>(record: S) => ({
  * **Example** (Resume a page of posts)
  *
  * ```ts
- * import { Effect, Schema } from "effect";
+ * import { Schema } from "effect";
  * import { Repo, XrpcClient } from "effect-atproto";
  *
  * const posts = Repo.listRecords(Schema.Struct({ text: Schema.String }));
  *
  * const page = (cursor: string) =>
- *   Effect.gen(function* () {
- *     const client = yield* XrpcClient;
- *     return yield* client.query(posts, {
- *       origin: "https://pds.example.com",
- *       params: {
- *         repo: "alice.example.com",
- *         collection: "app.bsky.feed.post",
- *         limit: 25,
- *         cursor,
- *       },
- *     });
+ *   XrpcClient.query(posts, {
+ *     origin: "https://pds.example.com",
+ *     params: {
+ *       repo: "alice.example.com",
+ *       collection: "app.bsky.feed.post",
+ *       limit: 25,
+ *       cursor,
+ *     },
  *   });
  * ```
  */
 export const listRecords = <S extends Schema.Top>(record: S) => ({
   ...list,
-  output: XrpcBody.json(
+  output: Xrpc.json(
     list.output.schema.mapFields((fields) => ({
       ...fields,
       records: Schema.Array(
@@ -178,7 +173,7 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
 
 /**
  * Stream a collection's decoded records in the order the PDS returns
- * them. The stream needs {@link XrpcClient} and any services that the
+ * them. The stream needs {@link XrpcClient.Client} and any services that the
  * record schema needs for decoding.
  *
  * **Details**
@@ -227,9 +222,7 @@ export const streamRecords = <S extends Schema.Top>(
       Effect.fnUntraced(function* (cursor: typeof params.cursor) {
         if (cursor !== undefined) seen.add(cursor);
 
-        const client = yield* XrpcClient;
-
-        const page = yield* client.query(endpoint, {
+        const page = yield* XrpcClient.query(endpoint, {
           origin,
           params: cursor === undefined ? params : { ...params, cursor },
         });
@@ -259,7 +252,7 @@ export const streamRecords = <S extends Schema.Top>(
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Repo, type XrpcSession } from "effect-atproto";
+ * import { Repo, type XrpcClient } from "effect-atproto";
  *
  * const collection = "com.example.note";
  * const create = Repo.createRecord(Schema.Struct({
@@ -267,7 +260,7 @@ export const streamRecords = <S extends Schema.Top>(
  *   text: Schema.String,
  * }));
  *
- * const addNote = (client: XrpcSession.Client, text: string) =>
+ * const addNote = (client: XrpcClient.SessionClient, text: string) =>
  *   client.procedure(create, {
  *     input: {
  *       repo: "alice.example.com",
@@ -279,13 +272,13 @@ export const streamRecords = <S extends Schema.Top>(
  */
 export const createRecord = <S extends Schema.Top>(record: S) => ({
   ...create,
-  input: XrpcBody.json(
+  input: Xrpc.json(
     create.input.schema.mapFields((fields) => ({
       ...fields,
       record: writeRecord.pipe(Schema.decodeTo(record)),
     })),
   ),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     create.output.schema.mapFields((fields) => ({ ...fields, uri: recordUri })),
   ),
 });
@@ -305,7 +298,7 @@ export const createRecord = <S extends Schema.Top>(record: S) => ({
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Repo, type XrpcSession } from "effect-atproto";
+ * import { Repo, type XrpcClient } from "effect-atproto";
  *
  * const collection = "com.example.settings";
  * const put = Repo.putRecord(Schema.Struct({
@@ -313,7 +306,7 @@ export const createRecord = <S extends Schema.Top>(record: S) => ({
  *   theme: Schema.String,
  * }));
  *
- * const initialize = (client: XrpcSession.Client) =>
+ * const initialize = (client: XrpcClient.SessionClient) =>
  *   client.procedure(put, {
  *     input: {
  *       repo: "alice.example.com",
@@ -327,13 +320,13 @@ export const createRecord = <S extends Schema.Top>(record: S) => ({
  */
 export const putRecord = <S extends Schema.Top>(record: S) => ({
   ...put,
-  input: XrpcBody.json(
+  input: Xrpc.json(
     put.input.schema.mapFields((fields) => ({
       ...fields,
       record: writeRecord.pipe(Schema.decodeTo(record)),
     })),
   ),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     put.output.schema.mapFields((fields) => ({ ...fields, uri: recordUri })),
   ),
 });
@@ -346,9 +339,9 @@ export const putRecord = <S extends Schema.Top>(record: S) => ({
  * **Example** (Delete a note only if it is unchanged)
  *
  * ```ts
- * import { Repo, type XrpcSession } from "effect-atproto";
+ * import { Repo, type XrpcClient } from "effect-atproto";
  *
- * const remove = (client: XrpcSession.Client, rkey: string, cid: string) =>
+ * const remove = (client: XrpcClient.SessionClient, rkey: string, cid: string) =>
  *   client.procedure(Repo.deleteRecord, {
  *     input: {
  *       repo: "alice.example.com",
@@ -359,7 +352,7 @@ export const putRecord = <S extends Schema.Top>(record: S) => ({
  *   });
  * ```
  */
-export const deleteRecord = endpoints["com.atproto.repo.deleteRecord"];
+export const deleteRecord = registry["com.atproto.repo.deleteRecord"];
 
 /**
  * Send creates, updates, and deletes in one repository transaction.
@@ -397,7 +390,7 @@ export const deleteRecord = endpoints["com.atproto.repo.deleteRecord"];
  * });
  * ```
  */
-export const applyWrites = endpoints["com.atproto.repo.applyWrites"];
+export const applyWrites = registry["com.atproto.repo.applyWrites"];
 
 function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
   const decodeKey = Schema.decodeUnknownEffect(rkey);
@@ -417,29 +410,29 @@ function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
 
 /**
  * Build get, list, create, put, and delete descriptors for a definition
- * from {@link Collection.make}. Pass the definition's `nsid` in each
+ * from {@link Lexicon.collection}. Pass the definition's `nsid` in each
  * request's collection field. The descriptors check request keys and
  * the collection and key in returned record URIs.
  *
  * **Gotchas**
  *
  * A create request needs an explicit `rkey` for singleton, NSID, and
- * custom key rules. {@link Collection.make} allows a generated key for
- * `Tid.Tid`, `Syntax.RecordKey`, and `Schema.String`.
+ * custom key rules. {@link Lexicon.collection} allows a generated key for
+ * `Syntax.Tid`, `Syntax.RecordKey`, and `Schema.String`.
  *
  * **Example** (Rename a profile without losing extra fields)
  *
  * ```ts
  * import { Effect, Schema } from "effect";
- * import { Collection, Repo, type XrpcSession } from "effect-atproto";
+ * import { Lexicon, Repo, type XrpcClient } from "effect-atproto";
  *
- * const profile = Collection.make("app.bsky.actor.profile", {
+ * const profile = Lexicon.collection("app.bsky.actor.profile", {
  *   key: Schema.Literal("self"),
  *   fields: { displayName: Schema.optionalKey(Schema.String) },
  * });
- * const { getRecord, putRecord } = Repo.collection(profile);
+ * const { getRecord, putRecord } = Repo.endpoints(profile);
  *
- * const rename = (client: XrpcSession.Client, displayName: string) =>
+ * const rename = (client: XrpcClient.SessionClient, displayName: string) =>
  *   Effect.gen(function* () {
  *     const params = {
  *       repo: "alice.example.com",
@@ -459,7 +452,7 @@ function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
  *   });
  * ```
  */
-export function collection<
+export function endpoints<
   const Id extends string,
   Key extends Schema.Codec<string, string>,
   RecordSchema extends Schema.Top & {
@@ -488,7 +481,7 @@ export function collection<
         collection: collectionSchema,
         rkey,
       })),
-      output: XrpcBody.json(
+      output: Xrpc.json(
         read.output.schema.mapFields((fields) => ({ ...fields, uri })),
       ),
     },
@@ -498,7 +491,7 @@ export function collection<
         ...fields,
         collection: collectionSchema,
       })),
-      output: XrpcBody.json(
+      output: Xrpc.json(
         page.output.schema.mapFields((fields) => ({
           ...fields,
           records: Schema.Array(
@@ -509,7 +502,7 @@ export function collection<
     },
     createRecord: {
       ...insert,
-      input: XrpcBody.json(
+      input: Xrpc.json(
         insert.input.schema
           .mapFields((fields) => ({
             ...fields,
@@ -526,26 +519,26 @@ export function collection<
             ),
           ),
       ),
-      output: XrpcBody.json(
+      output: Xrpc.json(
         insert.output.schema.mapFields((fields) => ({ ...fields, uri })),
       ),
     },
     putRecord: {
       ...upsert,
-      input: XrpcBody.json(
+      input: Xrpc.json(
         upsert.input.schema.mapFields((fields) => ({
           ...fields,
           collection: collectionSchema,
           rkey,
         })),
       ),
-      output: XrpcBody.json(
+      output: Xrpc.json(
         upsert.output.schema.mapFields((fields) => ({ ...fields, uri })),
       ),
     },
     deleteRecord: {
       ...deleteRecord,
-      input: XrpcBody.json(
+      input: Xrpc.json(
         deleteRecord.input.schema.mapFields((fields) => ({
           ...fields,
           collection: collectionSchema,

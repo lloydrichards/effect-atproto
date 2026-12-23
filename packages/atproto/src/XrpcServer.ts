@@ -1,10 +1,13 @@
 /**
  * Serve XRPC queries, procedures and subscriptions with an Effect HTTP
- * router. Register each endpoint with {@link handlers}, then supply the
- * resulting Layer to {@link layer} to mount the routes.
+ * router. Assemble the endpoints with {@link group}, register each one
+ * with {@link handlers} and supply the resulting Layer to {@link layer}.
  *
  * Use the same descriptors for the client and server. The server decodes
  * incoming fields, runs your handler and encodes the declared response.
+ * Protect individual queries and procedures with `.requireAccount`. The
+ * server calls your {@link AccountVerifier} before decoding each protected
+ * request and supplies {@link CurrentAccount} to the handler.
  *
  * ## Quickstart
  *
@@ -13,13 +16,13 @@
  * ```ts
  * import { Effect, Layer, Schema } from "effect";
  * import { HttpRouter, HttpServer } from "effect/http";
- * import { Xrpc, XrpcBody, XrpcGroup, XrpcServer } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "effect-atproto";
  *
  * const greet = Xrpc.query("com.example.demo.greet", {
  *   params: Schema.Struct({ name: Schema.String }),
- *   output: XrpcBody.json(Schema.Struct({ message: Schema.String })),
+ *   output: Xrpc.json(Schema.Struct({ message: Schema.String })),
  * });
- * const demo = XrpcGroup.make("demo", greet);
+ * const demo = XrpcServer.group("demo", greet);
  * const handlers = XrpcServer.handlers(demo, (builder) =>
  *   builder.handle(greet, ({ params }) =>
  *     Effect.succeed({ message: `Hello, ${params.name}!` }),
@@ -58,10 +61,7 @@ import {
   type Types,
 } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { CurrentAccount, RequireAccount } from "./RequireAccount.js";
 import type * as Xrpc from "./Xrpc.js";
-import type * as XrpcBody from "./XrpcBody.js";
-import type * as XrpcGroup from "./XrpcGroup.js";
 import type {
   Endpoint,
   ErrorCode,
@@ -80,6 +80,7 @@ import {
   outgoingBytes,
   reportedContentLength,
 } from "./internal/bytes.js";
+import { invalidDefinition } from "./internal/definition.js";
 import { writeError, writeMessage } from "./internal/eventStream.js";
 import { decodeParams } from "./internal/queryParams.js";
 import {
@@ -90,6 +91,294 @@ import {
   path,
   responseMediaType,
 } from "./internal/xrpc.js";
+
+/**
+ * A named set of endpoints and their account requirements. Calling
+ * `.requireAccount(endpoint)` returns a new group and leaves the original
+ * policy unchanged.
+ *
+ * **Details**
+ *
+ * Protected handlers can read {@link CurrentAccount} after authentication.
+ * The application still decides which operations that account may perform.
+ *
+ * **Gotchas**
+ *
+ * Pass the same descriptor object you gave {@link group}. A copy with the
+ * same NSID fails the identity check. Only queries and procedures can
+ * require an account.
+ */
+export interface Group<
+  Name extends string = string,
+  Endpoints extends ReadonlyArray<Operation> = ReadonlyArray<Operation>,
+  in out Protected extends Endpoint = never,
+> {
+  readonly name: Name;
+  readonly endpoints: Endpoints;
+  readonly protectedEndpoints: ReadonlyArray<Protected>;
+
+  /**
+   * Require authentication for this query or procedure. Repeating the
+   * call for the same descriptor keeps one entry.
+   */
+  readonly requireAccount: <D extends Extract<Endpoints[number], Endpoint>>(
+    endpoint: SingleOperation<D>,
+  ) => Group<Name, Endpoints, Protected | D>;
+}
+
+function makeGroup<
+  Name extends string,
+  Endpoints extends ReadonlyArray<Operation>,
+  Protected extends Endpoint,
+>(
+  name: Name,
+  endpoints: Endpoints,
+  protectedEndpoints: ReadonlyArray<Protected>,
+): Group<Name, Endpoints, Protected> {
+  return {
+    name,
+    endpoints,
+    protectedEndpoints,
+    requireAccount: <D extends Extract<Endpoints[number], Endpoint>>(
+      endpoint: SingleOperation<D>,
+    ) => {
+      const registered = Arr.findFirst(
+        endpoints,
+        (candidate) => candidate === endpoint,
+      );
+
+      if (
+        Option.isNone(registered) ||
+        Predicate.isTagged(registered.value, "Subscription")
+      ) {
+        return invalidDefinition(
+          `Invalid XRPC account protection: ${endpoint.nsid}`,
+        );
+      }
+
+      return makeGroup<Name, Endpoints, Protected | D>(
+        name,
+        endpoints,
+        Arr.dedupe([...protectedEndpoints, endpoint]),
+      );
+    },
+  };
+}
+
+/**
+ * Assemble a group from the supplied endpoint descriptors. All endpoints
+ * start public. Call `.requireAccount(endpoint)` on the returned {@link Group}
+ * to protect a query or procedure.
+ *
+ * **Details**
+ *
+ * Choose a distinct group name for each set of handlers in the same
+ * Effect context. The name identifies the handler service. Each route
+ * uses the endpoint's NSID under `/xrpc/`.
+ *
+ * **Example** (Group repository queries with a subscription)
+ *
+ * ```ts
+ * import { Sync, XrpcServer } from "effect-atproto";
+ *
+ * const sync = XrpcServer.group(
+ *   "sync",
+ *   Sync.getLatestCommit,
+ *   Sync.getRepo,
+ *   Sync.subscribeRepos,
+ * );
+ * ```
+ */
+export const group = <
+  const Name extends string,
+  const Endpoints extends ReadonlyArray<Operation>,
+>(
+  name: Name,
+  ...endpoints: Endpoints
+): Group<Name, Endpoints> => makeGroup(name, endpoints, []);
+
+/**
+ * The account identity and OAuth scopes returned by {@link AccountVerifier}.
+ * A protected handler reads these values through {@link CurrentAccount}.
+ */
+export interface VerifiedAccount {
+  /**
+   * The verified account DID for this request.
+   */
+  readonly did: string;
+
+  /**
+   * The OAuth scopes granted to the caller. The handler checks the grants
+   * required for the requested operation.
+   */
+  readonly scopes: ReadonlyArray<string>;
+}
+
+/**
+ * The authenticated account for one request. The server supplies
+ * this service during request decoding, handler execution and
+ * response encoding.
+ *
+ * **Example** (Read the account inside a protected handler)
+ *
+ * ```ts
+ * import { Effect } from "effect";
+ * import { XrpcServer } from "effect-atproto";
+ *
+ * const caller = Effect.gen(function* () {
+ *   const { did, scopes } = yield* XrpcServer.CurrentAccount;
+ *   return { did, grantCount: scopes.length };
+ * });
+ * ```
+ */
+export class CurrentAccount extends Context.Service<
+  CurrentAccount,
+  VerifiedAccount
+>()("effect-atproto/CurrentAccount") {}
+
+/**
+ * Request metadata passed to {@link AccountVerifier.verify} before XRPC
+ * reads the body. The verifier resolves `target` against the deployment's
+ * trusted public origin when checking the DPoP proof.
+ */
+export interface AccountRequest {
+  readonly method: string;
+  readonly target: string;
+  readonly headers: Readonly<Partial<Record<string, string>>>;
+}
+
+/**
+ * A successful verification result. The server provides `account` as
+ * {@link CurrentAccount} and sends `nonce` in the response's `DPoP-Nonce`
+ * header.
+ */
+export interface VerifiedAccountRequest {
+  readonly account: VerifiedAccount;
+  readonly nonce: string;
+}
+
+/**
+ * A credential challenge that ends the request with HTTP 401.
+ * The server sends the verifier's nonce and a `WWW-Authenticate`
+ * challenge. The handler does not run.
+ *
+ * **Details**
+ *
+ * `MissingCredentials` produces `AuthenticationRequired`, `InvalidToken`
+ * produces `invalid_token` and `NonceRequired` produces `use_dpop_nonce`.
+ *
+ * **Example** (Request a new proof with a server-issued nonce)
+ *
+ * ```ts
+ * import { Effect } from "effect";
+ * import { XrpcServer } from "effect-atproto";
+ *
+ * const requireNonce = (nonce: string) =>
+ *   Effect.fail(new XrpcServer.AccountChallenge({ reason: "NonceRequired", nonce }));
+ * ```
+ */
+export class AccountChallenge extends Data.TaggedError("XrpcAccountChallenge")<{
+  readonly reason: "MissingCredentials" | "InvalidToken" | "NonceRequired";
+  readonly nonce: string;
+}> {}
+
+/**
+ * The verifier could not establish an authentication result. The server
+ * returns HTTP 500 with `InternalServerError` and includes the nonce if
+ * available. The optional `cause` stays on the server.
+ */
+export class AccountVerifierUnavailable extends Data.TaggedError(
+  "XrpcAccountVerifierUnavailable",
+)<{
+  readonly nonce?: string;
+  readonly cause?: unknown;
+}> {}
+
+/**
+ * The application's service for verifying DPoP credentials against the
+ * configured server audience and origin. Supply this service to {@link layer}
+ * when the group requires an account on any endpoint.
+ */
+export class AccountVerifier extends Context.Service<
+  AccountVerifier,
+  {
+    /**
+     * Check the request metadata and return the verified account and a
+     * resource-server nonce. Fail with {@link AccountChallenge} for a
+     * credential rejection or {@link AccountVerifierUnavailable} when
+     * verification cannot complete.
+     */
+    readonly verify: (
+      request: AccountRequest,
+    ) => Effect.Effect<
+      VerifiedAccountRequest,
+      AccountChallenge | AccountVerifierUnavailable
+    >;
+  }
+>()("effect-atproto/AccountVerifier") {}
+
+const authHeaders = (nonce?: string) =>
+  nonce === undefined
+    ? { "cache-control": "no-store" }
+    : { "cache-control": "no-store", "dpop-nonce": nonce };
+
+const unavailable = (nonce?: string) =>
+  HttpServerResponse.jsonUnsafe(
+    { error: "InternalServerError" },
+    { status: 500, headers: authHeaders(nonce) },
+  );
+
+const challengeCodes = {
+  NonceRequired: "use_dpop_nonce",
+  InvalidToken: "invalid_token",
+  MissingCredentials: "AuthenticationRequired",
+} as const;
+
+function renderChallenge(challenge: AccountChallenge) {
+  const code = challengeCodes[challenge.reason];
+
+  const authenticate =
+    code === "AuthenticationRequired" ? "DPoP" : `DPoP error="${code}"`;
+
+  return HttpServerResponse.jsonUnsafe(
+    { error: code },
+    {
+      status: 401,
+      headers: {
+        ...authHeaders(challenge.nonce),
+        "www-authenticate": authenticate,
+      },
+    },
+  );
+}
+
+const makeProtection = (verifier: AccountVerifier["Service"]) =>
+  Effect.fn("RequireAccount.protect")(
+    (request: Request, serve: Serve<CurrentAccount>) =>
+      Effect.suspend(() =>
+        verifier.verify({
+          method: request.method,
+          target: request.url,
+          headers: request.headers,
+        }),
+      ).pipe(
+        Effect.matchEffect({
+          onFailure: (failure) =>
+            Effect.succeed(
+              Predicate.isTagged(failure, "XrpcAccountChallenge")
+                ? renderChallenge(failure)
+                : unavailable(failure.nonce),
+            ),
+          onSuccess: ({ account, nonce }) =>
+            Effect.suspend(() => serve(request)).pipe(
+              Effect.provideService(CurrentAccount, account),
+              Effect.map(HttpServerResponse.setHeaders(authHeaders(nonce))),
+              Effect.catchDefect(() => Effect.succeed(unavailable(nonce))),
+            ),
+        }),
+        Effect.catchDefect(() => Effect.succeed(unavailable())),
+      ),
+  );
 
 /**
  * A handler failure created by {@link error}. The `code` identifies an
@@ -124,14 +413,14 @@ const { XrpcDeclaredError } = Data.taggedEnum<DeclaredErrorConstructor>();
  *
  * ```ts
  * import { Effect, Schema } from "effect";
- * import { Xrpc, XrpcBody, XrpcGroup, XrpcServer } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "effect-atproto";
  *
  * const read = Xrpc.query("com.example.notes.read", {
  *   params: Schema.Struct({ id: Schema.String }),
- *   output: XrpcBody.json(Schema.Struct({ text: Schema.String })),
+ *   output: Xrpc.json(Schema.Struct({ text: Schema.String })),
  *   errors: ["NoteNotFound"],
  * });
- * const notes = XrpcGroup.make("notes", read);
+ * const notes = XrpcServer.group("notes", read);
  *
  * const handlers = XrpcServer.handlers(notes, (builder) =>
  *   builder.handle(read, ({ params }) =>
@@ -236,7 +525,7 @@ class HandlerBuilder<
    * Implement one concrete endpoint in the group. Unary handlers return an `Effect` and
    * bind declared errors to HTTP statuses. Subscription handlers return a
    * `Stream` and send declared errors as terminal WebSocket messages.
-   * A handler using `CurrentAccount` needs `RequireAccount` on this endpoint.
+   * Use `.requireAccount(endpoint)` before registering a handler that reads `CurrentAccount`.
    */
   handle<D extends Remaining, HR, BodyR = never>(
     endpoint: SingleOperation<D>,
@@ -278,29 +567,31 @@ class HandlerBuilder<
   }
 }
 
-type Group = Pick<
-  XrpcGroup.Group<string, ReadonlyArray<Operation>, Endpoint>,
+type GroupPolicy = Pick<
+  Group<string, ReadonlyArray<Operation>, Endpoint>,
   "name" | "endpoints" | "protectedEndpoints"
 >;
 
-type Protected<G extends Group> = G["protectedEndpoints"][number];
+type ProtectedEndpoint<G extends GroupPolicy> = G["protectedEndpoints"][number];
 
-type Middleware<G extends Group> = [Protected<G>] extends [never]
+type RequiredVerifier<G extends GroupPolicy> = [ProtectedEndpoint<G>] extends [
+  never,
+]
   ? never
-  : RequireAccount;
+  : AccountVerifier;
 
-interface GroupHandlers<G extends Group> {
+interface GroupHandlers<G extends GroupPolicy> {
   readonly "effect-atproto/XrpcServer/Handlers": G;
 }
 
 interface RegisteredGroup {
-  readonly group: Group;
+  readonly group: GroupPolicy;
   readonly routes: ReadonlyArray<Route<never>>;
 }
 
-const groupHandlers = <G extends Group>(group: G) =>
+const groupHandlers = <G extends GroupPolicy>(api: G) =>
   Context.Service<GroupHandlers<G>, RegisteredGroup>(
-    `effect-atproto/XrpcServer/${group.name}`,
+    `effect-atproto/XrpcServer/${api.name}`,
   );
 
 class BindingError extends Data.TaggedError("XrpcBindingError")<{
@@ -341,12 +632,12 @@ function validateStatuses(
 }
 
 function validateGroup(
-  group: Group,
+  api: GroupPolicy,
   registered: ReadonlyArray<PendingRoute<unknown>>,
   protectedEndpoints: ReadonlySet<Operation>,
 ) {
   const names = new Set<string>();
-  const descriptors = new Set(group.endpoints);
+  const descriptors = new Set(api.endpoints);
 
   for (const route of registered) {
     if (Option.isSome(route.issue)) return route.issue.value;
@@ -374,7 +665,7 @@ function validateGroup(
 
   if (descriptors.size > 0)
     return new BindingError({
-      message: `Missing XRPC handlers for ${group.name}`,
+      message: `Missing XRPC handlers for ${api.name}`,
     });
 
   return undefined;
@@ -394,7 +685,7 @@ function validateGroup(
  *
  * Supply handler and schema dependencies to this Layer. Each request
  * gets its own scope. A handler or codec that uses {@link CurrentAccount}
- * requires account middleware on that endpoint.
+ * requires `.requireAccount(endpoint)` on the group.
  *
  * **Gotchas**
  *
@@ -406,12 +697,12 @@ function validateGroup(
  *
  * ```ts
  * import { Schema, Stream } from "effect";
- * import { Xrpc, XrpcGroup, XrpcServer } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "effect-atproto";
  *
  * const events = Xrpc.subscription("com.example.demo.events", {
  *   message: { "#ready": Schema.Struct({ version: Schema.Int }) },
  * });
- * const demo = XrpcGroup.make("demo", events);
+ * const demo = XrpcServer.group("demo", events);
  * const ready: Xrpc.SubscriptionMessage<typeof events> = {
  *   _tag: "#ready",
  *   payload: { version: 1 },
@@ -422,13 +713,17 @@ function validateGroup(
  * );
  * ```
  */
-export const handlers = <G extends Group, R>(
-  group: G & (Types.IsUnion<G> extends true ? never : G),
+export const handlers = <G extends GroupPolicy, R>(
+  api: G & (Types.IsUnion<G> extends true ? never : G),
   build: (
-    builder: HandlerBuilder<G["endpoints"][number], Protected<G>, never>,
+    builder: HandlerBuilder<
+      G["endpoints"][number],
+      ProtectedEndpoint<G>,
+      never
+    >,
   ) => HandlerBuilder<
     never,
-    Protected<G>,
+    ProtectedEndpoint<G>,
     Exclude<R, Scope.Scope | CurrentAccount>
   >,
 ) =>
@@ -439,16 +734,16 @@ export const handlers = <G extends Group, R>(
       // Keep the request scope and account local to each invocation.
       const context = Context.omit(CurrentAccount, Scope.Scope)(dependencies);
 
-      const protectedEndpoints = new Set<Operation>(group.protectedEndpoints);
+      const protectedEndpoints = new Set<Operation>(api.protectedEndpoints);
 
       const registered = build(
-        new HandlerBuilder<G["endpoints"][number], Protected<G>, never>(
+        new HandlerBuilder<G["endpoints"][number], ProtectedEndpoint<G>, never>(
           protectedEndpoints,
           [],
         ),
       )[routes];
 
-      const issue = validateGroup(group, registered, protectedEndpoints);
+      const issue = validateGroup(api, registered, protectedEndpoints);
 
       if (issue) return yield* Effect.die(issue);
 
@@ -457,8 +752,8 @@ export const handlers = <G extends Group, R>(
         (request: Request) =>
           Effect.provideContext(serve(request), context);
 
-      return Context.make(groupHandlers<G>(group), {
-        group,
+      return Context.make(groupHandlers<G>(api), {
+        group: api,
         routes: Arr.map(registered, (route): Route<never> =>
           "authenticated" in route
             ? {
@@ -471,6 +766,21 @@ export const handlers = <G extends Group, R>(
     }),
   );
 
+const protectionFor = Effect.fnUntraced(function* (api: GroupPolicy) {
+  if (api.protectedEndpoints.length === 0) return undefined;
+
+  const verifier = yield* Effect.serviceOption(AccountVerifier);
+
+  if (Option.isNone(verifier))
+    return yield* Effect.die(
+      new BindingError({
+        message: `Provide AccountVerifier for protected XRPC group: ${api.name}`,
+      }),
+    );
+
+  return makeProtection(verifier.value);
+});
+
 const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
 
 /**
@@ -480,8 +790,9 @@ const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
  *
  * **Details**
  *
- * For groups with protected routes, also supply {@link RequireAccount.layer}
- * with an {@link AccountVerifier} for the deployment.
+ * Supply an {@link AccountVerifier} only for groups with protected routes.
+ * The server captures the verifier when the Layer builds and checks each
+ * protected request before reading its body.
  *
  * **Gotchas**
  *
@@ -492,62 +803,44 @@ const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
  *
  * ```ts
  * import { Effect, Layer, Schema } from "effect";
- * import {
- *   CurrentAccount, RequireAccount, Xrpc, XrpcBody, XrpcGroup, XrpcServer,
- * } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "effect-atproto";
  *
  * const account = Xrpc.query("com.example.account.whoAmI", {
- *   output: XrpcBody.json(Schema.Struct({ did: Schema.String })),
+ *   output: Xrpc.json(Schema.Struct({ did: Schema.String })),
  * });
- * const api = XrpcGroup.make("account", account)
- *   .middleware(account, RequireAccount);
+ * const api = XrpcServer.group("account", account).requireAccount(account);
  * const handlers = XrpcServer.handlers(api, (builder) =>
  *   builder.handle(account, () =>
- *     Effect.map(CurrentAccount, ({ did }) => ({ did })),
+ *     Effect.map(XrpcServer.CurrentAccount, ({ did }) => ({ did })),
  *   ),
  * );
  *
- * const routes = XrpcServer.layer(api).pipe(
- *   Layer.provide([handlers, RequireAccount.layer]),
- * );
- * // The application provides HttpRouter and AccountVerifier.
+ * const routes = (verify: XrpcServer.AccountVerifier["Service"]["verify"]) =>
+ *   XrpcServer.layer(api).pipe(
+ *     Layer.provide([handlers, Layer.succeed(XrpcServer.AccountVerifier, { verify })]),
+ *   );
  * ```
  */
-export const layer = <G extends Group>(
-  group: G,
+export const layer = <G extends GroupPolicy>(
+  api: G,
 ): Layer.Layer<
   never,
   never,
-  GroupHandlers<G> | HttpRouter.HttpRouter | Middleware<G>
+  GroupHandlers<G> | HttpRouter.HttpRouter | RequiredVerifier<G>
 > => {
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const router = yield* HttpRouter.HttpRouter;
-      const registered = yield* groupHandlers(group);
+      const registered = yield* groupHandlers(api);
 
-      if (registered.group !== group)
+      if (registered.group !== api)
         return yield* Effect.die(
           new BindingError({
-            message: `Provided handlers for a different XRPC group: ${group.name}`,
+            message: `Provided handlers for a different XRPC group: ${api.name}`,
           }),
         );
 
-      const requireAccount = yield* group.protectedEndpoints.length === 0
-        ? Effect.undefined
-        : Effect.serviceOption(RequireAccount).pipe(
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.die(
-                    new BindingError({
-                      message: `Provide RequireAccount.layer for protected XRPC group: ${group.name}`,
-                    }),
-                  ),
-                onSome: Effect.succeed,
-              }),
-            ),
-          );
-
+      const protect = yield* protectionFor(api);
       const names = mounted.get(router) ?? new Set<string>();
 
       const mountedNames = Arr.map(
@@ -577,7 +870,7 @@ export const layer = <G extends Group>(
           return HttpRouter.route(
             Predicate.isTagged(endpoint, "Subscription") ? "*" : unaryMethod,
             path(endpoint.nsid),
-            mountRequest(route, requireAccount),
+            mountRequest(route, protect),
           );
         }),
       );
@@ -587,27 +880,19 @@ export const layer = <G extends Group>(
 
 function mountRequest(
   route: Route<never>,
-  requireAccount?: typeof RequireAccount.Service,
+  protect?: ReturnType<typeof makeProtection>,
 ): Serve<never> {
   if ("serve" in route) return route.serve;
 
-  if (!requireAccount)
+  if (!protect)
     return () =>
       Effect.die(
         new BindingError({
-          message: `Missing RequireAccount for ${route.endpoint.nsid}`,
+          message: `Missing AccountVerifier for ${route.endpoint.nsid}`,
         }),
       );
 
-  return (request) =>
-    requireAccount.protect(
-      {
-        method: request.method,
-        target: request.url,
-        headers: request.headers,
-      },
-      Effect.suspend(() => route.authenticated(request)),
-    );
+  return (request) => protect(request, route.authenticated);
 }
 
 class InvalidRequest extends Data.TaggedError("InvalidXrpcRequest")<{
@@ -651,7 +936,7 @@ type Download<
   R,
 > = [
   endpoint: UnaryEndpoint<P, I, O> & {
-    readonly output: XrpcBody.Bytes<string>;
+    readonly output: Xrpc.Bytes<string>;
   },
   fn: UnaryBinding<OutgoingBytes<string, R>, R>,
   options?: ErrorStatuses,
@@ -665,9 +950,9 @@ type UnaryRegistration<
 > =
   | Download<P, I, O, R>
   | [
-      endpoint: UnaryEndpoint<P, I, O> & { readonly output?: XrpcBody.Json<O> },
+      endpoint: UnaryEndpoint<P, I, O> & { readonly output?: Xrpc.Json<O> },
       fn: UnaryBinding<
-        HandlerOutput<{ readonly output?: XrpcBody.Json<O> }, never>,
+        HandlerOutput<{ readonly output?: Xrpc.Json<O> }, never>,
         R
       >,
       options?: ErrorStatuses,

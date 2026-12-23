@@ -14,7 +14,7 @@ cd packages/atproto
 bun run build
 ```
 
-**From [npm](https://www.npmjs.com/package/effect-atproto)**, install the published SDK 0.1.1 with its matching Effect peer.
+**For the published SDK**, use the [0.1.1 documentation](https://www.npmjs.com/package/effect-atproto/v/0.1.1). The examples below target the redesigned checkout API.
 
 ```sh
 npm install effect-atproto@0.1.1 effect@4.2.0
@@ -27,11 +27,11 @@ Save this as `profile.mts`. It asks the Bluesky AppView for a public profile wit
 ```ts
 import { Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+import { Xrpc, XrpcClient } from "effect-atproto";
 
 const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
   params: Schema.Struct({ actor: Schema.String }),
-  output: XrpcBody.json(
+  output: Xrpc.json(
     Schema.Struct({ did: Schema.String, handle: Schema.String }),
   ),
 });
@@ -39,8 +39,7 @@ const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
-  const client = yield* XrpcClient;
-  const profile = yield* client.query(getProfile, {
+  const profile = yield* XrpcClient.query(getProfile, {
     origin: "https://public.api.bsky.app",
     params: { actor: "bsky.app" },
   });
@@ -52,12 +51,16 @@ await Effect.runPromise(program.pipe(Effect.provide(layer)));
 
 Run `node profile.mts`. You’ll see `bsky.app` followed by the account’s decentralized identifier (DID).
 
+## Imports
+
+Each public module is available from the package root or its own subpath. For example, `import { Xrpc } from "effect-atproto"` and `import * as Xrpc from "effect-atproto/Xrpc"` refer to the same module. Use `XrpcClient.query` for a single request or `yield* XrpcClient.Client` to reuse the client across calls.
+
 ## Choose an API
 
 | Task                                                                                                                                                                           | Start with                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | [Look up a handle and inspect collections](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)     | `Identity.resolveHandle`, `Repo.describeRepo`                  |
-| [Read or edit records](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#define-a-collection)                                                | `Repo.collection`                                              |
+| [Read or edit records](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#define-a-collection)                                                | `Repo.endpoints`                                               |
 | [Inspect repository heads and hosting status](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#inspect-repository-heads-and-hosting-status) | `Sync.getLatestCommit`, `Sync.getRepoStatus`, `Sync.listRepos` |
 | [Stream a public blob](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#stream-a-public-blob)                                               | `Sync.getBlob`                                                 |
 | [Follow events](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#subscribe-to-repository-events-and-fetch-a-snapshot)                       | `Sync.subscribeRepos`                                          |

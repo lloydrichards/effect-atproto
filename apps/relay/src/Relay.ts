@@ -7,9 +7,7 @@ import {
   SignedRepo,
   Sync,
   XrpcClient,
-  XrpcGroup,
   XrpcServer,
-  type XrpcRemoteError,
   type Xrpc,
 } from "effect-atproto";
 import { followSubscription } from "../../../infra/Subscription.js";
@@ -122,7 +120,7 @@ function encodeRecovery(diff: SignedRepo.RepoDiff, seq: number, time: string) {
   });
 }
 
-function unavailableExport(error: XrpcRemoteError) {
+function unavailableExport(error: XrpcClient.RemoteError) {
   return (
     error.nsid === Sync.getRepo.nsid &&
     (error.status === 400 || error.status === 403 || error.status === 404) &&
@@ -218,7 +216,7 @@ const follow = Effect.fn("Relay.follow")(function* (
 ) {
   const { origin } = configured[0];
   const store = yield* RelayStore;
-  const client = yield* XrpcClient;
+  const client = yield* XrpcClient.Client;
 
   const attempt = Effect.gen(function* () {
     const bindings = new Map(
@@ -366,7 +364,7 @@ const follow = Effect.fn("Relay.follow")(function* (
     const confirmInactive = Effect.fnUntraced(function* (
       binding: RelaySource,
       boundary: UpstreamBoundary,
-      error: Identity.ResolutionError | XrpcRemoteError,
+      error: Identity.ResolutionError | XrpcClient.RemoteError,
     ) {
       const source = Predicate.isTagged(error, "IdentityResolutionError")
         ? binding
@@ -940,7 +938,7 @@ export const ingestion = (
     ]),
   );
 
-const RepoStream = XrpcGroup.make("relay", subscribeRepos);
+const RepoStream = XrpcServer.group("relay", subscribeRepos);
 
 const Handlers = XrpcServer.handlers(RepoStream, (builder) =>
   builder.handle(
