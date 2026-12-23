@@ -6,6 +6,8 @@ How can your TypeScript program ask Bluesky for a profile without knowing how Bl
 
 In the [profile tutorial](/docs/tutorials/profile), [`Xrpc.query`](/docs/reference/xrpc#query) creates a _query descriptor_ named `getProfile`. This local description specifies the operation `app.bsky.actor.getProfile`, a string parameter called `actor`, and the fields the client expects back.
 
+The public operation has a [Lexicon](/docs/how-to/find-operation#find-the-operation-in-a-lexicon), a JSON document that defines its contract. The descriptor expresses the part your app uses in TypeScript. The server can implement the same contract in any language.
+
 Creating the descriptor sends nothing. [`client.query(getProfile, { origin, params })`](/docs/reference/xrpcclient#query) returns an Effect. When the program runs that Effect, the client encodes the parameters in the URL and sends the request.
 
 ```http
@@ -37,7 +39,7 @@ Some queries need a schema from your app. For example, [`Repo.getRecord(schema)`
 
 ## One descriptor on both sides<span id="one-query-two-callers" />
 
-In [Serve a typed query of your own](/docs/tutorials/serve-query), the client and server both import `listPosts`. The client requests one post with `params: { limit: 1 }`. It encodes the number as text in the URL.
+In [Serve a typed query of your own](/docs/tutorials/serve-query), the client and server both import `listPosts`. They use a custom operation in the `com.example` namespace. The public Bluesky AppView has no reason to support it. The client requests one post with `params: { limit: 1 }`. It encodes the number as text in the URL.
 
 ```http
 GET /xrpc/com.example.demo.listPosts?limit=1 HTTP/1.1

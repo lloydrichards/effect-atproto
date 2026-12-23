@@ -27,11 +27,13 @@ For a different task, match the Lexicon's `type` to the client method.
 
 If the SDK has no descriptor, define one with the published Lexicon. The [profile example](/docs/tutorials/profile#request-a-profile) uses `Xrpc.query` with the name [`app.bsky.actor.getProfile`](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/actor/getProfile.json), the required `actor` parameter and the two reply fields it needs. If you control the server, you can also [serve a query of your own](/docs/tutorials/serve-query).
 
+For another example, open the [`com.atproto.identity.resolveHandle` Lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/identity/resolveHandle.json). Find the required parameter and declared error. In the API reference, search for `resolveHandle` under **XRPC descriptors** to [query a provider](/docs/how-to/resolve-handle#query-a-provider).
+
 ## Read one page of posts
 
 [Set up a Node.js project](/docs/how-to/workspace) or reuse your profile project. This program contacts public services without signing in.
 
-Save the program as `list.mts`. For the example DID, `resolveDidDocument` fetches the account's DID document from `plc.directory`. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the PDS address from that document.
+Save the program as `list.mts`. `Layer.merge` gives the program both an identity resolver and an XRPC client. They share the HTTP client supplied by `FetchHttpClient.layer`. For the example DID, `resolveDidDocument` fetches the account's DID document from `plc.directory`. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the PDS address from that document.
 
 ```ts
 import { Console, Effect, Layer, Option, Schema } from "effect";
@@ -100,4 +102,4 @@ If you see `No PDS origin in the DID document`, check the document's `#atproto_p
 
 An HTML 404 produces `XrpcResponseError` with reason `error-envelope`. Check whether the printed host serves `/xrpc/com.atproto.repo.listRecords`. An empty collection returns JSON with an empty `records` array.
 
-To try a second operation, open the [`com.atproto.identity.resolveHandle` Lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/identity/resolveHandle.json). Identify the required parameter and the declared error. Search the API reference for `resolveHandle` and choose the entry under **XRPC descriptors**. Then [resolve a handle](/docs/how-to/resolve-handle).
+To inspect a single post, copy a URI from `node list.mts` and [read that record](/docs/how-to/read-record).

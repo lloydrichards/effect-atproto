@@ -4,7 +4,7 @@ Use [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) to ask 
 
 ## Query a provider
 
-[Set up a Node.js project](/docs/how-to/workspace) or use the same folder as the profile tutorial. Save this as `resolve.mts`. Supply the handle without a leading `@`.
+[Set up a Node.js project](/docs/how-to/workspace) or use the same folder as the profile tutorial. Save this as `resolve.mts`. If you copied a display handle such as `@bsky.app`, remove the leading `@`.
 
 ```ts
 import { Console, Effect, Layer } from "effect";
@@ -25,7 +25,7 @@ const lookup = Effect.gen(function* () {
 await Effect.runPromise(lookup.pipe(Effect.provide(layer)));
 ```
 
-Run `node resolve.mts`. Copy the DID to [read a repository record](/docs/how-to/read-record). If the provider reports `HandleNotFound`, [handle the missing account](/docs/how-to/xrpc-errors).
+Run `node resolve.mts`. Copy the DID to [read the profile record](/docs/how-to/read-record#read-a-profile-record). If the provider reports `HandleNotFound`, [handle the missing account](/docs/how-to/xrpc-errors).
 
 ## Check the handle against the DID document
 
@@ -42,7 +42,9 @@ const handle = "bsky.app";
 const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const layer = Identity.Resolver.layer({
   lookupHandle: (name) =>
-    name === handle ? Effect.succeedSome(did) : Effect.succeedNone,
+    name === handle.toLowerCase()
+      ? Effect.succeedSome(did)
+      : Effect.succeedNone,
 }).pipe(Layer.provide(FetchHttpClient.layer));
 
 const verify = Effect.gen(function* () {
@@ -54,11 +56,11 @@ const verify = Effect.gen(function* () {
 await Effect.runPromise(verify.pipe(Effect.provide(layer)));
 ```
 
-Run `node verify.mts`. The resolver fetches the DID document and checks that it claims the handle. If the resolver reports `handle-mismatch`, reject the binding.
+Run `node verify.mts`. The resolver lowercases the handle before calling `lookupHandle`. The callback supplies the DID you copied, so this step relies on the provider's answer. The resolver fetches the DID document and checks that the account claims the same handle. It doesn't repeat the original lookup. If the resolver reports `handle-mismatch`, reject the binding.
 
 ## Check the input before a lookup
 
-If you copy a handle from a profile, remove the leading `@`. You can check the format of a handle or DID locally with [`Syntax.AtIdentifier`](/docs/reference/syntax#atidentifier). Save this as `handle.mts` beside `resolve.mts`.
+You can check the format of a handle or DID locally with [`Syntax.AtIdentifier`](/docs/reference/syntax#atidentifier). Save this as `handle.mts` beside `resolve.mts`.
 
 ```ts
 import { Schema } from "effect";

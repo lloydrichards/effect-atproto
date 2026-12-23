@@ -7,6 +7,7 @@ import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 import githubDark from "shiki/themes/github-dark.mjs";
 import githubLight from "shiki/themes/github-light.mjs";
+import type { ShikiTransformer } from "shiki";
 import { defineConfig } from "vite";
 import { rehypeReference } from "./app/lib/rehype-reference.ts";
 import { rehypeToc } from "./app/lib/rehype-toc.ts";
@@ -37,6 +38,16 @@ const configureMdx = (
           },
           defaultColor: false,
           keepBackground: false,
+          transformers: [
+            {
+              pre(node) {
+                const { __raw: meta = "" } = this.options.meta ?? {};
+                const file = /^file="([\w-]+\.ts)"/u.exec(meta)?.[1];
+
+                if (file) node.properties["data-title"] = file;
+              },
+            } satisfies ShikiTransformer,
+          ],
         },
       ],
       rehypeReference,

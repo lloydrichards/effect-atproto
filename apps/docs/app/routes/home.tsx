@@ -19,8 +19,8 @@ export default function Home() {
             AT Protocol
           </h1>
           <p>
-            Use Effect and TypeScript to read Bluesky posts or build a timeline
-            that combines posts from different servers.
+            Use effect-atproto with TypeScript to read Bluesky posts or build a
+            timeline that combines posts from different servers.
           </p>
           <Link to="/docs" className="ds-button ds-button-primary">
             How AT Protocol works <ArrowRight size={17} />
