@@ -151,7 +151,7 @@ export function SidebarTrigger() {
         handle={sheet}
         data-slot="sidebar-trigger"
         data-sidebar="trigger"
-        render={<Button variant="noShadow" size="icon" />}
+        render={<Button size="icon" />}
         aria-label="Browse documentation"
       >
         <Menu size={21} />
@@ -164,7 +164,6 @@ export function SidebarTrigger() {
       <Button
         data-slot="sidebar-trigger"
         data-sidebar="trigger"
-        variant="noShadow"
         size="icon"
         aria-controls="docs-menu"
         aria-expanded={open}

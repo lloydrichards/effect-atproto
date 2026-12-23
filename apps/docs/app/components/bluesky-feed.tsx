@@ -92,8 +92,10 @@ function status(result: Result) {
       : `Refresh failed. The request at ${time} returned no posts. ${message(result)}`;
   }
 
-  return snapshot.value.length
-    ? `Updated at ${time}.`
+  const count = snapshot.value.length;
+
+  return count
+    ? `${count} ${count === 1 ? "post" : "posts"} returned (up to ${params.limit} requested). Updated at ${time}.`
     : `This request returned no posts. Updated at ${time}.`;
 }
 

@@ -5,7 +5,7 @@
   overflow: auto;
   padding: 1rem;
   border: var(--edge);
-  background: var(--color-paper);
+  background: var(--dot-grid) var(--color-paper);
   color: var(--color-foreground);
 }
 /* Keep the text fallback visible until Mermaid replaces its source with an SVG. */

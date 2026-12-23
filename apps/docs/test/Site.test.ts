@@ -36,6 +36,7 @@ test("sidebar hints describe the control and dismiss without moving focus", ({
   return page
     .goto("/docs")
     .then(() => toggle.hover())
+    .then(() => expect(toggle).toHaveCSS("translate", "4px 4px"))
     .then(() => expect(hint).toHaveText("Hide sidebar"))
     .then(() => expect(toggle).toHaveAccessibleDescription("Hide sidebar"))
     .then(() => toggle.focus())
@@ -284,6 +285,37 @@ test("the mobile menu reaches the diagram and the theme persists", ({
     );
 });
 
+test("the runnable feed source is highlighted and fits without nested scrolling", ({
+  page,
+}) => {
+  const example = page
+    .locator(".code-block")
+    .filter({ has: page.getByText("feed.ts", { exact: true }) });
+
+  const source = example.locator("pre");
+
+  return page
+    .setViewportSize({ width: 375, height: 680 })
+    .then(() =>
+      page.route(appView, (route) => route.fulfill({ json: { feed: [] } })),
+    )
+    .then(() => page.goto(feedUrl))
+    .then(() => expect(source).toContainText("export const readFeed"))
+    .then(() =>
+      expect(
+        source.locator("span[style*='--shiki-light']").first(),
+      ).toBeVisible(),
+    )
+    .then(() =>
+      source.evaluate(
+        (el) =>
+          el.scrollHeight <= el.clientHeight &&
+          el.scrollWidth <= el.clientWidth,
+      ),
+    )
+    .then((fits) => expect(fits).toBe(true));
+});
+
 test("the feed uses the SDK request, retains records on error and retries", ({
   page,
 }) => {
@@ -314,6 +346,11 @@ test("the feed uses the SDK request, retains records on error and retries", ({
         expect(url.searchParams.get("actor")).toBe("bsky.app");
         expect(url.searchParams.get("limit")).toBe("5");
       }),
+    )
+    .then(() =>
+      expect(panel.getByRole("status")).toContainText(
+        "1 post returned (up to 5 requested)",
+      ),
     )
     .then(() => expect(panel).toContainText(post.record.text))
     .then(() => panel.getByLabel("Record details for post 1").click())
