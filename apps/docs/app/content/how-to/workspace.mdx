@@ -30,6 +30,17 @@ node --input-type=module -e 'import { Identity } from "effect-atproto"; console.
 
 This check reads the name of the operation without making a network request. If Node can't find the module, run `npm ls effect-atproto effect` in the same directory to check the installed packages.
 
+## Check types
+
+Node runs these examples without type-checking them. To check [`profile.mts`](/docs/tutorials/profile#request-a-profile), save the file first and run these commands in the same directory.
+
+```sh
+npm install --save-dev typescript@6 @types/node@24
+npx tsc --noEmit --skipLibCheck --allowImportingTsExtensions --module nodenext profile.mts
+```
+
+The compiler exits silently on success. Change `profile.handle` to `profile.name` in the log statement and repeat the second command. TypeScript reports that `name` is missing from the decoded profile. Restore `handle` before running the example again.
+
 ## Choose a starting point
 
 [Resolve a handle](/docs/how-to/resolve-handle) with a public provider, [read a record](/docs/how-to/read-record) from an account's server or [listen for changes](/docs/tutorials/subscribe).

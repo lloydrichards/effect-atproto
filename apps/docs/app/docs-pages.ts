@@ -38,7 +38,6 @@ export const docsPages: ReadonlyArray<Page> = [
     title: "Follow repository changes",
     section: "Tutorials",
     previous: "tutorials/feed",
-    next: "how-to/find-operation",
   },
   {
     slug: "tutorials/stack",
@@ -104,7 +103,7 @@ export const docsPages: ReadonlyArray<Page> = [
     slug: "explanation/xrpc",
     title: "How a client and server share a query",
     section: "Explanation",
-    previous: "tutorials/profile",
+    previous: "tutorials/serve-query",
     next: "how-to/find-operation",
   },
   {

@@ -1,16 +1,34 @@
 # Read a repository record
 
-Fetch a profile directly from its personal data server (PDS) with [`Repo.getRecord`](/docs/reference/repo#getrecord). For the public profile that Bluesky assembles from several sources, use the [AppView profile query](/docs/tutorials/profile).
+Use a post's AT URI to read the version its author has stored on their personal data server (PDS). You can compare it with the copy in a feed or look up the author's [profile record](#read-a-profile-record).
+
+## Get a post address<span id="read-a-different-record" />
+
+In the [live feed](/docs/tutorials/feed#inspect-the-response), expand **Record details** and copy the **Record address (AT URI)**. Keep the content identifier (CID) for comparison. You can also use a post URI from [list.mts](/docs/how-to/find-operation#read-one-page-of-posts).
+
+Here's how to split a fictional URI, `at://did:web:birds.example/app.bsky.feed.post/3ki5l7q2tr22b`. Use a real address when running the program. The fictional accounts in **Sample posts** have no public PDS.
+
+| Parameter    | Value                   | What it selects                                                        |
+| ------------ | ----------------------- | ---------------------------------------------------------------------- |
+| `repo`       | `did:web:birds.example` | The author's account, identified by its decentralized identifier (DID) |
+| `collection` | `app.bsky.feed.post`    | The kind of record                                                     |
+| `rkey`       | `3ki5l7q2tr22b`         | One post in that collection                                            |
 
 ## Locate the account's PDS
 
-[Set up a Node.js project](/docs/how-to/workspace) or reuse your profile project. Save the following program as `record.mts`. To read another account, replace the DID with one you [resolved from a handle](/docs/how-to/resolve-handle).
+[Set up a Node.js project](/docs/how-to/workspace) or reuse your profile project. Save this as `record.mts`. The program looks up the DID document for the account in the URI. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the server address from that document.
 
 ```ts
 import { Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Identity, Repo, XrpcClient } from "effect-atproto";
+import { Identity, Repo, Syntax, XrpcClient } from "effect-atproto";
 
+const post = Repo.getRecord(
+  Schema.Struct({
+    $type: Schema.Literal("app.bsky.feed.post"),
+    text: Schema.String,
+  }),
+);
 const profile = Repo.getRecord(
   Schema.Struct({
     $type: Schema.Literal("app.bsky.actor.profile"),
@@ -23,32 +41,59 @@ const layer = Layer.merge(Identity.Resolver.layer(), XrpcClient.layer).pipe(
 );
 
 const read = Effect.gen(function* () {
-  const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
+  const uri = yield* Schema.decodeUnknownEffect(Syntax.AtUri)(process.argv[2]);
+  const [repo, collection, rkey] = uri.slice("at://".length).split("/");
+  if (!Schema.is(Syntax.Did)(repo) || !rkey) {
+    return yield* Effect.fail("Use a full record URI with a DID");
+  }
   const resolver = yield* Identity.Resolver;
-  const document = yield* resolver.resolveDidDocument(did);
+  const document = yield* resolver.resolveDidDocument(repo);
   const origin = Identity.pdsOrigin(document);
   if (Option.isNone(origin)) {
     return yield* Effect.fail("No PDS origin in the DID document");
   }
 
   const client = yield* XrpcClient;
-  const record = yield* client.query(profile, {
-    origin: origin.value,
-    params: { repo: did, collection: "app.bsky.actor.profile", rkey: "self" },
-  });
-  yield* Console.log(record.uri, record.value.displayName ?? did);
+  if (collection === "app.bsky.feed.post") {
+    const record = yield* client.query(post, {
+      origin: origin.value,
+      params: { repo, collection, rkey },
+    });
+    yield* Console.log(record.uri, record.cid ?? "No CID", record.value.text);
+  } else if (collection === "app.bsky.actor.profile" && rkey === "self") {
+    const record = yield* client.query(profile, {
+      origin: origin.value,
+      params: { repo, collection, rkey },
+    });
+    yield* Console.log(record.uri, record.value.displayName ?? repo);
+  } else {
+    return yield* Effect.fail("Expected a post or a profile");
+  }
 });
 
 await Effect.runPromise(read.pipe(Effect.provide(layer)));
 ```
 
-Run `node record.mts`. Check that the printed AT URI ends in `/app.bsky.actor.profile/self`. If [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) returns `None`, check the PDS service entry in the DID document.
+`Layer.merge` makes both the resolver and the XRPC client available to the program. Both use Fetch. [`Repo.getRecord`](/docs/reference/repo#getrecord) uses the schema you supply to check the fields inside `value`.
 
-## Read a different record
+## Compare the versions
 
-1. Set `collection` to the collection name from the record's AT URI.
-2. Set `rkey` to the final segment of that URI. Only use `self` for collections that use this key.
-3. Match the schema's `$type` to the collection and select the fields you need.
-4. Update the output expression to print those fields.
+Replace the quoted argument with the full URI you copied.
 
-If the PDS reports `RecordNotFound`, check the account, collection and key together. To find available keys, use [`Repo.listRecords`](/docs/reference/repo#listrecords).
+```sh
+node record.mts 'PASTE_THE_POST_URI_HERE'
+```
+
+Check that the first value matches the URI you requested. The program leaves the CID out of the request so the PDS returns its current version. If both CIDs match, the PDS and AppView have the same record. Different CIDs at the same URI mean the content differs. [An edit can take time to reach a feed](/docs/explanation/timeline). If the PDS omits the CID, the text alone can't tell you whether the entire record matches.
+
+For `RecordNotFound`, check the account, collection and key together. The author may also have deleted the post. For `No PDS origin in the DID document`, check the account's `#atproto_pds` service entry.
+
+## Read a profile record
+
+A profile uses the fixed key `self`. Run this command or replace the DID with one you [resolved from a handle](/docs/how-to/resolve-handle).
+
+```sh
+node record.mts 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.actor.profile/self'
+```
+
+Look for the profile URI followed by the display name, or the DID if the author omitted the name. To get the handle and other fields that Bluesky assembles for clients, use the [AppView profile query](/docs/tutorials/profile).

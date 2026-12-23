@@ -551,6 +551,26 @@ test("the subscription tutorial downloads the script under the name readers run"
     .then((error) => expect(error).toBeNull());
 });
 
+test("the feed hands a live post address to the record guide", ({ page }) => {
+  const article = page.locator(".docs-prose");
+
+  return page
+    .route(appView, (route) => route.fulfill({ json: { feed: [{ post }] } }))
+    .then(() => page.goto(feedUrl))
+    .then(() => page.getByLabel("Record details for post 1").click())
+    .then(() => expect(article).toContainText(post.uri))
+    .then(() =>
+      article.getByRole("link", { name: "read the stored post" }).click(),
+    )
+    .then(() =>
+      expect(article).toContainText(
+        "node record.mts 'PASTE_THE_POST_URI_HERE'",
+      ),
+    )
+    .then(() => expect(article).toContainText("record.value.text"))
+    .then(() => expect(article).toContainText("record.cid"));
+});
+
 test("the local network tutorial includes all four files and links to the timeline explanation", ({
   page,
 }) => {
@@ -562,6 +582,14 @@ test("the local network tutorial includes all four files and links to the timeli
       page.getByRole("link", { name: /Build a local network/u }).click(),
     )
     .then(() => expect(content).toContainText("effect-atproto@latest"))
+    .then(() =>
+      expect(content.locator(".code-header span.text-pretty")).toHaveText([
+        "network.ts",
+        "authors.ts",
+        "relay.ts",
+        "view.ts",
+      ]),
+    )
     .then(() => expect(content).toContainText("Xrpc.subscription"))
     .then(() => expect(content).toContainText("SubscriptionRef.changes"))
     .then(() => expect(content).toContainText("Stream.merge"))

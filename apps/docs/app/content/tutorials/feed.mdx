@@ -78,6 +78,6 @@ If the AppView returns an empty array, the program prints `Posts returned 0`. If
 
 In `feed.ts`, change `limit: 5` to `limit: 1`. Run `node run.mts` again. You should see at most one post. Compare its address with the first address from your earlier run. A newer post may have taken its place.
 
-Copy a real post's AT URI to [read the record from the author's server](/docs/how-to/read-record). You can use the same project. For a post at `at://<DID>/app.bsky.feed.post/<key>`, use the DID for `repo`, `app.bsky.feed.post` for `collection`, and the key for `rkey`.
+To [read the stored post](/docs/how-to/read-record), copy a real AT URI from `node run.mts` or **Record details**. The fictional addresses in **Sample posts** won't resolve. Keep the CID from the panel if you want to compare versions.
 
 To receive changes as they happen, [subscribe to repository events](/docs/tutorials/subscribe). You can use the same npm project and start with a local replay.

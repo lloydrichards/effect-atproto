@@ -6,7 +6,15 @@ Bluesky uses AT Protocol, a set of rules that lets apps identify accounts, store
 
 ## Where to read Bob's edit
 
-Bob's personal data server (PDS) stores his post as a record. Its address, called an AT URI, stays the same when he edits the text. Ask Bob's PDS for the record to read the text he saved.
+Bob's personal data server (PDS) stores his posts and other records in his account's repository. Each post has an address called an AT URI. Here's a fictional example.
+
+```text
+at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b
+```
+
+The first part after `at://` is Bob's decentralized identifier (DID). It identifies the account even if Bob changes his handle. The collection, `app.bsky.feed.post`, tells you the kind of record. The last part is the key for this post. Editing the text leaves the address intact.
+
+If you know Bob's handle, [resolve it to a DID](/docs/how-to/resolve-handle). His DID document lists his PDS. Ask that server to [read the stored record](/docs/how-to/read-record).
 
 To [follow repository changes](/docs/tutorials/subscribe), subscribe to a Relay. It collects updates from many servers in one stream. When Bob's edit arrives, the AT URI tells Alice's app which post to update.
 
@@ -14,21 +22,21 @@ An AppView builds feeds from the stream. One AppView might include every post wh
 
 ## How Effect helps
 
-Effect is a TypeScript library for composing operations that can fail, such as fetching a feed. With `effect-atproto`, you describe the request, the reply you expect and how to handle errors.
+`effect-atproto` is a TypeScript SDK for building AT Protocol clients and servers. It uses Effect, a library that lets you combine operations and decide how to handle failures. For example, you can look up an account's server and then ask it for a record. If the lookup fails, the program skips the request.
 
-TypeScript checks your code before it runs. The SDK uses Effect Schema to check the JSON the server actually sends. In the feed example, `{"feed":[]}` means the request succeeded and returned no posts. If the reply omits `feed`, the SDK reports a decoding error. Your app can keep showing the last good result and offer to retry.
+The TypeScript compiler can check the fields your code expects. The SDK uses Effect Schema to check the JSON the server actually sends. In the feed example, `{"feed":[]}` means the request succeeded and returned no posts. If the reply omits `feed`, the SDK reports a decoding error. Your app can keep showing the last good result and offer to retry.
 
-Effect also lets you supply the HTTP client separately. You can run the same program against Bluesky in your app and a saved response in a test.
+Effect also lets you supply the HTTP client separately. You can run the same program against Bluesky in your app and a [saved response in a test](/docs/how-to/xrpc-errors).
 
 ## Read public Bluesky data<span id="read-and-publish-posts" /><span id="install-the-sdk" />
 
 [Read a public Bluesky profile](/docs/tutorials/profile) with Node.js 24 or
 later and npm. The tutorial shows how to install the SDK and print an account's
-handle and ID without signing in or running servers.
+handle and DID without signing in or running servers.
 
 <span id="check-a-handle" />
-Use the same project to [look up the account behind a
-handle](/docs/how-to/resolve-handle).
+For recent posts, [fetch a feed](/docs/tutorials/feed). To hear about new edits
+as they happen, [subscribe to changes](/docs/tutorials/subscribe).
 
 ## Build a local network
 

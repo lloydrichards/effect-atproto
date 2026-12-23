@@ -4,7 +4,7 @@ import { Terminal } from "../../components/example";
 
 Print the event that announces Alice's new post, then close the connection. You'll use a local replay of fictional events without signing in or connecting to a public server.
 
-Alice's repository holds her records, including posts. A Relay collects changes from many accounts and sends them to subscribers. The replay imitates that stream. It skips the Relay's checks on signed updates.
+Alice's repository holds her records, including posts. A Relay collects changes from many accounts and sends them to subscribers. The replay serves synthetic messages with unsigned placeholder roots. Use it to learn the message format. Decoding these messages provides no proof of who wrote the records.
 
 ## Start the replay
 
@@ -139,7 +139,9 @@ node subscribe.mts http://127.0.0.1:13013 did:web:bob.example
 
 The client receives Alice's event too. `Stream.filter` checks for a commit and compares `payload.repo` with Bob's DID before `Stream.take` counts a match. The server still sends the same traffic.
 
-Try a count of `4` with Bob's DID. Look for `create`, two `update` operations, and `delete` at the same path. Restore the count to `1` and press **Ctrl+C** in the first terminal.
+This filter also drops `#info`. With a DID and the `info` replay, the client times out because no matching commit arrives. If you store progress, [handle notices such as `OutdatedCursor`](/docs/reference/sync#subscriberepos) before filtering by account. A notice can mean that the server no longer has the history you need.
+
+Try a count of `4` with Bob's DID. Look for `create`, two `update` operations, and `delete` at the same path. The second update sets the text to an empty string. A view might hide that post while the record still exists. Only the final `delete` removes the record. Restore the count to `1` and press **Ctrl+C** in the first terminal.
 
 ## Try a live Relay
 

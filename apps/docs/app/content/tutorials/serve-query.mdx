@@ -187,6 +187,8 @@ The status is still 400, but the error changes.
 
 The server checks the parameters against the descriptor before calling the handler. Zero falls outside the allowed range, so there's no new `Handling listPosts` line.
 
+Now set `limit: 0` in `client.ts` and run `node client.ts`. The typed client validates the parameters before sending them. You get `XrpcRequestError` with reason `params`, and the server sees no HTTP request. With `curl`, the server received the invalid request and returned HTTP 400. Restore `limit: 2`.
+
 Press **Ctrl+C** in the first terminal to stop the server.
 
 ## Check a change to the reply
@@ -203,7 +205,11 @@ TypeScript reports two problems. The client tries to read `post.text`, which no 
 
 ## Change the source of the posts
 
-The handler currently reads `timeline` from memory. To use a database, replace the code that selects `remaining` and `posts` with a query that reads up to `params.limit` rows after the cursor. Fetch one extra row to check whether another page exists. Use a stable ordering with a unique key, and base the next cursor on the last post you return.
+The cursor `after-bob` works only for this fixed pair of posts. Adding a third post with `limit: 1` would return the same cursor on page two and repeat Alice's post.
+
+For a database, replace the cursor check, the row selection and the code that creates the next cursor together. Choose a stable order with a unique key. Read the rows after the saved key and fetch one more than `params.limit`. If that extra row exists, return the requested number of posts and a cursor for the last one you returned.
+
+Supply the database service to the [handlers layer](/docs/reference/xrpcserver#handlers) with `Layer.provide`. The handler can then read the service with `yield*`.
 
 The client can keep calling `client.query(listPosts, …)` as long as the handler returns the same fields. The [local network tutorial](/docs/tutorials/stack) shows a different way to populate a view by listening to changes from two servers.
 

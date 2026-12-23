@@ -10,7 +10,7 @@ On AT Protocol, Bob's personal data server (PDS) holds the authoritative copy. W
 
 The post keeps its address, the AT URI. Bob's account, the collection, and the record key all stay the same. The record's content identifier (CID) changes because the text changed.
 
-The commit has its own CID, which identifies the signed repository update. To tell whether the timeline has caught up, compare the record CID the AppView returns for Bob's URI with the one his PDS returns for that same URI.
+The commit has its own CID, which identifies the signed repository update.
 
 ## Where the streams meet
 
@@ -18,42 +18,45 @@ A Relay subscribes to Alice's and Bob's servers. It checks each commit's signatu
 
 An AppView builds an index of posts from the Relay's stream of verified updates. It replaces the text and record CID at Bob's URI. When Alice's app later requests a page of the timeline, the AppView can return both authors' posts. Alice's PDS never needs to store Bob's post.
 
-The [local network tutorial](/docs/tutorials/stack) makes this separation visible with one post per server. Its `#post` stream carries the current text. The following diagram shows the extra signing and verification steps for a repository update.
+The [local network tutorial](/docs/tutorials/stack) makes this separation visible with one post per server. Its `#post` stream carries the current text. In the signed example below, Alice asks for the timeline while the update is still in transit and gets `noon`. Her next request after indexing returns `one`.
 
 ```mermaid
 sequenceDiagram
     accTitle: How Bob's edit reaches the timeline
-    accDescr: Bob's PDS saves the edit. The reply to Bob and delivery to the Relay can overlap. The AppView indexes the verified update and answers a later browser request.
+    accDescr: Bob changes the meeting time to one. Alice sees noon before the AppView indexes the edit and one on her next request.
     participant UI as Bob's app
     participant B as Bob's PDS
     participant R as Relay
     participant V as AppView
+    participant A as Alice's app
     UI->>B: Save edit
     B->>B: Store record and sign commit
-    par Reply to Bob
+    par Reply
         B-->>UI: Receipt
-    and Share the edit
+    and Delivery
         B-->>R: Signed update
         R->>R: Verify update
-        R-->>V: Verified update
-        V->>V: Update index
     end
-    UI->>V: Request timeline after indexing
-    V-->>UI: One page of visible posts
+    A->>V: Read timeline
+    V-->>A: noon
+    R-->>V: Verified update
+    V->>V: Update index
+    A->>V: Read again
+    V-->>A: one
 ```
 
 ## Why the timeline can lag
 
-An app that polls asks the AppView for the latest timeline on a schedule. Even when the AppView has indexed an edit, a reader still sees the old text until the app requests another page.
+An app that polls asks the AppView for the latest timeline on a schedule. Even when the AppView has indexed an edit, a reader still sees the old text until the app refreshes that page.
 
 Imagine trying a different schedule. In this simulation, Bob saves his edit at 0 ms and the AppView indexes it at 168 ms. His post is on the first page. What would a read at 100 ms show? What about a second read at 900 ms?
 
 The first read gets `noon`. The second gets `one`. Moving the second read to 250 ms would show the edit sooner, even though the AppView did the same work.
 
-If the PDS has the new record CID and the AppView returns the old one, check Relay delivery, verification and indexing. If both return the new CID, check when the app last refreshed its copy.
+To check which version you have, [compare the record CIDs](/docs/how-to/read-record#compare-the-versions) for the same URI. If the PDS has the new record CID and the AppView returns the old one, check Relay delivery, verification and indexing. If both return the new CID, check when the app last refreshed its copy.
 
 ## Why a later read can still miss the post
 
 An AppView chooses what to include. A timeline ordered by creation time might leave an edited post on the second page. A view that shows only questions can remove a post when Bob edits out the question mark. Polling more often won't change either result.
 
-In the [minimal network](/docs/tutorials/stack#change-which-posts-appear), the `if` in `view.ts` makes this decision. The author server still returns the stored text after the AppView removes it. You can [trace a local write](/docs/how-to/trace-write) to compare the two copies and see which rule applied.
+In the [local network](/docs/tutorials/stack#change-which-posts-appear), the `if` in `view.ts` makes this decision. The author server still returns the stored text after the AppView removes it. You can [trace a local write](/docs/how-to/trace-write) to compare the two copies and see which rule applied.

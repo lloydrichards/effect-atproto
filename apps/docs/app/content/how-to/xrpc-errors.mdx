@@ -4,7 +4,7 @@ Recover from a missing handle without treating every failed lookup as a missing 
 
 ## Catch the declared error
 
-[Set up a Node.js project](/docs/how-to/workspace) and save this as `lookup.mts`. The last step supplies a fixed HTTP response in place of the network. That lets you test a missing account even if the public provider changes its error message.
+[Set up a Node.js project](/docs/how-to/workspace) and save this as `lookup.mts`. `Effect.provideService` supplies the `missing` function in place of Fetch. It returns a fixed HTTP response without contacting the AppView. That lets you test a missing account even if the public provider changes its error message.
 
 ```ts
 import { Console, Effect, Layer } from "effect";
@@ -50,7 +50,7 @@ Remove the `Effect.provideService(FetchHttpClient.Fetch, missing)` line to conta
 
 Match the [error tag](/docs/reference/xrpcclient#xrpcerror-type-alias) before deciding what to change.
 
-- For `XrpcRequestError`, inspect `reason`. Fix the origin, endpoint name, parameters or request body before sending the request again.
+- For `XrpcRequestError`, inspect `reason`. The [invalid limit example](/docs/tutorials/serve-query#find-out-which-requests-reach-the-handler) shows how a client can reject parameters before the server sees them. Fix the origin, endpoint name, parameters or request body before sending the request again.
 - For `XrpcTransportError`, check `cause` and confirm the host is reachable. Before repeating a write, check whether the server applied it.
 - For [`XrpcRemoteError`](/docs/reference/xrpcclient#xrpcremoteerror-class), check `status` and `reason.code`. Preserve undeclared codes when you pass the error to the caller.
 - For `XrpcResponseError`, compare the response with the [descriptor](/docs/explanation/xrpc). A server that returns an HTML error page can trigger `error-envelope` even when the status is 404.
