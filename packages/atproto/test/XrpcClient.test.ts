@@ -644,30 +644,36 @@ it.each([
   ),
 );
 
-it("requires the resource-server nonce before decoding an XRPC response", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const cancel = vi.fn();
+it.each(["succeeds", "fails"])(
+  "reports a missing resource-server nonce when response cancellation %s",
+  (cancellation) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cancel = vi.fn();
 
-      const send = vi.fn(() =>
-        Effect.succeed(new Response(new ReadableStream({ cancel }))),
-      );
+        if (cancellation === "fails")
+          cancel.mockRejectedValueOnce({ message: "Cancellation failed" });
 
-      const account = yield* XrpcClient.fromSession({ origin, send });
+        const send = vi.fn(() =>
+          Effect.succeed(new Response(new ReadableStream({ cancel }))),
+        );
 
-      const failure = yield* Effect.flip(
-        account.procedure(create, { input: { count: 5 } }),
-      );
+        const account = yield* XrpcClient.fromSession({ origin, send });
 
-      expect(failure).toBeInstanceOf(XrpcClient.SessionTransportError);
-      expect(failure).toMatchObject({
-        _tag: "XrpcSessionTransportError",
-        reason: "missing-nonce",
-      });
-      expect(cancel).toHaveBeenCalledOnce();
-      expect(send).toHaveBeenCalledOnce();
-    }),
-  ));
+        const failure = yield* Effect.flip(
+          account.procedure(create, { input: { count: 5 } }),
+        );
+
+        expect(failure).toBeInstanceOf(XrpcClient.SessionTransportError);
+        expect(failure).toMatchObject({
+          _tag: "XrpcSessionTransportError",
+          reason: "missing-nonce",
+        });
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(send).toHaveBeenCalledOnce();
+      }),
+    ),
+);
 
 it("lets session callers catch an adapter failure and inspect its original cause", () =>
   Effect.runPromise(

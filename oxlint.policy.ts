@@ -144,17 +144,6 @@ export const adapters = [
   },
   {
     reason:
-      "A rejected authenticated response must release its Web stream. Cancellation returns a promise and must preserve the original failure.",
-    files: ["packages/atproto/src/XrpcSession.ts"],
-    rules: {
-      "boundary/interop": [
-        "error",
-        { operations: ["client.http: tryPromise(responseBody.cancel())"] },
-      ],
-    },
-  },
-  {
-    reason:
       "Startup loads the optional OAuth module and imports the configured signing key.",
     files: ["apps/pds/src/index.ts"],
     rules: {
