@@ -63,7 +63,7 @@ function snippets(page, mdx) {
     // Pad each snippet to preserve its original MDX line numbers.
     const line = Text.split(Text.slice(mdx, 0, match.index), "\n").length;
 
-    const file = /^`{3}(?:ts|typescript) file="([\w-]+\.ts)"/u.exec(
+    const file = /^`{3}(?:ts|typescript) file="([\w-]+\.m?ts)"/u.exec(
       match[0],
     )?.[1];
 

@@ -143,6 +143,8 @@ This filter also drops `#info`. With a DID and the `info` replay, the client tim
 
 Try a count of `4` with Bob's DID. Look for `create`, two `update` operations, and `delete` at the same path. The second update sets the text to an empty string. A view might hide that post while the record still exists. Only the final `delete` removes the record. Restore the count to `1` and press **Ctrl+C** in the first terminal.
 
+To see what happens to the text at each step, [apply the changes to a local view](/docs/how-to/apply-posts). That guide uses the same replay and reads each record from the archive.
+
 ## Try a live Relay
 
 To watch the public Bluesky Relay, run this command in `bluesky-profile`. The [Bluesky AppView](/docs/tutorials/feed) answers requests for recent posts. This Relay offers `com.atproto.sync.subscribeRepos` for changes across accounts.

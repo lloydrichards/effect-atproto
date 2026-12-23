@@ -38,6 +38,7 @@ export const docsPages: ReadonlyArray<Page> = [
     title: "Follow repository changes",
     section: "Tutorials",
     previous: "tutorials/feed",
+    next: "how-to/apply-posts",
   },
   {
     slug: "tutorials/stack",
@@ -50,8 +51,14 @@ export const docsPages: ReadonlyArray<Page> = [
     slug: "tutorials/serve-query",
     title: "Serve a typed query of your own",
     section: "Tutorials",
-    previous: "explanation/timeline",
+    previous: "",
     next: "explanation/xrpc",
+  },
+  {
+    slug: "tutorials/verify-update",
+    title: "Persist and verify a repository update",
+    section: "Tutorials",
+    previous: "explanation/timeline",
   },
   {
     slug: "how-to/workspace",
@@ -87,6 +94,12 @@ export const docsPages: ReadonlyArray<Page> = [
     previous: "how-to/resolve-handle",
   },
   {
+    slug: "how-to/apply-posts",
+    title: "Apply post changes to a local view",
+    section: "How-to guides",
+    previous: "tutorials/subscribe",
+  },
+  {
     slug: "how-to/trace-write",
     title: "Trace a local write",
     section: "How-to guides",
@@ -97,7 +110,7 @@ export const docsPages: ReadonlyArray<Page> = [
     title: "Why a post can be missing from the timeline",
     section: "Explanation",
     previous: "tutorials/stack",
-    next: "tutorials/serve-query",
+    next: "tutorials/verify-update",
   },
   {
     slug: "explanation/xrpc",

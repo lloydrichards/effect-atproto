@@ -15,29 +15,30 @@ Phase 2.5 repaired the connections between these guides. It replaces the origina
 | `bluesky-profile` | Node 24+, npm, public reads without sign-in. The downloaded replay serves synthetic `subscribeRepos` frames on loopback port 13013. The placeholder roots are unsigned.                                      |
 | `local-timeline`  | The two authors use 14001 and 14002, the Relay uses 14003 and the AppView uses 14004. The custom `#post` stream supplies current values. It has no commit history, authentication or signature verification. |
 | `serve-query`     | Port 14005, two fixed rows and one cursor. Make the new exercise explicit when switching projects.                                                                                                           |
+| `signed-posts`    | One local writer. Each run replaces `local/update.cbor`. Only the verifier replaces `local/verified.cbor`, which contains the last accepted snapshot and its head.                                           |
 
 Preserve existing slugs and linked fragments. Read [the docs app guide](../../apps/docs/README.md) before editing. Use `effect-atproto@latest` and the exact Effect peer from the [SDK manifest](../../packages/atproto/package.json). Test the npm tarball built from the release branch outside the workspace. After publication, repeat the install with the published tag.
 
+## Phase 3. Working applications
+
+Each guide has a separate writer and reviewer. C6–C9 share the `bluesky-profile` directory. S4 starts a separate project. S6 adds a timer to the four-file network and restores the original view at the end.
+
+| Brief                                                                   | Deliverable                                                                                       | Review gate                                                                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [C6](client.md#c6--find-the-account-behind-a-handle)                    | [Resolve a handle](../../apps/docs/app/content/how-to/resolve-handle.mdx)                         | Separate syntax, the provider's answer and the DID document's claim.             |
+| [C7](client.md#c7--read-the-record-behind-a-post)                       | [Read a repository record](../../apps/docs/app/content/how-to/read-record.mdx)                    | Diagnose changed and deleted records and a missing PDS entry.                    |
+| [C8](client.md#c8--handle-a-missing-account-without-hiding-failures)    | [Handle XRPC errors](../../apps/docs/app/content/how-to/xrpc-errors.mdx)                          | Only a declared missing account triggers the fallback.                           |
+| [C9](client.md#c9--apply-post-changes-to-a-local-view)                  | [Apply post changes to a local view](../../apps/docs/app/content/how-to/apply-posts.mdx)          | An edit replaces the correct row. A missing block stops the consumer.            |
+| [S4](server.md#s4--persist-and-verify-a-repository-update)              | [Persist and verify a repository update](../../apps/docs/app/content/tutorials/verify-update.mdx) | A restart preserves the verified state. A failed update leaves it intact.        |
+| [S6](server.md#s6--find-the-delay-between-publishing-and-seeing-a-post) | [Trace a local write](../../apps/docs/app/content/how-to/trace-write.mdx)                         | Distinguish time spent waiting for indexing from time until a reader asks again. |
+
 ## Remaining phases
-
-### Phase 3. Working applications
-
-Give each row its own writer and independent reviewer. C6–C8 and S6 build on working examples. C9 and S4 introduce new programs. Keep shared changes in one integration task.
-
-| Brief                                                                   | Deliverable                                                         | Review gate                                                                      |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [C6](client.md#c6--find-the-account-behind-a-handle)                    | Extend identity lookup with a repeatable mismatch exercise.         | Separate syntax, the provider's answer and the DID document's claim.             |
-| [C7](client.md#c7--read-the-record-behind-a-post)                       | Add a controlled version comparison to the working post URI reader. | Diagnose changed and deleted records and a missing PDS entry.                    |
-| [C8](client.md#c8--handle-a-missing-account-without-hiding-failures)    | Extend the HTTP fixture to cover other failure shapes.              | Only a declared missing account triggers the fallback.                           |
-| [C9](client.md#c9--apply-post-changes-to-a-local-view)                  | Decode post changes into a view using the C3 replay.                | An edit replaces the correct row. A missing block stops the consumer.            |
-| [S4](server.md#s4--persist-and-verify-a-repository-update)              | Stage a signed update, verify it and reopen the stored snapshot.    | A restart preserves the verified state. A failed update leaves it intact.        |
-| [S6](server.md#s6--find-the-delay-between-publishing-and-seeing-a-post) | Extend the existing probe with timed reads and a controlled delay.  | Distinguish time spent waiting for indexing from time until a reader asks again. |
-
-Start C6, C7, C8, C9, S4 and S6 in parallel after agreeing on filenames and fixtures. C6–C8 share a project directory, so keep each program independently runnable. C9 owns any replay additions. S4 owns a separate signed fixture. S6 keeps the original in-memory example runnable.
 
 ### Phase 4. Recovery and adaptation
 
-Start [C10](client.md#c10--resume-a-consumer-after-a-disconnect) after C9 has a checked sequence of events. Start [S5](server.md#s5--build-a-timeline-that-selects-different-posts) once S4 can reopen a verified snapshot. Agree on source identity, ordering and restart semantics before sharing code. A page cursor, a stream sequence number and a repository head identify different things.
+For [C10](client.md#c10--resume-a-consumer-after-a-disconnect), start with `apply-posts.mts`. In `changes` mode Alice creates a post at sequence 1. Bob creates, edits, clears and deletes his at 2–5. Each new connection starts from the beginning. The replay needs a way to resume before a consumer can demonstrate recovery. Keep the existing modes usable for C3 and C9.
+
+For [S5](server.md#s5--build-a-timeline-that-selects-different-posts), start with `read.ts` and reopen the verified snapshot. Extend `write.ts` to stage a delete. Each view needs its own saved rows and matching repository head. Rebuild a view from the snapshot if it missed an update. A page cursor, a stream sequence number and a repository head identify different things.
 
 After both reviews, ask two new readers to work from the rendered site alone. One follows a real post from feed to PDS, then replays edits for one account across a disconnect. The other restarts a local service, explains why two views disagree and shows where a rejected update stopped. Record the first guess, evidence and retest for each.
 

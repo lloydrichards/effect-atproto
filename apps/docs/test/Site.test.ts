@@ -602,3 +602,53 @@ test("the local network tutorial includes all four files and links to the timeli
       ).toHaveAttribute("href", "/docs/explanation/timeline"),
     );
 });
+
+test("the subscription leads to a runnable consumer for the same replay", ({
+  page,
+}) => {
+  const article = page.locator(".docs-prose");
+
+  return page
+    .goto("/docs/tutorials/subscribe")
+    .then(() =>
+      page
+        .locator(".adjacent")
+        .getByRole("link", { name: "Apply post changes to a local view" })
+        .click(),
+    )
+    .then(() =>
+      expect(article.locator(".code-header span.text-pretty")).toHaveText(
+        "apply-posts.mts",
+      ),
+    )
+    .then(() =>
+      expect(
+        article.getByRole("link", { name: "download replay.mjs" }),
+      ).toHaveAttribute("href", "/examples/replay.mjs"),
+    );
+});
+
+test("the timeline explanation leads to a separate signed repository project", ({
+  page,
+}) => {
+  const article = page.locator(".docs-prose");
+
+  return page
+    .goto("/docs/explanation/timeline")
+    .then(() =>
+      page
+        .locator(".adjacent")
+        .getByRole("link", { name: "Persist and verify a repository update" })
+        .click(),
+    )
+    .then(() => expect(article).toContainText("mkdir signed-posts"))
+    .then(() =>
+      expect(article.locator(".code-header span.text-pretty")).toHaveText([
+        "repo.ts",
+        "setup.ts",
+        "write.ts",
+        "verify.ts",
+        "read.ts",
+      ]),
+    );
+});

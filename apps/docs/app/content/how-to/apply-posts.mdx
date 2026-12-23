@@ -1,0 +1,160 @@
+import { Terminal } from "../../components/example";
+
+# Apply post changes to a local view
+
+Keep one row per post as Bob edits it. Use the full AT URI as the map key. Alice and Bob use the same record key, but their decentralized identifiers (DIDs) give them different URIs.
+
+## Start the replay
+
+Use Node.js 24 or later and npm. Open two terminals in the [`bluesky-profile` project](/docs/how-to/workspace#install-the-sdk). If the [subscription replay](/docs/tutorials/subscribe#start-the-replay) is running, stop it with **Ctrl+C**.
+
+If this is your first replay, <a href="/examples/replay.mjs" download="replay.mjs">download replay.mjs</a> into the project. Install its dependencies in the first terminal.
+
+```sh
+npm install --save-exact ws@8.23.3 multiformats@13.4.2
+```
+
+In the first terminal, start the replay on `http://127.0.0.1:13013`.
+
+```sh
+node replay.mjs changes
+```
+
+Each connection gets five commits. Alice creates a post first. Bob creates a post, edits it twice and deletes it.
+
+## Check the records before updating the map
+
+Save the program as `apply-posts.mts`. Each run starts with an empty map. For each new or edited post, the program uses its content identifier (CID) to find the record block in the commit's archive (CAR). A delete needs only the URI.
+
+A single commit can change several posts. The first loop collects changes in `pending`. The second loop updates the map only after every matching operation has passed its checks.
+
+```ts file="apply-posts.mts"
+import { Console, Effect, Layer, Option, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { Car, LexCbor, Sync, XrpcClient } from "effect-atproto";
+
+const did = process.argv[2] ?? "did:web:bob.example";
+const collection = "app.bsky.feed.post";
+const decodePost = Schema.decodeEffect(
+  LexCbor.from(
+    Schema.Struct({
+      $type: Schema.Literal(collection),
+      text: Schema.String,
+      createdAt: Schema.String,
+    }),
+  ),
+);
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+const program = Effect.gen(function* () {
+  const posts = new Map<string, string>();
+  const client = yield* XrpcClient;
+  const events = client.subscribe(Sync.subscribeRepos, {
+    origin: "http://127.0.0.1:13013",
+    params: {},
+  });
+
+  yield* Stream.runForEach(Stream.take(events, 5), (event) =>
+    Effect.gen(function* () {
+      if (event._tag !== "#commit" || event.payload.repo !== did) return;
+
+      const { seq, repo, ops, blocks } = event.payload;
+      const pending: { action: string; uri: string; text?: string }[] = [];
+      let archive: Car.Archive | undefined;
+
+      for (const { action, path, cid } of ops) {
+        if (!path.startsWith(collection + "/")) continue;
+        const uri = `at://${repo}/${path}`;
+        if (action === "delete") {
+          pending.push({ action, uri });
+          continue;
+        }
+        if (action !== "create" && action !== "update") {
+          return yield* Effect.fail(`Unknown action ${action} for ${uri}`);
+        }
+        if (cid === null) return yield* Effect.fail(`Missing CID for ${uri}`);
+
+        archive ??= yield* Car.read(blocks, { cborOnly: true });
+        const block = archive.get(cid);
+        if (Option.isNone(block)) {
+          return yield* Effect.fail(`Missing block for ${uri}`);
+        }
+        const post = yield* decodePost(block.value);
+        pending.push({ action, uri, text: post.text });
+      }
+
+      for (const { action, uri, text } of pending) {
+        if (text === undefined) posts.delete(uri);
+        else posts.set(uri, text);
+
+        const row = posts.get(uri);
+        const visible =
+          row === undefined ? "(deleted)" : row.trim() || "(hidden)";
+        yield* Console.log(seq, action, uri, visible);
+      }
+    }),
+  );
+});
+
+await Effect.runPromise(
+  program.pipe(
+    Effect.provide(layer),
+    Effect.provide(Socket.layerWebSocketConstructorGlobal),
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => {
+      process.exitCode = 1;
+      return Console.error(typeof error === "string" ? error : error._tag);
+    }),
+  ),
+);
+```
+
+[`Car.read`](/docs/reference/car#read) checks the hashes of the blocks in the archive. [`LexCbor.from`](/docs/reference/lexcbor#from) decodes the record. The schema checks the post type and requires strings for `text` and `createdAt`. It accepts any string for the date.
+
+The replay uses unsigned placeholder roots. To check who signed a commit, start with the separate [signed repository tutorial](/docs/tutorials/verify-update).
+
+## Compare the rows after each edit
+
+In the second terminal, run the consumer. It counts Alice's event toward the five-event limit even when you select Bob. The ten-second timeout also stops the program if the server sends too few events and stays connected.
+
+```sh
+node apply-posts.mts
+```
+
+<Terminal>{`2 create at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b See you at noon
+3 update at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b See you at one
+4 update at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b (hidden)
+5 delete at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b (deleted)`}</Terminal>
+
+At sequence 3 the URI stays the same, so `posts.set` replaces the text. To compare the CIDs, add `yield* Console.log(cid.toString());` on the line before `const block = archive.get(cid);`. Repeat the command. Each edit changes the CID.
+
+At sequence 4 the record contains an empty string. The map still holds Bob's post, but the view hides blank text. Only sequence 5 removes the key.
+
+Remove the extra CID log. Switch to Alice's DID. How many changes do you expect at the same record key?
+
+```sh
+node apply-posts.mts did:web:alice.example
+```
+
+<Terminal>{`1 create at://did:web:alice.example/app.bsky.feed.post/3ki5l7q2tr22b Coffee at noon?`}</Terminal>
+
+## Stop on a missing block
+
+Press **Ctrl+C** in the first terminal. Start the replay with Alice's post block missing.
+
+```sh
+node replay.mjs broken
+```
+
+Repeat the command for Alice in the second terminal. This replay has no events for Bob.
+
+```sh
+node apply-posts.mts did:web:alice.example
+```
+
+<Terminal>{`Missing block for at://did:web:alice.example/app.bsky.feed.post/3ki5l7q2tr22b`}</Terminal>
+
+The consumer exits with status 1. A missing block leaves the text unknown. Treating it as blank could hide a post that still has text. The program checks every post operation before applying any change from that commit.
+
+Press **Ctrl+C** in the first terminal to stop the replay.

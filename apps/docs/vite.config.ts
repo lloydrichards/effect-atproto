@@ -42,7 +42,7 @@ const configureMdx = (
             {
               pre(node) {
                 const { __raw: meta = "" } = this.options.meta ?? {};
-                const file = /^file="([\w-]+\.ts)"/u.exec(meta)?.[1];
+                const file = /^file="([\w-]+\.m?ts)"/u.exec(meta)?.[1];
 
                 if (file) node.properties["data-title"] = file;
               },

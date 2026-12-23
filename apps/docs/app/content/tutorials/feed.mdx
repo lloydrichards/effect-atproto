@@ -44,7 +44,7 @@ Save the code below as `feed.ts`. Compare `params` with the values you inspected
   both the browser and Node, the request times out after eight seconds.
 </Callout>
 
-Create `run.mts` beside `feed.ts`. This program runs the query once and prints the number of results, then each post's address and text.
+Create `run.mts` beside `feed.ts`. This program runs the query once and prints the number of results, then each post's address, CID and text.
 
 ```ts
 import { Effect } from "effect";
@@ -56,6 +56,7 @@ const posts = await Effect.runPromise(
 console.log("Posts returned", posts.length);
 for (const { post } of posts) {
   console.log(post.uri);
+  console.log(post.cid);
   console.log(post.record.text || "This post has no text.");
 }
 ```
@@ -70,6 +71,7 @@ Your results depend on the account's recent activity. Here's the output for one 
 
 <Terminal>{`Posts returned 1
 at://did:web:birds.example/app.bsky.feed.post/3ki5l7q2tr22b
+bafyreidct2xaz5tzmjwoon6sgvkaagihkj6kap2n445xph6ormjmx2tzga
 Just spotted my first bluebird of the season.`}</Terminal>
 
 If the AppView returns an empty array, the program prints `Posts returned 0`. If the request fails, Node reports the error and exits. Only the browser panel supplies fictional posts.
@@ -78,6 +80,6 @@ If the AppView returns an empty array, the program prints `Posts returned 0`. If
 
 In `feed.ts`, change `limit: 5` to `limit: 1`. Run `node run.mts` again. You should see at most one post. Compare its address with the first address from your earlier run. A newer post may have taken its place.
 
-To [read the stored post](/docs/how-to/read-record), copy a real AT URI from `node run.mts` or **Record details**. The fictional addresses in **Sample posts** won't resolve. Keep the CID from the panel if you want to compare versions.
+To [read the stored post](/docs/how-to/read-record), copy a real AT URI from `node run.mts` or **Record details**. The fictional addresses in **Sample posts** won't resolve. Keep the CID from the same result so you can compare versions.
 
 To receive changes as they happen, [subscribe to repository events](/docs/tutorials/subscribe). You can use the same npm project and start with a local replay.

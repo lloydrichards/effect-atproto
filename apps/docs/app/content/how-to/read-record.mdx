@@ -1,10 +1,16 @@
+import { Terminal } from "../../components/example";
+
 # Read a repository record
 
 Use a post's AT URI to read the version its author has stored on their personal data server (PDS). You can compare it with the copy in a feed or look up the author's [profile record](#read-a-profile-record).
 
+Open the [`bluesky-profile` project](/docs/how-to/workspace) in a terminal. If you don't have a live post, [compare two versions offline](#compare-two-versions-offline). Each program runs once and exits.
+
 ## Get a post address<span id="read-a-different-record" />
 
-In the [live feed](/docs/tutorials/feed#inspect-the-response), expand **Record details** and copy the **Record address (AT URI)**. Keep the content identifier (CID) for comparison. You can also use a post URI from [list.mts](/docs/how-to/find-operation#read-one-page-of-posts).
+In the [live feed](/docs/tutorials/feed#inspect-the-response), expand **Record details** and copy the **Record address (AT URI)**. Keep the content identifier (CID) for comparison.
+
+If you're working in a terminal, [run the feed query](/docs/tutorials/feed#run-the-same-query-locally) with `node run.mts`. Copy the URI and the CID on the next line. If you only need an address, [`list.mts` in the operations guide](/docs/how-to/find-operation#read-one-page-of-posts) lists posts directly from the PDS.
 
 Here's how to split a fictional URI, `at://did:web:birds.example/app.bsky.feed.post/3ki5l7q2tr22b`. Use a real address when running the program. The fictional accounts in **Sample posts** have no public PDS.
 
@@ -16,9 +22,9 @@ Here's how to split a fictional URI, `at://did:web:birds.example/app.bsky.feed.p
 
 ## Locate the account's PDS
 
-[Set up a Node.js project](/docs/how-to/workspace) or reuse your profile project. Save this as `record.mts`. The program looks up the DID document for the account in the URI. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the server address from that document.
+Save this as `record.mts`. The program looks up the DID document for the account in the URI. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the server address from that document.
 
-```ts
+```ts file="record.mts"
 import { Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Identity, Repo, Syntax, XrpcClient } from "effect-atproto";
@@ -84,9 +90,150 @@ Replace the quoted argument with the full URI you copied.
 node record.mts 'PASTE_THE_POST_URI_HERE'
 ```
 
-Check that the first value matches the URI you requested. The program leaves the CID out of the request so the PDS returns its current version. If both CIDs match, the PDS and AppView have the same record. Different CIDs at the same URI mean the content differs. [An edit can take time to reach a feed](/docs/explanation/timeline). If the PDS omits the CID, the text alone can't tell you whether the entire record matches.
+Check that the first value matches the URI you requested. The program leaves the CID out of the request so the PDS returns its current version. Compare the second value, `record.cid`, with `post.cid` from the feed.
 
-For `RecordNotFound`, check the account, collection and key together. The author may also have deleted the post. For `No PDS origin in the DID document`, check the account's `#atproto_pds` service entry.
+- Matching CIDs identify the same record content.
+- Different CIDs at the same URI mean the content differs. Compare `record.value.text` with `post.record.text`. If the text matches, another field changed. The CIDs alone don't tell you which version came first.
+- `No CID` means the PDS returned a record without a CID. Matching text alone can't establish that the whole record matches.
+
+If the program reports `RecordNotFound` or `No PDS origin in the DID document`, [check where the lookup stopped](#diagnose-a-missing-record).
+
+## Compare two versions offline
+
+Bob changed "See you at noon" to "See you at one". Alice still sees the earlier post in her feed. Compare the content identifiers (CIDs) at the same address to check whether she has Bob's edit.
+
+Save this fixture as `compare-record.mts` in `bluesky-profile`. It replaces Fetch with fixed HTTP responses for Bob's DID document and his PDS. The fictional URI works only in this fixture.
+
+```ts file="compare-record.mts"
+import { Console, Effect, Layer, Option, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Identity, Repo, XrpcClient } from "effect-atproto";
+
+const mode = Schema.decodeUnknownSync(
+  Schema.Literals(["changed", "deleted", "no-pds", "no-cid", "same"]),
+)(process.argv[2] ?? "changed");
+const repo = "did:web:bob.example.com";
+const collection = "app.bsky.feed.post";
+const rkey = "3ki5l7q2tr22b";
+const uri = `at://${repo}/${collection}/${rkey}`;
+const feed = {
+  uri,
+  cid: "bafyreiaserklyfp4z3vdrwqajl5yxgj6aorgkqj5jqkabup2goprjijbjm",
+  record: {
+    $type: collection,
+    text: "See you at noon",
+    createdAt: "2026-01-02T12:00:00.000Z",
+  },
+};
+const pds = {
+  id: "#atproto_pds",
+  type: "AtprotoPersonalDataServer",
+  serviceEndpoint: "https://pds.example.com",
+};
+
+const fixture: typeof fetch = async (input) => {
+  const url = new URL(new Request(input).url);
+  if (url.href === "https://bob.example.com/.well-known/did.json") {
+    return Response.json({ id: repo, service: mode === "no-pds" ? [] : [pds] });
+  }
+  if (
+    url.origin !== pds.serviceEndpoint ||
+    url.pathname !== "/xrpc/com.atproto.repo.getRecord"
+  ) {
+    throw new Error("Unexpected request");
+  }
+  if (mode === "deleted" || url.searchParams.get("rkey") !== rkey) {
+    return Response.json({ error: "RecordNotFound" }, { status: 400 });
+  }
+  if (mode === "no-cid") return Response.json({ uri, value: feed.record });
+  if (mode === "same") {
+    return Response.json({ uri, cid: feed.cid, value: feed.record });
+  }
+  return Response.json({
+    uri,
+    cid: "bafyreicmm6j67ufxxegxrei3l45b2nqqxppwfnb3d7cxyd2h2kd6x5zfsm",
+    value: { ...feed.record, text: "See you at one" },
+  });
+};
+
+const post = Repo.getRecord(
+  Schema.Struct({ $type: Schema.Literal(collection), text: Schema.String }),
+);
+const compare = Effect.gen(function* () {
+  const resolver = yield* Identity.Resolver;
+  const document = yield* resolver.resolveDidDocument(repo);
+  const origin = Identity.pdsOrigin(document);
+  if (Option.isNone(origin)) {
+    return yield* Console.log("No PDS origin in the DID document");
+  }
+
+  const client = yield* XrpcClient;
+  const record = yield* client.query(post, {
+    origin: origin.value,
+    params: { repo, collection, rkey },
+  });
+  if (record.uri !== feed.uri)
+    return yield* Effect.fail("Different record URI");
+  yield* Console.log("Feed", feed.record.text);
+  yield* Console.log("PDS", record.value.text);
+  if (!record.cid) return yield* Console.log("No CID");
+  yield* Console.log(record.cid === feed.cid ? "Same CID" : "Different CIDs");
+}).pipe(
+  Effect.catchTag("XrpcRemoteError", (error) => {
+    const { reason } = error;
+    if (reason._tag === "Declared" && reason.code === "RecordNotFound") {
+      return Console.log("RecordNotFound");
+    }
+    return Effect.fail(error);
+  }),
+);
+
+const layer = Layer.merge(Identity.Resolver.layer(), XrpcClient.layer).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+await Effect.runPromise(
+  compare.pipe(
+    Effect.provide(layer),
+    Effect.provideService(FetchHttpClient.Fetch, fixture),
+  ),
+);
+```
+
+Run the comparison after Bob's edit.
+
+```sh
+node compare-record.mts changed
+```
+
+<Terminal>{`Feed See you at noon
+PDS See you at one
+Different CIDs`}</Terminal>
+
+Both replies identify the same URI. Alice's feed still holds the noon version. [An edit can take time to reach a feed](/docs/explanation/timeline).
+
+## Diagnose a missing record
+
+Now simulate a deletion. The fixture keeps the earlier feed entry and returns HTTP 400 for the record request.
+
+```sh
+node compare-record.mts deleted
+```
+
+Look for `RecordNotFound`. The client recognizes this [declared error](/docs/how-to/xrpc-errors#catch-the-declared-error) because `Repo.getRecord` lists it. A live PDS can give the same answer for a key that never existed. Check the DID, collection, and key against the original URI. The error alone can't prove a deletion.
+
+To try a missing key, change `rkey` to `rkey: "missing"` in the `params` object in `compare-record.mts`. Run `node compare-record.mts changed` again. You get the same `RecordNotFound` even though Bob's post still exists. Restore `params: { repo, collection, rkey }` before continuing.
+
+Try the other cases. Which one stops before the record request?
+
+```sh
+node compare-record.mts no-pds
+node compare-record.mts no-cid
+node compare-record.mts same
+```
+
+- `no-pds` prints `No PDS origin in the DID document`. The resolver received a document without a PDS service, so the client never asked for the post. For a live account, check the `#atproto_pds` entry and its HTTPS endpoint.
+- `no-cid` prints the noon text twice and `No CID`. The PDS found the post, but you can't confirm a match.
+- `same` prints the same two lines of text and `Same CID`. This time both versions have the same content identifier.
 
 ## Read a profile record
 
