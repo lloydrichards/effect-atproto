@@ -22,7 +22,8 @@
   ry: 0;
 }
 /* Mask lifelines behind the labels. Mermaid sets stroke:none with an SVG id. */
-.diagram .messageText {
+.diagram .messageText,
+.diagram .loopText > tspan {
   paint-order: stroke;
   stroke: var(--color-paper) !important;
   stroke-width: 5px;

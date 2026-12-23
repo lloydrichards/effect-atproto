@@ -41,7 +41,11 @@ function snippets(page, mdx) {
     // Pad each snippet to preserve its original MDX line numbers.
     const line = Text.split(Text.slice(mdx, 0, match.index), "\n").length;
 
-    return { page, code: Text.repeat("\n", line) + match[1] };
+    const file = /^`{3}(?:ts|typescript) file="([\w-]+\.ts)"/u.exec(
+      match[0],
+    )?.[1];
+
+    return { page, file, code: Text.repeat("\n", line) + match[1] };
   });
 }
 
@@ -58,6 +62,16 @@ function check(examples) {
 
   const host = ts.createCompilerHost(options);
   const read = host.readFile.bind(host);
+  const exists = host.fileExists.bind(host);
+  const directory = host.directoryExists.bind(host);
+
+  const folders = new Set(
+    Arr.map([...examples.values()], ({ page }) => ts.sys.resolvePath(page)),
+  );
+
+  // Named fences in one article can import each other without sharing names with other pages.
+  host.directoryExists = (name) => folders.has(name) || directory(name);
+  host.fileExists = (name) => examples.has(name) || exists(name);
 
   host.readFile = (name) => examples.get(name)?.code ?? read(name);
 
@@ -65,8 +79,11 @@ function check(examples) {
   const diagnostics = ts.getPreEmitDiagnostics(program);
   let message = ts.formatDiagnostics(diagnostics, host);
 
+  // TypeScript reports filenames relative to the workspace.
   for (const [name, { page }] of examples) {
-    message = Text.replaceAll(message, name, page);
+    const relative = Text.slice(name, host.getCurrentDirectory().length + 1);
+
+    message = Text.replaceAll(message, relative, page);
   }
 
   return message;
@@ -96,15 +113,24 @@ const run = Effect.gen(function* () {
   });
 
   // Virtual modules beside feed.ts resolve the same relative imports as the tutorial.
+  const files = Arr.flatten(blocks);
+
   const examples = new Map(
-    Arr.map(Arr.flatten(blocks), (block, index) => [
-      "apps/docs/app/examples/snippet-" + index + ".mts",
+    Arr.map(files, (block, index) => [
+      ts.sys.resolvePath(
+        block.file
+          ? block.page + "/" + block.file
+          : "apps/docs/app/examples/snippet-" + index + ".mts",
+      ),
       block,
     ]),
   );
 
   if (!examples.size)
     return yield* Effect.fail("No TypeScript examples found in " + root);
+
+  if (examples.size !== files.length)
+    return yield* Effect.fail("Duplicate TypeScript filename in a guide");
 
   const issues = check(examples);
 

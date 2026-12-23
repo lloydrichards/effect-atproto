@@ -31,7 +31,14 @@ export const docsPages: ReadonlyArray<Page> = [
     title: "Fetch recent posts",
     section: "Tutorials",
     previous: "tutorials/profile",
-    next: "how-to/read-record",
+    next: "tutorials/subscribe",
+  },
+  {
+    slug: "tutorials/subscribe",
+    title: "Follow repository changes",
+    section: "Tutorials",
+    previous: "tutorials/feed",
+    next: "how-to/find-operation",
   },
   {
     slug: "tutorials/stack",
@@ -41,11 +48,25 @@ export const docsPages: ReadonlyArray<Page> = [
     next: "explanation/timeline",
   },
   {
+    slug: "tutorials/serve-query",
+    title: "Serve a typed query of your own",
+    section: "Tutorials",
+    previous: "explanation/timeline",
+    next: "explanation/xrpc",
+  },
+  {
     slug: "how-to/workspace",
     title: "Set up the workspace examples",
     section: "How-to guides",
     previous: "",
     next: "how-to/resolve-handle",
+  },
+  {
+    slug: "how-to/find-operation",
+    title: "Find and call an operation",
+    section: "How-to guides",
+    previous: "explanation/xrpc",
+    next: "how-to/read-record",
   },
   {
     slug: "how-to/resolve-handle",
@@ -58,7 +79,7 @@ export const docsPages: ReadonlyArray<Page> = [
     slug: "how-to/read-record",
     title: "Read a repository record",
     section: "How-to guides",
-    previous: "tutorials/feed",
+    previous: "how-to/find-operation",
   },
   {
     slug: "how-to/xrpc-errors",
@@ -74,17 +95,17 @@ export const docsPages: ReadonlyArray<Page> = [
   },
   {
     slug: "explanation/timeline",
-    title: "How two servers share a timeline",
+    title: "Why a post can be missing from the timeline",
     section: "Explanation",
     previous: "tutorials/stack",
-    next: "how-to/trace-write",
+    next: "tutorials/serve-query",
   },
   {
     slug: "explanation/xrpc",
-    title: "How XRPC descriptors work",
+    title: "How a client and server share a query",
     section: "Explanation",
     previous: "tutorials/profile",
-    next: "how-to/resolve-handle",
+    next: "how-to/find-operation",
   },
   {
     slug: "reference",

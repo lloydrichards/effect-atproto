@@ -1,0 +1,168 @@
+import { Terminal } from "../../components/example";
+
+# Follow repository changes
+
+Print the event that announces Alice's new post, then close the connection. You'll use a local replay of fictional events without signing in or running the demo stack.
+
+Alice's repository holds her records, including posts. A Relay collects changes from many accounts and sends them to subscribers. The replay imitates that stream. It skips the Relay's checks on signed updates.
+
+## Start the replay
+
+Use Node.js 24 or later, npm, and two terminals. If you already have the [profile project](/docs/tutorials/profile#install-the-sdk), open the first terminal in `bluesky-profile`. Otherwise, create it now.
+
+```sh
+mkdir bluesky-profile
+cd bluesky-profile
+npm init -y
+npm install --save-exact effect-atproto@0.1.1 effect@4.2.0
+```
+
+<a href="/examples/replay.mjs" download="replay.mjs">
+  Download replay.mjs
+</a>
+
+Save the file in `bluesky-profile`. Install the two packages the replay uses to serve WebSocket events and identify records. Start the server.
+
+```sh
+npm install --save-exact ws@8.23.3 multiformats@13.4.2
+node replay.mjs
+```
+
+Look for `http://127.0.0.1:13013` in the first terminal. Leave the server running. Each new connection gets the same event.
+
+## Read one event
+
+Open the second terminal in `bluesky-profile`. Save this program as `subscribe.mts`. By default it accepts events from any account on the replay server.
+
+```ts
+import { Console, Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { Sync, XrpcClient } from "effect-atproto";
+
+const [origin = "http://127.0.0.1:13013", did] = process.argv.slice(2);
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+const program = Effect.gen(function* () {
+  const client = yield* XrpcClient;
+  const incoming = client.subscribe(Sync.subscribeRepos, {
+    origin,
+    params: {},
+  });
+  const events = Stream.filter(
+    incoming,
+    (event) =>
+      did === undefined ||
+      (event._tag === "#commit" && event.payload.repo === did),
+  );
+
+  yield* Stream.runForEach(Stream.take(events, 1), (event) => {
+    if (event._tag === "#info") {
+      return Console.log(event._tag, event.payload.name);
+    }
+    if (event._tag === "#commit") {
+      const { seq, repo, ops } = event.payload;
+      const changes = ops.map((op) => op.action + " " + op.path);
+      return Console.log(event._tag, seq, repo, ...changes);
+    }
+    return Console.log(event._tag, event.payload.seq);
+  });
+});
+
+await Effect.runPromise(
+  program.pipe(
+    Effect.provide(layer),
+    Effect.provide(Socket.layerWebSocketConstructorGlobal),
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => {
+      process.exitCode = 1;
+      return error._tag === "XrpcSubscriptionError"
+        ? Console.error(error._tag, error.reason._tag)
+        : Console.error(error._tag);
+    }),
+  ),
+);
+```
+
+Run the client in the second terminal.
+
+```sh
+node subscribe.mts
+```
+
+<Terminal>{`#commit 1 did:web:alice.example create app.bsky.feed.post/3ki5l7q2tr22b`}</Terminal>
+
+The prompt returns. The replay server keeps running in the first terminal.
+
+A `#commit` reports changes to one repository. Here, `1` is the event's sequence number on this stream. Alice's decentralized identifier (DID) tells you whose repository changed. The DID and operation path give you the record address, `at://did:web:alice.example/app.bsky.feed.post/3ki5l7q2tr22b`.
+
+A commit can change several records. The program prints the action and path of each operation in `payload.ops`. Alice's post text is inside the archive in `payload.blocks`.
+
+## See why the client stops
+
+`XrpcClient.layer` uses Fetch as in the profile example. `Socket.layerWebSocketConstructorGlobal` gives the subscription Node's built-in WebSocket. The SDK converts the HTTP or HTTPS origin into a WebSocket URL. Here it connects to `ws://127.0.0.1:13013/xrpc/com.atproto.sync.subscribeRepos`.
+
+`client.subscribe` describes a stream. When `Effect.runPromise` starts the program, `Stream.runForEach` consumes that stream. After one event, `Stream.take(events, 1)` finishes and the client closes the socket.
+
+For records already in a collection, `Repo.streamRecords` reads pages until the server omits the next cursor. A subscription can keep waiting for a future change.
+
+What happens if the server stays connected but sends nothing? In the first terminal, press **Ctrl+C** and restart the replay in idle mode.
+
+```sh
+node replay.mjs idle
+```
+
+Run `node subscribe.mts` again in the second terminal. After ten seconds it prints `TimeoutError` and exits with a failure status. The timeout covers the entire run, including the wait for a match.
+
+For each test below, stop the replay with **Ctrl+C** in the first terminal. Run the indicated command there, then repeat `node subscribe.mts` in the second.
+
+- With `node replay.mjs info`, the client prints `#info OutdatedCursor`. An informational event has no sequence number. That's why the program checks `_tag` before reading `payload.seq`.
+- `node replay.mjs close` makes the server close the connection. The client reports `XrpcSubscriptionError Closed`. If you see `XrpcSubscriptionError Open`, check that the server is running on the expected port.
+
+## Follow Bob's changes
+
+Stop the replay in the first terminal and restart it with events from both accounts.
+
+```sh
+node replay.mjs changes
+```
+
+Change `Stream.take(events, 1)` to `Stream.take(events, 2)` in `subscribe.mts`. Run `node subscribe.mts` in the second terminal. Look for Alice's `create` at sequence 1 and Bob's at sequence 2.
+
+Restore the count to `1`. Pass the server's origin followed by Bob's DID. Which sequence number do you expect?
+
+```sh
+node subscribe.mts http://127.0.0.1:13013 did:web:bob.example
+```
+
+<Terminal>{`#commit 2 did:web:bob.example create app.bsky.feed.post/3ki5l7q2tr22b`}</Terminal>
+
+The client receives Alice's event too. `Stream.filter` checks for a commit and compares `payload.repo` with Bob's DID before `Stream.take` counts a match. The server still sends the same traffic.
+
+Try a count of `4` with Bob's DID. Look for `create`, two `update` operations, and `delete` at the same path. Restore the count to `1` and press **Ctrl+C** in the first terminal.
+
+## Try a live Relay
+
+To watch the public Bluesky Relay, run this command in `bluesky-profile`. The [Bluesky AppView](/docs/tutorials/feed) answers requests for recent posts. This Relay offers `com.atproto.sync.subscribeRepos` for changes across accounts.
+
+```sh
+node subscribe.mts https://bsky.network
+```
+
+You might see an informational event or a line like `#identity 36785702768`. An identity change has a sequence number but no record operations. In one run, the first commit created a follow record under `app.bsky.graph.follow/`. The public stream can send many events before the client closes the socket. Keep the count and timeout in place.
+
+## Watch your own edit
+
+In the [profile project](/docs/tutorials/profile#install-the-sdk), save [the subscription program](#read-one-event) as `subscribe.mts`. You can skip the replay server and its extra packages. Start the [local demo](/docs/tutorials/stack) if it isn't already running.
+
+Publish a post as Bob or choose one of his existing posts. Select **Edit post** and change the text. Wait before saving.
+
+In `bluesky-profile`, connect to the demo Relay.
+
+```sh
+node subscribe.mts http://127.0.0.1:13003
+```
+
+Give the client a moment to connect, then select **Save edit** within ten seconds. Look for `update` and the path from Bob's post address. With `params: {}`, this Relay starts with new events. If you saved too soon, start the client again and make another edit.
+
+When you're done, press **Ctrl+C** in the terminal running the demo.

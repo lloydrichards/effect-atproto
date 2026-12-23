@@ -91,6 +91,6 @@ Alice's PDS returns `InvalidRequest` with the message “The repository is not h
 
 In this demo Bob has his own PDS and issuer. Both authors share the Relay and AppView, so Alice's PDS never needs a copy of Bob's post.
 
-For a closer look at the delay between saving and seeing an edit, read [How two servers share a timeline](/docs/explanation/timeline).
+While the servers are running, you can [listen for Bob's next edit](/docs/tutorials/subscribe#watch-your-own-edit). To understand the delay between saving and seeing an edit, see [why a post can be missing from the timeline](/docs/explanation/timeline).
 
-When you're done, press **Ctrl+C** in the first terminal to stop the servers.
+When you're done, press **Ctrl+C** in the first terminal to stop the servers. You can now [build your own query service](/docs/tutorials/serve-query) with the same checkout.

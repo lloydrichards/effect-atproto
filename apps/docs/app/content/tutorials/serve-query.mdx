@@ -1,0 +1,206 @@
+import { Terminal } from "../../components/example";
+
+# Serve a typed query of your own
+
+Build a local HTTP service that returns Bob's edited post and Alice's earlier post. You'll request one post at a time with `curl`, then fetch both with a TypeScript client. The posts live in an array, so you can run the service without a database, a personal data server, or sign-in.
+
+## Define the query
+
+[Set up the workspace examples](/docs/how-to/workspace) first. You'll need two terminals, `curl`, and a free local port. This example uses port `14005`.
+
+In the first terminal, start at the workspace root. Create a directory under `apps/appview` to use the AppView's installed dependencies.
+
+```sh
+mkdir -p apps/appview/.cache/serve-query
+cd apps/appview/.cache/serve-query
+```
+
+Save all three files in this directory. Start with `query.ts`. The `listPosts` descriptor names the operation and describes both the request and the reply.
+
+```ts file="query.ts"
+import { Schema } from "effect";
+import { Xrpc, XrpcBody } from "effect-atproto";
+
+const Post = Schema.Struct({
+  author: Schema.String,
+  text: Schema.String,
+});
+
+export const listPosts = Xrpc.query("com.example.demo.listPosts", {
+  params: Schema.Struct({
+    limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2 })),
+    cursor: Schema.optionalKey(Schema.String),
+  }),
+  output: XrpcBody.json(
+    Schema.Struct({
+      posts: Schema.Array(Post),
+      cursor: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  errors: ["InvalidCursor"],
+});
+```
+
+Each request must specify a `limit` of 1 or 2. When another post remains, the reply includes a `cursor`, a string the client can send back to request the next page.
+
+## Start the server
+
+Save this file as `server.ts`. `XrpcGroup.make` creates a group with one query, `listPosts`. Its handler prints a line each time it receives decoded parameters.
+
+```ts file="server.ts"
+import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
+import { Array as Arr, Console, Effect, Layer } from "effect";
+import { HttpRouter } from "effect/http";
+import { XrpcGroup, XrpcServer } from "effect-atproto";
+import { listPosts } from "./query.ts";
+
+const timeline = [
+  { author: "Bob", text: "See you at one" },
+  { author: "Alice", text: "Coffee at noon?" },
+];
+
+const Posts = XrpcGroup.make("posts", listPosts);
+const handlers = XrpcServer.handlers(Posts, (builder) =>
+  builder.handle(
+    listPosts,
+    Effect.fn("Demo.listPosts")(function* ({ params }) {
+      yield* Console.log("Handling listPosts");
+      if (params.cursor !== undefined && params.cursor !== "after-bob")
+        return yield* Effect.fail(XrpcServer.error("InvalidCursor"));
+
+      const remaining =
+        params.cursor === undefined ? timeline : Arr.drop(timeline, 1);
+      const posts = Arr.take(remaining, params.limit);
+      return posts.length < remaining.length
+        ? { posts, cursor: "after-bob" }
+        : { posts };
+    }),
+    { errorStatus: { InvalidCursor: 400 } },
+  ),
+);
+
+const routes = XrpcServer.layer(Posts).pipe(Layer.provide(handlers));
+const server = BunHttpServer.layer({ hostname: "127.0.0.1", port: 14005 });
+const app = HttpRouter.serve(routes).pipe(Layer.provide(server));
+
+BunRuntime.runMain(Layer.launch(app));
+```
+
+`XrpcServer.handlers` creates a layer that supplies the handler you bound to `listPosts` with `builder.handle`. `XrpcServer.layer` registers the group's routes with the HTTP router. `BunHttpServer.layer` supplies a listener on your machine. `HttpRouter.serve` connects the routes to that listener.
+
+In the first terminal, run the server.
+
+```sh
+bun run server.ts
+```
+
+If the port is busy, replace `14005` throughout the example with a free port and retry. Once the log shows `Listening on http://127.0.0.1:14005` or your chosen address, leave the server running.
+
+## Read one post at a time
+
+In the second terminal, start at the workspace root. Enter the same directory and ask for one post.
+
+```sh
+cd apps/appview/.cache/serve-query
+curl -sS 'http://127.0.0.1:14005/xrpc/com.example.demo.listPosts?limit=1'
+```
+
+The server prints `Handling listPosts`. The second terminal shows Bob's post and a cursor.
+
+<Terminal>{`{"posts":[{"author":"Bob","text":"See you at one"}],"cursor":"after-bob"}`}</Terminal>
+
+Send that cursor back with the same limit.
+
+```sh
+curl -sS 'http://127.0.0.1:14005/xrpc/com.example.demo.listPosts?limit=1&cursor=after-bob'
+```
+
+Alice's post is the last one, so the reply has no cursor.
+
+<Terminal>{`{"posts":[{"author":"Alice","text":"Coffee at noon?"}]}`}</Terminal>
+
+## Fetch both posts with the client
+
+Save this program as `client.ts`. It imports the same `listPosts` descriptor as the server. `XrpcClient.layer` supplies a client that encodes the parameters and checks the reply. `FetchHttpClient.layer` supplies the HTTP client that sends the request.
+
+```ts file="client.ts"
+import { Console, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { XrpcClient } from "effect-atproto";
+import { listPosts } from "./query.ts";
+
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const program = Effect.gen(function* () {
+  const client = yield* XrpcClient;
+  const page = yield* client.query(listPosts, {
+    origin: "http://127.0.0.1:14005",
+    params: { limit: 2 },
+  });
+  for (const post of page.posts) {
+    yield* Console.log(post.author, post.text);
+  }
+});
+
+await Effect.runPromise(program.pipe(Effect.provide(layer)));
+```
+
+Run the client in the second terminal.
+
+```sh
+bun run client.ts
+```
+
+<Terminal>{`Bob See you at one
+Alice Coffee at noon?`}</Terminal>
+
+Change `limit` to `1` in `client.ts` and run it again. Only Bob's line appears. The client makes one request and ignores the cursor.
+
+## Find out which requests reach the handler
+
+In the second terminal, send a cursor the server never issued.
+
+```sh
+curl -sS -i 'http://127.0.0.1:14005/xrpc/com.example.demo.listPosts?limit=1&cursor=unknown'
+```
+
+The response has HTTP status 400 and this body.
+
+<Terminal>{`{"error":"InvalidCursor"}`}</Terminal>
+
+Look for a new `Handling listPosts` line in the first terminal. The parameter schema accepts any string. The handler rejects `unknown` because the only cursor in this timeline is `after-bob`.
+
+What happens if you keep the bad cursor and set `limit` to `0`?
+
+```sh
+curl -sS -i 'http://127.0.0.1:14005/xrpc/com.example.demo.listPosts?limit=0&cursor=unknown'
+```
+
+The status is still 400, but the error changes.
+
+<Terminal>{`{"error":"InvalidRequest"}`}</Terminal>
+
+The server checks the parameters against the descriptor before calling the handler. Zero falls outside the allowed range, so there's no new `Handling listPosts` line.
+
+Press **Ctrl+C** in the first terminal to stop the server.
+
+## Check a change to the reply
+
+In `query.ts`, rename the `text` field in `Post` to `message`. Leave the other files unchanged. In the second terminal, check both programs with TypeScript.
+
+```sh
+bun run tsc --ignoreConfig --noEmit --skipLibCheck \
+	--allowImportingTsExtensions --module nodenext server.ts client.ts
+```
+
+TypeScript reports two problems. The client tries to read `post.text`, which no longer exists in the reply. The handler returns posts without the required `message` field. Restore `text` in `query.ts` and repeat the check. It exits without errors.
+
+## Trace the demo's timeline request
+
+The [two-server demo](/docs/tutorials/stack) uses a different query to read indexed posts. Trace its first request through these files in the checkout.
+
+1. In `apps/client/src/Timeline.ts`, find `.query(getTimeline`. The browser passes an empty parameter object to the client for the first page.
+2. In `packages/domain/src/Timeline.ts`, find `getTimeline`. The shared descriptor names `com.example.appview.getTimeline` and sets the default limit to 30.
+3. In `apps/appview/src/AppView.ts`, find `AppView.getTimeline`. Its handler passes the limit and cursor to `AppViewStore.timeline` in `apps/appview/src/Store.ts`.
+4. The store reads visible posts from a SQLite index, newest first. The browser displays the returned page. Bob's edit can appear on a later read once the AppView has indexed it.
+
+For a closer look at how the descriptor maps to an HTTP request, read [How a client and server share a query](/docs/explanation/xrpc).
