@@ -195,9 +195,10 @@ const run = Effect.gen(function* () {
 
   linkPages(pages);
 
-  const index = Arr.map(pages, ({ title, slug, symbols }) => ({
+  const index = Arr.map(pages, ({ title, slug, description, symbols }) => ({
     title,
     slug,
+    description,
     symbols,
   }));
 

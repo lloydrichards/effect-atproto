@@ -1,6 +1,17 @@
 .api-filter input::-webkit-search-cancel-button {
   appearance: none;
 }
+@container (width < 15rem) {
+  .api-filter [data-slot="input-group-addon"] {
+    display: none;
+  }
+  .api-filter input {
+    padding-inline: 12px 56px;
+  }
+  .api-filter input:last-child {
+    padding-inline-end: 12px;
+  }
+}
 .api-results {
   margin-block: 0.8rem 1.25rem;
   color: var(--color-muted-foreground);
@@ -22,16 +33,51 @@
 .api-module h2 a:hover {
   text-decoration: underline;
 }
+.api-category {
+  margin-top: 0.8rem;
+}
+.api-category + .api-category {
+  margin-top: 0.5rem;
+}
+.api-category:has(h3) {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0.1rem 1rem;
+}
+.api-index .api-category h3 {
+  font-size: var(--text-label);
+  line-height: 1.7;
+  padding-block: 0.1rem;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+}
+.api-module p {
+  color: var(--color-muted-foreground);
+  max-inline-size: 68ch;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  text-wrap: pretty;
+  margin-block: 0.25rem 0.6rem;
+}
+.api-module h2 + p {
+  margin-top: 0.65rem;
+}
+.api-module mark {
+  color: var(--color-ink);
+  background: var(--color-marker);
+}
 .api-index .api-module ul {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem 1.1rem;
-  margin-top: 0.8rem;
   padding: 0;
   list-style: none;
 }
 .api-index .api-module li + li {
   margin: 0;
+}
+.api-module li:has(p) {
+  flex-basis: 100%;
 }
 .api-module li a {
   display: inline-block;
@@ -41,10 +87,18 @@
 .api-module li a:hover {
   background: var(--color-paper);
 }
+@container (width < 35rem) {
+  .api-category:has(h3) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (width < 60rem) {
   .api-module :is(li, h2) a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+  }
+  .api-index .api-module ul {
+    row-gap: 0;
   }
 }

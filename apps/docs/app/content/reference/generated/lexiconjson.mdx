@@ -7,7 +7,9 @@ Validate the JSON wire representation of AT Protocol data. Use
 import { LexiconJson } from "effect-atproto";
 ```
 
-## JsonObject
+## Schemas
+
+### JsonObject
 
 Validate a Lexicon `unknown` field. The root must be an ordinary open JSON
 object. Nested values may contain compound links, bytes and blobs.
@@ -20,19 +22,7 @@ declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.J
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexiconJson.ts#L140)
 
-## JsonObject (type alias)
-
-The open wire map checked by [`JsonObject`](#jsonobject).
-
-**Signature**
-
-```ts
-type JsonObject = Schema.JsonObject
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexiconJson.ts#L154)
-
-## JsonValue
+### JsonValue
 
 Validate any JSON wire value in the AT Protocol data model. Numbers must be
 safe JavaScript integers. This schema preserves object fields and the wire
@@ -46,7 +36,21 @@ declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexiconJson.ts#L125)
 
-## JsonValue (type alias)
+## Decoded types
+
+### JsonObject (type alias)
+
+The open wire map checked by [`JsonObject`](#jsonobject).
+
+**Signature**
+
+```ts
+type JsonObject = Schema.JsonObject
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexiconJson.ts#L154)
+
+### JsonValue (type alias)
 
 The wire value checked by [`JsonValue`](#jsonvalue).
 

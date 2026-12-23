@@ -7,7 +7,9 @@ Use [`typedObject`](#typedobject) for members and [`openUnion`](#openunion) for 
 import { Lexicon } from "effect-atproto";
 ```
 
-## openUnion
+## Schemas
+
+### openUnion
 
 Accept future typed objects while requiring known tags to satisfy their
 member schema. Use [`typedObject`](#typedobject) for members and `Schema.Union` for
@@ -31,7 +33,7 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L53)
 
-## typedObject
+### typedObject
 
 Require a literal discriminator and preserve additional fields in both
 directions. Use the bare NSID for a main definition. An invalid discriminator

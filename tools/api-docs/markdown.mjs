@@ -5,8 +5,27 @@ import { unified } from "unified";
 
 const parser = unified().use(remarkParse);
 
-function titleOf(node) {
-  return node.value ?? node.children.map(titleOf).join("");
+function plainText(node) {
+  if (node.type === "break") return " ";
+
+  if (node.type === "html") return "";
+
+  return node.value ?? node.alt ?? node.children?.map(plainText).join("") ?? "";
+}
+
+function descriptionOf(node) {
+  if (node?.type !== "paragraph") return "";
+
+  // Members without JSDoc can start directly with a generated label.
+  const first = node.children[0];
+
+  if (
+    first.type === "strong" &&
+    ["Signature", "Example"].includes(plainText(first))
+  )
+    return "";
+
+  return plainText(node).replace(/\s+/gu, " ").trim();
 }
 
 // Keep the original Markdown source, including fenced examples and their spacing.
@@ -17,7 +36,7 @@ export function parseModule(text, file) {
     Arr.findFirst(
       nodes,
       (node) =>
-        node.type === "heading" && titleOf(node).endsWith(".ts overview"),
+        node.type === "heading" && plainText(node).endsWith(".ts overview"),
     ),
   );
 
@@ -26,7 +45,7 @@ export function parseModule(text, file) {
       nodes,
       (node) =>
         node.type === "heading" &&
-        titleOf(node) === "Exports Grouped by Category",
+        plainText(node) === "Exports Grouped by Category",
     ),
     () => -1,
   );
@@ -49,7 +68,7 @@ export function parseModule(text, file) {
   let category;
 
   for (const [index, heading] of headings.entries()) {
-    const title = titleOf(heading).replace(/^~~(.+?)~~/u, "$1 (deprecated)");
+    const title = plainText(heading).replace(/^~~(.+?)~~/u, "$1 (deprecated)");
 
     if (heading.depth === 1) {
       category = title;
@@ -76,25 +95,34 @@ export function parseModule(text, file) {
 
 function renderMember(
   { name: owner, title, body },
-  { name, slugger, symbols, grouped },
+  { name, slugger, symbols, category },
 ) {
-  symbols.push({ title, id: slugger.slug(title) });
+  const nodes = parser.parse(body).children;
 
-  const headings = Arr.filter(
-    parser.parse(body).children,
-    (node) => node.type === "heading",
-  );
+  symbols.push({
+    title,
+    id: slugger.slug(title),
+    category,
+    description: descriptionOf(nodes[0]),
+  });
 
-  Arr.forEach(headings, (node) => {
-    const member = titleOf(node);
+  const headings = [];
+
+  Arr.forEach(nodes, (node, index) => {
+    if (node.type !== "heading") return;
+
+    headings.push(node);
+    const member = plainText(node);
     symbols.push({
       title: owner === name ? member : owner + "." + member,
       id: slugger.slug(member),
+      category,
+      description: descriptionOf(nodes[index + 1]),
     });
   });
 
   // Demote member headings with their owner, leaving code untouched.
-  const content = grouped
+  const content = category
     ? Arr.reduce(Arr.reverse(headings), body, (text, node) => {
         const offset = node.position.start.offset;
 
@@ -102,7 +130,7 @@ function renderMember(
       })
     : body;
 
-  return [(grouped ? "### " : "## ") + title, content];
+  return [(category ? "### " : "## ") + title, content];
 }
 
 export function renderPage({
@@ -120,12 +148,10 @@ export function renderPage({
   // Count page and overview headings too, matching rehype-slug's duplicate IDs.
   slugger.slug(name);
 
-  const headings = Arr.filter(
-    parser.parse(overview).children,
-    (node) => node.type === "heading",
-  );
+  const nodes = parser.parse(overview).children;
+  const headings = Arr.filter(nodes, (node) => node.type === "heading");
 
-  Arr.forEach(headings, (node) => slugger.slug(titleOf(node)));
+  Arr.forEach(headings, (node) => slugger.slug(plainText(node)));
 
   const introEnd = headings[0]?.position.start.offset ?? overview.length;
 
@@ -142,7 +168,12 @@ export function renderPage({
     if (grouped) slugger.slug(title);
 
     const content = Arr.flatMap(entries, (item) =>
-      renderMember(item, { name, slugger, symbols, grouped }),
+      renderMember(item, {
+        name,
+        slugger,
+        symbols,
+        category: grouped ? title : "",
+      }),
     );
 
     return grouped ? ["## " + title, ...content] : content;
@@ -162,6 +193,7 @@ export function renderPage({
   return {
     title: name,
     slug: "reference/" + name.toLowerCase(),
+    description: descriptionOf(nodes[0]),
     symbols,
     mdx: Arr.join(Arr.filter(parts, Boolean), "\n\n") + "\n",
   };

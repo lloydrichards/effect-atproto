@@ -5,11 +5,13 @@ import { Table } from "~/components/atoms/table";
 import { Link, Outlet, useLocation } from "react-router";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { CodeBlock } from "../components/code-block";
+import { Callout } from "../components/callout";
 import { DocsNavigation } from "../components/docs-navigation";
 import { docsPages, pagePath } from "../docs-pages";
 import "./article.css";
 
 const components = {
+  callout: Callout,
   pre: CodeBlock,
   mermaid: Mermaid,
   table: Table,

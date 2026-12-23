@@ -37,6 +37,10 @@ The atoms adapt the Neobrutalism registry to the shared theme. `Wordmark` is loc
 
 Run `bun run docs:api` from the root after changing SDK declarations or JSDoc. Check in the regenerated pages with the SDK changes. See [the generator guide](../../tools/api-docs/README.md) for the source and output formats.
 
+The API index searches names, categories and opening descriptions. Try `Repo.collection` for a specific operation or `byte stream` for related entries. The index and module pages share the same category order.
+
+During the build, [rehype-reference.ts](app/lib/rehype-reference.ts) turns generated example labels into code headers and displays gotchas in callouts. Signatures longer than 12 lines start collapsed. Expand a signature to read or copy it. Examples and shorter signatures stay visible.
+
 ## Add interactive examples
 
 Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include a text description for readers who cannot see the diagram. The diagram shows its source until the first row comes into view. Mermaid then renders the SVG with the current theme.

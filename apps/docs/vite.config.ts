@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 import githubDark from "shiki/themes/github-dark.mjs";
 import githubLight from "shiki/themes/github-light.mjs";
 import { defineConfig } from "vite";
+import { rehypeReference } from "./app/lib/rehype-reference.ts";
 import { rehypeToc } from "./app/lib/rehype-toc.ts";
 
 const configureMdx = (
@@ -20,7 +21,6 @@ const configureMdx = (
     remarkPlugins,
     rehypePlugins: [
       rehypeSlug,
-      rehypeToc,
       [
         rehypePrettyCode,
         {
@@ -39,6 +39,8 @@ const configureMdx = (
           keepBackground: false,
         },
       ],
+      rehypeReference,
+      rehypeToc,
     ],
   });
 

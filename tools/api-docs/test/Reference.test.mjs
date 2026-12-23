@@ -49,16 +49,65 @@ function example() {
   };
 }
 
-it("retains overview sections and mixed categories without indexing prose or fenced code", () => {
+it("indexes the opening paragraph and display categories without indexing quickstarts or fenced code", () => {
   const page = example();
 
   expect(page.mdx).toContain("## Quickstart");
   expect(page.mdx).toContain("## Constructors\n\n### make");
   expect(page.mdx).toContain("## Other exports\n\n### read");
+  expect(page.description).toBe("Choose make or Syntax.Handle.");
   expect(page.symbols).toEqual([
-    { title: "make", id: "make" },
-    { title: "read", id: "read" },
+    {
+      title: "make",
+      id: "make",
+      category: "Constructors",
+      description: "See existing.",
+    },
+    {
+      title: "read",
+      id: "read",
+      category: "Other exports",
+      description: "Reads a value.",
+    },
   ]);
+});
+
+it("indexes grouped service operations with their own descriptions", () => {
+  const xrpc = Option.getOrUndefined(
+    Arr.findFirst(pages, (page) => page.title === "XrpcClient"),
+  );
+
+  expect(xrpc?.description).toContain("Call XRPC endpoints with XrpcClient.");
+  expect(xrpc?.symbols).toContainEqual({
+    title: "query",
+    id: "query",
+    category: "Services",
+    description:
+      "Send a GET request and decode the result with the query's output schema. Pass params when the descriptor defines a parameter schema.",
+  });
+});
+
+it("omits signature labels and default docgen categories from search", () => {
+  const page = renderPage({
+    name: "Account",
+    overview: "Account information.",
+    imports: "",
+    sections: [
+      {
+        name: "Account",
+        title: "Account (class)",
+        category: "utils",
+        body: "An account.\n\n### did\n\n**Signature**\n\n~~~ts\nreadonly did: string;\n~~~",
+      },
+    ],
+  });
+
+  expect(page.symbols).toContainEqual({
+    title: "did",
+    id: "did",
+    category: "",
+    description: "",
+  });
 });
 
 it("resolves local and qualified links to the value even if the decoded type comes first", () => {
@@ -109,14 +158,18 @@ it("keeps distinct anchors for an operation and a same-name descriptor", () => {
     Arr.findFirst(pages, (page) => page.title === "Identity"),
   );
 
-  expect(identity?.symbols).toContainEqual({
-    title: "Resolver.resolveHandle",
-    id: "resolvehandle",
-  });
-  expect(identity?.symbols).toContainEqual({
-    title: "resolveHandle",
-    id: "resolvehandle-1",
-  });
+  expect(identity?.symbols).toContainEqual(
+    expect.objectContaining({
+      title: "Resolver.resolveHandle",
+      id: "resolvehandle",
+    }),
+  );
+  expect(identity?.symbols).toContainEqual(
+    expect.objectContaining({
+      title: "resolveHandle",
+      id: "resolvehandle-1",
+    }),
+  );
 });
 
 it("keeps a quickstart, operation examples and related guides on the grouped pages", () => {

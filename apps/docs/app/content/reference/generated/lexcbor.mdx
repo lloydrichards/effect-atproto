@@ -6,57 +6,9 @@ Compose AT Protocol DRISL-CBOR bytes with an Effect Schema using [`from`](#from)
 import { LexCbor, type CidLink } from "effect-atproto";
 ```
 
-## CidLink
+## Codec
 
-Validate a raw or DAG-CBOR CIDv1 link with a SHA-256 digest. Restore the
-native methods of links copied by `structuredClone`.
-
-**Signature**
-
-```ts
-declare const CidLink: Schema.Codec<CidLink, CidLink, never, never>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L39)
-
-## CidLink (interface)
-
-A native content identifier validated by [`CidLink`](#cidlink) for CBOR links and repository blocks.
-
-**Signature**
-
-```ts
-export interface CidLink {
-  readonly version: 0 | 1
-  readonly code: number
-  readonly multihash: { readonly code: number; readonly digest: Uint8Array }
-  readonly bytes: Uint8Array
-  equals(other: CidLink): boolean
-  toString(): string
-}
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L19)
-
-## CidLinkFromString
-
-Decode a lowercase base32 CID into a native link for CBOR or CAR values.
-Encoding returns the canonical string derived from the link bytes.
-
-**Signature**
-
-```ts
-declare const CidLinkFromString: Schema.decodeTo<
-  Schema.Codec<CidLink, CidLink, never, never>,
-  Schema.String,
-  never,
-  never
->
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L60)
-
-## from
+### from
 
 Decode one DRISL-CBOR value before applying `schema`. Encoding runs the
 schema encoder first, then serializes its wire value as DRISL-CBOR.
@@ -83,3 +35,55 @@ declare const from: <S extends Schema.Constraint>(schema: S) => Schema.decodeTo<
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L91)
+
+## CID links
+
+### CidLink
+
+Validate a raw or DAG-CBOR CIDv1 link with a SHA-256 digest. Restore the
+native methods of links copied by `structuredClone`.
+
+**Signature**
+
+```ts
+declare const CidLink: Schema.Codec<CidLink, CidLink, never, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L39)
+
+### CidLink (interface)
+
+A native content identifier validated by [`CidLink`](#cidlink) for CBOR links and repository blocks.
+
+**Signature**
+
+```ts
+export interface CidLink {
+  readonly version: 0 | 1
+  readonly code: number
+  readonly multihash: { readonly code: number; readonly digest: Uint8Array }
+  readonly bytes: Uint8Array
+  equals(other: CidLink): boolean
+  toString(): string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L19)
+
+### CidLinkFromString
+
+Decode a lowercase base32 CID into a native link for CBOR or CAR values.
+Encoding returns the canonical string derived from the link bytes.
+
+**Signature**
+
+```ts
+declare const CidLinkFromString: Schema.decodeTo<
+  Schema.Codec<CidLink, CidLink, never, never>,
+  Schema.String,
+  never,
+  never
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L60)

@@ -24,6 +24,12 @@ test("the API index finds a service operation and opens its signature", ({
     .then(() => search.press("Escape"))
     .then(() => expect(search).toHaveValue(""))
     .then(() => search.fill("XrpcClient.query"))
+    .then(() =>
+      expect(page.locator("article li a").first()).toHaveAttribute(
+        "href",
+        "/docs/reference/xrpcclient#query",
+      ),
+    )
     .then(() => page.getByRole("link", { name: "query", exact: true }).click())
     .then(() =>
       expect(page).toHaveURL(/\/docs\/reference\/xrpcclient\/?#query$/u),
@@ -31,6 +37,104 @@ test("the API index finds a service operation and opens its signature", ({
     .then(() => expect(page.locator("#query")).toBeInViewport())
     .then(() =>
       expect(page.locator("article")).toContainText("readonly query:"),
+    );
+});
+
+test("reference search finds categories, module descriptions and individual operations", ({
+  page,
+}) => {
+  const search = page.getByRole("searchbox");
+  const article = page.getByRole("article");
+
+  return page
+    .goto("/docs/reference")
+    .then(() => search.fill("write records"))
+    .then(() =>
+      expect(
+        article.getByRole("heading", { name: "Write records" }),
+      ).toBeVisible(),
+    )
+    .then(() =>
+      expect(article.getByRole("link", { name: "putRecord" })).toBeVisible(),
+    )
+    .then(() =>
+      expect(article.getByRole("link", { name: "listRecords" })).toHaveCount(0),
+    )
+    .then(() => search.fill("block hashes and declared roots"))
+    .then(() =>
+      expect(
+        article.getByRole("link", { name: "Car", exact: true }),
+      ).toBeVisible(),
+    )
+    .then(() => search.fill("  REPOSITORY HEADS  "))
+    .then(() => expect(article.locator("mark")).toHaveText("repository heads"))
+    .then(() =>
+      article.getByRole("link", { name: "listRepos", exact: true }).click(),
+    )
+    .then(() =>
+      expect(page).toHaveURL(/\/docs\/reference\/sync\/?#listrepos$/u),
+    )
+    .then(() => expect(page.locator("#listrepos")).toBeInViewport());
+});
+
+test("long signatures expand by keyboard and copy without their labels", ({
+  page,
+  context,
+}) => {
+  const signature = page
+    .locator("details.code-block")
+    .filter({ hasText: "declare const collection:" });
+
+  const summary = signature.locator("summary");
+  const code = signature.locator("pre");
+
+  return context
+    .grantPermissions(["clipboard-read", "clipboard-write"])
+    .then(() => page.setViewportSize({ width: 375, height: 760 }))
+    .then(() => page.goto("/docs/reference/repo#collection"))
+    .then(() => expect(page.locator("#collection")).toBeInViewport())
+    .then(() => expect(summary).toHaveText(/Signature \(\d+ lines\)/u))
+    .then(() => expect(code).toBeHidden())
+    .then(() => summary.press("Enter"))
+    .then(() => expect(code).toBeVisible())
+    .then(() => signature.getByRole("button", { name: "Copy" }).click())
+    .then(() =>
+      expect(signature.getByRole("button", { name: "Copied" })).toBeVisible(),
+    )
+    .then(() =>
+      code.evaluate((element) =>
+        element.ownerDocument.defaultView?.navigator.clipboard.readText(),
+      ),
+    )
+    .then((text) => expect(text).toMatch(/^declare const collection:/u))
+    .then(() => summary.press("Space"))
+    .then(() => expect(code).toBeHidden());
+});
+
+test("reference callouts retain links and examples stay open alongside short signatures", ({
+  page,
+}) => {
+  const warning = page.getByRole("complementary", { name: "Gotchas" }).first();
+
+  return page
+    .goto("/docs/reference/xrpcclient#query")
+    .then(() =>
+      expect(
+        page.getByText(
+          "Example (Count downloaded bytes without buffering the blob)",
+        ),
+      ).toBeVisible(),
+    )
+    .then(() =>
+      expect(
+        page.locator("pre").filter({ hasText: "readonly query:" }),
+      ).toBeVisible(),
+    )
+    .then(() =>
+      warning.getByRole("link", { name: "XrpcResponseError" }).click(),
+    )
+    .then(() =>
+      expect(page.locator("#xrpcresponseerror-class")).toBeInViewport(),
     );
 });
 
