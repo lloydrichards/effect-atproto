@@ -1,9 +1,11 @@
 name: Advisory JEV review
-run-name: "Advisory JEV review for PR #${{ github.event.number || inputs.pr }}"
+run-name: "Advisory JEV review for PR #${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || 'N/A' }}"
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  # Start alongside PR CI. Re-running CI does not emit another requested event.
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
   workflow_dispatch:
     inputs:
       pr:
@@ -29,7 +31,7 @@ permissions:
 
 # A manual dispatch must not evict a pending push. Skip stale heads before setup.
 concurrency:
-  group: jev-${{ github.event.number || inputs.pr }}
+  group: jev-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || github.run_id }}
   queue: max
 
 jobs:
@@ -37,14 +39,17 @@ jobs:
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.user.login != 'dependabot[bot]'))
-    continue-on-error: ${{ github.event_name == 'pull_request_target' }}
+       ((github.event.workflow.path || github.event.workflow_run.path) == '.github/workflows/ci.yml' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.pull_requests[0].number &&
+        !github.event.workflow_run.pull_requests[1].number))
+    continue-on-error: ${{ github.event_name == 'workflow_run' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      PR_NUMBER: ${{ github.event.number || inputs.pr }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head }}
+      PR_NUMBER: ${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
+      HEAD_SHA: ${{ inputs.head || github.event.workflow_run.head_sha }}
     steps:
       - name: Resolve the current PR base
         id: resolve
@@ -61,6 +66,9 @@ jobs:
             const stop = manual ? core.setFailed : core.notice
             if (data.state !== "open" || data.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) {
               return stop("JEV requires an open, same-repository PR.")
+            }
+            if (!manual && (data.user.login === "dependabot[bot]" || data.head.ref !== context.payload.workflow_run.head_branch)) {
+              return core.notice("Skipping Dependabot or a different source branch.")
             }
             if (data.head.sha !== head || (manual && data.base.sha !== context.payload.inputs.base)) {
               return stop("The PR revision changed. Skipping this review.")
@@ -81,7 +89,7 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
         if: steps.resolve.outputs.current == 'true'
       - name: Preview automatic review without credentials
-        if: steps.resolve.outputs.current == 'true' && github.event_name == 'pull_request_target'
+        if: steps.resolve.outputs.current == 'true' && github.event_name == 'workflow_run'
         id: preview
         run: |
           manifest="$RUNNER_TEMP/manifest.json"
@@ -109,7 +117,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           APPROVED: ${{ inputs.manifest }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == pull_request_target ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
             APPROVED=$(cat "$RUNNER_TEMP/manifest.json")
           fi
           # The CLI also exits nonzero for findings and partial reports.
