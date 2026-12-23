@@ -1,7 +1,7 @@
 import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins";
 
 import { effectMethod } from "../shared/effect-method.ts";
-import { keyName, resolveIdentifier } from "../shared/effect-modules.ts";
+import { unlimited } from "../shared/limits.ts";
 import { resolveValue, staticField } from "../shared/static-fields.ts";
 import { resolveConst } from "../shared/static-values.ts";
 
@@ -63,52 +63,6 @@ const replayBuffers = new Set([
   "toPubSubArray",
   "runIntoPubSub",
 ]);
-
-function unlimited(
-  source: SourceCode,
-  value: ESTree.Expression,
-  implicit: boolean,
-  seen = new Set<ESTree.Node>(),
-): boolean {
-  if (seen.has(value)) return false;
-  seen.add(value);
-  switch (value.type) {
-    case "Literal":
-      return (
-        value.value === "unbounded" ||
-        value.value === Infinity ||
-        (implicit && value.value === null)
-      );
-    case "Identifier":
-      return (
-        (value.name === "Infinity" ||
-          (implicit && value.name === "undefined")) &&
-        !resolveIdentifier(source, value)?.defs.length
-      );
-    case "MemberExpression":
-      return (
-        value.object.type === "Identifier" &&
-        value.object.name === "Number" &&
-        !resolveIdentifier(source, value.object)?.defs.length &&
-        keyName(value.property) === "POSITIVE_INFINITY" &&
-        (!value.computed || value.property.type === "Literal")
-      );
-    case "UnaryExpression":
-      return implicit && value.operator === "void";
-    case "ConditionalExpression":
-      return (
-        unlimited(
-          source,
-          resolveConst(source, value.consequent),
-          implicit,
-          seen,
-        ) ||
-        unlimited(source, resolveConst(source, value.alternate), implicit, seen)
-      );
-    default:
-      return false;
-  }
-}
 
 // Only Queue.make and callback adapters default to an infinite queue.
 function unbounded(

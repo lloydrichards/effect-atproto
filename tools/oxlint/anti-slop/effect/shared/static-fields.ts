@@ -22,23 +22,31 @@ export function selection(source: SourceCode, node: ESTree.Expression) {
 
 /** Last write wins. Null means absent, undefined means an unknown write might supply this field. */
 export function staticField(source: SourceCode, object: ESTree.Expression, key: string, before: number,
-  seen = new Set<ESTree.Node>()): ESTree.Expression | null | undefined {
+  visited = new Map<ESTree.Node, null | undefined>()): ESTree.Expression | null | undefined {
   const value = resolveConst(source, object);
-  if (value.type !== "ObjectExpression" || seen.has(value)) return;
-  seen.add(value);
+  if (value.type !== "ObjectExpression") return;
+  // Each spread takes its own snapshot. Check writes before reusing a sibling's result.
   const owner = wrapped(value).parent;
   if (owner?.type === "VariableDeclarator" && owner.id.type === "Identifier" &&
     memberWritten(source, owner.id, before)) return;
+  // An active cycle is unknown. A completed sibling without the key is absent.
+  if (visited.has(value)) return visited.get(value);
+  visited.set(value, undefined);
   for (let i = value.properties.length - 1; i >= 0; i--) {
     const p = value.properties[i];
     if (p.type === "SpreadElement") {
-      const field = staticField(source, p.argument, key, p.range[0], seen);
+      const field = staticField(source, p.argument, key, p.range[0], visited);
       if (field !== null) return field;
+      continue;
+    }
+    if (p.computed && p.key.type === "TemplateLiteral" && !p.key.expressions.length) {
+      if (p.key.quasis[0].value.cooked === key) return p.value;
       continue;
     }
     if (p.computed && p.key.type !== "Literal") return;
     if (keyName(p.key) === key) return p.value;
   }
+  visited.set(value, null);
   return null;
 }
 
