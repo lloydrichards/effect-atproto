@@ -3,12 +3,15 @@
   "include": [
     "app/**/*",
     "scripts/**/*.ts",
+    "public/examples/**/*.mjs",
     "*.config.ts",
     ".react-router/types/**/*",
     "test/**/*.ts"
   ],
   "compilerOptions": {
     "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
     "rootDirs": [".", "./.react-router/types"],
     "paths": {
       "~/*": ["./app/*"],

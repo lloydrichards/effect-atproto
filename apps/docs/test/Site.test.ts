@@ -40,6 +40,36 @@ test("the API index finds a service operation and opens its signature", ({
     );
 });
 
+test("Back and reload restore the API search without a history entry per keystroke", ({
+  page,
+}) => {
+  const search = page.getByRole("searchbox");
+  const results = page.getByRole("article").locator(".api-module");
+
+  return page
+    .goto("/")
+    .then(() =>
+      page.getByRole("link", { name: "API reference" }).first().click(),
+    )
+    .then(() => search.pressSequentially("Repo.getRecord"))
+    .then(() =>
+      results.getByRole("link", { name: "getRecord", exact: true }).click(),
+    )
+    .then(() => expect(page.locator("#getrecord")).toBeInViewport())
+    .then(() => page.goBack())
+    .then(() => expect(search).toHaveValue("Repo.getRecord"))
+    .then(() =>
+      expect(page).toHaveURL(/\/docs\/reference\/?\?q=Repo\.getRecord$/u),
+    )
+    .then(() => page.reload())
+    .then(() => expect(search).toHaveValue("Repo.getRecord"))
+    .then(() => expect(results).toHaveCount(1))
+    .then(() => search.press("Escape"))
+    .then(() => expect(page).toHaveURL(/\/docs\/reference\/?$/u))
+    .then(() => page.goBack())
+    .then(() => expect(page).toHaveURL("/"));
+});
+
 test("reference search finds categories, module descriptions and individual operations", ({
   page,
 }) => {
