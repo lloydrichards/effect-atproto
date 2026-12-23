@@ -55,7 +55,12 @@ export default function Docs() {
 
   return (
     <DocsNavigation current={page?.slug ?? ""}>
-      <main id="main" tabIndex={-1} className="docs-article">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="docs-article"
+        data-reference={reference || undefined}
+      >
         <title>{`${page?.title ?? "Documentation"} | Effect × AT Protocol`}</title>
         <MDXProvider components={components}>
           <Outlet />

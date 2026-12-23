@@ -4,6 +4,8 @@ The docs and Effect UI client import the same Tailwind 4 theme. It maps the [Neo
 
 ## Use the theme
 
+See the [shared design guide](../../DESIGN.md) for the visual conventions across the docs, composer and viewer. Change shared values in [theme.css](src/theme.css) first, then update the guide and its [Impeccable previews](../../.impeccable/design.json) together.
+
 Import the theme after Tailwind in the app stylesheet. Let the browser select the light or dark palette.
 
 ```css
