@@ -49,8 +49,7 @@ const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
   const posts = new Map<string, string>();
-  const client = yield* XrpcClient;
-  const events = client.subscribe(Sync.subscribeRepos, {
+  const events = XrpcClient.subscribe(Sync.subscribeRepos, {
     origin: "http://127.0.0.1:13013",
     params: {},
   });

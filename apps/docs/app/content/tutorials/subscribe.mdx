@@ -4,7 +4,7 @@ import { Terminal } from "../../components/example";
 
 Open a WebSocket, print one repository event, and close the connection. Run the same client against a live Relay or a local replay.
 
-A Relay collects changes from many accounts. Use `client.subscribe` with [`Sync.subscribeRepos`](/docs/reference/sync#subscriberepos) to receive those changes as an Effect Stream. To read records that already exist in one collection, use `Repo.streamRecords` instead. It fetches pages until the server stops returning a cursor.
+A Relay collects changes from many accounts. Use `XrpcClient.subscribe` with [`Sync.subscribeRepos`](/docs/reference/sync#subscriberepos) to receive those changes as an Effect Stream. To read records that already exist in one collection, use `Repo.streamRecords` instead. It fetches pages until the server stops returning a cursor.
 
 ## Create the client
 
@@ -34,8 +34,7 @@ const [origin = "http://127.0.0.1:13013", did] = process.argv.slice(2);
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
-  const client = yield* XrpcClient;
-  const incoming = client.subscribe(Sync.subscribeRepos, {
+  const incoming = XrpcClient.subscribe(Sync.subscribeRepos, {
     origin,
     params: {},
   });

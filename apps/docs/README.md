@@ -37,7 +37,7 @@ The atoms adapt the Neobrutalism registry to the shared theme. `Wordmark` is loc
 
 Run `bun run docs:api` from the root after changing SDK declarations or JSDoc. Check in the regenerated pages with the SDK changes. See [the generator guide](../../tools/api-docs/README.md) for the source and output formats.
 
-The API index searches names, categories and opening descriptions. Try `Repo.collection` for a specific operation or `byte stream` for related entries. The index and module pages share the same category order.
+The API index searches names, categories and opening descriptions. Try `Repo.endpoints` for a specific operation or `byte stream` for related entries. The index and module pages share the same category order.
 
 During the build, [rehype-reference.ts](app/lib/rehype-reference.ts) turns generated example labels into code headers and displays gotchas in callouts. Signatures longer than 12 lines start collapsed. Expand a signature to read or copy it. Examples and shorter signatures stay visible.
 

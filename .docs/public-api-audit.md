@@ -1,0 +1,76 @@
+# Public API audit for effect-atproto
+
+The [SDK entry point](../packages/atproto/src/index.ts) exposes twelve ES modules. Each has a matching [package subpath](../packages/atproto/package.json). For example, `import { Xrpc } from "effect-atproto"` and `import * as Xrpc from "effect-atproto/Xrpc"` return the same module.
+
+At the start of the audit (`8ba4fb47`), the root had 36 TypeScript names and 27 runtime exports. The mix of modules, individual services and aliases made callers learn which parts of a single operation to import separately.
+
+## Calling an endpoint
+
+```ts
+import { Schema } from "effect";
+import { Xrpc, XrpcClient } from "effect-atproto";
+
+const profile = Xrpc.query("app.bsky.actor.getProfile", {
+  params: Schema.Struct({ actor: Schema.String }),
+  output: Xrpc.json(Schema.Struct({ handle: Schema.String })),
+});
+
+const read = (actor: string) =>
+  XrpcClient.query(profile, {
+    origin: "https://public.api.bsky.app",
+    params: { actor },
+  });
+```
+
+In the workspace audit, both app source files that imported the body constructors also imported `Xrpc`. A descriptor now needs only `Xrpc`. The client adds a service requirement at the call site, following Effect's [HttpClient accessors](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http/HttpClient.ts#L170-L202).
+
+Use `XrpcClient.layer` to provide the service. Acquire it with `yield* XrpcClient.Client` when making several calls. A session client has a fixed origin and accepts JSON or empty bodies. Construct it with `XrpcClient.fromSession`. The failure classes live in `XrpcClient` and retain the tags used by `Effect.catchTag`.
+
+## Defining and serving records
+
+```ts
+import { Schema } from "effect";
+import { Lexicon, Repo, XrpcServer } from "effect-atproto";
+
+const profile = Lexicon.collection("app.bsky.actor.profile", {
+  key: Schema.Literal("self"),
+  fields: { displayName: Schema.optionalKey(Schema.String) },
+});
+const { getRecord, putRecord } = Repo.endpoints(profile);
+const api = XrpcServer.group("profiles", getRecord, putRecord).requireAccount(
+  putRecord,
+);
+```
+
+The [demo post](../packages/domain/src/Post.ts) uses a record schema independently of repository operations. Keeping `Lexicon.collection` separate from `Repo.endpoints` also lets generated collections use Lexicon without importing Repo, which itself consumes the [generated registry](../packages/atproto/src/internal/RepoLexicons.ts).
+
+All four group construction sites in the audit configured servers. Only protected groups need `XrpcServer.AccountVerifier`. Their handlers can read `XrpcServer.CurrentAccount`. The [server tests](../packages/atproto/test/XrpcServer.test.ts) check this boundary and reject a different descriptor with the same NSID.
+
+## Other module boundaries
+
+- `Syntax` validates identifiers, including `Syntax.Tid`. `Tid` parses components and generates monotonic sequences. The exact key schema determines whether the server can generate a record key.
+- `Lexicon` owns JSON validation, extensible records and unions. `LexCbor` handles binary encoding and native CID links. A JSON link has a different representation.
+- `Identity` distinguishes a provider's handle lookup from verification against a DID document. `Sync` describes downloads, status and event subscriptions.
+- `Car` supports block access independently of verification, as in the [AppView projection](../apps/appview/src/Projection.ts). `SignedRepo` owns repository operations and loads its optional backend on demand.
+
+## What Effect does
+
+Effect 4.2.1's [root](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/index.ts#L6-L57) uses 149 `export * as` declarations and six named function conveniences. The [RPC](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/rpc/index.ts) and [HTTP API](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http-api/index.ts) indexes separate clients, contracts and servers. RPC files range from 61 lines for `RpcClientError` to 1,977 for `RpcServer`. File length alone is a poor reason to split or merge.
+
+Use `export * as Xrpc from "./Xrpc.js"` for the public module. This is an ES module namespace. Effect also uses [`declare namespace` in Schema](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/Schema.ts#L922-L946) for associated types. No new TypeScript namespace blocks or nested objects such as `Xrpc.Client.Session` are needed here.
+
+## Declaration portability
+
+The audit used TypeScript 7.1.2 in strict NodeNext mode. A library with these inferred exports failed to emit declarations with TS2883 because the compiler could not name the procedure and subscription types through the old root.
+
+```ts
+import { Repo, Sync } from "effect-atproto";
+
+export const writes = Repo.applyWrites;
+export const del = Repo.deleteRecord;
+export const events = Sync.subscribeRepos;
+```
+
+Removing the five aliases alone also broke inferred types for queries, bodies and CID links. Explicit subpaths let the compiler name these types while keeping helpers private.
+
+Run `bun run --cwd packages/atproto pack:check` to repeat the [consumer checks](../packages/atproto/scripts/check-package.sh). They install the archive, check the exact root and subpath exports, emit library declarations and compile a downstream importer. The cases include collection endpoints, protected groups, writes, subscriptions and streaming blobs.

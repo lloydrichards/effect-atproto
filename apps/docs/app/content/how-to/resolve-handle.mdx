@@ -22,8 +22,7 @@ const lookup = Effect.gen(function* () {
   const handle = yield* Schema.decodeUnknownEffect(Syntax.Handle)(
     display.replace(/^@/, "").toLowerCase(),
   );
-  const client = yield* XrpcClient;
-  const { did } = yield* client.query(Identity.resolveHandle, {
+  const { did } = yield* XrpcClient.query(Identity.resolveHandle, {
     origin: "https://public.api.bsky.app",
     params: { handle },
   });
