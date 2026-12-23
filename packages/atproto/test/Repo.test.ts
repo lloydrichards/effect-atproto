@@ -13,7 +13,7 @@ import {
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { assert, expect, expectTypeOf, it, vi } from "vitest";
 import { Lexicon, Repo, Syntax, XrpcClient, XrpcServer } from "../src/index.js";
-import { check, extension } from "./support/properties.js";
+import { check, extension, fixtureValue } from "./support/properties.js";
 import { scriptedHttp, type Fetch, respond, web } from "./support/http.js";
 
 const isUrl = Schema.is(Schema.instanceOf(URL));
@@ -674,6 +674,24 @@ it("preserves extensions and transforms known fields across a collection read an
     Effect.provide(layer),
     Effect.runPromise,
   );
+});
+
+it("uses a custom collection's record codec and optional creation key", () => {
+  const counters = Repo.endpoints({
+    nsid: collection,
+    key: Syntax.RecordKey,
+    createKey: Schema.optionalKey(Syntax.RecordKey),
+    record,
+  });
+
+  const input = counters.createRecord.input.schema;
+
+  const decoded = fixtureValue(
+    Schema.decodeResult(input)({ repo, collection, record: value }),
+  );
+
+  expectTypeOf(decoded.record).toEqualTypeOf<typeof record.Type>();
+  expect(decoded.record).toEqual({ $type: collection, count: 42 });
 });
 
 it("binds the collection, discriminator and key on reads and writes", () => {

@@ -92,10 +92,12 @@ import {
   responseMediaType,
 } from "./internal/xrpc.js";
 
+// Spell out the default so libraries exporting a generic group's method
+// can name it without importing the private Operation alias (TS2883).
 /**
  * A named set of endpoints and their account requirements. Calling
  * `.requireAccount(endpoint)` returns a new group and leaves the original
- * policy unchanged.
+ * policy unchanged. Use {@link RequireAccount} for the method itself.
  *
  * **Details**
  *
@@ -110,7 +112,9 @@ import {
  */
 export interface Group<
   Name extends string = string,
-  Endpoints extends ReadonlyArray<Operation> = ReadonlyArray<Operation>,
+  Endpoints extends ReadonlyArray<Operation> = ReadonlyArray<
+    Xrpc.Query | Xrpc.Procedure | Xrpc.Subscription
+  >,
   in out Protected extends Endpoint = never,
 > {
   readonly name: Name;
@@ -121,10 +125,31 @@ export interface Group<
    * Require authentication for this query or procedure. Repeating the
    * call for the same descriptor keeps one entry.
    */
-  readonly requireAccount: <D extends Extract<Endpoints[number], Endpoint>>(
-    endpoint: SingleOperation<D>,
-  ) => Group<Name, Endpoints, Protected | D>;
+  readonly requireAccount: RequireAccount<this>;
 }
+
+/**
+ * The `requireAccount` method of a {@link Group}. It accepts one query or
+ * procedure registered with that group. The returned group retains earlier
+ * protections and adds the selected endpoint.
+ *
+ * **Example** (Pass a group's protection method to a helper)
+ *
+ * ```ts
+ * import { Repo, XrpcServer } from "effect-atproto";
+ *
+ * const api = XrpcServer.group("records", Repo.describeRepo, Repo.deleteRecord);
+ * const protectWrites = (protect: XrpcServer.RequireAccount<typeof api>) =>
+ *   protect(Repo.deleteRecord);
+ *
+ * const secured = protectWrites(api.requireAccount);
+ * ```
+ */
+export type RequireAccount<G extends GroupPolicy> = <
+  D extends Extract<G["endpoints"][number], Endpoint>,
+>(
+  endpoint: SingleOperation<D>,
+) => Group<G["name"], G["endpoints"], ProtectedEndpoint<G> | D>;
 
 function makeGroup<
   Name extends string,
@@ -430,10 +455,12 @@ const { XrpcDeclaredError } = Data.taggedEnum<DeclaredErrorConstructor>();
  * );
  * ```
  */
-export const error = <const Code extends string>(
+export function error<const Code extends string>(
   code: Code,
   options?: { readonly message?: string },
-): DeclaredError<Code> => XrpcDeclaredError<Code>({ ...options, code });
+): DeclaredError<Code> {
+  return XrpcDeclaredError<Code>({ ...options, code });
+}
 
 type Request = HttpServerRequest.HttpServerRequest;
 

@@ -85,8 +85,9 @@ const { Json: jsonBody, Bytes: byteBody } = Data.taggedEnum<BodyConstructors>();
  * // size is the number 42
  * ```
  */
-export const json = <S extends Schema.Top>(schema: S): Json<S> =>
-  jsonBody<S>({ schema });
+export function json<S extends Schema.Top>(schema: S): Json<S> {
+  return jsonBody<S>({ schema });
+}
 
 /**
  * A byte stream descriptor created by {@link bytes}. Its `mediaType`
@@ -135,14 +136,14 @@ export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
  *   );
  * ```
  */
-export const bytes = <const MediaType extends string>(
+export function bytes<const MediaType extends string>(
   mediaType: MediaType,
-): Bytes<MediaType> => {
+): Bytes<MediaType> {
   if (!isMediaPattern(mediaType))
     return invalidDefinition("Invalid XRPC byte body media type.");
 
   return byteBody<MediaType>({ mediaType });
-};
+}
 
 /**
  * A received upload or download with its byte stream, actual `Content-Type`
@@ -367,17 +368,17 @@ function checkOptions(
  * const search = Xrpc.query("com.example.notes.search", options);
  * ```
  */
-export const query = <
+export function query<
   const Nsid extends string,
   const Options extends Types.NoExcessProperties<QueryOptions, Options>,
 >(
   nsid: Nsid,
   options: Options & ConcreteOptions<Options>,
-): Query<Nsid, Options> => {
+): Query<Nsid, Options> {
   checkOptions(options, "Query");
 
   return { ...options, ...queryIdentity({ nsid }) };
-};
+}
 
 /**
  * Define a POST request for a literal NSID. Omit `input` for a bodyless
@@ -405,17 +406,17 @@ export const query = <
  * });
  * ```
  */
-export const procedure = <
+export function procedure<
   const Nsid extends string,
   const Options extends Types.NoExcessProperties<ProcedureOptions, Options>,
 >(
   nsid: Nsid,
   options: Options & ConcreteOptions<Options>,
-): Procedure<Nsid, Options> => {
+): Procedure<Nsid, Options> {
   checkOptions(options, "Procedure");
 
   return { ...options, ...procedureIdentity({ nsid }) };
-};
+}
 
 /**
  * Define a WebSocket event stream with one map from wire tags to payload
@@ -446,13 +447,13 @@ export const procedure = <
  *   client.subscribe(events, { origin, params: { cursor } });
  * ```
  */
-export const subscription = <
+export function subscription<
   const Nsid extends string,
   const Options extends Types.NoExcessProperties<SubscriptionOptions, Options>,
 >(
   nsid: Nsid,
   options: Options & ConcreteOptions<Options>,
-): Subscription<Nsid, Options> => {
+): Subscription<Nsid, Options> {
   checkOptions(options, "Subscription");
 
   for (const tag of Rec.keys(options.message)) {
@@ -463,4 +464,4 @@ export const subscription = <
   }
 
   return { ...options, ...subscriptionIdentity({ nsid }) };
-};
+}

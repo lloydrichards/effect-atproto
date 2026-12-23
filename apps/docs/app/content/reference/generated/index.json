@@ -176,6 +176,12 @@
         "description": "Bind a collection NSID to a key rule and a record with a required $type. The record schema uses typedObject to preserve extra fields when you decode and encode a record."
       },
       {
+        "title": "Collection (interface)",
+        "id": "collection-interface",
+        "category": "Schemas",
+        "description": "The definition returned by collection. The NSID is the record's literal $type. The key schema checks existing keys, while createKey lets callers omit the key when the PDS can generate it."
+      },
+      {
         "title": "openUnion",
         "id": "openunion",
         "category": "Schemas",
@@ -185,7 +191,13 @@
         "title": "typedObject",
         "id": "typedobject",
         "category": "Schemas",
-        "description": "Require a literal $type and preserve additional fields during decoding and encoding. Use the bare NSID for a main definition or append a fragment such as #image for a named definition."
+        "description": "Require a literal $type and preserve additional fields during decoding and encoding. Use the bare NSID for a main definition or append a fragment such as #image for a named definition. The resulting TypedObject can be a member of an openUnion."
+      },
+      {
+        "title": "TypedObject (type alias)",
+        "id": "typedobject-type-alias",
+        "category": "Schemas",
+        "description": "The schema returned by typedObject. Its $type field matches the literal tag, and fields outside the declared shape survive a round trip through the codec."
       },
       {
         "title": "JsonObject",
@@ -247,6 +259,18 @@
         "id": "endpoints",
         "category": "Collections",
         "description": "Build get, list, create, put, and delete descriptors for a definition from Lexicon.collection. Pass the definition's nsid in each request's collection field. The descriptors check request keys and the collection and key in returned record URIs."
+      },
+      {
+        "title": "Endpoints (type alias)",
+        "id": "endpoints-type-alias",
+        "category": "Collections",
+        "description": "The five descriptors returned by endpoints for one collection. Use Repo.Endpoints<typeof profile> for the whole set or Endpoint for one query or procedure."
+      },
+      {
+        "title": "Endpoint (type alias)",
+        "id": "endpoint-type-alias",
+        "category": "Collections",
+        "description": "One descriptor from endpoints, selected by operation name. For example, Repo.Endpoint<typeof profile, \"getRecord\"> carries the profile's collection NSID, key schema and decoded record type."
       },
       {
         "title": "createRecord",
@@ -889,7 +913,13 @@
         "title": "Group (interface)",
         "id": "group-interface",
         "category": "Routing",
-        "description": "A named set of endpoints and their account requirements. Calling .requireAccount(endpoint) returns a new group and leaves the original policy unchanged."
+        "description": "A named set of endpoints and their account requirements. Calling .requireAccount(endpoint) returns a new group and leaves the original policy unchanged. Use RequireAccount for the method itself."
+      },
+      {
+        "title": "RequireAccount (type alias)",
+        "id": "requireaccount-type-alias",
+        "category": "Routing",
+        "description": "The requireAccount method of a Group. It accepts one query or procedure registered with that group. The returned group retains earlier protections and adds the selected endpoint."
       },
       {
         "title": "layer",

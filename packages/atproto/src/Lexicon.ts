@@ -55,9 +55,23 @@ function validTag(tag: string) {
 const extensions = Schema.Record(Schema.String, Schema.Unknown);
 
 /**
+ * The schema returned by {@link typedObject}. Its `$type` field matches
+ * the literal tag, and fields outside the declared shape survive a round
+ * trip through the codec.
+ */
+export type TypedObject<
+  Tag extends string,
+  Fields extends Schema.Struct.Fields,
+> = Schema.StructWithRest<
+  Schema.Struct<Fields & { readonly $type: Schema.Literal<Tag> }>,
+  readonly [typeof extensions]
+>;
+
+/**
  * Require a literal `$type` and preserve additional fields during decoding
  * and encoding. Use the bare NSID for a main definition or append a
- * fragment such as `#image` for a named definition.
+ * fragment such as `#image` for a named definition. The resulting
+ * {@link TypedObject} can be a member of an {@link openUnion}.
  *
  * **Gotchas**
  *
@@ -84,7 +98,7 @@ const extensions = Schema.Record(Schema.String, Schema.Unknown);
 export function typedObject<
   const Tag extends string,
   const Fields extends Schema.Struct.Fields,
->(tag: Tag, fields: Fields) {
+>(tag: Tag, fields: Fields): TypedObject<Tag, Fields> {
   if (!validTag(tag) || "$type" in fields)
     return invalidDefinition("Expected one canonical Lexicon $type.");
 
@@ -156,14 +170,31 @@ type CollectionKey<Key extends KeyRule> =
     ? Schema.compose<Key, typeof RecordKey>
     : Schema.String;
 
-function keySchemas<Key extends KeyRule>(
-  rule: Key,
-): {
+interface KeySchemas<Key extends KeyRule> {
   readonly key: CollectionKey<Key>;
   readonly createKey: Key extends "tid" | "any"
     ? Schema.optionalKey<CollectionKey<Key>>
     : CollectionKey<Key>;
-};
+}
+
+/**
+ * The definition returned by {@link collection}. The NSID is the record's
+ * literal `$type`. The `key` schema checks existing keys, while `createKey`
+ * lets callers omit the key when the PDS can generate it.
+ *
+ * Pass the definition to {@link Repo.endpoints} to bind the repository
+ * operations to this key rule and record schema.
+ */
+export interface Collection<
+  Id extends string,
+  Key extends KeyRule,
+  Fields extends Schema.Struct.Fields,
+> extends KeySchemas<Key> {
+  readonly nsid: Id;
+  readonly record: TypedObject<Id, Fields>;
+}
+
+function keySchemas<Key extends KeyRule>(rule: Key): KeySchemas<Key>;
 function keySchemas(rule: KeyRule) {
   if (rule === "tid" || rule === "any") {
     const key = rule === "tid" ? Tid : RecordKey;
@@ -212,7 +243,10 @@ export function collection<
   const Id extends string,
   Key extends KeyRule,
   const Fields extends Schema.Struct.Fields,
->(nsid: Id, options: { readonly key: Key; readonly fields: Fields }) {
+>(
+  nsid: Id,
+  options: { readonly key: Key; readonly fields: Fields },
+): Collection<Id, Key, Fields> {
   if (!isNsid(nsid)) return invalidDefinition("Invalid collection NSID.");
 
   return {

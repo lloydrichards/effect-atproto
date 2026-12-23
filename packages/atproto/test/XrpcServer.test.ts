@@ -562,7 +562,8 @@ it("rejects account protection for a different descriptor with the same NSID", (
 
 it("keeps account requirements immutable and ignores duplicate attachments", () => {
   const base = XrpcServer.group("notes", read, save);
-  const secured = base.requireAccount(save).requireAccount(save);
+  const protect: XrpcServer.RequireAccount<typeof base> = base.requireAccount;
+  const secured = protect(save).requireAccount(save);
   expect(base.protectedEndpoints).toEqual([]);
   expect(secured.protectedEndpoints).toEqual([save]);
 });
