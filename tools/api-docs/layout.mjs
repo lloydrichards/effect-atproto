@@ -19,7 +19,13 @@ const groups = {
     "CID links": ["CidLink", "CidLinkFromString"],
   },
   Lexicon: {
-    Schemas: ["collection", "openUnion", "typedObject"],
+    Schemas: [
+      "collection",
+      "Collection",
+      "openUnion",
+      "typedObject",
+      "TypedObject",
+    ],
     "JSON values": ["JsonObject", "JsonValue"],
   },
   SignedRepo: {
@@ -64,7 +70,7 @@ const groups = {
     "JSON bodies": ["json", "Json"],
   },
   XrpcServer: {
-    Routing: ["group", "Group", "layer"],
+    Routing: ["group", "Group", "RequireAccount", "layer"],
     Accounts: [
       "CurrentAccount",
       "AccountVerifier",
@@ -107,7 +113,7 @@ const groups = {
       "listRecords",
       "streamRecords",
     ],
-    Collections: ["endpoints"],
+    Collections: ["endpoints", "Endpoints", "Endpoint"],
     "Write records": [
       "createRecord",
       "putRecord",

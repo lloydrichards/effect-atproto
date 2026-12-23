@@ -124,7 +124,7 @@ test("long signatures expand by keyboard and copy without their labels", ({
 }) => {
   const signature = page
     .locator("details.code-block")
-    .filter({ hasText: "declare const endpoints:" });
+    .filter({ hasText: "declare const subscribeRepos:" });
 
   const summary = signature.locator("summary");
   const code = signature.locator("pre");
@@ -132,8 +132,8 @@ test("long signatures expand by keyboard and copy without their labels", ({
   return context
     .grantPermissions(["clipboard-read", "clipboard-write"])
     .then(() => page.setViewportSize({ width: 375, height: 760 }))
-    .then(() => page.goto("/docs/reference/repo#endpoints"))
-    .then(() => expect(page.locator("#endpoints")).toBeInViewport())
+    .then(() => page.goto("/docs/reference/sync#subscriberepos"))
+    .then(() => expect(page.locator("#subscriberepos")).toBeInViewport())
     .then(() => expect(summary).toHaveText(/Signature \(\d+ lines\)/u))
     .then(() => expect(code).toBeHidden())
     .then(() => summary.press("Enter"))
@@ -147,7 +147,7 @@ test("long signatures expand by keyboard and copy without their labels", ({
         element.ownerDocument.defaultView?.navigator.clipboard.readText(),
       ),
     )
-    .then((text) => expect(text).toMatch(/^declare const endpoints:/u))
+    .then((text) => expect(text).toMatch(/^declare const subscribeRepos:/u))
     .then(() => summary.press("Space"))
     .then(() => expect(code).toBeHidden());
 });

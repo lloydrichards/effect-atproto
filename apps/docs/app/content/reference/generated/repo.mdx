@@ -213,7 +213,7 @@ declare const listRecords: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L148)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L150)
 
 ### streamRecords
 
@@ -286,7 +286,7 @@ declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L207)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L211)
 
 ## Collections
 
@@ -337,171 +337,42 @@ const rename = (client: XrpcClient.SessionClient, displayName: string) =>
 **Signature**
 
 ```ts
-declare const endpoints: <
-  const Id extends string,
-  Key extends Schema.Codec<string, string>,
-  CreateKey extends Key | Schema.optionalKey<Key>,
-  RecordSchema extends Schema.Top & { readonly Type: { readonly $type: NoInfer<Id> } }
->(definition: {
-  readonly nsid: Id
-  readonly key: Key
-  readonly createKey: CreateKey
-  readonly record: RecordSchema
-}) => {
-  getRecord: {
-    params: Schema.Struct<{
-      readonly collection: Schema.Literal<Id>
-      readonly rkey: Key
-      readonly repo: Schema.Union<
-        readonly [
-          Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
-          Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
-        ]
-      >
-      readonly cid: Schema.optionalKey<Schema.String>
-    }>
-    output: Xrpc.Json<
-      Schema.Struct<{
-        readonly uri: Schema.decodeTo<Schema.toType<Schema.String>, Schema.String, never, never>
-        readonly value: Schema.compose<
-          RecordSchema,
-          Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
-        >
-        readonly cid: Schema.optionalKey<Schema.String>
-      }>
-    >
-    errors: readonly ["RecordNotFound"]
-    input?: undefined
-    _tag: "Query"
-    nsid: "com.atproto.repo.getRecord"
-  }
-  listRecords: {
-    params: Schema.Struct<{
-      readonly collection: Schema.Literal<Id>
-      readonly repo: Schema.Union<
-        readonly [
-          Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
-          Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
-        ]
-      >
-      readonly limit: Schema.withConstructorDefault<Schema.withDecodingDefaultKey<Schema.Int, never>>
-      readonly cursor: Schema.optionalKey<Schema.String>
-      readonly reverse: Schema.optionalKey<Schema.Boolean>
-    }>
-    output: Xrpc.Json<
-      Schema.Struct<{
-        readonly records: Schema.$Array<
-          Schema.Struct<{
-            readonly uri: Schema.decodeTo<Schema.toType<Schema.String>, Schema.String, never, never>
-            readonly value: Schema.compose<
-              RecordSchema,
-              Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
-            >
-            readonly cid: Schema.String
-          }>
-        >
-        readonly cursor: Schema.optionalKey<Schema.String>
-      }>
-    >
-    errors?: undefined
-    input?: undefined
-    _tag: "Query"
-    nsid: "com.atproto.repo.listRecords"
-  }
-  createRecord: {
-    input: Xrpc.Json<
-      Schema.Struct<{
-        readonly collection: Schema.Literal<Id>
-        readonly rkey: CreateKey
-        readonly record: Schema.compose<
-          RecordSchema,
-          Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
-        >
-        readonly repo: Schema.Union<
-          readonly [
-            Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
-            Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
-          ]
-        >
-        readonly validate: Schema.optionalKey<Schema.Boolean>
-        readonly swapCommit: Schema.optionalKey<Schema.String>
-      }>
-    >
-    output: Xrpc.Json<
-      Schema.Struct<{
-        readonly uri: Schema.decodeTo<Schema.toType<Schema.String>, Schema.String, never, never>
-        readonly cid: Schema.String
-        readonly commit: Schema.optionalKey<Schema.Struct<{ readonly cid: Schema.String; readonly rev: Schema.String }>>
-        readonly validationStatus: Schema.optionalKey<Schema.String>
-      }>
-    >
-    errors: readonly ["InvalidSwap"]
-    params?: undefined
-    _tag: "Procedure"
-    nsid: "com.atproto.repo.createRecord"
-  }
-  putRecord: {
-    input: Xrpc.Json<
-      Schema.Struct<{
-        readonly collection: Schema.Literal<Id>
-        readonly rkey: Key
-        readonly record: Schema.compose<
-          RecordSchema,
-          Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
-        >
-        readonly repo: Schema.Union<
-          readonly [
-            Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
-            Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
-          ]
-        >
-        readonly validate: Schema.optionalKey<Schema.Boolean>
-        readonly swapRecord: Schema.optionalKey<Schema.NullOr<Schema.String>>
-        readonly swapCommit: Schema.optionalKey<Schema.String>
-      }>
-    >
-    output: Xrpc.Json<
-      Schema.Struct<{
-        readonly uri: Schema.decodeTo<Schema.toType<Schema.String>, Schema.String, never, never>
-        readonly cid: Schema.String
-        readonly commit: Schema.optionalKey<Schema.Struct<{ readonly cid: Schema.String; readonly rev: Schema.String }>>
-        readonly validationStatus: Schema.optionalKey<Schema.String>
-      }>
-    >
-    errors: readonly ["InvalidSwap"]
-    params?: undefined
-    _tag: "Procedure"
-    nsid: "com.atproto.repo.putRecord"
-  }
-  deleteRecord: {
-    input: Xrpc.Json<
-      Schema.Struct<{
-        readonly collection: Schema.Literal<Id>
-        readonly rkey: Key
-        readonly repo: Schema.Union<
-          readonly [
-            Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
-            Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
-          ]
-        >
-        readonly swapRecord: Schema.optionalKey<Schema.String>
-        readonly swapCommit: Schema.optionalKey<Schema.String>
-      }>
-    >
-    output: Xrpc.Json<
-      Schema.Struct<{
-        readonly commit: Schema.optionalKey<Schema.Struct<{ readonly cid: Schema.String; readonly rev: Schema.String }>>
-      }>
-    >
-    errors: readonly ["InvalidSwap"]
-    params?: undefined
-    _tag: "Procedure"
-    nsid: "com.atproto.repo.deleteRecord"
-  }
+declare const endpoints: <const C extends Definition<C>>(definition: C) => Endpoints<C>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L520)
+
+### Endpoints (type alias)
+
+The five descriptors returned by [`endpoints`](#endpoints) for one collection.
+Use `Repo.Endpoints<typeof profile>` for the whole set or [`Endpoint`](#endpoint-type-alias)
+for one query or procedure.
+
+**Signature**
+
+```ts
+type Endpoints<C extends Definition<C>> = {
+  [K in keyof Bound<C>]: Endpoint<C, K>
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L477)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L473)
+
+### Endpoint (type alias)
+
+One descriptor from [`endpoints`](#endpoints), selected by operation name.
+For example, `Repo.Endpoint<typeof profile, "getRecord">` carries the
+profile's collection NSID, key schema and decoded record type.
+
+**Signature**
+
+```ts
+type Endpoint<C extends Definition<C>, K extends keyof Bound<C>> = {
+  [P in keyof Bound<C>[K]]: Bound<C>[K][P]
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L464)
 
 ## Write records
 
@@ -581,7 +452,7 @@ declare const createRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L296)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L300)
 
 ### putRecord
 
@@ -661,7 +532,7 @@ declare const putRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L344)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L353)
 
 ### deleteRecord
 
@@ -715,7 +586,7 @@ declare const deleteRecord: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L378)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L389)
 
 ### applyWrites
 
@@ -773,39 +644,31 @@ declare const applyWrites: Xrpc.Procedure<
           Schema.compose<
             Schema.Union<
               readonly [
-                Schema.StructWithRest<
-                  Schema.Struct<
-                    {
-                      readonly collection: Schema.String
-                      readonly rkey: Schema.optionalKey<Schema.String>
-                      readonly value: Schema.refine<
-                        Schema.JsonObject,
-                        Schema.Codec<Schema.Json, Schema.Json, never, never>
-                      >
-                    } & { readonly $type: Schema.Literal<"com.atproto.repo.applyWrites#create"> }
-                  >,
-                  readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+                TypedObject<
+                  "com.atproto.repo.applyWrites#create",
+                  {
+                    readonly collection: Schema.String
+                    readonly rkey: Schema.optionalKey<Schema.String>
+                    readonly value: Schema.refine<
+                      Schema.JsonObject,
+                      Schema.Codec<Schema.Json, Schema.Json, never, never>
+                    >
+                  }
                 >,
-                Schema.StructWithRest<
-                  Schema.Struct<
-                    {
-                      readonly collection: Schema.String
-                      readonly rkey: Schema.String
-                      readonly value: Schema.refine<
-                        Schema.JsonObject,
-                        Schema.Codec<Schema.Json, Schema.Json, never, never>
-                      >
-                    } & { readonly $type: Schema.Literal<"com.atproto.repo.applyWrites#update"> }
-                  >,
-                  readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+                TypedObject<
+                  "com.atproto.repo.applyWrites#update",
+                  {
+                    readonly collection: Schema.String
+                    readonly rkey: Schema.String
+                    readonly value: Schema.refine<
+                      Schema.JsonObject,
+                      Schema.Codec<Schema.Json, Schema.Json, never, never>
+                    >
+                  }
                 >,
-                Schema.StructWithRest<
-                  Schema.Struct<
-                    { readonly collection: Schema.String; readonly rkey: Schema.String } & {
-                      readonly $type: Schema.Literal<"com.atproto.repo.applyWrites#delete">
-                    }
-                  >,
-                  readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+                TypedObject<
+                  "com.atproto.repo.applyWrites#delete",
+                  { readonly collection: Schema.String; readonly rkey: Schema.String }
                 >
               ]
             >,
@@ -823,30 +686,23 @@ declare const applyWrites: Xrpc.Procedure<
             Schema.compose<
               Schema.Union<
                 readonly [
-                  Schema.StructWithRest<
-                    Schema.Struct<
-                      {
-                        readonly uri: Schema.String
-                        readonly cid: Schema.String
-                        readonly validationStatus: Schema.optionalKey<Schema.String>
-                      } & { readonly $type: Schema.Literal<"com.atproto.repo.applyWrites#createResult"> }
-                    >,
-                    readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+                  TypedObject<
+                    "com.atproto.repo.applyWrites#createResult",
+                    {
+                      readonly uri: Schema.String
+                      readonly cid: Schema.String
+                      readonly validationStatus: Schema.optionalKey<Schema.String>
+                    }
                   >,
-                  Schema.StructWithRest<
-                    Schema.Struct<
-                      {
-                        readonly uri: Schema.String
-                        readonly cid: Schema.String
-                        readonly validationStatus: Schema.optionalKey<Schema.String>
-                      } & { readonly $type: Schema.Literal<"com.atproto.repo.applyWrites#updateResult"> }
-                    >,
-                    readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+                  TypedObject<
+                    "com.atproto.repo.applyWrites#updateResult",
+                    {
+                      readonly uri: Schema.String
+                      readonly cid: Schema.String
+                      readonly validationStatus: Schema.optionalKey<Schema.String>
+                    }
                   >,
-                  Schema.StructWithRest<
-                    Schema.Struct<{ readonly $type: Schema.Literal<"com.atproto.repo.applyWrites#deleteResult"> }>,
-                    readonly [Schema.$Record<Schema.String, Schema.Unknown>]
-                  >
+                  TypedObject<"com.atproto.repo.applyWrites#deleteResult", {}>
                 ]
               >,
               Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
@@ -860,7 +716,7 @@ declare const applyWrites: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L416)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L427)
 
 ## Errors
 
@@ -878,7 +734,7 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L169)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L173)
 
 ## Related guides
 

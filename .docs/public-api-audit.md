@@ -125,3 +125,29 @@ export declare const resolve: (
   never
 >;
 ```
+
+### Collections and server groups
+
+Five more public types bring the twelve modules from 115 to 120 exported names. The 76 runtime exports are unchanged. The [profile example](#defining-and-serving-records) needs no annotations to benefit.
+
+- `Lexicon.Collection` names the definition and `Lexicon.TypedObject` names its record schema. Effect's [Schema.TaggedStruct](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/Schema.ts#L6329-L6385) also names a schema constructor's result. `Repo.endpoints` still accepts structurally compatible definitions.
+- `Repo.Endpoints` describes the set of five operations. `Repo.Endpoint` keeps an individual operation short when it appears in a server group. Effect's [RpcGroup.HandlersFrom and HandlerFrom](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/rpc/RpcGroup.ts#L196-L212) make the same distinction between a set and a member.
+- `XrpcServer.RequireAccount` lets a library return a group's protection method. Previously the following export failed with TS2883 because TypeScript needed names from the private `XrpcTypes` module. Both compilers now infer `XrpcServer.RequireAccount<G>`.
+
+```ts
+import type { XrpcServer } from "effect-atproto";
+
+export const requireAccount = <G extends XrpcServer.Group>(group: G) =>
+  group.requireAccount;
+```
+
+Ten existing exports use function declarations so that a downstream alias like `export const get = Repo.getRecord` emits `typeof Repo.getRecord`. These are `Repo.getRecord`, `Repo.listRecords`, `Repo.createRecord`, `Repo.putRecord`, `Xrpc.query`, `Xrpc.procedure`, `Xrpc.subscription`, `Xrpc.bytes`, `Xrpc.json` and `XrpcServer.error`.
+
+The audit compared raw declaration output in strict NodeNext mode, including imports and the trailing newline. The profile library required a string `displayName` and exported three descriptors (`getRecord`, `putRecord`, `listRecords`), a group protecting writes, a record stream and a lookup. The stream and lookup declarations stayed byte-for-byte identical.
+
+| Library exports           | TypeScript |               `e1ea11ac` |                Updated |
+| ------------------------- | ---------- | -----------------------: | ---------------------: |
+| Profile library           | 7.1.2      | 12,223 bytes (217 lines) | 1,533 bytes (30 lines) |
+| Profile library           | 6.0.3      |  9,296 bytes (167 lines) | 1,831 bytes (34 lines) |
+| Ten function aliases      | Both       |   8,051 bytes (94 lines) |   570 bytes (11 lines) |
+| Generic protection method | Both       |                   TS2883 |    159 bytes (2 lines) |

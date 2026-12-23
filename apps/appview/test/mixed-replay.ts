@@ -50,7 +50,7 @@ const fixture = Schema.fromJsonString(
   }),
 );
 
-const posts = Repo.endpoints(FeedPost);
+const stockPosts: Repo.Endpoints<typeof FeedPost> = Repo.endpoints(FeedPost);
 
 const readHead = Effect.fnUntraced(function* (
   source: RelaySource,
@@ -230,13 +230,13 @@ const run = Effect.gen(function* () {
   } as const;
 
   const created = yield* xrpc
-    .procedure(posts.createRecord, {
+    .procedure(stockPosts.createRecord, {
       origin,
       input: { ...target, rkey, record: rich },
     })
     .pipe(auth);
 
-  const stored = yield* xrpc.query(posts.getRecord, {
+  const stored = yield* xrpc.query(stockPosts.getRecord, {
     origin,
     params: { ...target, rkey },
   });
@@ -244,7 +244,7 @@ const run = Effect.gen(function* () {
   assert.deepEqual(stored.value, rich);
 
   const temporary = yield* xrpc
-    .procedure(posts.createRecord, {
+    .procedure(stockPosts.createRecord, {
       origin,
       input: {
         ...target,
@@ -293,14 +293,14 @@ const run = Effect.gen(function* () {
   const edit = { ...rich, text: "Hello after restart" };
 
   const edited = yield* xrpc
-    .procedure(posts.putRecord, {
+    .procedure(stockPosts.putRecord, {
       origin,
       input: { ...target, rkey, record: edit, swapRecord: created.cid },
     })
     .pipe(auth);
 
   yield* xrpc
-    .procedure(posts.deleteRecord, {
+    .procedure(stockPosts.deleteRecord, {
       origin,
       input: { ...target, rkey: other, swapRecord: temporary.cid },
     })

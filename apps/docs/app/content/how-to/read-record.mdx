@@ -116,6 +116,10 @@ node record.mts 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.actor.profile/se
 
 Look for the profile URI followed by the display name, or the DID if the author omitted the name. To get the handle and other fields that Bluesky assembles for clients, use the [AppView profile query](/docs/tutorials/profile).
 
+If you also edit profiles, define the `"self"` key and the fields once with [`Lexicon.collection`](/docs/reference/lexicon#collection). Its [collection definition](/docs/reference/lexicon#collection-interface) includes a [record schema](/docs/reference/lexicon#typedobject-type-alias) that preserves extra fields, so changing the display name can leave the avatar intact.
+
+Pass the definition to [`Repo.endpoints`](/docs/reference/repo#endpoints). TypeScript infers [`Repo.Endpoints`](/docs/reference/repo#endpoints-type-alias) for the five operations together and [`Repo.Endpoint`](/docs/reference/repo#endpoint-type-alias) for each one. Both the read and write descriptors check that the key is `"self"`.
+
 ## Compare two versions offline
 
 <details className="border-2 border-border bg-card">

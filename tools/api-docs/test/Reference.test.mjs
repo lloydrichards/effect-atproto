@@ -114,6 +114,30 @@ it("indexes grouped service operations with their own descriptions", () => {
   expect(client).toContain("readonly query: SessionQuery;");
 });
 
+it.each([
+  ["Lexicon", "Schemas", "Collection (interface)", "collection-interface"],
+  ["Lexicon", "Schemas", "TypedObject (type alias)", "typedobject-type-alias"],
+  ["Repo", "Collections", "Endpoints (type alias)", "endpoints-type-alias"],
+  ["Repo", "Collections", "Endpoint (type alias)", "endpoint-type-alias"],
+  [
+    "XrpcServer",
+    "Routing",
+    "RequireAccount (type alias)",
+    "requireaccount-type-alias",
+  ],
+])(
+  "indexes %s under %s with a dedicated anchor for %s",
+  (moduleName, category, title, id) => {
+    const page = Option.getOrUndefined(
+      Arr.findFirst(pages, (entry) => entry.title === moduleName),
+    );
+
+    expect(page?.symbols).toContainEqual(
+      expect.objectContaining({ title, id, category }),
+    );
+  },
+);
+
 it("omits signature labels and default docgen categories from search", () => {
   const page = renderPage({
     name: "Account",

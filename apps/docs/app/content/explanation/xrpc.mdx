@@ -39,6 +39,8 @@ The type of the client's query method tells you who chooses the host. With [`Xrp
 
 When you control both programs, [the client and server can import the same descriptor](/docs/tutorials/serve-query). The server registers it with [`XrpcServer.group`](/docs/reference/xrpcserver#group). Inside [`XrpcServer.layer`](/docs/reference/xrpcserver#layer), `builder.handle` pairs that descriptor with the function that answers the request.
 
+The example query lets anyone read posts. If the group also includes a `createPost` procedure, the server can protect just the write by calling `group.requireAccount(createPost)` and supplying an [account verifier](/docs/reference/xrpcserver#accountverifier-class). The [`XrpcServer.RequireAccount`](/docs/reference/xrpcserver#requireaccount-type-alias) method type tracks which operations belong to the group and which already require an account.
+
 <span id="which-failures-belong-to-the-endpoint" />
 
 The SDK checks parameters before calling the handler. The handler decides what to return for valid input, such as an empty result or a declared error. On the client, [those outcomes require different handling](/docs/how-to/xrpc-errors).

@@ -73,18 +73,34 @@ const { getRecord } = Repo.endpoints(profile)
 declare const collection: <const Id extends string, Key extends KeyRule, const Fields extends Schema.Struct.Fields>(
   nsid: Id,
   options: { readonly key: Key; readonly fields: Fields }
-) => {
-  readonly record: Schema.StructWithRest<
-    Schema.Struct<Fields & { readonly $type: Schema.Literal<Id> }>,
-    readonly [Schema.$Record<Schema.String, Schema.Unknown>]
-  >
-  readonly key: CollectionKey<Key>
-  readonly createKey: Key extends "tid" | "any" ? Schema.optionalKey<CollectionKey<Key>> : CollectionKey<Key>
+) => Collection<Id, Key, Fields>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L242)
+
+### Collection (interface)
+
+The definition returned by [`collection`](#collection). The NSID is the record's
+literal `$type`. The `key` schema checks existing keys, while `createKey`
+lets callers omit the key when the PDS can generate it.
+
+Pass the definition to [`Repo.endpoints`](/docs/reference/repo#endpoints) to bind the repository
+operations to this key rule and record schema.
+
+**Signature**
+
+```ts
+export interface Collection<
+  Id extends string,
+  Key extends KeyRule,
+  Fields extends Schema.Struct.Fields
+> extends KeySchemas<Key> {
   readonly nsid: Id
+  readonly record: TypedObject<Id, Fields>
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L211)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L188)
 
 ### openUnion
 
@@ -126,13 +142,14 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L128)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L142)
 
 ### typedObject
 
 Require a literal `$type` and preserve additional fields during decoding
 and encoding. Use the bare NSID for a main definition or append a
-fragment such as `#image` for a named definition.
+fragment such as `#image` for a named definition. The resulting
+[`TypedObject`](#typedobject-type-alias) can be a member of an [`openUnion`](#openunion).
 
 **Gotchas**
 
@@ -162,13 +179,27 @@ console.log(edited["title"]) // News
 declare const typedObject: <const Tag extends string, const Fields extends Schema.Struct.Fields>(
   tag: Tag,
   fields: Fields
-) => Schema.StructWithRest<
+) => TypedObject<Tag, Fields>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L98)
+
+### TypedObject (type alias)
+
+The schema returned by [`typedObject`](#typedobject). Its `$type` field matches
+the literal tag, and fields outside the declared shape survive a round
+trip through the codec.
+
+**Signature**
+
+```ts
+type TypedObject<Tag extends string, Fields extends Schema.Struct.Fields> = Schema.StructWithRest<
   Schema.Struct<Fields & { readonly $type: Schema.Literal<Tag> }>,
-  readonly [Schema.$Record<Schema.String, Schema.Unknown>]
+  readonly [typeof extensions]
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L84)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L62)
 
 ## JSON values
 
@@ -201,7 +232,7 @@ console.log(accepts(bytes)) // false
 declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L391)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L425)
 
 ### JsonObject (type alias)
 
@@ -214,7 +245,7 @@ need with a more specific schema before using them.
 type JsonObject = Schema.JsonObject
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L406)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L440)
 
 ### JsonValue
 
@@ -249,7 +280,7 @@ const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
 declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L356)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L390)
 
 ### JsonValue (type alias)
 
@@ -263,7 +294,7 @@ its `$link` field with [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cid
 type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L367)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L401)
 
 ## Related guides
 

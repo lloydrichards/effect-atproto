@@ -231,12 +231,13 @@ node consumer.mts
 
 # A library must be able to publish inferred SDK types without private imports.
 cat > methods.mts <<'EOF'
-import type { XrpcClient } from "effect-atproto";
+import type { XrpcClient, XrpcServer } from "effect-atproto";
 export const getQuery = (client: XrpcClient.Client) => client.query;
 export const getProcedure = (client: XrpcClient.Client) => client.procedure;
 export const getSubscribe = (client: XrpcClient.Client) => client.subscribe;
 export const getSessionQuery = (client: XrpcClient.SessionClient) => client.query;
 export const getSessionProcedure = (client: XrpcClient.SessionClient) => client.procedure;
+export const getRequireAccount = <G extends XrpcServer.Group>(group: G) => group.requireAccount;
 EOF
 
 # Inferring the result of a generic call can expose private types (TS2883)
@@ -267,11 +268,13 @@ export * from "./aliases.mjs";
 export * from "./methods.mjs";
 export * from "./wrappers.mjs";
 
-const profile = Lexicon.collection("app.bsky.actor.profile", {
+export const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
   fields: { displayName: Schema.String },
 });
-export const { getRecord, putRecord, listRecords } = Repo.endpoints(profile);
+export const profileRecord = profile.record;
+export const records = Repo.endpoints(profile);
+export const { getRecord, putRecord, listRecords } = records;
 export const profiles = XrpcServer.group("profiles", getRecord, putRecord).requireAccount(putRecord);
 export const stream = (origin: string) => Repo.streamRecords(listRecords, {
   origin, params: { repo: "alice.example.org", collection: profile.nsid },
@@ -298,24 +301,43 @@ export const download = Sync.getBlob;
 export const readBlob = (origin: string, did: Syntax.Did, cid: string) =>
   XrpcClient.query(Sync.getBlob, { origin, params: { did, cid } });
 EOF
-"$tsc" --strict --module NodeNext --lib esnext,dom,dom.iterable \
-  --declaration --emitDeclarationOnly --outDir published library.mts aliases.mts
-
 cat > downstream.mts <<'EOF'
 import { type Effect, type Layer, Schema, type Scope, type Stream } from "effect";
 import type { HttpRouter } from "effect/http";
 import type { Socket } from "effect/socket";
-import type { Car, Identity, LexCbor, Repo, SignedRepo, Sync, XrpcClient, XrpcServer } from "effect-atproto";
+import type { Car, Identity, LexCbor, SignedRepo, Sync, XrpcClient } from "effect-atproto";
+import type { Collection, TypedObject } from "effect-atproto/Lexicon";
+import type { Endpoint, Endpoints } from "effect-atproto/Repo";
 import type { Query, Procedure, Subscribe, SessionQuery, SessionProcedure } from "effect-atproto/XrpcClient";
-import { Xrpc } from "effect-atproto";
+import type { RequireAccount } from "effect-atproto/XrpcServer";
+import { Repo, Xrpc, XrpcServer } from "effect-atproto";
 import { create, update, routes, stream, XrpcClient_query, XrpcServer_layer } from "./published/library.mjs";
 import { getQuery, getProcedure, getSubscribe, getSessionQuery, getSessionProcedure } from "./published/library.mjs";
 import { runQuery, runProcedure, runSubscription } from "./published/library.mjs";
+import { getRequireAccount, profile, profileRecord, records } from "./published/library.mjs";
 import { getRecord, putRecord, profiles, blockCid, writes, remove, events, lookup, describe, status, head, list, download, readBlob } from "./published/library.mjs";
 import { downloadBlob } from "./example-GUIDE-downloadBlob.mts";
 
+type Fields = { readonly displayName: Schema.String };
+profile satisfies Collection<"app.bsky.actor.profile", Schema.Literal<"self">, Fields>;
+profileRecord satisfies TypedObject<typeof profile.nsid, Fields>;
+records satisfies Endpoints<typeof profile>;
+getRecord satisfies Endpoint<typeof profile, "getRecord">;
+declare const operation: Endpoints<typeof profile>["getRecord" | "putRecord"];
+if (operation._tag === "Query") operation satisfies typeof getRecord;
+else operation satisfies typeof putRecord;
 profiles.endpoints[0] satisfies typeof getRecord;
 profiles.protectedEndpoints satisfies ReadonlyArray<typeof putRecord>;
+const group = XrpcServer.group("mixed", getRecord, putRecord, events);
+const protect = getRequireAccount(group);
+protect satisfies RequireAccount<typeof group>;
+const secured = protect(putRecord).requireAccount(getRecord);
+secured satisfies XrpcServer.Group<"mixed", typeof group.endpoints, typeof putRecord | typeof getRecord>;
+// @ts-expect-error Subscriptions cannot require an account.
+protect(events);
+// @ts-expect-error Only descriptors registered with this group can be protected.
+protect(remove);
+
 XrpcClient_query satisfies typeof XrpcClient.query;
 declare const client: XrpcClient.Client;
 declare const session: XrpcClient.SessionClient;
@@ -325,6 +347,24 @@ getSubscribe(client) satisfies Subscribe;
 getSessionQuery(session) satisfies SessionQuery;
 getSessionProcedure(session) satisfies SessionProcedure;
 const origin = "https://example.test";
+const params = { repo: "alice.example.org", collection: profile.nsid, rkey: "self" } as const;
+client.query(getRecord, { origin, params }) satisfies Effect.Effect<
+  { readonly value: { readonly displayName: string } }, XrpcClient.UnaryError<"RecordNotFound">
+>;
+// @ts-expect-error The profile key must be "self".
+client.query(getRecord, { origin, params: { ...params, rkey: "other" } });
+const custom = {
+  nsid: "com.example.note", key: Schema.String, createKey: Schema.optionalKey(Schema.String),
+  record: Schema.Struct({ $type: Schema.Literal("com.example.note"), text: Schema.String }),
+} as const;
+client.procedure(Repo.endpoints(custom).createRecord, {
+  origin, input: { repo: params.repo, collection: custom.nsid, record: { $type: custom.nsid, text: "Hi" } },
+});
+// @ts-expect-error The discriminator must match the collection.
+Repo.endpoints({ ...profile, record: custom.record });
+// @ts-expect-error The creation key must match the collection key.
+Repo.endpoints({ ...profile, createKey: custom.createKey });
+
 const request = { params: { handle: "alice.example.org" } } as const;
 getSessionQuery(session)(lookup, request) satisfies Effect.Effect<
   { readonly did: string }, XrpcClient.UnaryError<"HandleNotFound"> | XrpcClient.SessionTransportError
@@ -403,25 +443,30 @@ const saved = downloadBlob(origin, did, cid, () => true, write);
 "DiskFull" satisfies Effect.Error<typeof saved>;
 ({ _tag: "Disk" } as const) satisfies Effect.Services<typeof saved>;
 EOF
-check_downstream() {
-  # Structural assignability alone would allow the compiler to inline the entire method.
-  local alias
-  for alias in Query Procedure Subscribe SessionQuery SessionProcedure; do
-    if ! grep -Fqw "XrpcClient.$alias" published/methods.d.mts; then
-      echo "Expected the inferred declaration to retain XrpcClient.$alias" >&2
+# Structural assignability alone would allow the compiler to inline entire signatures.
+expect_references() {
+  local file="published/$1.d.mts" name
+  shift
+  for name in "$@"; do
+    if ! grep -Fqw "$name" "$file"; then
+      echo "Expected $file to retain $name" >&2
       exit 1
     fi
   done
+}
+
+check_downstream() {
+  "$@" --strict --module NodeNext --lib esnext,dom,dom.iterable \
+    --declaration --emitDeclarationOnly --outDir published library.mts
+  expect_references methods XrpcClient.{Query,Procedure,Subscribe,SessionQuery,SessionProcedure} XrpcServer.RequireAccount
+  expect_references library Lexicon.TypedObject Lexicon.Collection Repo.Endpoints Repo.Endpoint
+  expect_references aliases "typeof Repo."{getRecord,listRecords,createRecord,putRecord} \
+    "typeof Xrpc."{json,bytes,query,procedure,subscription} "typeof XrpcServer.error"
   "$tsc" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
 }
-check_downstream
-
+check_downstream "$tsc"
 # TypeScript 6 can emit a generic method while dropping type arguments.
-# Recheck the same downstream calls with its declarations for those methods.
-node "$package_dir/../../node_modules/typescript-ast/bin/tsc" \
-  --strict --module NodeNext --lib esnext,dom,dom.iterable \
-  --declaration --emitDeclarationOnly --outDir published methods.mts wrappers.mts
-check_downstream
+check_downstream node "$package_dir/../../node_modules/typescript-ast/bin/tsc"
 
 # Compile the generated definitions using only public SDK imports.
 fixtures="$package_dir/test/fixtures/lexicons"

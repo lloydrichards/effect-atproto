@@ -132,6 +132,10 @@ Use `key: "tid"` for timestamp keys and `key: "any"` for unrestricted record key
 
 `Repo.endpoints` returns descriptors for get, list, create, put and delete. They check collection names, request keys and the collection and key in each returned record URI. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
 
+TypeScript infers `Lexicon.Collection<Id, Key, Fields>` for the definition. If a helper takes all five descriptors, give its parameter the type `Repo.Endpoints<typeof profile>`. For a helper that only reads a profile, use `Repo.Endpoint<typeof profile, "getRecord">`. Both keep the key fixed to `"self"`. To accept the decoded profile itself, use `typeof profile.record.Type`.
+
+For a helper that accepts either a read or a write, index the set with both names, as in `Repo.Endpoints<typeof profile>["getRecord" | "putRecord"]`. Checking `descriptor._tag` then narrows the descriptor to the corresponding query or procedure.
+
 ### Nested unions and batch writes
 
 ```ts
@@ -143,6 +147,8 @@ const image = Lexicon.typedObject("com.example.embed#image", {
 });
 const embeds = Schema.Array(Lexicon.openUnion([image]));
 ```
+
+The inferred `Lexicon.TypedObject<Tag, Fields>` describes the image schema. Its decoded value, `typeof image.Type`, includes the literal `$type`, the required `alt` string and any extra fields.
 
 A future tag retains its fields. An image missing `alt` fails validation. Use `Schema.Union` with typed objects for closed variants. For an open union, validate with the member schema before relying on its fields because a future member's discriminator has type `string`.
 
@@ -389,6 +395,8 @@ const routes = (verifier: XrpcServer.AccountVerifier["Service"]) => {
   return accountRoutes.pipe(Layer.provide(auth));
 };
 ```
+
+If a helper takes `api.requireAccount` as an argument, use `XrpcServer.RequireAccount<typeof api>` for its parameter. The method accepts one query or procedure in the group and returns a group that keeps all earlier protections.
 
 The verifier uses the deployment's public origin and audience to authenticate the request metadata. The middleware stops on a challenge before decoding the body, and supplies `XrpcServer.CurrentAccount` to handlers on verified requests. Check the account's grants before performing the requested operation. The built-in middleware owns challenge responses and adds the verifier's DPoP nonce to the protected route's rendered response.
 

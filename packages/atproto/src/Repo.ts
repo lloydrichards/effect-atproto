@@ -102,16 +102,18 @@ const writeRecord = recordSchema.check(
  *   });
  * ```
  */
-export const getRecord = <S extends Schema.Top>(record: S) => ({
-  ...get,
-  output: Xrpc.json(
-    get.output.schema.mapFields((fields) => ({
-      ...fields,
-      uri: recordUri,
-      value: fields.value.pipe(Schema.decodeTo(record)),
-    })),
-  ),
-});
+export function getRecord<S extends Schema.Top>(record: S) {
+  return {
+    ...get,
+    output: Xrpc.json(
+      get.output.schema.mapFields((fields) => ({
+        ...fields,
+        uri: recordUri,
+        value: fields.value.pipe(Schema.decodeTo(record)),
+      })),
+    ),
+  };
+}
 
 /**
  * Build a query for one page of records. Each entry includes its URI,
@@ -145,21 +147,23 @@ export const getRecord = <S extends Schema.Top>(record: S) => ({
  *   });
  * ```
  */
-export const listRecords = <S extends Schema.Top>(record: S) => ({
-  ...list,
-  output: Xrpc.json(
-    list.output.schema.mapFields((fields) => ({
-      ...fields,
-      records: Schema.Array(
-        fields.records.value.mapFields((entry) => ({
-          ...entry,
-          uri: recordUri,
-          value: entry.value.pipe(Schema.decodeTo(record)),
-        })),
-      ),
-    })),
-  ),
-});
+export function listRecords<S extends Schema.Top>(record: S) {
+  return {
+    ...list,
+    output: Xrpc.json(
+      list.output.schema.mapFields((fields) => ({
+        ...fields,
+        records: Schema.Array(
+          fields.records.value.mapFields((entry) => ({
+            ...entry,
+            uri: recordUri,
+            value: entry.value.pipe(Schema.decodeTo(record)),
+          })),
+        ),
+      })),
+    ),
+  };
+}
 
 /**
  * The PDS returned a cursor that {@link streamRecords} already used in
@@ -293,18 +297,23 @@ export function streamRecords<
  *   });
  * ```
  */
-export const createRecord = <S extends Schema.Top>(record: S) => ({
-  ...create,
-  input: Xrpc.json(
-    create.input.schema.mapFields((fields) => ({
-      ...fields,
-      record: writeRecord.pipe(Schema.decodeTo(record)),
-    })),
-  ),
-  output: Xrpc.json(
-    create.output.schema.mapFields((fields) => ({ ...fields, uri: recordUri })),
-  ),
-});
+export function createRecord<S extends Schema.Top>(record: S) {
+  return {
+    ...create,
+    input: Xrpc.json(
+      create.input.schema.mapFields((fields) => ({
+        ...fields,
+        record: writeRecord.pipe(Schema.decodeTo(record)),
+      })),
+    ),
+    output: Xrpc.json(
+      create.output.schema.mapFields((fields) => ({
+        ...fields,
+        uri: recordUri,
+      })),
+    ),
+  };
+}
 
 /**
  * Build a procedure to create or replace a record at a fixed key.
@@ -341,18 +350,20 @@ export const createRecord = <S extends Schema.Top>(record: S) => ({
  *   });
  * ```
  */
-export const putRecord = <S extends Schema.Top>(record: S) => ({
-  ...put,
-  input: Xrpc.json(
-    put.input.schema.mapFields((fields) => ({
-      ...fields,
-      record: writeRecord.pipe(Schema.decodeTo(record)),
-    })),
-  ),
-  output: Xrpc.json(
-    put.output.schema.mapFields((fields) => ({ ...fields, uri: recordUri })),
-  ),
-});
+export function putRecord<S extends Schema.Top>(record: S) {
+  return {
+    ...put,
+    input: Xrpc.json(
+      put.input.schema.mapFields((fields) => ({
+        ...fields,
+        record: writeRecord.pipe(Schema.decodeTo(record)),
+      })),
+    ),
+    output: Xrpc.json(
+      put.output.schema.mapFields((fields) => ({ ...fields, uri: recordUri })),
+    ),
+  };
+}
 
 /**
  * Delete a record by repository, collection, and key. Pass its CID
@@ -431,6 +442,38 @@ function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
     .pipe(Schema.decode({ decode: checkKey, encode: checkKey }));
 }
 
+// Accept custom schemas while checking the record tag and create key against
+// the NSID and key schema of this same definition.
+interface Definition<C extends Definition<C>> {
+  readonly nsid: string;
+  readonly key: Schema.Codec<string, string>;
+  readonly createKey: C["key"] | Schema.optionalKey<C["key"]>;
+  readonly record: Schema.Top & {
+    readonly Type: { readonly $type: C["nsid"] };
+  };
+}
+
+type Bound<C extends Definition<C>> = ReturnType<typeof makeEndpoints<C>>;
+
+// Direct indexed access would expand the descriptor in emitted server groups.
+/**
+ * One descriptor from {@link endpoints}, selected by operation name.
+ * For example, `Repo.Endpoint<typeof profile, "getRecord">` carries the
+ * profile's collection NSID, key schema and decoded record type.
+ */
+export type Endpoint<C extends Definition<C>, K extends keyof Bound<C>> = {
+  [P in keyof Bound<C>[K]]: Bound<C>[K][P];
+};
+
+/**
+ * The five descriptors returned by {@link endpoints} for one collection.
+ * Use `Repo.Endpoints<typeof profile>` for the whole set or {@link Endpoint}
+ * for one query or procedure.
+ */
+export type Endpoints<C extends Definition<C>> = {
+  [K in keyof Bound<C>]: Endpoint<C, K>;
+};
+
 /**
  * Build get, list, create, put, and delete descriptors for a definition
  * from {@link Lexicon.collection}. Pass the definition's `nsid` in each
@@ -474,19 +517,16 @@ function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
  *   });
  * ```
  */
-export function endpoints<
-  const Id extends string,
-  Key extends Schema.Codec<string, string>,
-  CreateKey extends Key | Schema.optionalKey<Key>,
-  RecordSchema extends Schema.Top & {
-    readonly Type: { readonly $type: NoInfer<Id> };
-  },
->(definition: {
-  readonly nsid: Id;
-  readonly key: Key;
-  readonly createKey: CreateKey;
-  readonly record: RecordSchema;
-}) {
+export function endpoints<const C extends Definition<C>>(
+  definition: C,
+): Endpoints<C> {
+  return makeEndpoints<C>(definition);
+}
+
+// Pick preserves each concrete field type when destructuring the definition.
+function makeEndpoints<C extends Definition<C>>(
+  definition: Pick<C, keyof Definition<C>>,
+) {
   const { nsid, key: rkey, record } = definition;
   const collectionSchema = Schema.Literal(nsid);
   const uri = collectionUri(nsid, rkey);
