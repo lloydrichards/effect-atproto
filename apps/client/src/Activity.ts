@@ -389,6 +389,7 @@ const filterControls = WaterfallComponent.fragment(
         h.div.class("trace-filter-search").children(
           h.label.attr("for", "trace-span-search").children("Search spans"),
           h.input
+            .class("ds-input")
             .attrs({
               id: "trace-span-search",
               type: "search",
@@ -402,6 +403,7 @@ const filterControls = WaterfallComponent.fragment(
         h.div.class("trace-filter-service").children(
           h.label.attr("for", "trace-filter-service").children("Service"),
           h.select
+            .class("ds-input")
             .attr("id", "trace-filter-service")
             .value(filters.service)
             .on("change", ({ value }) =>
@@ -420,7 +422,7 @@ const filterControls = WaterfallComponent.fragment(
             ),
         ),
         h.button
-          .class("trace-filter-errors")
+          .class("trace-filter-errors ds-button ds-button-neutral")
           .attrs({
             type: "button",
             "aria-pressed": filters.errorsOnly ? "true" : "false",
@@ -442,6 +444,7 @@ const filterControls = WaterfallComponent.fragment(
               ),
             result !== undefined &&
               h.button
+                .class("ds-link")
                 .attrs({ type: "button" })
                 .on("click", WaterfallMessage.ClearFilters())
                 .children("Clear filters"),
@@ -468,6 +471,7 @@ const spanInspector = WaterfallComponent.fragment(
           .children(
             h.h3("Span inspector"),
             h.button
+              .class("ds-link")
               .attrs({ type: "button", "aria-label": "Close span inspector" })
               .on("click", WaterfallMessage.CloseInspector())
               .children("Close"),
@@ -483,7 +487,7 @@ const spanInspector = WaterfallComponent.fragment(
             ),
           Option.isSome(parent) &&
             h.button
-              .class("trace-parent-link")
+              .class("trace-parent-link ds-link")
               .attrs({ type: "button" })
               .on(
                 "click",
@@ -622,6 +626,7 @@ const timeRuler = WaterfallComponent.fragment(
           Option.isSome(read) &&
             h.button
               .key("timeline-zoom")
+              .class("ds-button ds-button-neutral")
               .attrs({ type: "button" })
               .on("click", WaterfallMessage.Zoom({ linked: !linked }))
               .children(linked ? "Reset zoom" : "Zoom to timeline read"),
@@ -1078,7 +1083,7 @@ export const Activity = ActivityComponent.make({
     const trace = selectedTrace(recent, selected);
 
     return h.section
-      .class("surface activity")
+      .class("surface activity ds-panel")
       .attr("aria-labelledby", "activity-title")
       .children(
         h.h2
@@ -1099,6 +1104,7 @@ export const Activity = ActivityComponent.make({
                   Arr.map(recent, ({ traceId, startedAt, handle }) =>
                     h.button
                       .key(traceId)
+                      .class("ds-button ds-button-neutral")
                       .attrs({
                         type: "button",
                         "aria-pressed":

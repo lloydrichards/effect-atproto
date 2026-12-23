@@ -781,7 +781,35 @@ describe.each(["direct", "forwarded", "https"] as const)(
       expect(await timeline.getByRole("article").count()).toBe(2);
 
       if (stack.preview) verifyPreviewOrigins(origins, stack);
-      else await verifyDeviceCookies(page, stack);
+      else {
+        await verifyDeviceCookies(page, stack);
+
+        // Switch accounts and edit at double text size on a narrow phone.
+        const session = await page.context().newCDPSession(page);
+        await session.send("Page.setFontSizes", {
+          fontSizes: { standard: 32 },
+        });
+        await page.setViewportSize({ width: 320, height: 720 });
+      }
+
+      const picker = page.getByRole("group", { name: "Publish as" });
+
+      expect(
+        await picker.evaluate((group) => {
+          const panel = group.getBoundingClientRect();
+
+          return Array.from(group.querySelectorAll("button"), (button) => {
+            const box = button.getBoundingClientRect();
+
+            return (
+              box.left >= panel.left &&
+              box.right <= panel.right &&
+              button.scrollWidth <= button.clientWidth
+            );
+          });
+        }),
+      ).toEqual([true, true]);
+      expect(await page.evaluate(viewportFits)).toBe(true);
 
       await page
         .getByRole("button", { name: stack.a.handle, exact: true })
@@ -818,6 +846,7 @@ describe.each(["direct", "forwarded", "https"] as const)(
 
       await alice.getByRole("button", { name: "Edit post" }).click();
       await alice.getByLabel("Edit post text").fill("Edited by Alice");
+      expect(await page.evaluate(viewportFits)).toBe(true);
       const { pds } = accountUrls(stack, stack.a);
 
       const [put] = await Effect.runPromise(
