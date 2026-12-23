@@ -13,6 +13,7 @@ trap 'rm -rf -- "$consumer_dir"' EXIT
 cd "$package_dir"
 archive=$(npm pack --silent --pack-destination "$consumer_dir")
 backend=$(node -p 'require("./package.json").peerDependencies["@atproto/repo"]')
+effect=$(node -p 'require("./package.json").peerDependencies.effect')
 tsc="$package_dir/../../node_modules/.bin/tsc"
 
 install_consumer() {
@@ -23,7 +24,12 @@ install_consumer() {
   npm install --ignore-scripts --no-audit --no-fund --no-save "../$archive" "$@"
 }
 
-install_consumer client
+# Substitute the local tarball for the SDK in the README install command.
+install_consumer client "effect@$effect"
+grep -Fxq "npm install --save-exact effect-atproto@0.2 effect@$effect" node_modules/effect-atproto/README.md || {
+  echo "Check the SDK version and Effect peer in the README install command" >&2
+  exit 1
+}
 for file in LICENSE README.md GUIDE.md CHANGELOG.md dist/index.js dist/index.d.ts; do
   test -s "node_modules/effect-atproto/$file"
 done

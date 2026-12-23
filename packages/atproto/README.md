@@ -4,7 +4,13 @@ Define an AT Protocol endpoint once with Effect Schema and share it between Type
 
 ## Install
 
-Use Node.js 24 or later with ES modules. This checkout targets the next SDK release and uses Effect 4.2.1.
+Use Node.js 24 or later with ES modules. These examples require the 0.2 SDK and Effect 4.2.1. Until 0.2 is published, use the checkout instructions below. For an existing 0.1.1 project, see the [0.1.1 examples](https://www.npmjs.com/package/effect-atproto/v/0.1.1).
+
+**From npm**, install the SDK and its matching Effect peer in your project.
+
+```sh
+npm install --save-exact effect-atproto@0.2 effect@4.2.1
+```
 
 **From a checkout**, run these commands at the repository root with Bun 1.5.0. Stay in `packages/atproto` for the example.
 
@@ -12,12 +18,6 @@ Use Node.js 24 or later with ES modules. This checkout targets the next SDK rele
 bun install --frozen-lockfile
 cd packages/atproto
 bun run build
-```
-
-**For the published SDK**, use the [0.1.1 documentation](https://www.npmjs.com/package/effect-atproto/v/0.1.1). The examples below target the redesigned checkout API.
-
-```sh
-npm install effect-atproto@0.1.1 effect@4.2.0
 ```
 
 ## Read a public profile
