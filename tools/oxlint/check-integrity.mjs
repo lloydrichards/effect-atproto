@@ -1,6 +1,7 @@
 import { Array as Arr, String as Text } from "effect";
 import ts from "typescript-ast";
 import { regressions } from "./integrity.mjs";
+import { serviceKeys, checkServiceKeys } from "./service-keys.mjs";
 import { fail } from "./scan.mjs";
 
 function git(...args) {
@@ -66,4 +67,26 @@ for (const file of files) {
     process.stderr.write(file + ": " + issue + "\n");
     process.exitCode = 1;
   }
+}
+
+// A new declaration can collide with a key in an unchanged file.
+const sources = new Set(
+  Text.split(git("ls-files", "-co", "--exclude-standard", "-z"), "\0"),
+);
+
+const current = Arr.flatMap([...sources], (path) =>
+  /\.[cm]?[jt]sx?$/u.test(path)
+    ? serviceKeys(path, ts.sys.readFile(path) ?? "")
+    : [],
+);
+
+const original = Arr.flatMap(
+  Arr.dedupe(Arr.map(current, (item) => item.path)),
+  (path) =>
+    previous.has(path) ? serviceKeys(path, git("show", base + ":" + path)) : [],
+);
+
+for (const issue of checkServiceKeys(current, original)) {
+  process.stderr.write(issue + "\n");
+  process.exitCode = 1;
 }

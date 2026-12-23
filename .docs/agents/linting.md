@@ -172,6 +172,8 @@ The [shared preset](../../tools/oxlint/anti-slop.ts) retains the original 27 set
 
 Use `Effect.fn("Owner.operation")` for traced work. The naming rule checks literal names, local constants and fields of local object literals. It follows immutable module aliases and simple destructured constructors. Nested owners such as `Tid.Generator.next` are valid. Review computed names and imported constants at their definitions.
 
+Give top-level `Context.Service` and `Context.Reference` classes and values a unique nonempty literal key. They share one runtime namespace. `lint:integrity` checks for collisions across source and test files and compares each binding with its key at the merge base. Keep the key unchanged when moving or renaming a class, since the comparison matches by path and binding name. Review indirect factories and nested declarations separately.
+
 ### Additional Effect TS-Go checks
 
 The ratchet exercises each additional native rule with a rejected example and a passing alternative under the installed Effect version. These checks cover do notation, loops accumulating yielded values, nested generators, schema type access, merged layers passed to `Effect.provide` and service class declarations.
