@@ -151,3 +151,18 @@ The audit compared raw declaration output in strict NodeNext mode, including imp
 | Profile library           | 6.0.3      |  9,296 bytes (167 lines) | 1,831 bytes (34 lines) |
 | Ten function aliases      | Both       |   8,051 bytes (94 lines) |   570 bytes (11 lines) |
 | Generic protection method | Both       |                   TS2883 |    159 bytes (2 lines) |
+
+### Downstream type checks after review
+
+The twelve modules now expose 121 names and 76 runtime exports. The only new name is `SignedRepo.RecordValue`. Without a name for the recursive union, TypeScript inserted `any` into the emitted array type. A second library could then pass a nested function as a field. The [packed consumer check](../packages/atproto/scripts/check-package.sh) compiles a library, then checks both valid and invalid calls against its emitted declarations with each compiler.
+
+| Library exports                                  | TypeScript |          Before review |         After review |
+| ------------------------------------------------ | ---------- | ---------------------: | -------------------: |
+| Field lookup and `Object.values`                 | 7.1.2      |              837 bytes |            255 bytes |
+| Field lookup and `Object.values`                 | 6.0.3      |            3,937 bytes |            255 bytes |
+| Group with a protected query and procedure       | Both       |   998 bytes (31 lines) | 769 bytes (19 lines) |
+| DID resolver, document lookup and schema decoder | Both       | 1,478 bytes (32 lines) | 820 bytes (14 lines) |
+
+`Identity.DidDocument` extends the decoded schema type. Resolver results and identity lookups retain that name. A direct schema decoder still emits the structural type. Removing a redundant intersection from the server's registration check preserves named descriptors in protected groups.
+
+The profile library, ten factories and generic protection getter retained the sizes above. `Repo.Endpoint<typeof profile, "getRecord" | "putRecord">` now narrows on `_tag`. Narrow a union of collection definitions **before** calling `Repo.endpoints` so a write cannot pair one collection's NSID with another's record.

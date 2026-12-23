@@ -104,6 +104,10 @@ import {
  * Protected handlers can read {@link CurrentAccount} after authentication.
  * The application still decides which operations that account may perform.
  *
+ * A generic helper can use the second type argument to specify its endpoint
+ * tuple. The third names the endpoints that already require an account and
+ * defaults to `never` for a public group.
+ *
  * **Gotchas**
  *
  * Pass the same descriptor object you gave {@link group}. A copy with the
@@ -146,7 +150,7 @@ export interface Group<
  * ```
  */
 export type RequireAccount<G extends GroupPolicy> = <
-  D extends Extract<G["endpoints"][number], Endpoint>,
+  D extends G["endpoints"][number] & Endpoint,
 >(
   endpoint: SingleOperation<D>,
 ) => Group<G["name"], G["endpoints"], ProtectedEndpoint<G> | D>;
@@ -164,7 +168,7 @@ function makeGroup<
     name,
     endpoints,
     protectedEndpoints,
-    requireAccount: <D extends Extract<Endpoints[number], Endpoint>>(
+    requireAccount: <D extends Endpoints[number] & Endpoint>(
       endpoint: SingleOperation<D>,
     ) => {
       const registered = Arr.findFirst(

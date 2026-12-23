@@ -36,6 +36,24 @@ function derivedFrom(type, name) {
   );
 }
 
+function matchesModel(checker, model, decoded) {
+  const type = checker.getTypeAtLocation(model);
+  const value = checker.getTypeOfSymbol(decoded);
+
+  if (type === value) return true;
+
+  // A named interface may extend its exact decoded type for declaration emit.
+  const bases = checker.getBaseTypes(type);
+
+  return (
+    bases.length === 1 &&
+    bases[0] === value &&
+    checker.isTypeAssignableTo(value, type) &&
+    checker.isTypeAssignableTo(type, value) &&
+    type.getProperties().length === value.getProperties().length
+  );
+}
+
 function schemaIssues(checker, symbol) {
   const value = symbol.valueDeclaration;
 
@@ -54,10 +72,7 @@ function schemaIssues(checker, symbol) {
   const model = symbol.declarations?.find(ts.isInterfaceDeclaration);
   const decoded = schema.getProperty("Type");
 
-  const native =
-    model &&
-    decoded &&
-    checker.getTypeOfSymbol(decoded) === checker.getTypeAtLocation(model);
+  const native = model && decoded && matchesModel(checker, model, decoded);
 
   const type = native ? model : alias;
 

@@ -96,8 +96,8 @@
         "description": "Decode the DID document fields used for account discovery. Only id is required. Resolver.resolveDidDocument also checks that it matches the requested DID."
       },
       {
-        "title": "DidDocument (type alias)",
-        "id": "diddocument-type-alias",
+        "title": "DidDocument (interface)",
+        "id": "diddocument-interface",
         "category": "DID documents",
         "description": "The discovery fields decoded by DidDocument. Use pdsOrigin and signingKeys to inspect the service endpoints and verification methods."
       },
@@ -270,7 +270,7 @@
         "title": "Endpoint (type alias)",
         "id": "endpoint-type-alias",
         "category": "Collections",
-        "description": "One descriptor from endpoints, selected by operation name. For example, Repo.Endpoint<typeof profile, \"getRecord\"> carries the profile's collection NSID, key schema and decoded record type."
+        "description": "A descriptor from endpoints, selected by operation name. For example, Repo.Endpoint<typeof profile, \"getRecord\"> carries the profile's collection NSID, key schema and decoded record type. With a union of operation names, narrow on _tag or nsid."
       },
       {
         "title": "createRecord",
@@ -379,7 +379,13 @@
         "title": "RecordInput (interface)",
         "id": "recordinput-interface",
         "category": "Writes",
-        "description": "A native record checked by RecordInput before a create or update. Fields may contain null, booleans, strings, integers, bytes, CID links, readonly arrays or nested maps."
+        "description": "A native record checked by RecordInput before a create or update. Each field holds a RecordValue, such as a string, an integer, bytes, a CID link, an array or a nested map."
+      },
+      {
+        "title": "RecordValue (type alias)",
+        "id": "recordvalue-type-alias",
+        "category": "Writes",
+        "description": "A native field of a RecordInput, including nested maps and arrays. Missing fields read as undefined. Use null for an explicit null value."
       },
       {
         "title": "SigningKey (interface)",

@@ -281,6 +281,9 @@ export const stream = (origin: string) => Repo.streamRecords(listRecords, {
 });
 export const create = (snapshot: SignedRepo.Snapshot) => snapshot.stageCreate;
 export const update = (snapshot: SignedRepo.Snapshot) => snapshot.stageUpdate;
+export const field = (record: SignedRepo.RecordInput, key: string) => record[key];
+export const values = (record: SignedRepo.RecordInput) => Object.values(record);
+export const document = (identity: Identity.ResolvedIdentity) => identity.document;
 
 const account = Xrpc.query("com.example.account.whoAmI", { output: Xrpc.json(Schema.String) });
 const api = XrpcServer.group("identity", account).requireAccount(account);
@@ -310,7 +313,8 @@ import type { Collection, TypedObject } from "effect-atproto/Lexicon";
 import type { Endpoint, Endpoints } from "effect-atproto/Repo";
 import type { Query, Procedure, Subscribe, SessionQuery, SessionProcedure } from "effect-atproto/XrpcClient";
 import type { RequireAccount } from "effect-atproto/XrpcServer";
-import { Repo, Xrpc, XrpcServer } from "effect-atproto";
+import { Lexicon, Repo, Xrpc, XrpcServer } from "effect-atproto";
+import { field, values, document } from "./published/library.mjs";
 import { create, update, routes, stream, XrpcClient_query, XrpcServer_layer } from "./published/library.mjs";
 import { getQuery, getProcedure, getSubscribe, getSessionQuery, getSessionProcedure } from "./published/library.mjs";
 import { runQuery, runProcedure, runSubscription } from "./published/library.mjs";
@@ -323,9 +327,13 @@ profile satisfies Collection<"app.bsky.actor.profile", Schema.Literal<"self">, F
 profileRecord satisfies TypedObject<typeof profile.nsid, Fields>;
 records satisfies Endpoints<typeof profile>;
 getRecord satisfies Endpoint<typeof profile, "getRecord">;
-declare const operation: Endpoints<typeof profile>["getRecord" | "putRecord"];
+declare const operation: Endpoint<typeof profile, "getRecord" | "putRecord">;
+operation satisfies Endpoints<typeof profile>["getRecord" | "putRecord"];
 if (operation._tag === "Query") operation satisfies typeof getRecord;
 else operation satisfies typeof putRecord;
+type DeletionGroup = XrpcServer.Group<string, readonly [typeof Repo.deleteRecord]>;
+const protectDelete = <G extends DeletionGroup>(g: G) => g.requireAccount(Repo.deleteRecord);
+protectDelete(XrpcServer.group("writes", Repo.deleteRecord)).protectedEndpoints satisfies ReadonlyArray<typeof Repo.deleteRecord>;
 profiles.endpoints[0] satisfies typeof getRecord;
 profiles.protectedEndpoints satisfies ReadonlyArray<typeof putRecord>;
 const group = XrpcServer.group("mixed", getRecord, putRecord, events);
@@ -364,6 +372,19 @@ client.procedure(Repo.endpoints(custom).createRecord, {
 Repo.endpoints({ ...profile, record: custom.record });
 // @ts-expect-error The creation key must match the collection key.
 Repo.endpoints({ ...profile, createKey: custom.createKey });
+// @ts-expect-error Custom key schemas must require a key.
+Lexicon.collection("com.example.note", { key: Schema.optionalKey(Schema.Literal("self")), fields: {} });
+declare const selected: typeof profile | typeof custom;
+// @ts-expect-error Narrow to one definition before pairing its NSID with the record.
+Repo.endpoints(selected);
+const firstOnly = {
+  ...records.listRecords,
+  params: records.listRecords.params.mapFields(fields => ({
+    ...fields, cursor: Schema.optionalKey(Schema.Literal("start")),
+  })),
+};
+// @ts-expect-error A later page can return an arbitrary cursor.
+Repo.streamRecords(firstOnly, { origin, params: { repo: params.repo, collection: profile.nsid } });
 
 const request = { params: { handle: "alice.example.org" } } as const;
 getSessionQuery(session)(lookup, request) satisfies Effect.Effect<
@@ -419,6 +440,12 @@ routes satisfies Layer.Layer<never, never, HttpRouter.HttpRouter | XrpcServer.Ac
 create satisfies (s: SignedRepo.Snapshot) => SignedRepo.Snapshot["stageCreate"];
 update satisfies (s: SignedRepo.Snapshot) => SignedRepo.Snapshot["stageUpdate"];
 const record: SignedRepo.RecordInput = { langs: ["en"] as const };
+field(record, "langs") satisfies SignedRepo.RecordValue | undefined;
+values(record) satisfies ReadonlyArray<SignedRepo.RecordValue | undefined>;
+const nestedValues: ReturnType<typeof field> = [new Uint8Array(2), { langs: ["en"] }, null];
+// @ts-expect-error Recursive arrays must retain their element type in published declarations.
+const invalid: ReturnType<typeof field> = [[() => 1]];
+document satisfies (identity: Identity.ResolvedIdentity) => Identity.DidDocument;
 declare const entry: Stream.Success<ReturnType<typeof stream>>;
 entry.value.displayName satisfies string;
 blockCid satisfies (block: Car.Block) => LexCbor.CidLink;
@@ -459,10 +486,11 @@ check_downstream() {
   "$@" --strict --module NodeNext --lib esnext,dom,dom.iterable \
     --declaration --emitDeclarationOnly --outDir published library.mts
   expect_references methods XrpcClient.{Query,Procedure,Subscribe,SessionQuery,SessionProcedure} XrpcServer.RequireAccount
-  expect_references library Lexicon.TypedObject Lexicon.Collection Repo.Endpoints Repo.Endpoint
+  expect_references library Lexicon.TypedObject Lexicon.Collection Repo.Endpoints Repo.Endpoint \
+    SignedRepo.RecordValue Identity.DidDocument
   expect_references aliases "typeof Repo."{getRecord,listRecords,createRecord,putRecord} \
     "typeof Xrpc."{json,bytes,query,procedure,subscription} "typeof XrpcServer.error"
-  "$tsc" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
+  "$@" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
 }
 check_downstream "$tsc"
 # TypeScript 6 can emit a generic method while dropping type arguments.

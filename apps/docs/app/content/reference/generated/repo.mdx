@@ -69,7 +69,7 @@ declare const describeRepo: Xrpc.Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L52)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L53)
 
 ### getRecord
 
@@ -138,7 +138,7 @@ declare const getRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L105)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L106)
 
 ### listRecords
 
@@ -213,7 +213,7 @@ declare const listRecords: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L150)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L151)
 
 ### streamRecords
 
@@ -226,6 +226,7 @@ The stream needs [`XrpcClient.Client`](/docs/reference/xrpcclient#client) and th
 
 Each run starts at `params.cursor` or the first page. The stream
 fetches pages on demand and continues through empty pages with a cursor.
+The query must accept every cursor its response can return.
 If a cursor repeats, the stream fails with [`RepeatedCursor`](#repeatedcursor-class)
 before it emits any records from that page.
 
@@ -260,7 +261,12 @@ declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A
       readonly errors?: ReadonlyArray<Code>
       readonly params: Schema.Codec<unknown, unknown> & { readonly "~type.make.in": P }
       readonly output: Xrpc.Json<
-        Schema.Codec<{ readonly records: ReadonlyArray<A>; readonly cursor?: string }, unknown, R, unknown>
+        Schema.Codec<
+          { readonly records: ReadonlyArray<A>; readonly cursor?: NoInfer<P["cursor" & keyof P]> },
+          unknown,
+          R,
+          unknown
+        >
       >
     }
   >,
@@ -276,7 +282,12 @@ declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A
             readonly errors?: ReadonlyArray<Code>
             readonly params: Schema.Codec<unknown, unknown> & { readonly "~type.make.in": P }
             readonly output: Xrpc.Json<
-              Schema.Codec<{ readonly records: ReadonlyArray<A>; readonly cursor?: string }, unknown, R, unknown>
+              Schema.Codec<
+                { readonly records: ReadonlyArray<A>; readonly cursor?: NoInfer<P["cursor" & keyof P]> },
+                unknown,
+                R,
+                unknown
+              >
             >
           }
         >
@@ -286,7 +297,7 @@ declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L211)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L213)
 
 ## Collections
 
@@ -301,6 +312,8 @@ the collection and key in returned record URIs.
 
 A create request needs an explicit `rkey` when you supply a key schema.
 Use `"tid"` or `"any"` in [`Lexicon.collection`](/docs/reference/lexicon#collection) to allow a generated key.
+If the definition is a union, narrow it to one collection before binding
+so the record and key always match its NSID.
 
 **Example** (Rename a profile without losing extra fields)
 
@@ -337,10 +350,12 @@ const rename = (client: XrpcClient.SessionClient, displayName: string) =>
 **Signature**
 
 ```ts
-declare const endpoints: <const C extends Definition<C>>(definition: C) => Endpoints<C>
+declare const endpoints: <const C extends Definition<C>>(
+  definition: C & (Types.IsUnion<C> extends true ? never : unknown)
+) => Endpoints<C>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L520)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L527)
 
 ### Endpoints (type alias)
 
@@ -356,23 +371,22 @@ type Endpoints<C extends Definition<C>> = {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L473)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L478)
 
 ### Endpoint (type alias)
 
-One descriptor from [`endpoints`](#endpoints), selected by operation name.
+A descriptor from [`endpoints`](#endpoints), selected by operation name.
 For example, `Repo.Endpoint<typeof profile, "getRecord">` carries the
 profile's collection NSID, key schema and decoded record type.
+With a union of operation names, narrow on `_tag` or `nsid`.
 
 **Signature**
 
 ```ts
-type Endpoint<C extends Definition<C>, K extends keyof Bound<C>> = {
-  [P in keyof Bound<C>[K]]: Bound<C>[K][P]
-}
+type Endpoint<C extends Definition<C>, K extends keyof Bound<C>> = Bound<C>[K] & object
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L464)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L468)
 
 ## Write records
 
@@ -452,7 +466,7 @@ declare const createRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L300)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L302)
 
 ### putRecord
 
@@ -532,7 +546,7 @@ declare const putRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L353)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L355)
 
 ### deleteRecord
 
@@ -586,7 +600,7 @@ declare const deleteRecord: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L389)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L391)
 
 ### applyWrites
 
@@ -716,7 +730,7 @@ declare const applyWrites: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L427)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L429)
 
 ## Errors
 
@@ -734,7 +748,7 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L173)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L174)
 
 ## Related guides
 

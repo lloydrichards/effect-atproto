@@ -12,7 +12,14 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { assert, expect, expectTypeOf, it, vi } from "vitest";
-import { Lexicon, Repo, Syntax, XrpcClient, XrpcServer } from "../src/index.js";
+import {
+  Lexicon,
+  Repo,
+  Syntax,
+  Xrpc,
+  XrpcClient,
+  XrpcServer,
+} from "../src/index.js";
 import { check, extension, fixtureValue } from "./support/properties.js";
 import { scriptedHttp, type Fetch, respond, web } from "./support/http.js";
 
@@ -263,6 +270,36 @@ it("fetches collection pages on demand and continues through empty pages", () =>
       });
 
       expect(cursors).toEqual([null, null, "empty/+", "next"]);
+    }),
+    request,
+  );
+});
+
+it("continues when the response cursor fits a narrower parameter schema", () => {
+  const list = Repo.listRecords(record);
+  const cursor = Schema.optionalKey(Schema.Literal("next"));
+
+  const pages = Repo.streamRecords(
+    {
+      ...list,
+      params: list.params.mapFields((fields) => ({ ...fields, cursor })),
+      output: Xrpc.json(
+        list.output.schema.mapFields((fields) => ({ ...fields, cursor })),
+      ),
+    },
+    { origin, params: { repo, collection } },
+  );
+
+  const request = vi
+    .fn<Fetch>()
+    .mockResolvedValueOnce(Response.json({ records: [], cursor: "next" }))
+    .mockResolvedValueOnce(Response.json({ records: [{ uri, cid, value }] }));
+
+  return run(
+    Effect.gen(function* () {
+      const items = yield* Stream.runCollect(pages);
+      expect(items[0]?.value.count).toBe(42);
+      expect(request).toHaveBeenCalledTimes(2);
     }),
     request,
   );
@@ -805,7 +842,9 @@ it("rejects a bad TID before dispatching an authenticated create", () => {
   );
 });
 
-const defineRepo = <Key extends "tid" | "any" | Schema.Codec<string>>(
+const defineRepo = <
+  Key extends Parameters<typeof Lexicon.collection>[1]["key"],
+>(
   key: Key,
 ) => Repo.endpoints(Lexicon.collection(profile.nsid, { key, fields: {} }));
 

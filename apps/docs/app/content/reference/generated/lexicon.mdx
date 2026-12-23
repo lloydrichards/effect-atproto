@@ -50,8 +50,8 @@ to require an explicit key. The schema runs after the record key check.
 
 **Gotchas**
 
-An invalid NSID or a `$type` field in `fields` throws when you define the
-collection. Supply the discriminator as `$type: definition.nsid` on each
+An invalid NSID, an optional key schema or a `$type` field in `fields`
+throws when you define the collection. Supply `$type: definition.nsid` on each
 record. The JSON or CBOR transport validates the surrounding AT data model.
 
 **Example** (Define a singleton profile)
@@ -76,7 +76,7 @@ declare const collection: <const Id extends string, Key extends KeyRule, const F
 ) => Collection<Id, Key, Fields>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L242)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L255)
 
 ### Collection (interface)
 
@@ -100,7 +100,7 @@ export interface Collection<
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L188)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L195)
 
 ### openUnion
 
@@ -142,7 +142,7 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L142)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L143)
 
 ### typedObject
 
@@ -182,7 +182,7 @@ declare const typedObject: <const Tag extends string, const Fields extends Schem
 ) => TypedObject<Tag, Fields>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L98)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L99)
 
 ### TypedObject (type alias)
 
@@ -199,7 +199,7 @@ type TypedObject<Tag extends string, Fields extends Schema.Struct.Fields> = Sche
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L62)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L63)
 
 ## JSON values
 
@@ -232,7 +232,7 @@ console.log(accepts(bytes)) // false
 declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L425)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L438)
 
 ### JsonObject (type alias)
 
@@ -245,7 +245,7 @@ need with a more specific schema before using them.
 type JsonObject = Schema.JsonObject
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L440)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L453)
 
 ### JsonValue
 
@@ -280,7 +280,7 @@ const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
 declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L390)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L403)
 
 ### JsonValue (type alias)
 
@@ -294,7 +294,7 @@ its `$link` field with [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cid
 type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L401)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L414)
 
 ## Related guides
 

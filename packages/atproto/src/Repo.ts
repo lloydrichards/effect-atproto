@@ -37,6 +37,7 @@ import {
   SchemaGetter,
   Stream,
   String as Text,
+  type Types,
 } from "effect";
 import * as XrpcClient from "./XrpcClient.js";
 import { endpoints as registry } from "./internal/RepoLexicons.js";
@@ -184,6 +185,7 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
  *
  * Each run starts at `params.cursor` or the first page. The stream
  * fetches pages on demand and continues through empty pages with a cursor.
+ * The query must accept every cursor its response can return.
  * If a cursor repeats, the stream fails with {@link RepeatedCursor}
  * before it emits any records from that page.
  *
@@ -225,7 +227,7 @@ export function streamRecords<
         Schema.Codec<
           {
             readonly records: ReadonlyArray<A>;
-            readonly cursor?: string;
+            readonly cursor?: NoInfer<P["cursor" & keyof P]>;
           },
           unknown,
           R,
@@ -455,15 +457,18 @@ interface Definition<C extends Definition<C>> {
 
 type Bound<C extends Definition<C>> = ReturnType<typeof makeEndpoints<C>>;
 
-// Direct indexed access would expand the descriptor in emitted server groups.
+// The object intersection preserves the alias in emitted groups. Indexing
+// directly keeps each descriptor intact when K names more than one operation.
 /**
- * One descriptor from {@link endpoints}, selected by operation name.
+ * A descriptor from {@link endpoints}, selected by operation name.
  * For example, `Repo.Endpoint<typeof profile, "getRecord">` carries the
  * profile's collection NSID, key schema and decoded record type.
+ * With a union of operation names, narrow on `_tag` or `nsid`.
  */
-export type Endpoint<C extends Definition<C>, K extends keyof Bound<C>> = {
-  [P in keyof Bound<C>[K]]: Bound<C>[K][P];
-};
+export type Endpoint<
+  C extends Definition<C>,
+  K extends keyof Bound<C>,
+> = Bound<C>[K] & object;
 
 /**
  * The five descriptors returned by {@link endpoints} for one collection.
@@ -484,6 +489,8 @@ export type Endpoints<C extends Definition<C>> = {
  *
  * A create request needs an explicit `rkey` when you supply a key schema.
  * Use `"tid"` or `"any"` in {@link Lexicon.collection} to allow a generated key.
+ * If the definition is a union, narrow it to one collection before binding
+ * so the record and key always match its NSID.
  *
  * **Example** (Rename a profile without losing extra fields)
  *
@@ -518,7 +525,7 @@ export type Endpoints<C extends Definition<C>> = {
  * ```
  */
 export function endpoints<const C extends Definition<C>>(
-  definition: C,
+  definition: C & (Types.IsUnion<C> extends true ? never : unknown),
 ): Endpoints<C> {
   return makeEndpoints<C>(definition);
 }

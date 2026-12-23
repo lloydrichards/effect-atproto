@@ -116,7 +116,10 @@ export const DidDocument = Schema.Struct({
  * {@link pdsOrigin} and {@link signingKeys} to inspect the service
  * endpoints and verification methods.
  */
-export type DidDocument = typeof DidDocument.Type;
+export interface DidDocument extends Schema.Schema.Type<typeof DidDocument> {
+  /** The only required field. The resolver checks it against the requested DID. */
+  readonly id: Did;
+}
 
 const decodeMultikey = Schema.decodeUnknownOption(
   Schema.Struct({

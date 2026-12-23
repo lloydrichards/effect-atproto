@@ -50,7 +50,11 @@ import {
 
 export type { SigningKey } from "./SigningKey.js";
 
-type RecordValue =
+/**
+ * A native field of a {@link RecordInput}, including nested maps and arrays.
+ * Missing fields read as `undefined`. Use `null` for an explicit null value.
+ */
+export type RecordValue =
   | Exclude<Schema.Json, Schema.JsonArray | Schema.JsonObject>
   | bigint
   | Uint8Array
@@ -60,8 +64,8 @@ type RecordValue =
 
 /**
  * A native record checked by {@link RecordInput} before a create or update.
- * Fields may contain null, booleans, strings, integers, bytes, CID links,
- * readonly arrays or nested maps.
+ * Each field holds a {@link RecordValue}, such as a string, an integer,
+ * bytes, a CID link, an array or a nested map.
  */
 export interface RecordInput extends Readonly<
   Partial<Record<string, RecordValue>>
@@ -280,6 +284,10 @@ export interface RecoveredSnapshot extends StagedWrite {}
  * create fails with {@link RecordAlreadyExists}, an update of a missing
  * record fails with {@link RecordNotFound}, and deleting a missing
  * record returns `None` without creating a commit.
+ *
+ * When you pass a record copied with `structuredClone` to `stageCreate`
+ * or `stageUpdate`, the writer restores nested {@link LexCbor.CidLink}
+ * values before encoding the record. The original copy stays unchanged.
  *
  * **Example** (Stage a profile in an empty repository)
  *

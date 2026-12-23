@@ -568,6 +568,25 @@ it("keeps account requirements immutable and ignores duplicate attachments", () 
   expect(secured.protectedEndpoints).toEqual([save]);
 });
 
+it("preserves earlier protections when a generic helper protects a registered endpoint", () => {
+  type ProtectedRead = XrpcServer.Group<
+    string,
+    readonly [typeof read, typeof save],
+    typeof read
+  >;
+
+  const protectSave = <G extends ProtectedRead>(group: G) =>
+    group.requireAccount(save);
+
+  const base = XrpcServer.group("notes", read, save).requireAccount(read);
+  const secured = protectSave(base);
+
+  expectTypeOf(secured).toEqualTypeOf<
+    XrpcServer.Group<"notes", typeof base.endpoints, typeof read | typeof save>
+  >();
+  expect(secured.protectedEndpoints).toEqual([read, save]);
+});
+
 it("rejects account requirements for subscriptions", () => {
   const events = Xrpc.subscription("com.example.notes.events", {
     message: { "#ready": Schema.Struct({ version: Schema.Int }) },

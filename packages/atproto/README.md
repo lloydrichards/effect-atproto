@@ -69,6 +69,6 @@ If a helper needs only the client's `query` method, pass `client.query` and type
 | [Verify snapshots](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#work-with-signed-repository-snapshots)                                  | `SignedRepo`                                                   |
 | [Serve an endpoint](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#serve-a-group)                                                         | `XrpcServer.layer`                                             |
 
-Only applications providing `SignedRepo.Repository.layer` need the optional repository peer. Use `@atproto/repo@0.13.0` with this checkout or `@atproto/repo@0.12.2` with SDK 0.1.1. Browser clients can use XRPC and record APIs without it. Your application manages OAuth sessions, reconnections and durable checkpoints.
+Only applications providing `SignedRepo.Repository.layer` need the optional repository peer. Install `@atproto/repo@0.13.0` for SDK 0.2. Browser clients can use XRPC and record APIs without it. Your application manages OAuth sessions, reconnections and durable checkpoints.
 
 [SDK guide](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md) · [Live demo](https://atproto.lloydrichards.dev/) · [MIT license](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/LICENSE)
