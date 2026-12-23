@@ -25,4 +25,4 @@ Four independent agent reviewers followed the home page and the 14 authored arti
 
 The examples ran outside the checkout on Node 24 with the branch's packed SDK and Effect 4.2.1. Public reads used Bluesky's AppView, a public PDS and the public Relay. Browser checks used controlled feed responses. Verify the public npm install after publishing. The exact package version printed by the tarball alone cannot establish that the registry serves the same code.
 
-See the [roadmap](README.md#remaining-phases) for the controlled failure exercises, signed storage, restart tests and criteria for an interactive polling exercise. Keep the [original audit](audit.md) as a historical baseline.
+See the [roadmap](README.md#phase-3-working-applications) for the controlled failure exercises, signed storage, restart tests and criteria for an interactive polling exercise. Keep the [original audit](audit.md) as a historical baseline.

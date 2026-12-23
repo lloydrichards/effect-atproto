@@ -47,16 +47,43 @@ sequenceDiagram
 
 ## Why the timeline can lag
 
-An app that polls asks the AppView for the latest timeline on a schedule. Even when the AppView has indexed an edit, a reader still sees the old text until the app refreshes that page.
+Alice's app _polls_ the AppView. It requests the timeline on a schedule and keeps the last response on screen between requests.
 
-Imagine trying a different schedule. In this simulation, Bob saves his edit at 0 ms and the AppView indexes it at 168 ms. His post is on the first page. What would a read at 100 ms show? What about a second read at 900 ms?
+In this simulation, Bob changes `noon` to `one`. His PDS saves the edit at **0 ms**. The AppView indexes the edit at **168 ms**. Both versions qualify for the first page. What does Alice see if her app reads that page at **100 ms** and **900 ms**?
 
-The first read gets `noon`. The second gets `one`. Moving the second read to 250 ms would show the edit sooner, even though the AppView did the same work.
+<div className="tabular-nums wrap-normal @max-sm:[&_table]:text-sm @max-sm:[&_table_td]:px-1.5 @max-sm:[&_table_th]:px-1.5">
+
+| Time   | PDS | AppView | Alice sees |
+| ------ | --- | ------- | ---------- |
+| 100 ms | one | noon    | noon       |
+| 168 ms | one | one     | noon       |
+| 900 ms | one | one     | one        |
+
+</div>
+
+At 168 ms the AppView can return the edit. Alice still sees `noon` because her app hasn't asked again. If the app reads again at **250 ms** instead of 900 ms, Alice sees the edit **650 ms sooner**. The AppView still updates at 168 ms.
 
 To check which version you have, [compare the record CIDs](/docs/how-to/read-record#compare-the-versions) for the same URI. If the PDS has the new record CID and the AppView returns the old one, check Relay delivery, verification and indexing. If both return the new CID, check when the app last refreshed its copy.
 
 ## Why a later read can still miss the post
 
-An AppView chooses what to include. A timeline ordered by creation time might leave an edited post on the second page. A view that shows only questions can remove a post when Bob edits out the question mark. Polling more often won't change either result.
+Now suppose Alice's timeline shows only questions. Both versions of Bob's post are statements, so neither read includes it.
 
-In the [local network](/docs/tutorials/stack#change-which-posts-appear), the `if` in `view.ts` makes this decision. The author server still returns the stored text after the AppView removes it. You can [trace a local write](/docs/how-to/trace-write) to compare the two copies and see which rule applied.
+Try a different edit. Bob changes “See you at noon?” to “See you at one.” With the same 168 ms indexing time, what does Alice see at 100 ms and 250 ms?
+
+<details className="border-2 border-border bg-card">
+  <summary className="min-h-11 bg-paper px-4 py-2.5 font-semibold hover:underline">
+    {"Check your prediction"}
+  </summary>
+  <div className="space-y-3 border-t-2 border-border p-4">
+
+At **100 ms** Alice sees the question. At **168 ms** the AppView removes it from the questions timeline. Alice's screen still shows the earlier response.
+
+At **250 ms** Bob's post disappears from Alice's screen. Waiting until 900 ms would give the same result. Bob's PDS still holds the edited statement.
+
+  </div>
+</details>
+
+Page order matters too. If the timeline sorts posts by creation time, editing an older post won't move it back to the top. Bob's post may still be on the second page.
+
+In the [local network](/docs/tutorials/stack#change-which-posts-appear), the `if` in `view.ts` decides which posts to keep. [Trace a local write](/docs/how-to/trace-write) to see where an edit stopped, or [compare two timelines](/docs/how-to/custom-timeline) that apply different rules to the same records.

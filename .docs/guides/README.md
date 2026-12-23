@@ -49,11 +49,11 @@ Two readers followed the rendered site after the individual guide reviews.
 
 The examples ran on Node 24.24.0 with Effect 4.2.1 and the packed SDK. The migration check used a separate build of `ed5ee971`. When combining the branches, replace the service lookup and `client.subscribe` in `resume.mts` with `XrpcClient.subscribe`, as in the migrated `apply-posts.mts`. Both use the same replay. The signed examples run unchanged.
 
-## Remaining phases
+## Phase 5. Polling and filtering
 
-### Phase 5. Optional interaction
+Three independent agent walkthroughs used the rendered [timeline explanation](../../apps/docs/app/content/explanation/timeline.mdx) with the answers withheld. All three predicted the old text at 100 ms and the edit at either 900 ms or 250 ms. They agreed that moving the second read leaves indexing at 168 ms. We kept the sequence diagram and added a table comparing the PDS, the AppView and Alice's screen. The [polling simulator](server.md#an-optional-experiment-with-polling) remains optional if future readers struggle with that distinction.
 
-First give readers the [polling exercise](server.md#an-optional-experiment-with-polling). If they can predict both reads and explain why, keep the diagram and worked example. If they confuse indexing with visibility, prototype the smallest control that lets them change the read time. Recheck with the same task before shipping.
+The initial question left the filter ambiguous. Does it exclude both versions or only the edit? The revised exercise separates two statements from a question edited into a statement. All three readers predicted the question at 100 ms and its absence at 250 ms before revealing the answer. The native disclosure also works without JavaScript.
 
 ## Handoff for every page
 
