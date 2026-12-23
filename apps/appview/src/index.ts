@@ -1,7 +1,7 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { XrpcClient } from "effect-atproto";
-import { Config, Data, Effect, Layer, Option, Schema } from "effect";
+import { Config, Data, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
 import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
@@ -22,14 +22,11 @@ const AppViewConfig = Config.all({
 });
 
 class InvalidRelayOrigin extends Data.TaggedError("AppViewInvalidRelayOrigin")<{
-  readonly message: string;
-}> {}
-
-const invalidOrigin = () =>
-  new InvalidRelayOrigin({
-    message:
-      "RELAY_ORIGIN must be an absolute HTTP(S) origin without credentials, path, query, or fragment.",
-  });
+  readonly cause?: Redacted.Redacted<Schema.SchemaError>;
+}> {
+  override readonly message =
+    "RELAY_ORIGIN must be an absolute HTTP(S) origin without credentials, path, query, or fragment.";
+}
 
 const main = Effect.gen(function* () {
   const { hostname, port, relayOrigin, database, clientOrigin } =
@@ -48,13 +45,17 @@ const main = Effect.gen(function* () {
 
   const url = yield* Schema.decodeEffect(Schema.URLFromString)(
     relayOrigin,
-  ).pipe(Effect.mapError(invalidOrigin));
+  ).pipe(
+    Effect.mapError(
+      (cause) => new InvalidRelayOrigin({ cause: Redacted.make(cause) }),
+    ),
+  );
 
   if (
     (url.protocol !== "http:" && url.protocol !== "https:") ||
     url.href !== url.origin + "/"
   )
-    return yield* invalidOrigin();
+    return yield* new InvalidRelayOrigin({});
 
   const store = AppViewStore.layer(url.origin).pipe(
     Layer.provide(SqliteClient.layer({ filename: database.value })),

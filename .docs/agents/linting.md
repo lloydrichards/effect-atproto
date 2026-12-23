@@ -132,6 +132,8 @@ Both lint commands run `bun run lint:policy` before the type-aware pass. The [bo
 
 Use tagged failures for expected errors. Use a Latch for a readiness or release signal, Deferred to carry a result, Clock for time and injected clients for I/O. The browser bootstrap supplies the [browser layer](../../apps/client/src/PreviewTransport.ts) during hydration. Importing the client modules during prerendering requires no browser globals.
 
+Use typed failures even for constant messages and lazy mappers. Returning `error.message` from `Effect.mapError` loses the failure type. A `catchTag`, `catchTags`, `catchReason` or `catchReasons` handler replacing a failure should preserve its cause or record the failure before narrowing. For reason handlers, keep the reason or the outer error. When using `tapErrorTag`, cover every tag the handler replaces. An empty tap records nothing. Return a safe public error at the protocol boundary.
+
 The [boundary plugin](../../tools/oxlint/boundaries.ts) resolves Effect imports, including aliases. Keep `Effect.try` and `Effect.tryPromise` at the adapter for a throwing or rejecting API. Map the cause to a failure the caller can handle. A rejected `Effect.promise` defects. Outer tests, entry points and callbacks invoked by foreign runtimes may start an Effect. Keep nested runners out of workflows.
 
 Declare each adapter by exact file, enclosing binding and operation. Review changes to the callback body separately. Three contracts deserve particular care.

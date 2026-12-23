@@ -30,6 +30,7 @@ import {
 } from "./Contract.js";
 
 class WriteRejected extends Data.TaggedError("PdsWriteRejected")<{
+  readonly cause?: SignedRepo.RecordAlreadyExists;
   readonly code: "InvalidSwap" | "RecordAlreadyExists" | "RepoBusy";
 }> {}
 
@@ -285,8 +286,10 @@ export class PdsRepository extends Context.Service<
         SqlError: (cause) => Effect.fail(operationFailed(cause)),
         SchemaError: (cause) => Effect.fail(operationFailed(cause)),
         SignedRepositoryError: (cause) => Effect.fail(operationFailed(cause)),
-        SignedRecordAlreadyExists: () =>
-          Effect.fail(new WriteRejected({ code: "RecordAlreadyExists" })),
+        SignedRecordAlreadyExists: (cause) =>
+          Effect.fail(
+            new WriteRejected({ code: "RecordAlreadyExists", cause }),
+          ),
         SignedRecordNotFound: (cause) => Effect.fail(operationFailed(cause)),
       }),
     );
