@@ -11,6 +11,7 @@
     "noEmit": true,
     "rootDirs": [".", "./.react-router/types"],
     "paths": {
+      "~/*": ["./app/*"],
       "effect-atproto": ["../../packages/atproto/src/index.ts"]
     },
     "allowImportingTsExtensions": true,

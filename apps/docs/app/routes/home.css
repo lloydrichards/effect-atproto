@@ -47,6 +47,7 @@
   height: auto;
 }
 .starts {
+  container-type: inline-size;
   margin-top: clamp(3rem, 6vw, 5rem);
 }
 .starts h2 {
@@ -150,6 +151,16 @@
   }
   .starts > div {
     gap: 1.1rem;
+  }
+}
+@container (width < 16rem) {
+  .starts a {
+    flex-direction: column;
+    align-items: start;
+    overflow-wrap: anywhere;
+  }
+  .starts a svg:last-child {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

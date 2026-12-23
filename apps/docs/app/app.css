@@ -38,9 +38,7 @@ summary {
 }
 .wordmark,
 .mast nav,
-.mast nav a,
-.theme,
-.copy {
+.mast nav a {
   display: flex;
   align-items: center;
 }
@@ -67,19 +65,6 @@ summary {
 .mast nav svg {
   width: 1.05rem;
   height: 1.05rem;
-}
-.theme,
-.copy {
-  justify-content: center;
-  min-width: 2.4rem;
-  height: 2.4rem;
-}
-.theme {
-  border: var(--edge);
-}
-.copy:hover,
-.theme:hover {
-  background: var(--color-paper);
 }
 .mast nav .theme svg {
   width: 1.2rem;
@@ -119,14 +104,18 @@ summary {
     display: block;
     position: relative;
   }
+  .mast .wordmark {
+    gap: min(0.7rem, 3vw);
+    width: fit-content;
+    max-width: calc(100% - 56px);
+    min-height: 44px;
+    overflow-wrap: anywhere;
+  }
   .mast nav {
     margin-top: 0.4rem;
     flex-wrap: wrap;
     column-gap: clamp(0.5rem, 3vw, 1.25rem);
     row-gap: 0;
-  }
-  .mast nav a {
-    min-height: 2.2rem;
   }
   .mast .theme {
     position: absolute;

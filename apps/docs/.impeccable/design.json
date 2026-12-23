@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T15:42:33.164Z",
+  "generatedAt": "2026-12-23T15:53:44.510Z",
   "title": "Design System: Effect × AT Protocol",
   "extensions": {
     "colorMeta": {
@@ -296,7 +296,7 @@
       "refersTo": "search",
       "description": "Filter modules and symbols.",
       "html": "<label class=\"ds-filter\"><svg width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m17 17 5 5\"/></svg><input class=\"ds-search\" type=\"search\" aria-label=\"Search modules and symbols\" placeholder=\"Search modules and symbols\"></label>",
-      "css": ".ds-filter{display:flex;gap:.7rem;align-items:center;border:2px solid light-dark(#17151c,#f9f7ee);box-shadow:2px 2px light-dark(#17151c,#f9f7ee);background:light-dark(#fffef9,#212129);color:light-dark(#17151c,#f9f7ee);padding:0 .25rem 0 .9rem}.ds-search{flex:1;min-width:0;min-height:3rem;border:none;background:transparent;color:inherit;font:1rem \"Inter Variable\",sans-serif}.ds-filter:focus-within{outline:3px solid light-dark(#4824de,#79f5ed);outline-offset:3px}.ds-search:focus-visible{outline:none}.ds-search::placeholder{color:light-dark(#494650,#c4c2ce)}"
+      "css": ".ds-filter{display:grid;isolation:isolate;grid-template-columns:minmax(0,1fr);align-items:center}.ds-filter>svg{grid-area:1/1;z-index:1;pointer-events:none;margin-inline-start:.9rem;color:light-dark(#17151c,#f9f7ee)}.ds-search{grid-area:1/1;box-sizing:border-box;width:100%;min-width:0;min-height:3rem;border-radius:0;border:2px solid light-dark(#17151c,#f9f7ee);box-shadow:2px 2px light-dark(#17151c,#f9f7ee);background:light-dark(#fffef9,#212129);color:light-dark(#17151c,#f9f7ee);padding:.5rem 3.5rem .5rem 2.75rem;font:1rem \"Inter Variable\",sans-serif}.ds-search:focus-visible{outline:3px solid light-dark(#4824de,#79f5ed);outline-offset:3px}.ds-search::placeholder{color:light-dark(#494650,#c4c2ce)}"
     }
   ],
   "narrative": {

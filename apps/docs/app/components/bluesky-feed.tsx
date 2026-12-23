@@ -1,3 +1,5 @@
+import { Button } from "~/components/atoms/button";
+import { Card } from "~/components/atoms/card";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react/Hooks";
 import {
   Array as Arr,
@@ -111,7 +113,7 @@ export function BlueskyFeed() {
   const failed = !loading && AsyncResult.isFailure(result);
 
   return (
-    <section className="feed ds-panel" aria-label="Bluesky feed">
+    <Card render={<section />} className="feed" aria-label="Bluesky feed">
       <div className="feed-header">
         <div>
           <strong>
@@ -119,15 +121,10 @@ export function BlueskyFeed() {
           </strong>
           <p role="status">{status(result)}</p>
         </div>
-        <button
-          type="button"
-          className="ds-button ds-button-primary"
-          disabled={loading}
-          onClick={refresh}
-        >
+        <Button disabled={loading} onClick={refresh}>
           <RefreshCw size={16} aria-hidden="true" />
           {failed ? "Retry" : "Refresh"}
-        </button>
+        </Button>
       </div>
       <details className="feed-request">
         <summary>Inspect request</summary>
@@ -145,6 +142,6 @@ export function BlueskyFeed() {
         </dl>
       </details>
       {feed ? <Posts feed={feed} /> : failed && <Posts feed={samples} />}
-    </section>
+    </Card>
   );
 }

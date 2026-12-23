@@ -1,3 +1,5 @@
+import { Button } from "~/components/atoms/button";
+import { Input } from "~/components/atoms/input";
 import { Array as Arr, String as Text } from "effect";
 import { Search, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -33,7 +35,8 @@ export function ApiIndex() {
     <div className="api-index">
       <div role="search" aria-label="API reference" className="api-filter">
         <Search size={19} aria-hidden="true" />
-        <input
+        <Input
+          className="pl-11 pr-14"
           ref={input}
           type="search"
           aria-label="Search modules and symbols"
@@ -45,9 +48,14 @@ export function ApiIndex() {
           }}
         />
         {query && (
-          <button type="button" aria-label="Clear search" onClick={clear}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Clear search"
+            onClick={clear}
+          >
             <X size={18} aria-hidden="true" />
-          </button>
+          </Button>
         )}
       </div>
       <p role="status" className="api-results">

@@ -1,3 +1,4 @@
+import { Button } from "~/components/atoms/button";
 import { Check, Copy } from "lucide-react";
 import { useRef, useState, type ComponentProps } from "react";
 
@@ -20,9 +21,10 @@ export function CopyButton({ text }: { text: () => string }) {
   }
 
   return (
-    <button
-      type="button"
-      className="copy"
+    <Button
+      variant="ghost"
+      size="icon"
+      className={status === "Copy failed" ? "w-auto gap-2 px-2" : undefined}
       onClick={(event) => copy(event.currentTarget)}
       onBlur={() => setStatus("Copy")}
       aria-label={status}
@@ -35,7 +37,7 @@ export function CopyButton({ text }: { text: () => string }) {
       >
         {status}
       </span>
-    </button>
+    </Button>
   );
 }
 
