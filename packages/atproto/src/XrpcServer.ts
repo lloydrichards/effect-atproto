@@ -881,7 +881,7 @@ type Download<
   endpoint: UnaryEndpoint<P, I, O> & {
     readonly output: Xrpc.Bytes<string>;
   },
-  fn: UnaryBinding<OutgoingBytes<string, R>, R>,
+  fn: UnaryBinding<OutgoingBytes<R>, R>,
   options?: ErrorStatuses,
 ];
 

@@ -69,7 +69,7 @@ declare const describeRepo: Xrpc.Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L53)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L52)
 
 ### getRecord
 
@@ -138,7 +138,7 @@ declare const getRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L106)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L105)
 
 ### listRecords
 
@@ -213,7 +213,7 @@ declare const listRecords: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L149)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L148)
 
 ### streamRecords
 
@@ -253,7 +253,7 @@ const preview = Repo.streamRecords(posts, {
 **Signature**
 
 ```ts
-declare const streamRecords: <P extends ParamsInput<typeof list>, A, R, Code extends string = never>(
+declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A, R, Code extends string = never>(
   endpoint: Xrpc.Query<
     typeof list.nsid,
     {
@@ -269,7 +269,7 @@ declare const streamRecords: <P extends ParamsInput<typeof list>, A, R, Code ext
   A,
   | RepeatedCursor
   | XrpcClient.UnaryError<
-      ErrorCode<
+      DeclaredCode<
         Xrpc.Query<
           "com.atproto.repo.listRecords",
           {
@@ -286,11 +286,7 @@ declare const streamRecords: <P extends ParamsInput<typeof list>, A, R, Code ext
 >
 ```
 
-**Types in this signature**
-
-- `ParamsInput` — The caller input the parameter schema accepts before encoding.
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L208)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L207)
 
 ## Collections
 
@@ -505,7 +501,7 @@ declare const endpoints: <
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L478)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L477)
 
 ## Write records
 
@@ -585,7 +581,7 @@ declare const createRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L297)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L296)
 
 ### putRecord
 
@@ -665,7 +661,7 @@ declare const putRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L345)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L344)
 
 ### deleteRecord
 
@@ -719,7 +715,7 @@ declare const deleteRecord: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L379)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L378)
 
 ### applyWrites
 
@@ -864,7 +860,7 @@ declare const applyWrites: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L417)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L416)
 
 ## Errors
 
@@ -882,7 +878,7 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L170)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Repo.ts#L169)
 
 ## Related guides
 

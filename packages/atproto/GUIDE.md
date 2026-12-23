@@ -49,7 +49,7 @@ export const describe = Effect.fnUntraced(function* (
 
 The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim.
 
-When publishing a library, TypeScript can infer the type of `export const query = XrpcClient.query`. If you export a method from an acquired client, give it a public type such as `XrpcClient.Client["query"]` or `XrpcClient.SessionClient["query"]`. Otherwise declaration emit can reference private schema helpers.
+When publishing a library, you can let TypeScript infer the type of `export const getQuery = (client: XrpcClient.Client) => client.query`. An explicit return type such as `XrpcClient.Client["query"]` keeps the emitted declaration short.
 
 The [host support table](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#verify-discovery-and-sync) covers this example, repository status, paging and blob downloads. The stock PDS serves all six queries. The demo PDS serves only handle lookup, and only with local OAuth enabled. Its unsupported routes return an empty HTTP 404, which the SDK reports as `XrpcResponseError` with reason `error-envelope`.
 

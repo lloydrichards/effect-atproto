@@ -39,7 +39,6 @@ import {
   String as Text,
 } from "effect";
 import * as XrpcClient from "./XrpcClient.js";
-import type { ParamsInput } from "./XrpcTypes.js";
 import { endpoints as registry } from "./internal/RepoLexicons.js";
 import { AtUri, Nsid } from "./Syntax.js";
 import * as Xrpc from "./Xrpc.js";
@@ -206,7 +205,7 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
  * ```
  */
 export function streamRecords<
-  P extends ParamsInput<typeof list>,
+  P extends (typeof list.params)["~type.make.in"],
   A,
   R,
   Code extends string = never,

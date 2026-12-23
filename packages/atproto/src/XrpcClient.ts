@@ -60,13 +60,10 @@ import {
 } from "./XrpcSession.js";
 import type {
   CallOptions,
-  ClientOutput,
-  ClientServices,
+  ClientCall,
+  SubscriptionCall,
   Endpoint,
-  EndpointOptions,
-  ErrorCode,
   OutgoingBytes,
-  SubscriptionClientServices,
   SubscriptionFrameSpan,
   SubscriptionFrameTrace,
   SubscriptionOptions,
@@ -294,6 +291,12 @@ function endpointParams<P extends Schema.Top>(
     : Effect.undefined;
 }
 
+type ClientOutput<D extends Endpoint> = ClientCall<
+  D,
+  never,
+  ResponseError
+>["output"];
+
 export { SessionTransportError } from "./XrpcSession.js";
 
 /**
@@ -340,11 +343,11 @@ export interface Client {
    */
   readonly query: <D extends Xrpc.Query>(
     endpoint: D,
-    options: CallOptions<D, never>,
+    options: ClientCall<D>["options"],
   ) => Effect.Effect<
-    ClientOutput<D, ResponseError>,
-    UnaryError<ErrorCode<D>>,
-    ClientServices<D, never>
+    ClientOutput<D>,
+    UnaryError<ClientCall<D>["errorCode"]>,
+    ClientCall<D>["services"]
   >;
 
   /**
@@ -382,11 +385,11 @@ export interface Client {
    */
   readonly procedure: <D extends Xrpc.Procedure, R>(
     endpoint: D,
-    options: CallOptions<D, R>,
+    options: ClientCall<D, R>["options"],
   ) => Effect.Effect<
-    ClientOutput<D, ResponseError>,
-    UnaryError<ErrorCode<D>>,
-    ClientServices<D, R>
+    ClientOutput<D>,
+    UnaryError<ClientCall<D>["errorCode"]>,
+    ClientCall<D, R>["services"]
   >;
 
   /**
@@ -425,11 +428,11 @@ export interface Client {
    */
   readonly subscribe: <D extends Xrpc.Subscription>(
     endpoint: D,
-    options: SubscriptionOptions<D>,
+    options: SubscriptionCall<D>["options"],
   ) => Stream.Stream<
     Xrpc.SubscriptionMessage<D>,
-    RequestError | SubscriptionError<ErrorCode<D>>,
-    Socket.WebSocketConstructor | SubscriptionClientServices<D>
+    RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
+    Socket.WebSocketConstructor | SubscriptionCall<D>["services"]
   >;
 }
 
@@ -486,9 +489,9 @@ export function query<D extends Xrpc.Query>(
   endpoint: D,
   options: CallOptions<D, never>,
 ): Effect.Effect<
-  ClientOutput<D, ResponseError>,
-  UnaryError<ErrorCode<D>>,
-  Client | ClientServices<D, never>
+  ClientOutput<D>,
+  UnaryError<ClientCall<D>["errorCode"]>,
+  Client | ClientCall<D>["services"]
 > {
   return Client.use((client) => client.query(endpoint, options));
 }
@@ -502,9 +505,9 @@ export function procedure<D extends Xrpc.Procedure, R>(
   endpoint: D,
   options: CallOptions<D, R>,
 ): Effect.Effect<
-  ClientOutput<D, ResponseError>,
-  UnaryError<ErrorCode<D>>,
-  Client | ClientServices<D, R>
+  ClientOutput<D>,
+  UnaryError<ClientCall<D>["errorCode"]>,
+  Client | ClientCall<D, R>["services"]
 > {
   return Client.use((client) => client.procedure(endpoint, options));
 }
@@ -520,8 +523,8 @@ export function subscribe<D extends Xrpc.Subscription>(
   options: SubscriptionOptions<D>,
 ): Stream.Stream<
   Xrpc.SubscriptionMessage<D>,
-  RequestError | SubscriptionError<ErrorCode<D>>,
-  Client | Socket.WebSocketConstructor | SubscriptionClientServices<D>
+  RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
+  Client | Socket.WebSocketConstructor | SubscriptionCall<D>["services"]
 > {
   return Stream.unwrap(
     Client.useSync((client) => client.subscribe(endpoint, options)),
@@ -593,11 +596,11 @@ export interface SessionClient {
    */
   readonly query: <D extends BufferedQuery>(
     endpoint: D,
-    options: EndpointOptions<D, never>,
+    options: ClientCall<D>["sessionOptions"],
   ) => Effect.Effect<
-    ClientOutput<D, ResponseError>,
-    UnaryError<ErrorCode<D>> | SessionTransportError,
-    ClientServices<D, never>
+    ClientOutput<D>,
+    UnaryError<ClientCall<D>["errorCode"]> | SessionTransportError,
+    ClientCall<D>["services"]
   >;
 
   /**
@@ -607,11 +610,11 @@ export interface SessionClient {
    */
   readonly procedure: <D extends BufferedProcedure>(
     endpoint: D,
-    options: EndpointOptions<D, never>,
+    options: ClientCall<D>["sessionOptions"],
   ) => Effect.Effect<
-    ClientOutput<D, ResponseError>,
-    UnaryError<ErrorCode<D>> | SessionTransportError,
-    ClientServices<D, never>
+    ClientOutput<D>,
+    UnaryError<ClientCall<D>["errorCode"]> | SessionTransportError,
+    ClientCall<D>["services"]
   >;
 }
 
@@ -732,7 +735,7 @@ type Upload<
   R,
 > = [
   endpoint: UnaryEndpoint<P, I, O> & { readonly input: Xrpc.Bytes<string> },
-  options: RequestOptions<P> & { readonly input: OutgoingBytes<string, R> },
+  options: RequestOptions<P> & { readonly input: OutgoingBytes<R> },
 ];
 
 type UnaryCall<
@@ -903,9 +906,9 @@ function unaryOperations(
     endpoint: D,
     options: CallOptions<D, R>,
   ): Effect.Effect<
-    ClientOutput<D, ResponseError>,
-    UnaryError<ErrorCode<D>>,
-    ClientServices<D, R>
+    ClientOutput<D>,
+    UnaryError<ClientCall<D>["errorCode"]>,
+    ClientCall<D, R>["services"]
   >;
   function call<
     P extends Schema.Top,
@@ -969,8 +972,8 @@ function openSubscription<D extends Xrpc.Subscription>(
   options: SubscriptionOptions<D>,
 ): Stream.Stream<
   Xrpc.SubscriptionMessage<D>,
-  RequestError | SubscriptionError<ErrorCode<D>>,
-  Socket.WebSocketConstructor | SubscriptionClientServices<D>
+  RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
+  Socket.WebSocketConstructor | SubscriptionCall<D>["services"]
 >;
 function openSubscription<P extends Schema.Top, M extends Schema.Top>(
   endpoint: SubscriptionEndpoint<P, M>,
