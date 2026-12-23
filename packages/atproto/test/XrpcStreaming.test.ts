@@ -98,7 +98,7 @@ const receiveUpload = Effect.fnUntraced(function* <E>({
   return { size, contentType: input.contentType };
 });
 
-function routes(released: Latch.Latch) {
+function blobRoutes(released: Latch.Latch) {
   const serveDownload = Effect.fnUntraced(function* () {
     yield* Effect.addFinalizer(() => released.open);
 
@@ -113,16 +113,16 @@ function routes(released: Latch.Latch) {
     return { body, contentType: "text/plain; charset=utf-8" };
   });
 
-  const handlers = XrpcServer.handlers(Blobs, (builder) =>
+  const routes = XrpcServer.layer(Blobs, (builder) =>
     builder
       .handle(upload, receiveUpload)
       .handle(replace, receiveUpload)
       .handle(download, serveDownload),
   );
 
-  expectTypeOf<
-    Layer.Services<typeof handlers>
-  >().toEqualTypeOf<DownloadLabel>();
+  expectTypeOf<Layer.Services<typeof routes>>().toEqualTypeOf<
+    DownloadLabel | HttpRouter.HttpRouter | XrpcServer.AccountVerifier
+  >();
 
   const auth = Layer.succeed(XrpcServer.AccountVerifier, {
     verify: Effect.fnUntraced(function* ({
@@ -141,8 +141,8 @@ function routes(released: Latch.Latch) {
     }),
   });
 
-  return XrpcServer.layer(Blobs).pipe(
-    Layer.provide([handlers, auth]),
+  return routes.pipe(
+    Layer.provide(auth),
     Layer.provide(Layer.succeed(DownloadLabel, "download")),
     Layer.provide(HttpServer.layerServices),
   );
@@ -165,7 +165,7 @@ const withBlobs = <A, E, R>(
       const responses: Array<Response> = [];
 
       const app = yield* Effect.acquireRelease(
-        Effect.sync(() => HttpRouter.toWebHandler(routes(released))),
+        Effect.sync(() => HttpRouter.toWebHandler(blobRoutes(released))),
         (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
       );
 
@@ -692,7 +692,7 @@ it.each([
           return { contentType: "image/png", body };
         });
 
-        const handlers = XrpcServer.handlers(group, (builder) =>
+        const routes = XrpcServer.layer(group, (builder) =>
           builder.handle(download, run),
         );
 
@@ -704,9 +704,7 @@ it.each([
         });
 
         const result = yield* Effect.gen(function* () {
-          const app = yield* HttpRouter.toHttpEffect(
-            XrpcServer.layer(group).pipe(Layer.provide(handlers)),
-          );
+          const app = yield* HttpRouter.toHttpEffect(routes);
 
           const response = yield* app.pipe(
             Effect.provideService(

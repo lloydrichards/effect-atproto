@@ -69,7 +69,7 @@ export const provider = Effect.fnUntraced(function* (
   const group = XrpcServer.group("test-provider", feed);
   const cursors: Array<number> = [];
 
-  const handlers = XrpcServer.handlers<typeof group, never>(group, (builder) =>
+  const routes = XrpcServer.layer<typeof group, never>(group, (builder) =>
     builder.handle(feed, ({ params }) => {
       const cursor = params.cursor ?? -1;
       cursors.push(cursor);
@@ -78,9 +78,7 @@ export const provider = Effect.fnUntraced(function* (
     }),
   );
 
-  const address = yield* launch(
-    XrpcServer.layer(group).pipe(Layer.provide(handlers)),
-  );
+  const address = yield* launch(routes);
 
   return { origin: Text.replace(address, "127.0.0.1", "localhost"), cursors };
 });

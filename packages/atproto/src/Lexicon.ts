@@ -149,6 +149,33 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
   return Schema.Union([...members, future]);
 }
 
+type KeyRule = "tid" | "any" | Schema.Codec<string, string>;
+
+type CollectionKey<Key extends KeyRule> =
+  Key extends Schema.Codec<string>
+    ? Schema.compose<Key, typeof RecordKey>
+    : Schema.String;
+
+function keySchemas<Key extends KeyRule>(
+  rule: Key,
+): {
+  readonly key: CollectionKey<Key>;
+  readonly createKey: Key extends "tid" | "any"
+    ? Schema.optionalKey<CollectionKey<Key>>
+    : CollectionKey<Key>;
+};
+function keySchemas(rule: KeyRule) {
+  if (rule === "tid" || rule === "any") {
+    const key = rule === "tid" ? Tid : RecordKey;
+
+    return { key, createKey: Schema.optionalKey(key) };
+  }
+
+  const key = RecordKey.pipe(Schema.decodeTo(rule));
+
+  return { key, createKey: key };
+}
+
 /**
  * Bind a collection NSID to a key rule and a record with a required
  * `$type`. The record schema uses {@link typedObject} to preserve
@@ -156,11 +183,11 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
  *
  * **Details**
  *
- * The `key` schema checks {@link Syntax.RecordKey} before applying your
- * rule. For {@link Repo.endpoints}, using {@link Syntax.Tid},
- * {@link Syntax.RecordKey} or `Schema.String` directly lets a create
- * request omit `rkey`. Pass an explicit key for other rules, including
- * {@link Syntax.Nsid} and `Schema.Literal("self")`.
+ * Use `key: "tid"` for timestamp identifiers or `key: "any"` for any
+ * {@link Syntax.RecordKey}. Both let the PDS generate a key on create.
+ * Pass a schema such as {@link Syntax.Nsid} or `Schema.Literal("self")`
+ * to require an explicit key. The schema runs after the record key check.
+ * {@link Repo.endpoints} uses `createKey` for creates and `key` elsewhere.
  *
  * **Gotchas**
  *
@@ -183,18 +210,14 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
  */
 export function collection<
   const Id extends string,
-  Key extends Schema.Codec<string, string>,
+  Key extends KeyRule,
   const Fields extends Schema.Struct.Fields,
 >(nsid: Id, options: { readonly key: Key; readonly fields: Fields }) {
   if (!isNsid(nsid)) return invalidDefinition("Invalid collection NSID.");
 
   return {
     nsid,
-    allowGeneratedKey:
-      options.key === Tid ||
-      options.key === RecordKey ||
-      options.key === Schema.String,
-    key: RecordKey.pipe(Schema.decodeTo(options.key)),
+    ...keySchemas(options.key),
     record: typedObject(nsid, options.fields),
   } as const;
 }

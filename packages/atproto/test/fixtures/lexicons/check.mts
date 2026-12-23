@@ -139,14 +139,41 @@ check(tid("3jzfcijpj2z2a") && !tid("self"), "TID record key");
 const note = collections["com.example.note"];
 const create = Repo.endpoints(note).createRecord;
 
+const noteInput = {
+  repo: "alice.example.com",
+  collection: note.nsid,
+  record: { $type: note.nsid, text: "Hello" },
+} satisfies typeof create.input.schema.Type;
+
 check(
-  Schema.is(create.input.schema)({
-    repo: "alice.example.com",
-    collection: note.nsid,
-    record: { $type: note.nsid, text: "Hello" },
-  }),
+  Schema.is(create.input.schema)(noteInput),
   "Generated TID collections can omit the key on create",
 );
+
+const any = collections["com.example.any"];
+const anyCreate = Repo.endpoints(any).createRecord.input.schema;
+
+check(
+  Schema.is(anyCreate)({
+    repo: "alice.example.com",
+    collection: any.nsid,
+    record: { $type: any.nsid },
+  } satisfies typeof anyCreate.Type),
+  "An unrestricted collection allows the server to choose a key",
+);
+
+const createEntry = Repo.endpoints(entry).createRecord.input.schema;
+
+const missing = {
+  repo: "alice.example.com",
+  collection: entry.nsid,
+  record,
+} as const;
+
+// @ts-expect-error -- The generated singleton requires the literal key on create.
+missing satisfies typeof createEntry.Type;
+
+check(!Schema.is(createEntry)(missing), "A singleton requires an explicit key");
 
 const follow = follows["com.example.follow"];
 const subject = Schema.is(follow.record);

@@ -38,9 +38,9 @@ await Effect.runPromise(lookup.pipe(Effect.provide(layer)))
 
 ### query
 
-Send a GET using the [`Client`](#client) service. The descriptor determines
-the parameters, result and schema dependencies. Consume a byte response
-within the scope that opened it.
+Send a GET using the [`Client`](#client) service. Pass `origin` and, when
+the descriptor declares a parameter schema, `params`. Consume a byte
+response within the scope that opened it.
 
 **Signature**
 
@@ -51,12 +51,20 @@ declare const query: <D extends Xrpc.Query>(
 ) => Effect.Effect<ClientOutput<D, ResponseError>, UnaryError<ErrorCode<D>>, Client | ClientServices<D, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L482)
+**Types in this signature**
+
+- `CallOptions` — The destination, query parameters, and request body for a unary call.
+- `ClientOutput` — The result a unary client call returns, including any streaming body.
+- `ErrorCode` — The endpoint error codes declared in the descriptor.
+- `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L485)
 
 ### procedure
 
-Send a POST using the [`Client`](#client) service. Supply the descriptor's
-input and parameters, plus any services needed by an upload stream.
+Send a POST using the [`Client`](#client) service. Pass `origin` and any
+`input` and `params` the descriptor declares. Provide the services
+needed by an upload stream at the call site.
 
 **Signature**
 
@@ -67,12 +75,21 @@ declare const procedure: <D extends Xrpc.Procedure, R>(
 ) => Effect.Effect<ClientOutput<D, ResponseError>, UnaryError<ErrorCode<D>>, Client | ClientServices<D, R>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L495)
+**Types in this signature**
+
+- `CallOptions` — The destination, query parameters, and request body for a unary call.
+- `ClientOutput` — The result a unary client call returns, including any streaming body.
+- `ErrorCode` — The endpoint error codes declared in the descriptor.
+- `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L501)
 
 ### subscribe
 
 Stream decoded events using the [`Client`](#client) service and a WebSocket
-constructor. Each run opens a fresh socket and closes it when the stream ends.
+constructor. Pass `origin`, any declared `params` and an optional
+`traceFrame` callback. Each run opens a fresh socket and closes it
+when the stream ends.
 
 **Signature**
 
@@ -87,7 +104,13 @@ declare const subscribe: <D extends Xrpc.Subscription>(
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L508)
+**Types in this signature**
+
+- `SubscriptionOptions` — The destination, query parameters, and optional frame tracing for a WebSocket subscription.
+- `ErrorCode` — The endpoint error codes declared in the descriptor.
+- `SubscriptionClientServices` — Services needed to encode parameters and decode incoming messages. The subscription owns the scopes used by both codecs.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L518)
 
 ## Services
 
@@ -116,7 +139,7 @@ const clientLayer = Layer.merge(
 declare const layer: Layer.Layer<Client, never, HttpClient.HttpClient>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L475)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L478)
 
 ### Client
 
@@ -141,7 +164,7 @@ declare const Client: Context.ServiceClass<Client, "effect-atproto/XrpcClient", 
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L447)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L450)
 
 ### Client (interface)
 
@@ -158,7 +181,7 @@ export interface Client {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L300)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L303)
 
 #### query
 
@@ -218,7 +241,7 @@ readonly query: <D extends Xrpc.Query>(
 - `ErrorCode` — The endpoint error codes declared in the descriptor.
 - `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L338)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L341)
 
 #### procedure
 
@@ -274,7 +297,7 @@ readonly procedure: <D extends Xrpc.Procedure, R>(
 - `ErrorCode` — The endpoint error codes declared in the descriptor.
 - `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L380)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L383)
 
 #### subscribe
 
@@ -330,7 +353,7 @@ readonly subscribe: <D extends Xrpc.Subscription>(
 - `ErrorCode` — The endpoint error codes declared in the descriptor.
 - `SubscriptionClientServices` — Services needed to encode parameters and decode incoming messages. The subscription owns the scopes used by both codecs.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L423)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L426)
 
 ## Sessions
 
@@ -380,13 +403,15 @@ await Effect.runPromise(ready) // true
 declare const fromSession: <E>(session: Session<E>) => Effect.Effect<SessionClient, SessionOriginError>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L657)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L671)
 
 ### SessionClient (interface)
 
 An authenticated client for queries and procedures with JSON or empty
 bodies. Each call uses the session's origin. The descriptor determines
 the parameters, input, result and any schema dependencies.
+Catch `XrpcSessionTransportError` to handle adapter failures separately
+from [`UnaryError`](#unaryerror-type-alias).
 
 **Example** (Send a preference to a custom endpoint)
 
@@ -405,12 +430,12 @@ const saveTheme = (account: XrpcClient.SessionClient, dark: boolean) => account.
 
 ```ts
 export interface SessionClient {
-    readonly query: <D extends BufferedQuery>(endpoint: D, options: EndpointOptions<D, never>) => Effect.Effect<ClientOutput<D, ResponseError>, UnaryError<ErrorCode<D>>, ClientServices<D, never>>;
-    readonly procedure: <D extends BufferedProcedure>(endpoint: D, options: EndpointOptions<D, never>) => Effect.Effect<ClientOutput<D, ResponseError>, UnaryError<ErrorCode<D>>, ClientServices<D, never>>;
+    readonly query: <D extends BufferedQuery>(endpoint: D, options: EndpointOptions<D, never>) => Effect.Effect<ClientOutput<D, ResponseError>, UnaryError<ErrorCode<D>> | SessionTransportError, ClientServices<D, never>>;
+    readonly procedure: <D extends BufferedProcedure>(endpoint: D, options: EndpointOptions<D, never>) => Effect.Effect<ClientOutput<D, ResponseError>, UnaryError<ErrorCode<D>> | SessionTransportError, ClientServices<D, never>>;
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L575)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L589)
 
 #### query
 
@@ -425,7 +450,7 @@ readonly query: <D extends BufferedQuery>(
   options: EndpointOptions<D, never>,
 ) => Effect.Effect<
   ClientOutput<D, ResponseError>,
-  UnaryError<ErrorCode<D>>,
+  UnaryError<ErrorCode<D>> | SessionTransportError,
   ClientServices<D, never>
 >;
 ```
@@ -437,7 +462,7 @@ readonly query: <D extends BufferedQuery>(
 - `ErrorCode` — The endpoint error codes declared in the descriptor.
 - `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L580)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L594)
 
 #### procedure
 
@@ -453,7 +478,7 @@ readonly procedure: <D extends BufferedProcedure>(
   options: EndpointOptions<D, never>,
 ) => Effect.Effect<
   ClientOutput<D, ResponseError>,
-  UnaryError<ErrorCode<D>>,
+  UnaryError<ErrorCode<D>> | SessionTransportError,
   ClientServices<D, never>
 >;
 ```
@@ -465,7 +490,7 @@ readonly procedure: <D extends BufferedProcedure>(
 - `ErrorCode` — The endpoint error codes declared in the descriptor.
 - `ClientServices` — Services and scope needed to encode a unary request and consume its response. The transport scopes uploads. The caller scopes downloads and unary codecs.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L594)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L608)
 
 ### Session (interface)
 
@@ -484,7 +509,8 @@ service for subscriptions and streaming bodies.
 
 Return HTTP error responses with their headers and body intact so XRPC
 can decode them. A failure in the Effect error channel becomes a
-transport error, even if the server returned a declared XRPC error.
+[`SessionTransportError`](#sessiontransporterror-class) with reason `send`. Its `cause` holds
+the failure supplied by the adapter.
 
 **Signature**
 
@@ -495,7 +521,7 @@ export interface Session<E> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L551)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L563)
 
 ## Errors
 
@@ -511,7 +537,7 @@ response decoding. `Code` narrows the declared codes in [`RemoteError`](#remotee
 type UnaryError<Code extends string = string> = RequestError | TransportError | RemoteError<Code> | ResponseError
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L193)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L196)
 
 ### RequestError (class)
 
@@ -530,7 +556,7 @@ export class RequestError extends Data.TaggedError("XrpcRequestError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L98)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L101)
 
 ### TransportError (class)
 
@@ -547,7 +573,7 @@ export class TransportError extends Data.TaggedError("XrpcTransportError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L110)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L113)
 
 ### RemoteError (class)
 
@@ -608,7 +634,7 @@ type RemoteReason<Code extends string> = Data.TaggedEnum<{
 }>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L167)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L170)
 
 ### ResponseError (class)
 
@@ -638,7 +664,7 @@ interface ResponseDetails {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L180)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L183)
 
 ### SubscriptionError (class)
 
@@ -684,7 +710,7 @@ type RemoteReason<Code extends string> = Data.TaggedEnum<{
 }>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L225)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L228)
 
 ### SessionOriginError (class)
 
@@ -702,13 +728,13 @@ export class SessionOriginError extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L609)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L623)
 
 ### SessionTransportError (class)
 
-A session request failed before XRPC could decode the response.
-The HTTP transport error inside [`TransportError`](#transporterror-class) carries
-this error as its cause.
+A session request failed before XRPC could decode the response. Catch
+`XrpcSessionTransportError` on the session query or procedure and
+inspect `reason` to decide how to recover.
 
 **Details**
 

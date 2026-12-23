@@ -32,7 +32,7 @@ function fileRoutes(
   stored: Deferred.Deferred<Uint8Array>,
   released: Latch.Latch,
 ) {
-  const handlers = XrpcServer.handlers(files, (builder) =>
+  return XrpcServer.layer(files, (builder) =>
     builder
       .handle(upload, ({ input }) =>
         Effect.gen(function* () {
@@ -58,8 +58,6 @@ function fileRoutes(
         }),
       ),
   );
-
-  return XrpcServer.layer(files).pipe(Layer.provide(handlers));
 }
 
 const serve = Effect.fnUntraced(function* (
@@ -125,7 +123,7 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
       const received = yield* Latch.make();
       const blobs = XrpcServer.group("blobs", Sync.getBlob);
 
-      const handlers = XrpcServer.handlers(blobs, (builder) =>
+      const routes = XrpcServer.layer(blobs, (builder) =>
         builder.handle(
           Sync.getBlob,
           () =>
@@ -148,9 +146,7 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
         ),
       );
 
-      const origin = yield* serve(
-        XrpcServer.layer(blobs).pipe(Layer.provide(handlers)),
-      );
+      const origin = yield* serve(routes);
 
       const client = yield* XrpcClient.Client;
 

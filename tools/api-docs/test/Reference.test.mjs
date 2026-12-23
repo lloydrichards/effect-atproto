@@ -154,6 +154,13 @@ it("rejects unresolved references and missing docgen sections", () => {
 });
 
 it("shows service notes, source positions, error tags and re-exported payloads", () => {
+  const operations = client.slice(
+    client.indexOf("## Operations"),
+    client.indexOf("## Services"),
+  );
+
+  expect(operations).toContain("`CallOptions` — The destination");
+  expect(operations).toContain("`SubscriptionOptions` — The destination");
   expect(client).toMatch(
     /### query[\s\S]*?`CallOptions` — The destination[\s\S]*?\[Source\]\([^)]*XrpcClient\.ts#L\d+\)\n\n#{3,4} procedure/u,
   );

@@ -84,7 +84,7 @@ type SendInput<D, R> = [ByteDescriptor<D, "input">] extends [never]
     };
 
 type ArgumentsFor<D, R> = WhenDefined<Params<D>, "params", ParamsInput<D>> &
-  SendInput<D, R>;
+  (D extends Xrpc.Procedure ? SendInput<D, R> : { readonly input?: never });
 
 /**
  * Call arguments must be valid for every possible endpoint. A session-bound

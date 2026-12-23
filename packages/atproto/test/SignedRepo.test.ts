@@ -2,7 +2,7 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { Array as Arr, Data, Effect, Equal, Option, Schema } from "effect";
 import { assert, expect, it } from "vitest";
-import { Car, LexCbor, SignedRepo } from "../src/index.js";
+import { Car, LexCbor, Lexicon, SignedRepo } from "../src/index.js";
 import { block, check, identify } from "./support/properties.js";
 
 class KeyCreationError extends Data.TaggedError("KeyCreationError")<{
@@ -34,6 +34,82 @@ const decodeRecord = Schema.decodeEffect(
     }),
   ),
 );
+
+it("stages readonly arrays and preserves native extensions through a collection edit", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const repository = yield* SignedRepo.Repository;
+      const key = yield* signingKey;
+      const empty = yield* repository.open(did, Option.none());
+
+      const post = Lexicon.collection(collection, {
+        key: "tid",
+        fields: { text: Schema.String, langs: Schema.Array(Schema.String) },
+      });
+
+      const input = {
+        ...record,
+        langs: ["en"],
+        extra: { cells: [Uint8Array.of(1), 2n ** 56n] },
+      } as const satisfies SignedRepo.RecordInput;
+
+      const first = yield* empty.stageCreate(key, collection, firstKey, input);
+      const current = yield* repository.open(did, Option.some(first.snapshot));
+      const stored = yield* current.getRecord(collection, firstKey);
+      assert(Option.isSome(stored));
+
+      const decoded = yield* Schema.decodeEffect(LexCbor.from(post.record))(
+        stored.value.bytes,
+      );
+
+      const replacement = yield* Schema.decodeEffect(SignedRepo.RecordInput)({
+        ...decoded,
+        text: "Edited",
+      });
+
+      const update = yield* current.stageUpdate(
+        key,
+        collection,
+        firstKey,
+        replacement,
+      );
+
+      const reopened = yield* repository.open(
+        did,
+        Option.some(update.snapshot),
+      );
+
+      const edited = yield* reopened.getRecord(collection, firstKey);
+      assert(Option.isSome(edited));
+
+      const result = yield* Schema.decodeEffect(
+        LexCbor.from(SignedRepo.RecordInput),
+      )(edited.value.bytes);
+
+      expect(result).toEqual({ ...input, text: "Edited" });
+    }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+  ));
+
+it("requires a map at the root even when a value is valid inside a record", () => {
+  for (const value of [null, "text", [1], Uint8Array.of(2)]) {
+    expect(Schema.decodeUnknownResult(SignedRepo.RecordInput)(value)._tag).toBe(
+      "Failure",
+    );
+  }
+});
+
+it.each([
+  { $bytes: "AA==" },
+  { $link: "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4" },
+  1n << 63n,
+  1.5,
+])("rejects non-native extensions before staging: %s", (value) => {
+  const input = { ...record, future: [{ value }] };
+
+  expect(Schema.decodeUnknownResult(SignedRepo.RecordInput)(input)._tag).toBe(
+    "Failure",
+  );
+});
 
 it("preserves CID equivalence across signing, reopening and CBOR", () =>
   check(

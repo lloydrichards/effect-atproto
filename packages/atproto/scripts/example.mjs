@@ -12,14 +12,9 @@ const status = Xrpc.query("com.example.service.getStatus", {
 
 const api = XrpcServer.group("status", status);
 
-const handlers = XrpcServer.handlers(api, (builder) =>
+const routes = XrpcServer.layer(api, (builder) =>
   builder.handle(status, () => Effect.succeed({ ready: true })),
-);
-
-const routes = XrpcServer.layer(api).pipe(
-  Layer.provide(handlers),
-  Layer.provide(HttpServer.layerServices),
-);
+).pipe(Layer.provide(HttpServer.layerServices));
 
 const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 

@@ -111,8 +111,8 @@ const saveNote = Effect.fnUntraced(function* (input: Note) {
     : Effect.fail(XrpcServer.error("NoteAlreadyExists"));
 });
 
-const notesHandlers = (queries: Array<typeof ListParams.Type>) =>
-  XrpcServer.handlers(Notes, (builder) =>
+const notesRoutes = (queries: Array<typeof ListParams.Type>) =>
+  XrpcServer.layer(Notes, (builder) =>
     builder
       .handle(listNotes, ({ params }) => readNotes(params, queries))
       .handle(createNote, ({ input }) => saveNote(input), {
@@ -135,8 +135,7 @@ const withNotes = <A, E, R>(
       const sent: Array<Request> = [];
       const queries: Array<typeof ListParams.Type> = [];
 
-      const routes = XrpcServer.layer(Notes).pipe(
-        Layer.provide(notesHandlers(queries)),
+      const routes = notesRoutes(queries).pipe(
         Layer.provide(
           Layer.effect(NotesStore, Ref.make<ReadonlyArray<Note>>([])),
         ),
@@ -221,13 +220,11 @@ it("reports a handler defect internally and returns only a generic server error"
       Effect.gen(function* () {
         const group = XrpcServer.group("broken", listNotes);
 
-        const handlers = XrpcServer.handlers(group, (builder) =>
+        const routes = XrpcServer.layer(group, (builder) =>
           builder.handle(listNotes, () => Effect.die("private failure")),
         );
 
-        const app = yield* HttpRouter.toHttpEffect(
-          XrpcServer.layer(group).pipe(Layer.provide(handlers)),
-        );
+        const app = yield* HttpRouter.toHttpEffect(routes);
 
         const logs: Array<unknown> = [];
 
@@ -391,7 +388,7 @@ const prefixed = <R>(service: Effect.Effect<string, never, R>) =>
     }),
   );
 
-it("supplies parameter and input decoders and the output encoder from the handler Layer", () =>
+it("supplies parameter and input decoders and the output encoder from the routes Layer", () =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -412,7 +409,7 @@ it("supplies parameter and input decoders and the output encoder from the handle
 
         const group = XrpcServer.group("save", save);
 
-        const handlers = XrpcServer.handlers(group, (builder) =>
+        const handlers = XrpcServer.layer(group, (builder) =>
           builder.handle(save, ({ params, input }) => {
             expectTypeOf(params.id).toEqualTypeOf<string>();
 
@@ -421,11 +418,10 @@ it("supplies parameter and input decoders and the output encoder from the handle
         );
 
         expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<
-          ParamPrefix | InputPrefix | OutputPrefix
+          ParamPrefix | InputPrefix | OutputPrefix | HttpRouter.HttpRouter
         >();
 
-        const routes = XrpcServer.layer(group).pipe(
-          Layer.provide(handlers),
+        const routes = handlers.pipe(
           Layer.provide([
             Layer.succeed(ParamPrefix, "note-"),
             Layer.succeed(InputPrefix, " says "),
@@ -463,12 +459,12 @@ it("reports an omitted errorStatus from untyped callers at layer construction", 
     Effect.gen(function* () {
       const group = XrpcServer.group("create", createNote);
 
-      const handlers = XrpcServer.handlers(group, (builder) =>
+      const handlers = XrpcServer.layer(group, (builder) =>
         // @ts-expect-error -- JavaScript callers can omit the required status map.
         builder.handle(createNote, () => Effect.void, {}),
       );
 
-      const exit = yield* Effect.exit(Layer.build(handlers));
+      const exit = yield* Effect.exit(HttpRouter.toHttpEffect(handlers));
       expect(
         Exit.isFailure(exit) &&
           Result.getOrUndefined(Cause.findDefect(exit.cause)),
@@ -480,6 +476,46 @@ it("reports an omitted errorStatus from untyped callers at layer construction", 
     }).pipe(Effect.scoped),
   ));
 
+it.each([
+  {
+    reason: "the same descriptor appears twice",
+    descriptors: [createNote, createNote],
+    binding: createNote,
+  },
+  {
+    reason: "different descriptors share the same NSID",
+    descriptors: [createNote, { ...createNote }],
+    binding: createNote,
+  },
+  {
+    reason: "a handler uses a copy of the registered descriptor",
+    descriptors: [createNote],
+    binding: { ...createNote },
+  },
+])("rejects an invalid binding when $reason", ({ descriptors, binding }) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const group = XrpcServer.group("invalid", ...descriptors);
+
+      const routes = XrpcServer.layer(group, (builder) =>
+        builder.handle(binding, () => Effect.void, {
+          errorStatus: { NoteAlreadyExists: 409 },
+        }),
+      );
+
+      const exit = yield* Effect.exit(HttpRouter.toHttpEffect(routes));
+
+      expect(
+        Exit.isFailure(exit) &&
+          Result.getOrUndefined(Cause.findDefect(exit.cause)),
+      ).toMatchObject({
+        _tag: "XrpcBindingError",
+        message: `Invalid or duplicate XRPC binding: ${createNote.nsid}`,
+      });
+    }).pipe(Effect.scoped),
+  ),
+);
+
 it("rejects duplicate NSIDs across groups on one router during layer construction", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -488,11 +524,9 @@ it("rejects duplicate NSIDs across groups on one router during layer constructio
       const mount = (name: string) => {
         const group = XrpcServer.group(name, endpoint);
 
-        const handlers = XrpcServer.handlers(group, (builder) =>
+        return XrpcServer.layer(group, (builder) =>
           builder.handle(endpoint, () => Effect.void),
         );
-
-        return XrpcServer.layer(group).pipe(Layer.provide(handlers));
       };
 
       const exit = yield* Effect.exit(
@@ -557,7 +591,7 @@ it("requires one concrete operation for account protection and handler registrat
     // @ts-expect-error -- One runtime choice cannot protect both routes.
     group.requireAccount(endpoint);
 
-    return XrpcServer.handlers(group, (builder) =>
+    return XrpcServer.layer(group, (builder) =>
       // @ts-expect-error -- A single binding cannot implement both routes.
       builder.handle(endpoint, readStatus),
     );
@@ -574,33 +608,33 @@ it("requires a concrete group protection policy when registering handlers", () =
   const writeOnly = group.requireAccount(save);
   const both = readOnly.requireAccount(save);
 
-  const handlers = XrpcServer.handlers(both, (builder) =>
+  const handlers = XrpcServer.layer(both, (builder) =>
     builder.handle(read, status).handle(save, checkAccount),
   );
 
-  expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<never>();
+  expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<
+    HttpRouter.HttpRouter | XrpcServer.AccountVerifier
+  >();
 
   const invalid = (flag: boolean) => {
     const selected = flag ? readOnly : writeOnly;
     const optional = flag ? writeOnly : group;
 
     // @ts-expect-error -- Choosing a policy at runtime does not protect both endpoints.
-    XrpcServer.handlers<typeof selected, never>(selected, (builder) =>
+    XrpcServer.layer<typeof selected, never>(selected, (builder) =>
       builder.handle(read, status).handle(save, checkAccount),
     );
 
     // @ts-expect-error -- A protected group must remain distinct from its public base.
-    XrpcServer.handlers<typeof optional, never>(optional, (builder) =>
+    XrpcServer.layer<typeof optional, never>(optional, (builder) =>
       builder.handle(read, readStatus).handle(save, checkAccount),
     );
 
     const publicGroup: XrpcServer.Group<"both", typeof group.endpoints> = group;
 
-    return XrpcServer.handlers<typeof publicGroup, never>(
-      publicGroup,
-      (builder) =>
-        // @ts-expect-error -- A group annotation cannot grant account access.
-        builder.handle(read, readStatus).handle(save, checkAccount),
+    return XrpcServer.layer<typeof publicGroup, never>(publicGroup, (builder) =>
+      // @ts-expect-error -- A group annotation cannot grant account access.
+      builder.handle(read, readStatus).handle(save, checkAccount),
     );
   };
 
@@ -689,7 +723,7 @@ function accountRoutes(
   run: WriteHandler,
   verifyRequest: XrpcServer.AccountVerifier["Service"]["verify"],
 ) {
-  const handlers = XrpcServer.handlers(ProtectedNotes, (builder) =>
+  const handlers = XrpcServer.layer(ProtectedNotes, (builder) =>
     builder.handle(read, readStatus).handle(write, run, { errorStatus }),
   );
 
@@ -697,8 +731,8 @@ function accountRoutes(
     verify: verifyRequest,
   });
 
-  return XrpcServer.layer(ProtectedNotes).pipe(
-    Layer.provide([handlers, auth]),
+  return handlers.pipe(
+    Layer.provide(auth),
     Layer.provide(HttpServer.layerServices),
   );
 }
@@ -737,39 +771,32 @@ function writeRequest(token: string, body: string, proof = "fixture-proof") {
 }
 
 it("requires the verifier only for groups with protected routes", () => {
-  expectTypeOf<
-    Extract<
-      Layer.Services<
-        ReturnType<typeof XrpcServer.layer<typeof ProtectedNotes>>
-      >,
-      XrpcServer.AccountVerifier
-    >
-  >().toEqualTypeOf<XrpcServer.AccountVerifier>();
-  expectTypeOf<
-    Extract<
-      Layer.Services<ReturnType<typeof XrpcServer.layer<typeof PublicNotes>>>,
-      XrpcServer.AccountVerifier
-    >
-  >().toEqualTypeOf<never>();
+  const publicRoutes = XrpcServer.layer(PublicNotes, (builder) =>
+    builder.handle(read, readStatus),
+  );
 
-  const handlers = XrpcServer.handlers(ProtectedNotes, (builder) =>
+  expectTypeOf<
+    Layer.Services<typeof publicRoutes>
+  >().toEqualTypeOf<HttpRouter.HttpRouter>();
+
+  const handlers = XrpcServer.layer(ProtectedNotes, (builder) =>
     builder
       .handle(read, readStatus)
       .handle(write, resolveAccount, { errorStatus }),
   );
 
-  expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<never>();
+  expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<
+    HttpRouter.HttpRouter | XrpcServer.AccountVerifier
+  >();
 
   const invalid = () =>
-    XrpcServer.handlers<typeof ProtectedNotes, never>(
-      ProtectedNotes,
-      (builder) =>
-        // @ts-expect-error -- Protection on write cannot satisfy XrpcServer.CurrentAccount on read.
-        builder
-          .handle(read, () =>
-            Effect.as(XrpcServer.CurrentAccount, { ready: true }),
-          )
-          .handle(write, resolveAccount, { errorStatus }),
+    XrpcServer.layer<typeof ProtectedNotes, never>(ProtectedNotes, (builder) =>
+      // @ts-expect-error -- Protection on write cannot satisfy XrpcServer.CurrentAccount on read.
+      builder
+        .handle(read, () =>
+          Effect.as(XrpcServer.CurrentAccount, { ready: true }),
+        )
+        .handle(write, resolveAccount, { errorStatus }),
     );
 
   expectTypeOf(invalid).toBeFunction();
@@ -782,7 +809,7 @@ it("rejects cached public bindings when a group requires authentication", () =>
         const secured = PublicNotes.requireAccount(read);
 
         type Build = Parameters<
-          typeof XrpcServer.handlers<typeof PublicNotes, never>
+          typeof XrpcServer.layer<typeof PublicNotes, never>
         >[1];
 
         let cached = Option.none<ReturnType<Build>>();
@@ -797,10 +824,18 @@ it("rejects cached public bindings when a group requires authentication", () =>
           return binding;
         };
 
-        yield* Layer.build(XrpcServer.handlers(PublicNotes, build));
+        yield* Effect.asVoid(
+          HttpRouter.toHttpEffect(XrpcServer.layer(PublicNotes, build)),
+        );
 
         const exit = yield* Effect.exit(
-          Layer.build(XrpcServer.handlers(secured, build)),
+          HttpRouter.toHttpEffect(
+            XrpcServer.layer(secured, build).pipe(
+              Layer.provide(
+                Layer.succeed(XrpcServer.AccountVerifier, { verify }),
+              ),
+            ),
+          ),
         );
 
         expect(
@@ -836,12 +871,12 @@ it("requires account protection for response encoders and streamed bodies", () =
   const exports = XrpcServer.group("export", bytes);
 
   const invalid = () => {
-    XrpcServer.handlers<typeof owners, never>(owners, (builder) =>
+    XrpcServer.layer<typeof owners, never>(owners, (builder) =>
       // @ts-expect-error -- Only the output encoder requires XrpcServer.CurrentAccount.
       builder.handle(json, () => Effect.succeed("notes")),
     );
 
-    return XrpcServer.handlers<typeof exports, never>(exports, (builder) =>
+    return XrpcServer.layer<typeof exports, never>(exports, (builder) =>
       // @ts-expect-error -- Only the stream source requires XrpcServer.CurrentAccount.
       builder.handle(bytes, () =>
         Effect.succeed({

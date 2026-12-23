@@ -173,8 +173,9 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
 
 /**
  * Stream a collection's decoded records in the order the PDS returns
- * them. The stream needs {@link XrpcClient.Client} and any services that the
- * record schema needs for decoding.
+ * them. Pass a query from {@link listRecords} or {@link endpoints}. A bound
+ * query checks the collection and returned record keys on every page.
+ * The stream needs {@link XrpcClient.Client} and the query's schema services.
  *
  * **Details**
  *
@@ -189,8 +190,8 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
  * import { Schema, Stream } from "effect";
  * import { Repo } from "effect-atproto";
  *
- * const post = Schema.Struct({ text: Schema.String });
- * const preview = Repo.streamRecords(post, {
+ * const posts = Repo.listRecords(Schema.Struct({ text: Schema.String }));
+ * const preview = Repo.streamRecords(posts, {
  *   origin: "https://pds.example.com",
  *   params: {
  *     repo: "alice.example.com",
@@ -204,14 +205,37 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
  * );
  * ```
  */
-export const streamRecords = <S extends Schema.Top>(
-  record: S,
+export function streamRecords<
+  P extends ParamsInput<typeof list>,
+  A,
+  R,
+  Code extends string = never,
+>(
+  endpoint: Xrpc.Query<
+    typeof list.nsid,
+    {
+      readonly errors?: ReadonlyArray<Code>;
+      readonly params: Schema.Codec<unknown, unknown> & {
+        readonly "~type.make.in": P;
+      };
+      readonly output: Xrpc.Json<
+        Schema.Codec<
+          {
+            readonly records: ReadonlyArray<A>;
+            readonly cursor?: string;
+          },
+          unknown,
+          R,
+          unknown
+        >
+      >;
+    }
+  >,
   options: {
     readonly origin: string;
-    readonly params: ParamsInput<typeof list>;
+    readonly params: NoInfer<P>;
   },
-) => {
-  const endpoint = listRecords(record);
+) {
   const { origin, params } = options;
 
   return Stream.suspend(() => {
@@ -234,7 +258,7 @@ export const streamRecords = <S extends Schema.Top>(
       }),
     );
   });
-};
+}
 
 /**
  * Build a procedure to create a record. The schema must encode a JSON
@@ -416,9 +440,8 @@ function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
  *
  * **Gotchas**
  *
- * A create request needs an explicit `rkey` for singleton, NSID, and
- * custom key rules. {@link Lexicon.collection} allows a generated key for
- * `Syntax.Tid`, `Syntax.RecordKey`, and `Schema.String`.
+ * A create request needs an explicit `rkey` when you supply a key schema.
+ * Use `"tid"` or `"any"` in {@link Lexicon.collection} to allow a generated key.
  *
  * **Example** (Rename a profile without losing extra fields)
  *
@@ -455,13 +478,14 @@ function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
 export function endpoints<
   const Id extends string,
   Key extends Schema.Codec<string, string>,
+  CreateKey extends Key | Schema.optionalKey<Key>,
   RecordSchema extends Schema.Top & {
     readonly Type: { readonly $type: NoInfer<Id> };
   },
 >(definition: {
   readonly nsid: Id;
   readonly key: Key;
-  readonly allowGeneratedKey?: boolean;
+  readonly createKey: CreateKey;
   readonly record: RecordSchema;
 }) {
   const { nsid, key: rkey, record } = definition;
@@ -503,21 +527,11 @@ export function endpoints<
     createRecord: {
       ...insert,
       input: Xrpc.json(
-        insert.input.schema
-          .mapFields((fields) => ({
-            ...fields,
-            collection: collectionSchema,
-            rkey: Schema.optionalKey(rkey),
-          }))
-          .check(
-            Schema.makeFilter(
-              (input) =>
-                definition.allowGeneratedKey === true || "rkey" in input,
-              {
-                description: `an explicit record key for ${nsid}`,
-              },
-            ),
-          ),
+        insert.input.schema.mapFields((fields) => ({
+          ...fields,
+          collection: collectionSchema,
+          rkey: definition.createKey,
+        })),
       ),
       output: Xrpc.json(
         insert.output.schema.mapFields((fields) => ({ ...fields, uri })),

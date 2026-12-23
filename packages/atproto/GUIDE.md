@@ -49,6 +49,8 @@ export const describe = Effect.fnUntraced(function* (
 
 The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim.
 
+When publishing a library, TypeScript can infer the type of `export const query = XrpcClient.query`. If you export a method from an acquired client, give it a public type such as `XrpcClient.Client["query"]` or `XrpcClient.SessionClient["query"]`. Otherwise declaration emit can reference private schema helpers.
+
 The [host support table](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#verify-discovery-and-sync) covers this example, repository status, paging and blob downloads. The stock PDS serves all six queries. The demo PDS serves only handle lookup, and only with local OAuth enabled. Its unsupported routes return an empty HTTP 404, which the SDK reports as `XrpcResponseError` with reason `error-envelope`.
 
 ## Read a repository record
@@ -95,7 +97,7 @@ Both `Identity.parseWebDid` and `Identity.pdsOrigin` return `Option`. A custom `
 
 Pass a record schema to `Repo.listRecords` to read a collection or to `Repo.createRecord` to write through an authenticated client. `Identity.Resolver` supports `did:plc` and hostname-level `did:web`. Call the resolver’s `resolveHandle` or `resolveDid` method to verify the handle binding.
 
-Use `Repo.streamRecords(recordSchema, { origin, params })` to follow the collection's pages as an Effect Stream. Supply the same repo, collection, and optional page size and direction you would pass to `Repo.listRecords`. For example, `Stream.take(10)` stops requesting pages once it has ten records. The stream reports a repeated cursor as `Repo.RepeatedCursor`. [XRPC cursors and pagination](https://atproto.com/specs/xrpc#cursors-and-pagination)
+Pass a list descriptor to `Repo.streamRecords(Repo.listRecords(recordSchema), { origin, params })` to follow pages as an Effect Stream. For a defined collection, use `Repo.endpoints(profile).listRecords` to check the collection name and returned record URIs on every page. Supply the same repo, collection, and optional page size and direction you would pass to `Repo.listRecords`. For example, `Stream.take(10)` stops requesting pages once it has ten records. The stream reports a repeated cursor as `Repo.RepeatedCursor`. [XRPC cursors and pagination](https://atproto.com/specs/xrpc#cursors-and-pagination)
 
 Use `Repo.putRecord(recordSchema)` to write at a fixed record key and `Repo.deleteRecord` to remove the record. Pass the version's CID as `swapRecord` to reject a stale edit or delete. For `putRecord`, a null `swapRecord` requires the key to be unused. [Put record Lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/putRecord.json) · [Delete record Lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/deleteRecord.json)
 
@@ -121,7 +123,9 @@ const params = {
 
 Pass `getRecord` and `{ origin, params }` to the client above. To edit, spread the decoded record into the replacement, change the desired field and send `putRecord` through the account's authenticated client with the current CID as `swapRecord`. A text-only projection is insufficient for replacing a full record. The collection retains extensions at the top level. Nested field codecs control their own retention.
 
-For timestamp keys use `Syntax.Tid`, for NSID keys use `Syntax.Nsid`, and for unrestricted keys use `Syntax.RecordKey`. `Repo.endpoints` returns descriptors for get, list, create, put and delete. For `createRecord`, pass `rkey` explicitly for singleton, NSID and custom rules. Only `Syntax.Tid`, `Syntax.RecordKey` and `Schema.String` allow the PDS to generate a TID. It checks request collection names and keys and validates returned URI collection and key syntax. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
+Use `key: "tid"` for timestamp keys and `key: "any"` for unrestricted record keys. Both let the PDS generate a TID when you omit `rkey`. Passing a schema such as `Schema.Literal("self")`, `Syntax.Nsid` or `Syntax.Tid` requires the caller to supply a key.
+
+`Repo.endpoints` returns descriptors for get, list, create, put and delete. They check collection names, request keys and the collection and key in each returned record URI. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
 
 ### Nested unions and batch writes
 
@@ -222,7 +226,7 @@ Provide `SignedRepo.Repository.layer` to open a committed CAR by account DID. Pa
 
 Read `snapshot.head` and the results of `getRecord` and `stageDelete` as `Option` values. Deleting a missing record returns `None` and creates no commit. A signed diff keeps its protocol values, including `since: null` on the first commit and `cid: null` on a deletion.
 
-A PDS can call `snapshot.stageCreate`, `snapshot.stageUpdate`, or `snapshot.stageDelete` with its signing key and the repository path. Persist the resulting full CAR and public diff together. A Relay can call `repository.verify` with the trusted signing DID, its last committed snapshot, and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
+A PDS can call `snapshot.stageCreate`, `snapshot.stageUpdate`, or `snapshot.stageDelete` with its signing key and the repository path. For creates and updates, pass a `SignedRepo.RecordInput` with native CID links and byte arrays. To validate an open record and its extensions, use `Schema.decodeUnknownEffect(SignedRepo.RecordInput)(record)`. Convert JSON link and byte objects to their native representations first. Persist the resulting full CAR and public diff together. A Relay can call `repository.verify` with the trusted signing DID, its last committed snapshot, and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
 
 The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Both views use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository)
 
@@ -307,9 +311,9 @@ const downloadRepo = (
 
 ## Serve a group
 
-Call `XrpcServer.group` with the shared descriptors. Use `XrpcServer.handlers(group, builder => ...)` to register each handler with `.handle(endpoint, fn)`. A handler receives decoded `params` and `input` where declared. Use `Effect.fail(XrpcServer.error(code))` for a declared failure, and supply its HTTP status in the binding's `errorStatus` map. Provide the handler Layer to `XrpcServer.layer(group)`. The application supplies the Effect router and platform HTTP server.
+Call `XrpcServer.group` with the shared descriptors. Use `XrpcServer.layer(group, builder => ...)` to register each handler with `.handle(endpoint, fn)`. A handler receives decoded `params` and `input` where declared. Use `Effect.fail(XrpcServer.error(code))` for a declared failure, and supply its HTTP status in the binding's `errorStatus` map. Supply handler dependencies to the resulting Layer. The application provides the Effect router and platform HTTP server.
 
-Register one concrete descriptor with a literal NSID per `.handle` or `.requireAccount` call. Narrow the group before calling `XrpcServer.handlers` when account protection varies at runtime. Build the handlers with the supplied builder each time. The Layer rejects cached bindings whose account protection differs from the group's policy.
+Register one concrete descriptor with a literal NSID per `.handle` or `.requireAccount` call. Narrow the group before calling `XrpcServer.layer` when account protection varies at runtime. Build the handlers with the supplied builder each time. The Layer rejects cached bindings whose account protection differs from the group's policy.
 
 The compiled example runs a query through those layers using Effect's in-process Web handler.
 
@@ -353,11 +357,11 @@ To serve a public subscription, register the shared descriptor with `.handle(end
 
 ## Send authenticated requests
 
-Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. Use the bound client for JSON or bodyless XRPC calls. The client requires a `DPoP-Nonce` response header. Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
+Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. Use the bound client for JSON or bodyless XRPC calls. The client requires a `DPoP-Nonce` response header. Catch `XrpcSessionTransportError` on the call and inspect `error.reason` to distinguish a missing nonce (`"missing-nonce"`) from a failed send (`"send"`). Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
 
 ## Protect a server endpoint
 
-Call `group.requireAccount(endpoint)` on each protected endpoint. Provide your `XrpcServer.AccountVerifier` alongside the handlers.
+Call `group.requireAccount(endpoint)` on each protected endpoint. Provide your `XrpcServer.AccountVerifier` to the routes Layer.
 
 ```ts
 import { Xrpc, XrpcServer } from "effect-atproto";
@@ -367,7 +371,7 @@ const whoAmI = Xrpc.query("com.example.account.whoAmI", {
   output: Xrpc.json(Schema.Struct({ did: Schema.String })),
 });
 const api = XrpcServer.group("account", whoAmI).requireAccount(whoAmI);
-const handlers = XrpcServer.handlers(api, (builder) =>
+const accountRoutes = XrpcServer.layer(api, (builder) =>
   builder.handle(whoAmI, () =>
     Effect.map(XrpcServer.CurrentAccount, ({ did }) => ({ did })),
   ),
@@ -375,7 +379,7 @@ const handlers = XrpcServer.handlers(api, (builder) =>
 
 const routes = (verifier: XrpcServer.AccountVerifier["Service"]) => {
   const auth = Layer.succeed(XrpcServer.AccountVerifier, verifier);
-  return XrpcServer.layer(api).pipe(Layer.provide([handlers, auth]));
+  return accountRoutes.pipe(Layer.provide(auth));
 };
 ```
 

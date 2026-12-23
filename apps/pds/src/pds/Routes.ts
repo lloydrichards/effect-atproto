@@ -6,7 +6,6 @@ import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Data,
   Effect,
-  Layer,
   Option,
   Predicate,
   Schema,
@@ -123,7 +122,8 @@ const writeStatus = {
   InternalServerError: 500,
 } as const;
 
-const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
+/** Supply the PDS repository and an account verifier to mount the routes. */
+export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
   builder
     .handle(
       createRecord,
@@ -303,6 +303,3 @@ const Handlers = XrpcServer.handlers(PdsApi, (builder) =>
       { traceFrame: traceCommitFrame("pds", "PdsRepository.sendCommit") },
     ),
 );
-
-/** Supply the PDS repository and an account verifier to mount the routes. */
-export const PdsRoutes = XrpcServer.layer(PdsApi).pipe(Layer.provide(Handlers));

@@ -37,7 +37,7 @@ const Text = Schema.String.check(
  * such as self-labels, facets and embeds for projection policy.
  */
 export const FeedPost = Lexicon.collection(PostCollection, {
-  key: Syntax.Tid,
+  key: "tid",
   fields: { text: Text, createdAt: RepoTimestamp },
 });
 

@@ -574,13 +574,7 @@ const FeedRoutes = XrpcServer.group("feed", feed);
 
 function withRouter(handler: FeedHandler) {
   return HttpRouter.toHttpEffect(
-    XrpcServer.layer(FeedRoutes).pipe(
-      Layer.provide(
-        XrpcServer.handlers(FeedRoutes, (builder) =>
-          builder.handle(feed, handler),
-        ),
-      ),
-    ),
+    XrpcServer.layer(FeedRoutes, (builder) => builder.handle(feed, handler)),
   );
 }
 
@@ -660,13 +654,11 @@ it("round-trips signed 64-bit subscription integers beyond the safe number range
       payload: { values: [-limit, -n, n, limit - 1n] },
     });
 
-    const handlers = XrpcServer.handlers(group, (builder) =>
+    const routes = XrpcServer.layer(group, (builder) =>
       builder.handle(events, () => Stream.make(event)),
     );
 
-    const app = yield* HttpRouter.toHttpEffect(
-      XrpcServer.layer(group).pipe(Layer.provide(handlers)),
-    );
+    const app = yield* HttpRouter.toHttpEffect(routes);
 
     const socket = serverSocket();
     yield* Effect.provideService(
@@ -723,20 +715,19 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
 
       const group = XrpcServer.group("events", events);
 
-      const handlers = XrpcServer.handlers(group, (builder) =>
+      const routes = XrpcServer.layer(group, (builder) =>
         builder.handle(events, () =>
           Stream.make(messages["#info"]({ payload: { name: "hello" } })),
         ),
       );
 
-      expectTypeOf<Layer.Services<typeof handlers>>().toEqualTypeOf<Sender>();
+      expectTypeOf<Layer.Services<typeof routes>>().toEqualTypeOf<
+        Sender | HttpRouter.HttpRouter
+      >();
       const socket = serverSocket();
 
       const app = yield* HttpRouter.toHttpEffect(
-        XrpcServer.layer(group).pipe(
-          Layer.provide(handlers),
-          Layer.provide(Layer.succeed(Sender, "sent:")),
-        ),
+        routes.pipe(Layer.provide(Layer.succeed(Sender, "sent:"))),
       );
 
       yield* Effect.provideService(

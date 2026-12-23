@@ -141,7 +141,10 @@ export const ingestion = (origin: string) =>
 
 const Timeline = XrpcServer.group("timeline", getTimeline);
 
-const Handlers = XrpcServer.handlers(Timeline, (builder) =>
+/**
+ * Serve the public timeline from the committed index.
+ */
+export const AppViewRoutes = XrpcServer.layer(Timeline, (builder) =>
   builder.handle(
     getTimeline,
     Effect.fn("AppView.getTimeline")(function* ({ params }) {
@@ -161,11 +164,4 @@ const Handlers = XrpcServer.handlers(Timeline, (builder) =>
     }),
     { errorStatus: { InvalidCursor: 400, InternalServerError: 500 } },
   ),
-);
-
-/**
- * Serve the public timeline from the committed index.
- */
-export const AppViewRoutes = XrpcServer.layer(Timeline).pipe(
-  Layer.provide(Handlers),
 );

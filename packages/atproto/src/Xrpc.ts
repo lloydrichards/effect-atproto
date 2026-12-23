@@ -6,6 +6,8 @@
  * A descriptor names the operation by NSID and carries its schemas.
  * Pass it to {@link XrpcClient.query} to call a query or to {@link XrpcServer.group}
  * to register it with your own handlers.
+ * To share fields, reuse the options object. A complete descriptor already
+ * has an NSID and a tag and cannot serve as options for a second endpoint.
  *
  * ## Quickstart
  *
@@ -37,6 +39,7 @@ import {
   Record as Rec,
   type Schema,
   type Stream,
+  Struct,
   type Types,
 } from "effect";
 import { isMediaPattern } from "./internal/bytes.js";
@@ -66,7 +69,7 @@ const { Json: jsonBody, Bytes: byteBody } = Data.taggedEnum<BodyConstructors>();
  *
  * The SDK derives the wire codec with `Schema.toCodecJson`. The client
  * call needs any services used to encode requests or decode responses.
- * Supply the services for the opposite directions to {@link XrpcServer.handlers}.
+ * Supply the services for the opposite directions to {@link XrpcServer.layer}.
  *
  * **Example** (Read a numeric value sent as a string)
  *
@@ -125,7 +128,7 @@ export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
  * const images = XrpcServer.group("images", avatar);
  *
  * const serveAvatar = (jpeg: Uint8Array) =>
- *   XrpcServer.handlers(images, (builder) =>
+ *   XrpcServer.layer(images, (builder) =>
  *     builder.handle(avatar, () =>
  *       Effect.succeed({ contentType: "image/jpeg", body: Stream.make(jpeg) }),
  *     ),
@@ -169,8 +172,8 @@ export interface ByteBody<E = never, R = never> {
 
 /**
  * The URL parameters, success body and declared error names of a GET
- * request. Use `satisfies Xrpc.QueryOptions` on a reusable object to
- * keep its concrete schemas available to {@link query}.
+ * request. Use `as const satisfies Xrpc.QueryOptions` on a reusable object
+ * to keep its schemas and literal error names available to {@link query}.
  */
 export interface QueryOptions<
   P extends Schema.Top = Schema.Top,
@@ -311,6 +314,27 @@ type ConcreteOptions<Options> = true extends
   ? never
   : Options;
 
+// An options type can hide excess keys on a wider value at runtime.
+function checkOptions(
+  options: QueryOptions | ProcedureOptions | SubscriptionOptions,
+  kind: "Query" | "Procedure" | "Subscription",
+) {
+  const keys: ReadonlyArray<string> = Struct.keys(options);
+
+  for (const key of keys) {
+    if (
+      key === "params" ||
+      key === "errors" ||
+      (key === "message" && kind === "Subscription") ||
+      (key === "input" && kind === "Procedure") ||
+      (key === "output" && kind !== "Subscription")
+    )
+      continue;
+
+    invalidDefinition(`Unexpected XRPC ${kind} option: ${key}.`);
+  }
+}
+
 /**
  * Define a GET request for a literal NSID. Use a flat `params` struct
  * for URL fields and {@link json} or {@link bytes} for the
@@ -337,23 +361,28 @@ type ConcreteOptions<Options> = true extends
  *     tag: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
  *   }),
  *   output: Xrpc.json(Schema.Struct({ ids: Schema.Array(Schema.String) })),
- * } satisfies Xrpc.QueryOptions;
+ *   errors: ["InvalidTag"],
+ * } as const satisfies Xrpc.QueryOptions;
  *
  * const search = Xrpc.query("com.example.notes.search", options);
  * ```
  */
 export const query = <
   const Nsid extends string,
-  const Options extends QueryOptions,
+  const Options extends Types.NoExcessProperties<QueryOptions, Options>,
 >(
   nsid: Nsid,
   options: Options & ConcreteOptions<Options>,
-): Query<Nsid, Options> => ({ ...options, ...queryIdentity({ nsid }) });
+): Query<Nsid, Options> => {
+  checkOptions(options, "Query");
+
+  return { ...options, ...queryIdentity({ nsid }) };
+};
 
 /**
  * Define a POST request for a literal NSID. Omit `input` for a bodyless
  * request or `output` for an empty success response. Supply `errors` to
- * declare failures that {@link XrpcServer.handlers} maps to HTTP statuses.
+ * declare failures that {@link XrpcServer.layer} maps to HTTP statuses.
  *
  * **Gotchas**
  *
@@ -378,14 +407,15 @@ export const query = <
  */
 export const procedure = <
   const Nsid extends string,
-  const Options extends ProcedureOptions,
+  const Options extends Types.NoExcessProperties<ProcedureOptions, Options>,
 >(
   nsid: Nsid,
   options: Options & ConcreteOptions<Options>,
-): Procedure<Nsid, Options> => ({
-  ...options,
-  ...procedureIdentity({ nsid }),
-});
+): Procedure<Nsid, Options> => {
+  checkOptions(options, "Procedure");
+
+  return { ...options, ...procedureIdentity({ nsid }) };
+};
 
 /**
  * Define a WebSocket event stream with one map from wire tags to payload
@@ -418,11 +448,13 @@ export const procedure = <
  */
 export const subscription = <
   const Nsid extends string,
-  const Options extends SubscriptionOptions,
+  const Options extends Types.NoExcessProperties<SubscriptionOptions, Options>,
 >(
   nsid: Nsid,
   options: Options & ConcreteOptions<Options>,
 ): Subscription<Nsid, Options> => {
+  checkOptions(options, "Subscription");
+
   for (const tag of Rec.keys(options.message)) {
     if (!/^#[^#\s]+$/u.test(tag))
       return invalidDefinition(

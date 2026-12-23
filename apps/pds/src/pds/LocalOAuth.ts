@@ -170,7 +170,7 @@ const oauthFailure = (cause: unknown) => new LocalOAuthError({ cause });
 function identityRoutes(config: OAuthConfig, issuer: string) {
   const { did, origin } = localIdentity(config.resourcePort);
 
-  const handlers = XrpcServer.handlers(IdentityApi, (builder) =>
+  const resolveHandle = XrpcServer.layer(IdentityApi, (builder) =>
     builder.handle(
       Identity.resolveHandle,
       ({ params }) =>
@@ -182,7 +182,7 @@ function identityRoutes(config: OAuthConfig, issuer: string) {
   );
 
   return Layer.mergeAll(
-    XrpcServer.layer(IdentityApi).pipe(Layer.provide(handlers)),
+    resolveHandle,
     HttpRouter.add(
       "GET",
       "/.well-known/did.json",

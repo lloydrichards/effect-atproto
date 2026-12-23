@@ -1,6 +1,7 @@
 // https://atproto.com/specs/repository and the com.atproto.repo Lexicons in ../lexicons.
 import {
   Array as Arr,
+  Context,
   Effect,
   Equal,
   Layer,
@@ -230,7 +231,7 @@ it("fetches collection pages on demand and continues through empty pages", () =>
     return respond(Response.json({ records: [second] }));
   });
 
-  const records = Repo.streamRecords(record, {
+  const records = Repo.streamRecords(Repo.listRecords(record), {
     origin,
     params: { repo, collection, limit: 1, reverse: true },
   });
@@ -275,7 +276,7 @@ it("fails a cursor cycle even when the repeated cursor is the starting cursor", 
 
   return run(
     Effect.gen(function* () {
-      const error = yield* Repo.streamRecords(record, {
+      const error = yield* Repo.streamRecords(Repo.listRecords(record), {
         origin,
         params: { repo, collection, cursor: "resume" },
       }).pipe(Stream.runCollect, Effect.flip);
@@ -503,6 +504,101 @@ const profileValue = {
   future: { color: "red" },
 };
 
+it("keeps the collection key and record schema when paginating a bound query", () => {
+  const request = vi
+    .fn<Fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        cursor: "next",
+        records: [{ uri: profileUri, cid, value: profileValue }],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        records: [{ uri: profileUri + "2", cid, value: profileValue }],
+      }),
+    );
+
+  const records = Repo.streamRecords(endpoints.listRecords, {
+    origin,
+    params: { repo, collection: profile.nsid },
+  });
+
+  expectTypeOf<
+    Stream.Success<typeof records>["value"]["count"]
+  >().toEqualTypeOf<number>();
+
+  const wrong = Repo.streamRecords(endpoints.listRecords, {
+    origin,
+    // @ts-expect-error -- A bound list query only accepts the chosen collection.
+    params: { repo, collection },
+  });
+
+  return run(
+    Effect.gen(function* () {
+      const mismatch = yield* wrong.pipe(Stream.runCollect, Effect.flip);
+      expect(mismatch._tag).toBe("XrpcRequestError");
+      expect(request).not.toHaveBeenCalled();
+
+      const error = yield* records.pipe(Stream.runCollect, Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "XrpcResponseError",
+        reason: "schema",
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+    }),
+    request,
+  );
+});
+
+it("carries a record decoder's services through pagination", () => {
+  class Prefix extends Context.Service<Prefix, string>()("test/Prefix") {}
+
+  const names = Repo.listRecords(
+    Schema.Struct({
+      name: Schema.String.pipe(
+        Schema.decode({
+          decode: SchemaGetter.transformEffect((name) =>
+            Effect.map(Prefix, (prefix) => prefix + name),
+          ),
+          encode: SchemaGetter.passthrough(),
+        }),
+      ),
+    }),
+  );
+
+  const records = Repo.streamRecords(
+    { ...names, errors: ["InvalidRequest"] as const },
+    { origin, params: { repo, collection } },
+  );
+
+  expectTypeOf<Stream.Services<typeof records>>().toEqualTypeOf<
+    XrpcClient.Client | Prefix
+  >();
+  expectTypeOf<Stream.Error<typeof records>>().toEqualTypeOf<
+    XrpcClient.UnaryError<"InvalidRequest"> | Repo.RepeatedCursor
+  >();
+
+  const request = vi.fn<Fetch>().mockResolvedValue(
+    Response.json({
+      records: [{ uri, cid, value: { name: "alice" } }],
+    }),
+  );
+
+  return run(
+    Effect.gen(function* () {
+      const page = yield* records.pipe(
+        Stream.runCollect,
+        Effect.provideService(Prefix, "@"),
+      );
+
+      expect(page[0]?.value.name).toBe("@alice");
+    }),
+    request,
+  );
+});
+
 it("preserves extensions and transforms known fields across a collection read and edit", () => {
   const { getRecord, putRecord } = endpoints;
   const group = XrpcServer.group("profiles", getRecord, putRecord);
@@ -510,7 +606,7 @@ it("preserves extensions and transforms known fields across a collection read an
   const edit = Effect.fnUntraced(function* (future: typeof extension.Type) {
     const original = { $type: profile.nsid, count: 23, future } as const;
 
-    const handlers = XrpcServer.handlers(group, (builder) =>
+    const routes = XrpcServer.layer(group, (builder) =>
       builder
         .handle(
           getRecord,
@@ -522,11 +618,7 @@ it("preserves extensions and transforms known fields across a collection read an
         .handle(putRecord, () => Effect.succeed({ uri: profileUri, cid }), {
           errorStatus: { InvalidSwap: 409 },
         }),
-    );
-
-    const routes = XrpcServer.layer(group).pipe(
-      Layer.provide([handlers, HttpServer.layerServices]),
-    );
+    ).pipe(Layer.provide(HttpServer.layerServices));
 
     const app = yield* Effect.acquireRelease(
       Effect.sync(() => HttpRouter.toWebHandler(routes)),
@@ -664,7 +756,7 @@ it("rejects a bad TID before dispatching an authenticated create", () => {
   const request = vi.fn<Fetch>();
 
   const posts = Lexicon.collection("com.example.post", {
-    key: Syntax.Tid,
+    key: "tid",
     fields: { text: Schema.String },
   });
 
@@ -695,10 +787,11 @@ it("rejects a bad TID before dispatching an authenticated create", () => {
   );
 });
 
-const defineRepo = (key: Schema.Codec<string>) =>
-  Repo.endpoints(Lexicon.collection(profile.nsid, { key, fields: {} }));
+const defineRepo = <Key extends "tid" | "any" | Schema.Codec<string>>(
+  key: Key,
+) => Repo.endpoints(Lexicon.collection(profile.nsid, { key, fields: {} }));
 
-it("requires explicit singleton and NSID keys before dispatch but allows generated TIDs", () => {
+it("requires explicit keys for schema rules and permits generation for tid and any", () => {
   const request = vi.fn<Fetch>();
 
   return Effect.runPromise(
@@ -712,17 +805,26 @@ it("requires explicit singleton and NSID keys before dispatch but allows generat
       } as const;
 
       const failure = yield* Effect.flip(
+        // @ts-expect-error -- A singleton collection always requires an explicit key.
         xrpc.procedure(endpoints.createRecord, { origin, input }),
       );
 
       expect(failure._tag).toBe("XrpcRequestError");
       expect(request).not.toHaveBeenCalled();
-      expect(
-        Schema.is(defineRepo(Syntax.Nsid).createRecord.input.schema)(input),
-      ).toBe(false);
+      const nsid = defineRepo(Syntax.Nsid).createRecord.input.schema;
+
+      const custom = defineRepo(
+        Schema.String.check(Schema.isPattern(/^custom-/)),
+      ).createRecord.input.schema;
+
+      expectTypeOf<typeof input>().not.toExtend<typeof nsid.Type>();
+      expectTypeOf<typeof input>().not.toExtend<typeof custom.Type>();
+      expect(Schema.is(nsid)(input)).toBe(false);
+      expect(Schema.is(custom)(input)).toBe(false);
+      expect(Schema.is(custom)({ ...input, rkey: "custom-key" })).toBe(true);
 
       yield* Effect.forEach(
-        [Syntax.Tid, Syntax.RecordKey, Schema.String],
+        ["tid", "any"] as const,
         (rule) => {
           request.mockResolvedValueOnce(
             Response.json({
@@ -739,7 +841,7 @@ it("requires explicit singleton and NSID keys before dispatch but allows generat
         { discard: true },
       );
 
-      expect(request).toHaveBeenCalledTimes(3);
+      expect(request).toHaveBeenCalledTimes(2);
     }).pipe(
       Effect.provideService(FetchHttpClient.Fetch, request),
       Effect.provide(layer),

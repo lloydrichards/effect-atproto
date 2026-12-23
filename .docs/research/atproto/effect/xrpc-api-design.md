@@ -202,6 +202,7 @@ The [subscription implementation](public-xrpc-api.md#websocket-subscriptions) re
 ## Typed failures
 
 - `XrpcClient.UnaryError` covers `RequestError`, `TransportError`, `ResponseError` and `RemoteError`. The classes retain their XRPC error tags, so `Effect.catchTag("XrpcRemoteError", ...)` still matches a remote failure.[^client] A remote failure comes from a valid XRPC error envelope. A malformed or non-JSON error response uses the response error and retains its HTTP metadata.
+- A session call can also fail directly with `XrpcClient.SessionTransportError`. Catch the `XrpcSessionTransportError` tag and check its `reason` before deciding how to recover. A missing response nonce does not establish whether a write succeeded.[^client]
 - Use `XrpcClient.RemoteError` with `Declared` and `Undeclared` reasons. The declared code is inferred from the descriptor. The undeclared branch preserves the original server code. Use `Effect.catchIf` for one code and `Effect.catchReason` for a whole reason. Preserve the observed HTTP status and raw `Retry-After` when present. Server bindings choose HTTP status for their errors because Lexicon declares names without assigning statuses.
 - The download-opening `Effect` reports failures up to exposing the response. A later byte-read failure goes through the body stream. A subscription reports invalid requests as `XrpcClient.RequestError` and socket, frame and remote failures as `XrpcClient.SubscriptionError` through its stream.[^client] An error frame carries the remote name and message. HTTP metadata comes from an HTTP response where the adapter exposes it. Fiber interruption uses Effect's interruption semantics.
 
@@ -209,7 +210,7 @@ The [buffered comparison](xrpc-client.md) covers distinct codes sharing one stat
 
 ## Server contract, handlers, and routes
 
-Build a group with `XrpcServer.group` for each deployed service. The server provides a separate handler layer and mounts it on Effect's `HttpRouter`. Implement the group with a checked `.handle(descriptor, fn)` chain. Require a handler for each declared operation and reject duplicate NSIDs on one router. A PDS and Relay can implement the same subscription descriptor on their own origins.[^http-api][^rpc][^xrpc]
+Build a group with `XrpcServer.group` for each deployed service. Use `XrpcServer.layer(group, build)` to register the handlers and mount the routes on Effect's `HttpRouter`. Each application mounts a single group per Layer, so a checked `.handle(descriptor, fn)` chain can declare all handler dependencies directly.[^server] Require a handler for each declared operation and reject duplicate NSIDs on one router. A PDS and Relay can implement the same subscription descriptor on their own origins.[^http-api][^rpc][^xrpc]
 
 ```ts
 // Server group
@@ -221,25 +222,19 @@ const PdsApi = XrpcServer.group(
 ).requireAccount(createRecord);
 
 // Server implementation
-const PdsHandlers = XrpcServer.handlers(PdsApi, (handlers) =>
+const PdsRoutes = XrpcServer.layer(PdsApi, (handlers) =>
   handlers
     .handle(getRepo, serveCar, { errorStatus: getRepoStatuses })
     .handle(createRecord, createAuthorizedRecord)
     .handle(subscribeRepos, serveRepoEvents),
-);
-
-// Route wiring
-const PdsRoutes = XrpcServer.layer(PdsApi).pipe(
-  Layer.provide(PdsHandlers),
-  Layer.provide(PdsServices),
-);
+).pipe(Layer.provide(PdsServices));
 ```
 
 Handlers receive decoded parameters and input. HTTP handlers return an `Effect` with the declared value or body, and subscription handlers return a typed event `Stream`. The adapter encodes output and keeps the required context and scope alive through body or socket consumption.[^http-api][^rpc][^scope]
 
 ### Protected unary endpoints
 
-Call `.requireAccount(endpoint)` with the same query or procedure object registered in the group. Use the returned group for handlers and routes. The original group keeps its policy. Only protected groups require the application to supply `XrpcServer.AccountVerifier` to `XrpcServer.layer`.[^server] The verifier receives the HTTP method, request target, and headers. It uses the deployment's trusted public origin and expected audience when checking the credentials. After verification, middleware provides `XrpcServer.CurrentAccount` with the verified DID and granted scopes to that request. A handler checks those grants against the decoded repo, collection, and operation before mutation.[^auth][^permissions]
+Call `.requireAccount(endpoint)` with the same query or procedure object registered in the group. Pass the returned group to `XrpcServer.layer`. The original group keeps its policy. Only protected groups require the application to supply `XrpcServer.AccountVerifier` to `XrpcServer.layer`.[^server] The verifier receives the HTTP method, request target, and headers. It uses the deployment's trusted public origin and expected audience when checking the credentials. After verification, middleware provides `XrpcServer.CurrentAccount` with the verified DID and granted scopes to that request. A handler checks those grants against the decoded repo, collection, and operation before mutation.[^auth][^permissions]
 
 Resolve the account requirement for each endpoint before combining the group's Layer dependencies. A handler or codec that requires `XrpcServer.CurrentAccount` on a public endpoint fails the handler registration type check, including when a sibling endpoint is protected. Request decoding, the handler, and response encoding share the current request's verified account. Deployment Layers supply ordinary services such as storage and the verifier.[^http-api][^rpc]
 
