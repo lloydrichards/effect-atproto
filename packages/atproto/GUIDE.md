@@ -27,19 +27,24 @@ Ask a provider for the DID behind a handle with `Identity.resolveHandle`. On a P
 
 `Repo.describeRepo` declares no errors in its Lexicon. The stock PDS returns HTTP 400 with `RepoNotFound` for a missing repository or `RepoDeactivated` for a deactivated account. In both cases, the client preserves the code in `XrpcClient.RemoteError.reason.code` with `reason._tag === "Undeclared"`.
 
+The lookup helper accepts just the client's `query` method. Its type, `XrpcClient.Query`, lets TypeScript infer the parameters, result and declared errors from `Identity.resolveHandle`.
+
 ```ts
 import { Identity, Repo, type Syntax, XrpcClient } from "effect-atproto";
 import { Effect } from "effect";
+
+const lookup = (
+  query: XrpcClient.Query,
+  origin: string,
+  handle: Syntax.Handle,
+) => query(Identity.resolveHandle, { origin, params: { handle } });
 
 export const describe = Effect.fnUntraced(function* (
   origin: string,
   handle: Syntax.Handle,
 ) {
   const client = yield* XrpcClient.Client;
-  const { did } = yield* client.query(Identity.resolveHandle, {
-    origin,
-    params: { handle },
-  });
+  const { did } = yield* lookup(client.query, origin, handle);
   return yield* client.query(Repo.describeRepo, {
     origin,
     params: { repo: did },
@@ -49,7 +54,7 @@ export const describe = Effect.fnUntraced(function* (
 
 The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim.
 
-When publishing a library, you can let TypeScript infer the type of `export const getQuery = (client: XrpcClient.Client) => client.query`. An explicit return type such as `XrpcClient.Client["query"]` keeps the emitted declaration short.
+Use `XrpcClient.Procedure` and `XrpcClient.Subscribe` to pass the other two methods to helpers. If your library exports a function that returns `client.query`, TypeScript infers `XrpcClient.Query` as its return type.
 
 The [host support table](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#verify-discovery-and-sync) covers this example, repository status, paging and blob downloads. The stock PDS serves all six queries. The demo PDS serves only handle lookup, and only with local OAuth enabled. Its unsupported routes return an empty HTTP 404, which the SDK reports as `XrpcResponseError` with reason `error-envelope`.
 
@@ -358,6 +363,8 @@ To serve a public subscription, register the shared descriptor with `.handle(end
 ## Send authenticated requests
 
 Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. Use the bound client for JSON or bodyless XRPC calls. The client requires a `DPoP-Nonce` response header. Catch `XrpcSessionTransportError` on the call and inspect `error.reason` to distinguish a missing nonce (`"missing-nonce"`) from a failed send (`"send"`). Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
+
+Use `XrpcClient.SessionQuery` or `XrpcClient.SessionProcedure` for a helper that accepts a session client's method. Omit `origin` when calling it. The session selects the PDS.
 
 ## Protect a server endpoint
 

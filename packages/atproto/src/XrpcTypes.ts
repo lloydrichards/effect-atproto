@@ -11,7 +11,14 @@ import type {
   Types,
 } from "effect";
 import type { HttpServerRequest } from "effect/http";
+import type { Socket } from "effect/socket";
 import type * as Xrpc from "./Xrpc.js";
+import type {
+  RequestError,
+  ResponseError,
+  SubscriptionError,
+  UnaryError,
+} from "./XrpcClient.js";
 
 type RequestReadError = Stream.Error<
   HttpServerRequest.HttpServerRequest["stream"]
@@ -182,8 +189,8 @@ type BodyValue<Body, Bytes, Empty = void> =
 /**
  * The result a unary client call returns, including any streaming body.
  */
-type ClientOutput<D extends Endpoint, ReadError> = D extends unknown
-  ? BodyValue<D["output"], Xrpc.ByteBody<ReadError>>
+type ClientOutput<D extends Endpoint> = D extends unknown
+  ? BodyValue<D["output"], Xrpc.ByteBody<ResponseError>>
   : never;
 
 /**
@@ -237,36 +244,58 @@ export type ServerServices<D> =
 
 // TypeScript can inline the private aliases behind indexed access. Direct
 // references to exports of XrpcTypes would require a private import when
-// a library re-exports an acquired method (TS2883).
+// a library wraps a generic client call (TS2883).
 
-/** The response body and declared errors come from the descriptor. */
-export interface ClientCall<D extends Endpoint, ReadError = never> {
-  readonly output: ClientOutput<D, ReadError>;
-  readonly errorCode: DeclaredCode<D>;
-}
-
-/** A query takes an origin and any declared URL parameters. The caller supplies services for encoding parameters and decoding responses. */
-export interface QueryCall<D extends Xrpc.Query> extends ClientCall<D> {
+/**
+ * A query takes any declared URL parameters and returns the decoded response.
+ * Supply the origin unless the session provides it. The caller provides the
+ * services needed to encode parameters and decode the response.
+ */
+export interface Query<D extends Xrpc.Query, E = never, R = never> {
   readonly options: { readonly origin: string } & ReadOptions<D>;
   readonly sessionOptions: ReadOptions<D>;
-  readonly services: ReadServices<D>;
+  readonly result: Effect.Effect<
+    ClientOutput<D>,
+    UnaryError<DeclaredCode<D>> | E,
+    ReadServices<D> | R
+  >;
 }
 
-/** A procedure takes an origin, any URL parameters and the declared request body. The caller supplies services for the codecs and upload stream. */
-export interface ProcedureCall<
+/**
+ * A procedure takes any declared URL parameters and request body. Supply the
+ * origin unless the session provides it. The caller provides the services
+ * needed by the codecs and any upload stream.
+ */
+export interface Procedure<
   D extends Xrpc.Procedure,
+  UploadR = never,
+  E = never,
   R = never,
-> extends ClientCall<D> {
-  readonly options: { readonly origin: string } & ProcedureArguments<D, R>;
+> {
+  readonly options: { readonly origin: string } & ProcedureArguments<
+    D,
+    UploadR
+  >;
   readonly sessionOptions: ProcedureArguments<D, never>;
-  readonly services: ProcedureServices<D, R>;
+  readonly result: Effect.Effect<
+    ClientOutput<D>,
+    UnaryError<DeclaredCode<D>> | E,
+    ProcedureServices<D, UploadR> | R
+  >;
 }
 
-/** A subscription takes an origin, any URL parameters and an optional frame tracing callback. The caller supplies services for encoding parameters and decoding messages. */
-export interface SubscriptionCall<D extends Xrpc.Subscription> {
+/**
+ * A subscription takes an origin, any declared URL parameters and an optional
+ * frame tracing callback. The stream requires a WebSocket constructor and
+ * the services needed to encode parameters and decode messages.
+ */
+export interface Subscription<D extends Xrpc.Subscription, R = never> {
   readonly options: SocketOptions<D>;
-  readonly errorCode: DeclaredCode<D>;
-  readonly services: SubscriptionClientServices<D>;
+  readonly result: Stream.Stream<
+    Xrpc.SubscriptionMessage<D>,
+    RequestError | SubscriptionError<DeclaredCode<D>>,
+    Socket.WebSocketConstructor | SubscriptionClientServices<D> | R
+  >;
 }
 
 export type OutgoingBytes<R> = ByteStream<string, R>;

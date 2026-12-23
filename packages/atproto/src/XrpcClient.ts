@@ -58,16 +58,7 @@ import {
   client as sessionClient,
   SessionTransportError,
 } from "./XrpcSession.js";
-import type {
-  ClientCall,
-  Endpoint,
-  OutgoingBytes,
-  ProcedureCall,
-  QueryCall,
-  SubscriptionCall,
-  SubscriptionFrameSpan,
-  SubscriptionFrameTrace,
-} from "./XrpcTypes.js";
+import type * as Call from "./XrpcTypes.js";
 import {
   matchContentType,
   outgoingBytes,
@@ -291,13 +282,73 @@ function endpointParams<P extends Schema.Top>(
     : Effect.undefined;
 }
 
-type ClientOutput<D extends Endpoint> = ClientCall<D, ResponseError>["output"];
+/**
+ * The type of {@link Client.query}. Pass the method to a helper that reads
+ * from an origin. The descriptor determines the parameters, response type
+ * and required services.
+ *
+ * **Example** (Accept just the query method)
+ *
+ * ```ts
+ * import { Identity, type Syntax, type XrpcClient } from "effect-atproto";
+ *
+ * const resolve = (query: XrpcClient.Query, origin: string, handle: Syntax.Handle) =>
+ *   query(Identity.resolveHandle, { origin, params: { handle } });
+ * ```
+ */
+export type Query = <D extends Xrpc.Query>(
+  endpoint: D,
+  options: Call.Query<D>["options"],
+) => Call.Query<D>["result"];
+
+/**
+ * The type of {@link Client.procedure}. The descriptor determines the
+ * request and response bodies. For a streaming upload, the returned effect
+ * also requires the services used by the stream.
+ */
+export type Procedure = <D extends Xrpc.Procedure, R>(
+  endpoint: D,
+  options: Call.Procedure<D, R>["options"],
+) => Call.Procedure<D, R>["result"];
+
+/**
+ * The type of {@link Client.subscribe}. Running the stream requires a
+ * WebSocket constructor and the services used by the endpoint schemas.
+ * Each run opens its own connection.
+ */
+export type Subscribe = <D extends Xrpc.Subscription>(
+  endpoint: D,
+  options: Call.Subscription<D>["options"],
+) => Call.Subscription<D>["result"];
+
+/**
+ * The type of {@link SessionClient.query}. The session supplies the
+ * PDS origin. Queries can return JSON or an empty response and can fail
+ * with a {@link SessionTransportError}.
+ */
+export type SessionQuery = <D extends BufferedQuery>(
+  endpoint: D,
+  options: Call.Query<D>["sessionOptions"],
+) => Call.Query<D, SessionTransportError>["result"];
+
+/**
+ * The type of {@link SessionClient.procedure}. The session supplies
+ * the PDS origin and buffers JSON or empty bodies. Use {@link Procedure}
+ * for streaming uploads or downloads.
+ */
+export type SessionProcedure = <D extends BufferedProcedure>(
+  endpoint: D,
+  options: Call.Procedure<D>["sessionOptions"],
+) => Call.Procedure<D, never, SessionTransportError>["result"];
 
 export { SessionTransportError } from "./XrpcSession.js";
 
 /**
  * A client bound to the HTTP transport supplied by {@link layer}.
  * Each request also requires the services used by its endpoint schemas.
+ *
+ * Helpers that need a single method can accept a {@link Query},
+ * {@link Procedure} or {@link Subscribe} function.
  */
 export interface Client {
   /**
@@ -337,14 +388,7 @@ export interface Client {
    *   }).pipe(Effect.scoped);
    * ```
    */
-  readonly query: <D extends Xrpc.Query>(
-    endpoint: D,
-    options: QueryCall<D>["options"],
-  ) => Effect.Effect<
-    ClientOutput<D>,
-    UnaryError<QueryCall<D>["errorCode"]>,
-    QueryCall<D>["services"]
-  >;
+  readonly query: Query;
 
   /**
    * Send a POST request. Pass the request body as `input` and any URL
@@ -379,14 +423,7 @@ export interface Client {
    *   );
    * ```
    */
-  readonly procedure: <D extends Xrpc.Procedure, R>(
-    endpoint: D,
-    options: ProcedureCall<D, R>["options"],
-  ) => Effect.Effect<
-    ClientOutput<D>,
-    UnaryError<ProcedureCall<D>["errorCode"]>,
-    ProcedureCall<D, R>["services"]
-  >;
+  readonly procedure: Procedure;
 
   /**
    * Stream decoded events from a WebSocket endpoint. The client converts
@@ -422,14 +459,7 @@ export interface Client {
    * }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
    * ```
    */
-  readonly subscribe: <D extends Xrpc.Subscription>(
-    endpoint: D,
-    options: SubscriptionCall<D>["options"],
-  ) => Stream.Stream<
-    Xrpc.SubscriptionMessage<D>,
-    RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
-    Socket.WebSocketConstructor | SubscriptionCall<D>["services"]
-  >;
+  readonly subscribe: Subscribe;
 }
 
 /**
@@ -483,12 +513,8 @@ export const layer = Layer.effect(Client, Client.make);
  */
 export function query<D extends Xrpc.Query>(
   endpoint: D,
-  options: QueryCall<D>["options"],
-): Effect.Effect<
-  ClientOutput<D>,
-  UnaryError<QueryCall<D>["errorCode"]>,
-  Client | QueryCall<D>["services"]
-> {
+  options: Call.Query<D>["options"],
+): Call.Query<D, never, Client>["result"] {
   return Client.use((client) => client.query(endpoint, options));
 }
 
@@ -499,12 +525,8 @@ export function query<D extends Xrpc.Query>(
  */
 export function procedure<D extends Xrpc.Procedure, R>(
   endpoint: D,
-  options: ProcedureCall<D, R>["options"],
-): Effect.Effect<
-  ClientOutput<D>,
-  UnaryError<ProcedureCall<D>["errorCode"]>,
-  Client | ProcedureCall<D, R>["services"]
-> {
+  options: Call.Procedure<D, R>["options"],
+): Call.Procedure<D, R, never, Client>["result"] {
   return Client.use((client) => client.procedure(endpoint, options));
 }
 
@@ -516,12 +538,8 @@ export function procedure<D extends Xrpc.Procedure, R>(
  */
 export function subscribe<D extends Xrpc.Subscription>(
   endpoint: D,
-  options: SubscriptionCall<D>["options"],
-): Stream.Stream<
-  Xrpc.SubscriptionMessage<D>,
-  RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
-  Client | Socket.WebSocketConstructor | SubscriptionCall<D>["services"]
-> {
+  options: Call.Subscription<D>["options"],
+): Call.Subscription<D, Client>["result"] {
   return Stream.unwrap(
     Client.useSync((client) => client.subscribe(endpoint, options)),
   );
@@ -571,6 +589,9 @@ export interface Session<E> {
  * Catch `XrpcSessionTransportError` to handle adapter failures separately
  * from {@link UnaryError}.
  *
+ * Pass `client.query` as a {@link SessionQuery} or `client.procedure` as a
+ * {@link SessionProcedure} to a helper that only needs one operation.
+ *
  * **Example** (Send a preference to a custom endpoint)
  *
  * ```ts
@@ -590,28 +611,14 @@ export interface SessionClient {
    * Send a GET to the session's PDS. Pass `params` for a query with a
    * parameter schema, or an empty options object for a parameterless query.
    */
-  readonly query: <D extends BufferedQuery>(
-    endpoint: D,
-    options: QueryCall<D>["sessionOptions"],
-  ) => Effect.Effect<
-    ClientOutput<D>,
-    UnaryError<QueryCall<D>["errorCode"]> | SessionTransportError,
-    QueryCall<D>["services"]
-  >;
+  readonly query: SessionQuery;
 
   /**
    * Send a POST to the session's PDS. Pass the decoded value as `input`
    * when the descriptor declares a JSON body. The schema encodes it before
    * the transport receives the request.
    */
-  readonly procedure: <D extends BufferedProcedure>(
-    endpoint: D,
-    options: ProcedureCall<D>["sessionOptions"],
-  ) => Effect.Effect<
-    ClientOutput<D>,
-    UnaryError<ProcedureCall<D>["errorCode"]> | SessionTransportError,
-    ProcedureCall<D>["services"]
-  >;
+  readonly procedure: SessionProcedure;
 }
 
 /**
@@ -731,7 +738,7 @@ type Upload<
   R,
 > = [
   endpoint: UnaryEndpoint<P, I, O> & { readonly input: Xrpc.Bytes<string> },
-  options: RequestOptions<P> & { readonly input: OutgoingBytes<R> },
+  options: RequestOptions<P> & { readonly input: Call.OutgoingBytes<R> },
 ];
 
 type UnaryCall<
@@ -761,7 +768,7 @@ function unaryOperations(
   const http = transport.pipe(HttpClient.withScope);
 
   const send = Effect.fnUntraced(function* (
-    endpoint: Endpoint,
+    endpoint: Call.Endpoint,
     request: HttpClientRequest.HttpClientRequest,
   ) {
     const { nsid, errors } = endpoint;
@@ -790,7 +797,7 @@ function unaryOperations(
   });
 
   const read = Effect.fnUntraced(function* (
-    endpoint: Endpoint,
+    endpoint: Call.Endpoint,
     request: HttpClientRequest.HttpClientRequest,
   ) {
     const { response, details, mediaType } = yield* send(endpoint, request);
@@ -842,7 +849,7 @@ function unaryOperations(
   }, Effect.scoped);
 
   const openDownload = (
-    endpoint: Endpoint,
+    endpoint: Call.Endpoint,
     request: HttpClientRequest.HttpClientRequest,
     output: Xrpc.Bytes<string>,
   ) =>
@@ -900,20 +907,12 @@ function unaryOperations(
   // Each overload keeps the services its descriptor requires. Only a procedure can upload a stream.
   function call<D extends Xrpc.Query>(
     endpoint: D,
-    options: QueryCall<D>["options"],
-  ): Effect.Effect<
-    ClientOutput<D>,
-    UnaryError<QueryCall<D>["errorCode"]>,
-    QueryCall<D>["services"]
-  >;
+    options: Call.Query<D>["options"],
+  ): Call.Query<D>["result"];
   function call<D extends Xrpc.Procedure, R>(
     endpoint: D,
-    options: ProcedureCall<D, R>["options"],
-  ): Effect.Effect<
-    ClientOutput<D>,
-    UnaryError<ProcedureCall<D>["errorCode"]>,
-    ProcedureCall<D, R>["services"]
-  >;
+    options: Call.Procedure<D, R>["options"],
+  ): Call.Procedure<D, R>["result"];
   function call<
     P extends Schema.Top,
     I extends Schema.Top,
@@ -973,18 +972,14 @@ function unaryOperations(
 
 function openSubscription<D extends Xrpc.Subscription>(
   endpoint: D,
-  options: SubscriptionCall<D>["options"],
-): Stream.Stream<
-  Xrpc.SubscriptionMessage<D>,
-  RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
-  Socket.WebSocketConstructor | SubscriptionCall<D>["services"]
->;
+  options: Call.Subscription<D>["options"],
+): Call.Subscription<D>["result"];
 function openSubscription<P extends Schema.Top, M extends Schema.Top>(
   endpoint: SubscriptionEndpoint<P, M>,
   options: {
     readonly origin: string;
     readonly params?: P["~type.make.in"];
-    readonly traceFrame?: SubscriptionFrameTrace<Xrpc.Subscription>;
+    readonly traceFrame?: Call.SubscriptionFrameTrace<Xrpc.Subscription>;
   },
 ) {
   const { nsid } = endpoint;
@@ -1037,7 +1032,7 @@ function openSubscription<P extends Schema.Top, M extends Schema.Top>(
 }
 
 const recordFrameSpan = Effect.fnUntraced(function* (
-  trace: SubscriptionFrameSpan,
+  trace: Call.SubscriptionFrameSpan,
   startTime: bigint,
   endTime: bigint,
 ) {
@@ -1064,7 +1059,7 @@ const recordFrameSpan = Effect.fnUntraced(function* (
 const decodeMessage = Effect.fnUntraced(function* <M extends Schema.Top>(
   endpoint: SubscriptionEndpoint<Schema.Top, M>,
   bytes: Uint8Array | string,
-  traceFrame?: SubscriptionFrameTrace<Xrpc.Subscription>,
+  traceFrame?: Call.SubscriptionFrameTrace<Xrpc.Subscription>,
 ) {
   const { nsid } = endpoint;
 

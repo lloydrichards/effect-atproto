@@ -33,6 +33,8 @@ The client decodes the JSON with the schema in [`Xrpc.json`](/docs/reference/xrp
 
 A Lexicon defines an operation independently of the server that offers it. Two accounts can store posts on different personal data servers (PDSs). To read either post, a client can reuse the same [`Repo.getRecord(schema)` descriptor](/docs/reference/repo#getrecord). The author's DID document [identifies the PDS to call](/docs/how-to/read-record#locate-the-accounts-pds).
 
+The type of the client's query method tells you who chooses the host. With [`XrpcClient.Query`](/docs/reference/xrpcclient#query-type-alias), you pass an origin alongside the [query descriptor](/docs/reference/xrpc#query-type-alias). With [`XrpcClient.SessionQuery`](/docs/reference/xrpcclient#sessionquery-type-alias), the session supplies the PDS origin. Both methods accept the same JSON query descriptor.
+
 ## One descriptor on both sides<span id="one-query-two-callers" />
 
 When you control both programs, [the client and server can import the same descriptor](/docs/tutorials/serve-query). The server registers it with [`XrpcServer.group`](/docs/reference/xrpcserver#group). Inside [`XrpcServer.layer`](/docs/reference/xrpcserver#layer), `builder.handle` pairs that descriptor with the function that answers the request.

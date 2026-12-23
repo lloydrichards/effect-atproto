@@ -493,10 +493,10 @@ it("requires arguments accepted by every possible query", () => {
   });
 
   const choose = (
-    client: typeof XrpcClient.Client.Service,
+    query: XrpcClient.Query,
     endpoint: typeof named | typeof profile,
   ) => {
-    return client.query(endpoint, {
+    return query(endpoint, {
       origin: "https://example.test",
       // @ts-expect-error -- A runtime choice must accept these parameters on both branches.
       params: { name: "bob" },
@@ -567,11 +567,9 @@ it("restricts session clients to buffered queries and procedures", () => {
     input: Xrpc.bytes("image/png"),
   });
 
-  expectTypeOf(download).not.toExtend<
-    Parameters<XrpcClient.SessionClient["query"]>[0]
-  >();
+  expectTypeOf(download).not.toExtend<Parameters<XrpcClient.SessionQuery>[0]>();
   expectTypeOf(upload).not.toExtend<
-    Parameters<XrpcClient.SessionClient["procedure"]>[0]
+    Parameters<XrpcClient.SessionProcedure>[0]
   >();
   expectTypeOf<XrpcClient.SessionClient>().not.toHaveProperty("subscribe");
 });

@@ -47,15 +47,15 @@ response within the scope that opened it.
 ```ts
 declare const query: <D extends Xrpc.Query>(
   endpoint: D,
-  options: QueryCall<D>["options"]
-) => Effect.Effect<ClientOutput<D>, UnaryError<QueryCall<D>["errorCode"]>, Client | QueryCall<D>["services"]>
+  options: Call.Query<D>["options"]
+) => Call.Query<D, never, Client>["result"]
 ```
 
 **Types in this signature**
 
-- `QueryCall` — A query takes an origin and any declared URL parameters. The caller supplies services for encoding parameters and decoding responses.
+- `Call.Query` — A query takes any declared URL parameters and returns the decoded response. Supply the origin unless the session provides it. The caller provides the services needed to encode parameters and decode the response.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L484)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L514)
 
 ### procedure
 
@@ -68,15 +68,15 @@ needed by an upload stream at the call site.
 ```ts
 declare const procedure: <D extends Xrpc.Procedure, R>(
   endpoint: D,
-  options: ProcedureCall<D, R>["options"]
-) => Effect.Effect<ClientOutput<D>, UnaryError<ProcedureCall<D>["errorCode"]>, Client | ProcedureCall<D, R>["services"]>
+  options: Call.Procedure<D, R>["options"]
+) => Call.Procedure<D, R, never, Client>["result"]
 ```
 
 **Types in this signature**
 
-- `ProcedureCall` — A procedure takes an origin, any URL parameters and the declared request body. The caller supplies services for the codecs and upload stream.
+- `Call.Procedure` — A procedure takes any declared URL parameters and request body. Supply the origin unless the session provides it. The caller provides the services needed by the codecs and any upload stream.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L500)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L526)
 
 ### subscribe
 
@@ -90,19 +90,15 @@ when the stream ends.
 ```ts
 declare const subscribe: <D extends Xrpc.Subscription>(
   endpoint: D,
-  options: SubscriptionCall<D>["options"]
-) => Stream.Stream<
-  Xrpc.SubscriptionMessage<D>,
-  RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
-  Client | Socket.WebSocketConstructor | SubscriptionCall<D>["services"]
->
+  options: Call.Subscription<D>["options"]
+) => Call.Subscription<D, Client>["result"]
 ```
 
 **Types in this signature**
 
-- `SubscriptionCall` — A subscription takes an origin, any URL parameters and an optional frame tracing callback. The caller supplies services for encoding parameters and decoding messages.
+- `Call.Subscription` — A subscription takes an origin, any declared URL parameters and an optional frame tracing callback. The stream requires a WebSocket constructor and the services needed to encode parameters and decode messages.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L517)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L539)
 
 ## Services
 
@@ -131,7 +127,7 @@ const clientLayer = Layer.merge(
 declare const layer: Layer.Layer<Client, never, HttpClient.HttpClient>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L477)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L507)
 
 ### Client
 
@@ -156,24 +152,27 @@ declare const Client: Context.ServiceClass<Client, "effect-atproto/XrpcClient", 
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L449)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L479)
 
 ### Client (interface)
 
 A client bound to the HTTP transport supplied by [`layer`](#layer).
 Each request also requires the services used by its endpoint schemas.
 
+Helpers that need a single method can accept a [`Query`](#query-type-alias),
+[`Procedure`](#procedure-type-alias) or [`Subscribe`](#subscribe-type-alias) function.
+
 **Signature**
 
 ```ts
 export interface Client {
-    readonly query: <D extends Xrpc.Query>(endpoint: D, options: QueryCall<D>["options"]) => Effect.Effect<ClientOutput<D>, UnaryError<QueryCall<D>["errorCode"]>, QueryCall<D>["services"]>;
-    readonly procedure: <D extends Xrpc.Procedure, R>(endpoint: D, options: ProcedureCall<D, R>["options"]) => Effect.Effect<ClientOutput<D>, UnaryError<ProcedureCall<D>["errorCode"]>, ProcedureCall<D, R>["services"]>;
-    readonly subscribe: <D extends Xrpc.Subscription>(endpoint: D, options: SubscriptionCall<D>["options"]) => Stream.Stream<Xrpc.SubscriptionMessage<D>, RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>, Socket.WebSocketConstructor | SubscriptionCall<D>["services"]>;
+    readonly query: Query;
+    readonly procedure: Procedure;
+    readonly subscribe: Subscribe;
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L302)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L353)
 
 #### query
 
@@ -216,21 +215,10 @@ const blobSize = (origin: string, did: Syntax.Did, cid: string) =>
 **Signature**
 
 ```ts
-readonly query: <D extends Xrpc.Query>(
-  endpoint: D,
-  options: QueryCall<D>["options"],
-) => Effect.Effect<
-  ClientOutput<D>,
-  UnaryError<QueryCall<D>["errorCode"]>,
-  QueryCall<D>["services"]
->;
+readonly query: Query;
 ```
 
-**Types in this signature**
-
-- `QueryCall` — A query takes an origin and any declared URL parameters. The caller supplies services for encoding parameters and decoding responses.
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L340)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L391)
 
 #### procedure
 
@@ -269,21 +257,10 @@ const count = (origin: string, text: string) =>
 **Signature**
 
 ```ts
-readonly procedure: <D extends Xrpc.Procedure, R>(
-  endpoint: D,
-  options: ProcedureCall<D, R>["options"],
-) => Effect.Effect<
-  ClientOutput<D>,
-  UnaryError<ProcedureCall<D>["errorCode"]>,
-  ProcedureCall<D, R>["services"]
->;
+readonly procedure: Procedure;
 ```
 
-**Types in this signature**
-
-- `ProcedureCall` — A procedure takes an origin, any URL parameters and the declared request body. The caller supplies services for the codecs and upload stream.
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L382)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L426)
 
 #### subscribe
 
@@ -323,21 +300,79 @@ const firstEvent = Effect.gen(function* () {
 **Signature**
 
 ```ts
-readonly subscribe: <D extends Xrpc.Subscription>(
-  endpoint: D,
-  options: SubscriptionCall<D>["options"],
-) => Stream.Stream<
-  Xrpc.SubscriptionMessage<D>,
-  RequestError | SubscriptionError<SubscriptionCall<D>["errorCode"]>,
-  Socket.WebSocketConstructor | SubscriptionCall<D>["services"]
->;
+readonly subscribe: Subscribe;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L462)
+
+### Query (type alias)
+
+The type of [`Client.query`](#query-1). Pass the method to a helper that reads
+from an origin. The descriptor determines the parameters, response type
+and required services.
+
+**Example** (Accept just the query method)
+
+```ts
+import { Identity, type Syntax, type XrpcClient } from "effect-atproto"
+
+const resolve = (query: XrpcClient.Query, origin: string, handle: Syntax.Handle) =>
+  query(Identity.resolveHandle, { origin, params: { handle } })
+```
+
+**Signature**
+
+```ts
+type Query = <D extends Xrpc.Query>(endpoint: D, options: Call.Query<D>["options"]) => Call.Query<D>["result"]
 ```
 
 **Types in this signature**
 
-- `SubscriptionCall` — A subscription takes an origin, any URL parameters and an optional frame tracing callback. The caller supplies services for encoding parameters and decoding messages.
+- `Call.Query` — A query takes any declared URL parameters and returns the decoded response. Supply the origin unless the session provides it. The caller provides the services needed to encode parameters and decode the response.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L425)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L299)
+
+### Procedure (type alias)
+
+The type of [`Client.procedure`](#procedure-1). The descriptor determines the
+request and response bodies. For a streaming upload, the returned effect
+also requires the services used by the stream.
+
+**Signature**
+
+```ts
+type Procedure = <D extends Xrpc.Procedure, R>(
+  endpoint: D,
+  options: Call.Procedure<D, R>["options"]
+) => Call.Procedure<D, R>["result"]
+```
+
+**Types in this signature**
+
+- `Call.Procedure` — A procedure takes any declared URL parameters and request body. Supply the origin unless the session provides it. The caller provides the services needed by the codecs and any upload stream.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L309)
+
+### Subscribe (type alias)
+
+The type of [`Client.subscribe`](#subscribe-1). Running the stream requires a
+WebSocket constructor and the services used by the endpoint schemas.
+Each run opens its own connection.
+
+**Signature**
+
+```ts
+type Subscribe = <D extends Xrpc.Subscription>(
+  endpoint: D,
+  options: Call.Subscription<D>["options"]
+) => Call.Subscription<D>["result"]
+```
+
+**Types in this signature**
+
+- `Call.Subscription` — A subscription takes an origin, any declared URL parameters and an optional frame tracing callback. The stream requires a WebSocket constructor and the services needed to encode parameters and decode messages.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L319)
 
 ## Sessions
 
@@ -387,7 +422,7 @@ await Effect.runPromise(ready) // true
 declare const fromSession: <E>(session: Session<E>) => Effect.Effect<SessionClient, SessionOriginError>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L670)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L677)
 
 ### SessionClient (interface)
 
@@ -396,6 +431,9 @@ bodies. Each call uses the session's origin. The descriptor determines
 the parameters, input, result and any schema dependencies.
 Catch `XrpcSessionTransportError` to handle adapter failures separately
 from [`UnaryError`](#unaryerror-type-alias).
+
+Pass `client.query` as a [`SessionQuery`](#sessionquery-type-alias) or `client.procedure` as a
+[`SessionProcedure`](#sessionprocedure-type-alias) to a helper that only needs one operation.
 
 **Example** (Send a preference to a custom endpoint)
 
@@ -414,12 +452,12 @@ const saveTheme = (account: XrpcClient.SessionClient, dark: boolean) => account.
 
 ```ts
 export interface SessionClient {
-    readonly query: <D extends BufferedQuery>(endpoint: D, options: QueryCall<D>["sessionOptions"]) => Effect.Effect<ClientOutput<D>, UnaryError<QueryCall<D>["errorCode"]> | SessionTransportError, QueryCall<D>["services"]>;
-    readonly procedure: <D extends BufferedProcedure>(endpoint: D, options: ProcedureCall<D>["sessionOptions"]) => Effect.Effect<ClientOutput<D>, UnaryError<ProcedureCall<D>["errorCode"]> | SessionTransportError, ProcedureCall<D>["services"]>;
+    readonly query: SessionQuery;
+    readonly procedure: SessionProcedure;
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L588)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L609)
 
 #### query
 
@@ -429,21 +467,10 @@ parameter schema, or an empty options object for a parameterless query.
 **Signature**
 
 ```ts
-readonly query: <D extends BufferedQuery>(
-  endpoint: D,
-  options: QueryCall<D>["sessionOptions"],
-) => Effect.Effect<
-  ClientOutput<D>,
-  UnaryError<QueryCall<D>["errorCode"]> | SessionTransportError,
-  QueryCall<D>["services"]
->;
+readonly query: SessionQuery;
 ```
 
-**Types in this signature**
-
-- `QueryCall` — A query takes an origin and any declared URL parameters. The caller supplies services for encoding parameters and decoding responses.
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L593)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L614)
 
 #### procedure
 
@@ -454,21 +481,52 @@ the transport receives the request.
 **Signature**
 
 ```ts
-readonly procedure: <D extends BufferedProcedure>(
+readonly procedure: SessionProcedure;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L621)
+
+### SessionQuery (type alias)
+
+The type of [`SessionClient.query`](#query-2). The session supplies the
+PDS origin. Queries can return JSON or an empty response and can fail
+with a [`SessionTransportError`](#sessiontransporterror-class).
+
+**Signature**
+
+```ts
+type SessionQuery = <D extends BufferedQuery>(
   endpoint: D,
-  options: ProcedureCall<D>["sessionOptions"],
-) => Effect.Effect<
-  ClientOutput<D>,
-  UnaryError<ProcedureCall<D>["errorCode"]> | SessionTransportError,
-  ProcedureCall<D>["services"]
->;
+  options: Call.Query<D>["sessionOptions"]
+) => Call.Query<D, SessionTransportError>["result"]
 ```
 
 **Types in this signature**
 
-- `ProcedureCall` — A procedure takes an origin, any URL parameters and the declared request body. The caller supplies services for the codecs and upload stream.
+- `Call.Query` — A query takes any declared URL parameters and returns the decoded response. Supply the origin unless the session provides it. The caller provides the services needed to encode parameters and decode the response.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L607)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L329)
+
+### SessionProcedure (type alias)
+
+The type of [`SessionClient.procedure`](#procedure-2). The session supplies
+the PDS origin and buffers JSON or empty bodies. Use [`Procedure`](#procedure-type-alias)
+for streaming uploads or downloads.
+
+**Signature**
+
+```ts
+type SessionProcedure = <D extends BufferedProcedure>(
+  endpoint: D,
+  options: Call.Procedure<D>["sessionOptions"]
+) => Call.Procedure<D, never, SessionTransportError>["result"]
+```
+
+**Types in this signature**
+
+- `Call.Procedure` — A procedure takes any declared URL parameters and request body. Supply the origin unless the session provides it. The caller provides the services needed by the codecs and any upload stream.
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L339)
 
 ### Session (interface)
 
@@ -499,7 +557,7 @@ export interface Session<E> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L562)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L580)
 
 ## Errors
 
@@ -515,7 +573,7 @@ response decoding. `Code` narrows the declared codes in [`RemoteError`](#remotee
 type UnaryError<Code extends string = string> = RequestError | TransportError | RemoteError<Code> | ResponseError
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L193)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L184)
 
 ### RequestError (class)
 
@@ -534,7 +592,7 @@ export class RequestError extends Data.TaggedError("XrpcRequestError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L98)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L89)
 
 ### TransportError (class)
 
@@ -551,7 +609,7 @@ export class TransportError extends Data.TaggedError("XrpcTransportError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L110)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L101)
 
 ### RemoteError (class)
 
@@ -612,7 +670,7 @@ type RemoteReason<Code extends string> = Data.TaggedEnum<{
 }>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L167)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L158)
 
 ### ResponseError (class)
 
@@ -642,7 +700,7 @@ interface ResponseDetails {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L180)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L171)
 
 ### SubscriptionError (class)
 
@@ -688,7 +746,7 @@ type RemoteReason<Code extends string> = Data.TaggedEnum<{
 }>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L225)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L216)
 
 ### SessionOriginError (class)
 
@@ -706,7 +764,7 @@ export class SessionOriginError extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L622)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcClient.ts#L629)
 
 ### SessionTransportError (class)
 

@@ -55,6 +55,8 @@ Run `node profile.mts`. You’ll see `bsky.app` followed by the account’s dece
 
 Each public module is available from the package root or its own subpath. For example, `import { Xrpc } from "effect-atproto"` and `import * as Xrpc from "effect-atproto/Xrpc"` refer to the same module. Use `XrpcClient.query` for a single request or `yield* XrpcClient.Client` to reuse the client across calls.
 
+If a helper needs only the client's `query` method, pass `client.query` and type the parameter as `XrpcClient.Query`. A session supplies its own PDS origin, so its query method has the type `XrpcClient.SessionQuery`.
+
 ## Choose an API
 
 | Task                                                                                                                                                                           | Start with                                                     |

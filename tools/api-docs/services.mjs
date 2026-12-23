@@ -48,20 +48,22 @@ export function callTypes(member, checker) {
   function visit(node) {
     if (ts.isBlock(node)) return;
 
-    if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName)) {
+    if (ts.isTypeReferenceNode(node)) {
       const symbol = checker.getSymbolAtLocation(node.typeName);
 
-      if (symbol?.flags & ts.SymbolFlags.Alias) {
-        const target = checker.getAliasedSymbol(symbol);
-        const file = target.declarations?.[0]?.getSourceFile().fileName;
+      const target =
+        symbol?.flags & ts.SymbolFlags.Alias
+          ? checker.getAliasedSymbol(symbol)
+          : symbol;
 
-        if (file?.endsWith("/XrpcTypes.ts")) {
-          const text = ts.displayPartsToString(
-            target.getDocumentationComment(checker),
-          );
+      const file = target?.declarations?.[0]?.getSourceFile().fileName;
 
-          notes.set(node.typeName.text, Text.replaceAll(text, "\n", " "));
-        }
+      if (file?.endsWith("/XrpcTypes.ts")) {
+        const text = ts.displayPartsToString(
+          target.getDocumentationComment(checker),
+        );
+
+        notes.set(node.typeName.getText(), Text.replaceAll(text, "\n", " "));
       }
     }
 
@@ -105,7 +107,7 @@ function layerOf(declaration) {
 }
 
 // Interfaces for acquired and session-bound clients carry their own method docs.
-export function isOperationInterface(node) {
+export function isOperationInterface(node, checker) {
   return (
     ts.isInterfaceDeclaration(node) &&
     node.members.length > 0 &&
@@ -114,7 +116,7 @@ export function isOperationInterface(node) {
       (member) =>
         ts.isPropertySignature(member) &&
         member.type &&
-        ts.isFunctionTypeNode(member.type),
+        checker.getTypeFromTypeNode(member.type).getCallSignatures().length > 0,
     )
   );
 }
@@ -127,7 +129,8 @@ export function serviceMembers(source, item, declarationSource, checker) {
     ? serviceContract(source, declaration)
     : title.endsWith("(interface)") &&
       source.statements.find(
-        (node) => isOperationInterface(node) && node.name.text === name,
+        (node) =>
+          node.name?.text === name && isOperationInterface(node, checker),
       );
 
   if (!contract?.members) return "";

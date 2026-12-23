@@ -168,9 +168,7 @@ test("reference callouts retain links and examples stay open alongside short sig
     )
     .then(() =>
       expect(
-        page
-          .locator("pre")
-          .filter({ hasText: /^readonly query: <D extends Xrpc\.Query>/u }),
+        page.locator("pre").filter({ hasText: /^readonly query: Query;/u }),
       ).toBeVisible(),
     )
     .then(() => warning.getByRole("link", { name: "ResponseError" }).click())

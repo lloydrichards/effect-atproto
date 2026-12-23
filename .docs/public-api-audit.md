@@ -71,38 +71,46 @@ export const del = Repo.deleteRecord;
 export const events = Sync.subscribeRepos;
 ```
 
-Removing the five aliases alone also broke inferred types for queries, bodies and CID links. Explicit subpaths let the compiler name these types while keeping helpers private.
+Removing the old root aliases also broke inferred types for queries, bodies and CID links. Explicit subpaths let the compiler name these types while keeping helpers private.
 
-Effect 4.2.1's [HTTP client](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http/HttpClient.ts#L93-L110) uses public request types. Its [RPC client](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/rpc/RpcClient.ts#L90-L139) exports generic options and result helpers. The SDK keeps those details private. The methods on an acquired client use indexed access for the options, results, errors and services derived from each descriptor. This lets TypeScript emit all five extracted methods without importing `XrpcTypes`. The service requirements come directly from the codecs so an acquired method can still require `XrpcClient.Client` for a decoder.
+Effect 4.2.1 gives a generated client function a name in [HttpApiClient.Client.Method](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http-api/HttpApiClient.ts#L290-L325). The SDK follows this pattern with five callable types in [XrpcClient](../packages/atproto/src/XrpcClient.ts). An acquired client has `Query`, `Procedure` and `Subscribe`. A session client has `SessionQuery` and `SessionProcedure`. Separate session types keep the fixed origin and buffered body restrictions visible without a mode parameter.
+
+Effect's [RPC client](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/rpc/RpcClient.ts#L90-L170) also exports generic options and result helpers. In a prototype, naming the result shortened declarations for generic wrappers but led TypeScript to print the entire endpoint schema for a concrete handle lookup. The SDK keeps those details private.
+
+[XrpcTypes](../packages/atproto/src/XrpcTypes.ts) groups the options and result of each operation in one interface. Indexed access lets TypeScript inline the result when a library wraps a generic call. Referring directly to private helper types there caused TS2883 even with the named methods. The result includes services required by the codecs, so acquiring a client still leaves a decoder free to require `XrpcClient.Client` independently.
 
 Run `bun run --cwd packages/atproto pack:check` to repeat the [consumer checks](../packages/atproto/scripts/check-package.sh). They install the archive, check the exact root and subpath exports, emit library declarations and compile a downstream importer. The cases include inferred aliases of every runtime export, protected routes, snapshot write methods, collection pagination, subscriptions and streaming blobs. The browser test checks that importing `Syntax.Handle` from the root leaves the XRPC transports and signed repository implementation out of the bundle.
 
 ### What a downstream library publishes
 
-TypeScript expands the generic function when a library returns `client.query` from a function. In `40955bdb` that expansion included byte upload options for GET requests and subscriptions. Separating the call signatures lets TypeScript omit those branches. A procedure still infers the services required by its upload stream.
-
-The table measures the five exports in the packed consumer's `methods.mts`, using strict NodeNext declaration emit with TypeScript 7.1.2. Each row includes the trailing newline. The total includes the shared 50-byte import. TypeScript 6.0.3 produced the same new sizes.
-
-| Extracted method         | Before (bytes) | After (bytes) | Annotated (bytes) |
-| ------------------------ | -------------: | ------------: | ----------------: |
-| Client query             |          5,918 |         1,389 |                90 |
-| Client procedure         |          5,956 |         2,948 |                98 |
-| Client subscribe         |          5,664 |         1,423 |                98 |
-| Session query            |          6,154 |         1,627 |               111 |
-| Session procedure        |          6,281 |         3,271 |               119 |
-| **Complete declaration** |     **30,023** |    **10,708** |           **566** |
-
-If a library publishes a generic method, a return annotation gives downstream editors a short, stable reference.
+For a function that returns `client.query`, TypeScript now names the method without expanding the parameter and result types. The library can omit the return annotation.
 
 ```ts
 import type { XrpcClient } from "effect-atproto";
 
-export const getQuery = (
-  client: XrpcClient.Client,
-): XrpcClient.Client["query"] => client.query;
+export const getQuery = (client: XrpcClient.Client) => client.query;
 ```
 
-An ordinary wrapper that calls a specific descriptor already infers a small declaration. A wrapper around `Identity.resolveHandle` emitted this 230-byte declaration in both versions.
+The emitted declaration uses the callable type.
+
+```ts
+import type { XrpcClient } from "effect-atproto";
+
+export declare const getQuery: (client: XrpcClient.Client) => XrpcClient.Query;
+```
+
+The packed consumer's `methods.mts` contains five such exports. In `40955bdb`, TypeScript expanded byte upload options even for GET requests and subscriptions. Separating the call signatures in `8f7df0e0` removed those branches. The named methods reduce the inferred declarations from 88 lines to six. TypeScript 7.1.2 and 6.0.3 produced the same new sizes in strict NodeNext mode. Each row includes the trailing newline. The total includes the shared 50-byte import.
+
+| Extracted method         | `40955bdb` (bytes) | `8f7df0e0` (bytes) | Named methods (bytes) |
+| ------------------------ | -----------------: | -----------------: | --------------------: |
+| Client query             |              5,918 |              1,389 |                    80 |
+| Client procedure         |              5,956 |              2,948 |                    88 |
+| Client subscribe         |              5,664 |              1,423 |                    88 |
+| Session query            |              6,154 |              1,627 |                   101 |
+| Session procedure        |              6,281 |              3,271 |                   109 |
+| **Complete declaration** |         **30,023** |         **10,708** |               **516** |
+
+A wrapper around `Identity.resolveHandle` still emits this 230-byte declaration.
 
 ```ts
 export declare const resolve: (
