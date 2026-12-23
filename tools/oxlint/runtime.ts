@@ -120,12 +120,6 @@ export const runtime = [
     ],
   },
   {
-    file: "test/interop/fixtures.mjs",
-    reason:
-      "Only the command branch runs the fixture suite. Imports expose the same checks as effects.",
-    operations: ["runPromise(fixtureCommand)"],
-  },
-  {
     file: "test/reference-pds/lex-probe.mjs",
     reason:
       "The Node launcher reads PATH for its child and uses the Effect clock for the record timestamp.",

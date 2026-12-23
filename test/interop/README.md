@@ -29,6 +29,7 @@ The ninth case is [NSID fixture line 4](https://github.com/bluesky-social/atprot
 4. Update the revision links and counts. Remove obsolete exceptions and document any new exception with a specification reference. Run `bun run test:interop` again.
 
 ```sh
-bun test/interop/fixtures.mjs --export-syntax > test/interop/syntax.json
-bun run format test/interop/syntax.json
+bun test/interop/fixtures.ts --export-syntax > test/interop/syntax.json.tmp &&
+  mv test/interop/syntax.json.tmp test/interop/syntax.json &&
+  bun run format test/interop/syntax.json
 ```

@@ -2,6 +2,8 @@
 
 From the workspace root, run `bun run dev`. The [Alchemy stack](../../alchemy.run.ts) starts both PDSes, the Relay, AppView, and Vite. Open the [frontend](http://127.0.0.1:13000) and sign in as `alice.test` or `bob.test`. The first launch generates their passwords and repository signing keys in `.alchemy/local.env`. Use `PDS_A_PASSWORD` for Alice and `PDS_B_PASSWORD` for Bob.
 
+The root script builds the SDK, runs [credential initialization](../../infra/Dev.ts) and launches Alchemy with the generated environment file. Pass Alchemy options to `bun run dev`. The initializer leaves an existing file untouched. Key generation and validation use the same version of `@noble/curves` as `@atproto/crypto`.
+
 The four Bun servers each own a SQLite file under `.alchemy/`. Keep those files and `.alchemy/local.env` to reopen the demo after a restart. The OAuth issuers hold sessions in memory, so sign in again after a PDS restarts.
 
 ## Local composer data flow

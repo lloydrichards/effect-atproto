@@ -1,7 +1,16 @@
 import * as Alchemy from "alchemy";
 import * as Command from "alchemy/Command";
+import { Hex } from "effect/encoding";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Config, ConfigProvider, Effect, Redacted, Schema } from "effect";
+import {
+  Config,
+  ConfigProvider,
+  Effect,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 
 const hostname = "127.0.0.1";
 
@@ -14,16 +23,21 @@ const account = Effect.fnUntraced(function* (
   const signingKey = yield* Config.Redacted(`PDS_${side}_SIGNING_KEY`);
   const password = yield* Config.Redacted(`PDS_${side}_PASSWORD`);
 
-  const key = yield* Effect.tryPromise({
-    try: () => Secp256k1Keypair.import(Redacted.value(signingKey)),
-    catch: (cause) =>
+  const bytes = Hex.decode(Redacted.value(signingKey));
+
+  if (
+    Result.isFailure(bytes) ||
+    !secp256k1.utils.isValidSecretKey(bytes.success)
+  )
+    return yield* Effect.fail(
       new Config.ConfigError(
         new ConfigProvider.SourceError({
           message: `Could not import PDS_${side}_SIGNING_KEY`,
-          cause,
         }),
       ),
-  });
+    );
+
+  const key = new Secp256k1Keypair(bytes.success, false);
 
   return {
     handle,
