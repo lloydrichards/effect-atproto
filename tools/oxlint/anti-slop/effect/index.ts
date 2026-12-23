@@ -23,6 +23,7 @@ import { requireServiceMakeLayerRule } from "./rules/require-service-make-layer.
 import { streamLargeFilesRule } from "./rules/stream-large-files.ts";
 import { throwInEffectGenRule } from "./rules/throw-in-effect-gen.ts";
 import { noRedactedTelemetry } from "./rules/no-redacted-telemetry.ts";
+import { noDetachedFiber, noUnboundedBuffer } from "./rules/resource-lifetime.ts";
 import { withModes } from "../modes/wrap.ts";
 
 /** Opt-in Oxlint rules for Effect service and Layer architecture. */
@@ -51,6 +52,8 @@ const antiSlopEffectPlugin = eslintCompatPlugin({
 		"require-operation-span": requireOperationSpanRule,
 		"require-service-make-layer": requireServiceMakeLayerRule,
 		"no-redacted-telemetry": noRedactedTelemetry,
+		"no-detached-fiber": noDetachedFiber,
+		"no-unbounded-buffer": noUnboundedBuffer,
 		"stream-large-files": streamLargeFilesRule,
 		"throw-in-effect-gen": throwInEffectGenRule,
 	},

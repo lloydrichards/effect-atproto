@@ -176,6 +176,8 @@ Give top-level `Context.Service` and `Context.Reference` classes and values a un
 
 Keep `Redacted.value` out of Effect logs and spans. `no-redacted-telemetry` follows local constants, interpolated strings, arrays and local object fields. It checks direct attribute and event writes on spans from `Effect.useSpan`, `Effect.currentSpan` and Effect span constructors. Pass the redacted value to a logger or report a safe status. Review indirect flows through helpers separately.
 
+Use `Effect.forkScoped`, `forkIn` or `forkChild` to tie a worker to its owner. `no-detached-fiber` covers direct calls and bare callback or pipe steps. `no-unbounded-buffer` rejects unbounded queues and PubSubs, including `Queue.make()` without a capacity, and explicitly unbounded stream, channel and replay buffers. Set a finite `bufferSize` for `Stream.callback`, `Channel.callback`, `Channel.callbackArray` and `Stream.fromEventListener`. Review dynamic capacities and overflow strategies at the call site.
+
 ### Additional Effect TS-Go checks
 
 The ratchet exercises each additional native rule with a rejected example and a passing alternative under the installed Effect version. These checks cover do notation, loops accumulating yielded values, nested generators, schema type access, merged layers passed to `Effect.provide` and service class declarations.

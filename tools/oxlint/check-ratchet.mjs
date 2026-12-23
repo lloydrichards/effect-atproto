@@ -25,6 +25,14 @@ const branch =
 
 // One rejected example and one nearby valid use, run with the project's plugin registrations.
 const examples = {
+  "anti-slop-effect/no-unbounded-buffer": [
+    'import { Queue } from "effect"; Queue.make<string>()',
+    'import { Queue } from "effect"; Queue.make<string>({capacity: 16})',
+  ],
+  "anti-slop-effect/no-detached-fiber": [
+    'import { Effect } from "effect"; Effect.forkDetach(job)',
+    'import { Effect } from "effect"; Effect.forkScoped(job)',
+  ],
   "anti-slop-effect/no-redacted-telemetry": [
     'import { Effect, Redacted } from "effect"; Effect.logError(Redacted.value(secret))',
     'import { Effect, Redacted } from "effect"; Effect.logInfo("configured", Redacted.value(value).length > 0)',
@@ -485,6 +493,62 @@ checkCases(
     'import { Effect, Redacted } from "effect"; function test(Effect) { Effect.log(Redacted.value(token)) }',
     'import { Effect, Redacted } from "effect"; Effect.fn("Auth.send")(function*(){yield* send(Redacted.value(secret))})',
     'import { Effect, Redacted } from "effect"; Effect.withSpan("Auth.send", {attributes:{authorized: Redacted.value(secret) === expected}})',
+  ],
+);
+
+checkCases(
+  "anti-slop-effect/no-detached-fiber",
+  [
+    'import { Effect } from "effect"; const {forkDetach} = Effect; job.pipe(forkDetach)',
+    'import * as E from "effect/Effect"; job.pipe(E.forkDetach)',
+    'import { forkDetach as spawn } from "effect/Effect"; const start = spawn; items.map(start)',
+    'import { Effect as E } from "effect"; E["forkDetach"]({startImmediately:true})(worker)',
+  ],
+  [
+    'import { Effect } from "effect"; const {forkDetach} = Effect; function f(forkDetach) { job.pipe(forkDetach) }',
+    'import * as E from "effect/Effect"; job.pipe(E.forkChild)',
+    'import { Effect } from "effect"; function test(Effect) { Effect.forkDetach(job) }',
+    'import { Effect } from "effect"; Effect.forkIn(job, scope)',
+  ],
+);
+
+checkCases(
+  "anti-slop-effect/no-unbounded-buffer",
+  [
+    'import { Stream } from "effect"; Stream.callback(register)',
+    'import { Channel } from "effect"; Channel.callback(register, {strategy:"sliding"})',
+    'import { Channel } from "effect"; Channel.callbackArray(register, undefined)',
+    'import { Stream } from "effect"; Stream.callback(register, {bufferSize:Infinity})',
+    'import { Stream } from "effect"; Stream.fromEventListener(window,"message",true)',
+    'import { Stream } from "effect"; Stream.fromEventListener(target,"click")',
+    'import { PubSub } from "effect"; PubSub.bounded({capacity:2, replay:Infinity})',
+    'import { Stream } from "effect"; Stream.share(stream,{capacity:2,replay:Infinity})',
+    'import { Queue } from "effect"; Queue.make({ capacity: Infinity, ...{ strategy: "sliding" } })',
+    'import { Stream } from "effect"; Stream.buffer({ ...{ capacity: "unbounded" } })',
+    'import { Queue } from "effect"; const Q = Queue; Q.unbounded()',
+    'import { Queue as Q } from "effect"; const opts = {strategy:"sliding"}; Q.make(opts)',
+    'import * as Q from "effect/Queue"; Q.unbounded()',
+    'import { PubSub } from "effect"; PubSub.unbounded()',
+    'import { make as q } from "effect/Queue"; q({capacity:undefined})',
+    'import { PubSub as P } from "effect"; P.bounded({capacity: Number.POSITIVE_INFINITY})',
+    'import { Queue } from "effect"; const capacity=Infinity; Queue.bounded(capacity)',
+    'import { Stream as S } from "effect"; stream.pipe(S.buffer({capacity:"unbounded"}))',
+    'import { Channel } from "effect"; Channel.toQueue(channel, {...opts,capacity:"unbounded"})',
+    'import { Queue } from "effect"; Queue.make({capacity: finite ? 1 : Infinity})',
+    'import { PubSub } from "effect"; PubSub.makeAtomicUnbounded()',
+  ],
+  [
+    'import { Stream } from "effect"; Stream.callback(register,{bufferSize:8}); Stream.fromEventListener(window,"click",{bufferSize:2})',
+    'import { Channel } from "effect"; Channel.callbackArray(emit,options)',
+    'import { PubSub } from "effect"; const bounded={replay:1}; PubSub.bounded({capacity:5,replay:Infinity,...bounded})',
+    'import { Queue } from "effect"; Queue.make({capacity:Infinity,...{capacity:8}})',
+    'import { Queue, PubSub } from "effect"; Queue.bounded(2); PubSub.sliding(3)',
+    'import { PubSub as P } from "effect"; P.bounded({capacity: limit})',
+    'import { Queue } from "effect"; function other(Queue) { return Queue.unbounded() }',
+    'import * as Q from "effect/Queue"; const options={}; options.capacity=8; Q.make(options)',
+    'import { Queue as Q } from "effect"; Q.make({...options, capacity:16})',
+    'import { Stream } from "effect"; stream.pipe(Stream.buffer({capacity:32}))',
+    'import { Queue } from "effect"; function small(Infinity) { return Queue.bounded(Infinity) }',
   ],
 );
 
