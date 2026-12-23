@@ -118,3 +118,18 @@ it("keeps distinct anchors for an operation and a same-name descriptor", () => {
     id: "resolvehandle-1",
   });
 });
+
+it("keeps a quickstart, operation examples and related guides on the grouped pages", () => {
+  expect(client).toContain("## Quickstart");
+  expect(client).toContain("## Services\n\n### XrpcClient (class)");
+  expect(client).toMatch(
+    /#### subscribe\n[\s\S]*?\*\*Example\*\*[\s\S]*?client\.subscribe\(Sync\.subscribeRepos/u,
+  );
+  expect(client).toContain("## Related guides");
+  expect(client).toContain("](/docs/how-to/xrpc-errors)");
+  expect(syntax).toContain("## Schemas");
+  expect(syntax).toContain("## Decoded types");
+  expect(syntax).toContain(
+    "[`Identity.Resolver`](/docs/reference/identity#resolver-class)",
+  );
+});

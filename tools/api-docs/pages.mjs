@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseModule, linkPages, renderPage } from "./markdown.mjs";
 import { expandSignature } from "./signatures.mjs";
 import ts from "typescript";
+import { layout } from "./layout.mjs";
 import { serviceMembers } from "./services.mjs";
 
 // Run in packages/atproto after compiling the SDK and running docgen.
@@ -165,7 +166,7 @@ function page(definition, modules, types) {
     name,
     imports: importsFor(definition),
     overview,
-    sections: members,
+    ...layout(name, members),
   });
 
   return { ...rendered, direct, references };

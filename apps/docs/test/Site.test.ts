@@ -348,3 +348,30 @@ test("keyboard users can skip the sidebar without moving the toolbar", ({
       ).toBeFocused(),
     );
 });
+
+test("the mobile outline reaches a grouped service operation and its related guide", ({
+  page,
+}) => {
+  const outline = page.getByRole("navigation", { name: "On this page" });
+  const article = page.getByRole("article");
+
+  return page
+    .setViewportSize({ width: 375, height: 720 })
+    .then(() => page.goto("/docs/reference/xrpcclient"))
+    .then(() => page.getByText("On this page", { exact: true }).first().click())
+    .then(() =>
+      outline.getByRole("link", { name: "subscribe", exact: true }).click(),
+    )
+    .then(() => expect(page).toHaveURL(/#subscribe$/u))
+    .then(() =>
+      expect(
+        article.getByRole("heading", { name: "subscribe", exact: true }),
+      ).toBeInViewport(),
+    )
+    .then(() =>
+      article
+        .getByRole("link", { name: "Handle XRPC errors", exact: true })
+        .click(),
+    )
+    .then(() => expect(page).toHaveURL(/\/docs\/how-to\/xrpc-errors\/?$/u));
+});

@@ -60,7 +60,7 @@
 .docs-prose h2 {
   font-size: var(--text-section);
 }
-.docs-prose h3 {
+.docs-prose :is(h3, h4) {
   font-size: var(--text-xl);
 }
 @container (width < 15rem) {
