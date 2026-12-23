@@ -710,3 +710,42 @@ test("readers can continue from the saved repository before removing the key", (
       ),
     );
 });
+
+test.describe("the polling exercise without JavaScript", () => {
+  test.use({ javaScriptEnabled: false, reducedMotion: "reduce" });
+
+  test("readers can compare the saved, indexed and displayed text and check the filter", ({
+    page,
+  }) => {
+    const article = page.locator(".docs-prose");
+    const indexed = article.getByRole("row").filter({ hasText: "168 ms" });
+
+    const summary = article.locator("summary", {
+      hasText: "Check your prediction",
+    });
+
+    const answer = article.getByText(
+      /Bob's post disappears from Alice's screen/u,
+    );
+
+    return page
+      .setViewportSize({ width: 320, height: 760 })
+      .then(() =>
+        page.goto("/docs/explanation/timeline#why-the-timeline-can-lag"),
+      )
+      .then(() =>
+        expect(indexed.getByRole("cell")).toHaveText([
+          "168 ms",
+          "one",
+          "one",
+          "noon",
+        ]),
+      )
+      .then(() => expect(answer).toBeHidden())
+      .then(() => summary.press("Enter"))
+      .then(() => expect(answer).toBeVisible())
+      .then(() => expect(summary).toBeFocused())
+      .then(() => summary.press("Space"))
+      .then(() => expect(answer).toBeHidden());
+  });
+});
