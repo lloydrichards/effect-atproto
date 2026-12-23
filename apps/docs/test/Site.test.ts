@@ -163,7 +163,9 @@ test("the mobile menu reaches the diagram and the theme persists", ({
     )
     .then(() =>
       page
-        .getByRole("link", { name: "How two servers share a timeline" })
+        .getByRole("link", {
+          name: "Why a post can be missing from the timeline",
+        })
         .click(),
     )
     .then(() => page.locator(".diagram").scrollIntoViewIfNeeded())
@@ -503,7 +505,7 @@ test("the mobile outline reaches a grouped service operation and its related gui
     .then(() => expect(page).toHaveURL(/\/docs\/how-to\/xrpc-errors\/?$/u));
 });
 
-test("readers can continue from a public profile to recent posts and the underlying record", ({
+test("readers can continue from a public profile to recent posts and repository changes", ({
   page,
 }) => {
   const next = page.getByRole("navigation", { name: "Adjacent pages" });
@@ -524,9 +526,29 @@ test("readers can continue from a public profile to recent posts and the underly
     .then(() => expect(page).toHaveURL(/\/docs\/tutorials\/feed\/?$/u))
     .then(() =>
       expect(
-        next.getByRole("link", { name: "Read a repository record" }),
-      ).toHaveAttribute("href", "/docs/how-to/read-record"),
+        next.getByRole("link", { name: "Follow repository changes" }),
+      ).toHaveAttribute("href", "/docs/tutorials/subscribe"),
     );
+});
+
+test("the subscription tutorial downloads the script under the name readers run", ({
+  page,
+}) => {
+  const replay = page.getByRole("link", { name: "Download replay.mjs" });
+
+  return page
+    .goto("/docs/tutorials/subscribe")
+    .then(() => {
+      const download = page.waitForEvent("download");
+
+      return replay.click().then(() => download);
+    })
+    .then((download) => {
+      expect(download.suggestedFilename()).toBe("replay.mjs");
+
+      return download.failure();
+    })
+    .then((error) => expect(error).toBeNull());
 });
 
 test("the local network tutorial links to setup and continues to the timeline explanation", ({
@@ -553,9 +575,9 @@ test("the local network tutorial links to setup and continues to the timeline ex
     .then(() => expect(page.locator("#start-the-servers")).toBeInViewport())
     .then(() =>
       expect(
-        page
-          .locator(".adjacent")
-          .getByRole("link", { name: "How two servers share a timeline" }),
+        page.locator(".adjacent").getByRole("link", {
+          name: "Why a post can be missing from the timeline",
+        }),
       ).toHaveAttribute("href", "/docs/explanation/timeline"),
     );
 });

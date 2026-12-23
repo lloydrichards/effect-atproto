@@ -1,0 +1,107 @@
+import { Terminal } from "../../components/example";
+
+# Find and call an operation
+
+To list the posts an account stores in its repository, ask the account's personal data server (PDS) for records in the `app.bsky.feed.post` collection. If you want posts with author profiles and reply counts, [request a feed from the Bluesky AppView](/docs/tutorials/feed).
+
+## Find the operation in a Lexicon
+
+A Lexicon is a JSON document that defines an operation or a data type. In [Bluesky's repository operations](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto/repo), open [`listRecords.json`](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/listRecords.json).
+
+1. Read `id` for the full operation name, `com.atproto.repo.listRecords`. The client adds this name after `/xrpc/` in the request URL.
+2. Check `defs.main.type`. This operation is a `query`, so use `client.query` to send a GET request.
+3. Find `parameters.required` under `defs.main`. Supply the account's handle or decentralized identifier (DID) as `repo` and the record type as `collection`. Set the optional `limit` to an integer from 1 to 100. The default is 50.
+4. Read `output.schema`. The JSON reply contains a `records` array and an optional `cursor` for the next page. Follow `#record` to `defs.record` for each record's address (`uri`), content identifier (`cid`) and data (`value`).
+5. Look for `defs.main.errors`. This query declares no operation-specific errors. The server can still reject a request.
+
+## Choose the client call and host
+
+Open [**Search all symbols**](/docs/reference) and search for `listRecords`. Select [`Repo.listRecords`](/docs/reference/repo#listrecords). The Lexicon leaves `value` as `unknown` because each collection stores different data. Pass a post schema to `Repo.listRecords` to build a [query descriptor](/docs/explanation/xrpc) that checks each post's type and text.
+
+Check the provider's documentation or tests for the operation on the host you plan to use. A descriptor alone can't tell you which servers support the call. For example, the [PDS compatibility tests](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md) show that the stock PDS supports `com.atproto.repo.describeRepo` while the demo PDS returns 404.
+
+For a different task, match the Lexicon's `type` to the client method.
+
+- To create a record, send `com.atproto.repo.createRecord` to the writer's PDS. Use `client.procedure` to submit `input` by POST. This write requires authorization. Use [`XrpcSession.client`](/docs/reference/xrpcsession#client) with an existing OAuth session.
+- To [follow repository changes](/docs/tutorials/subscribe), connect to a Relay that serves `com.atproto.sync.subscribeRepos`. For this subscription, `client.subscribe` returns an Effect Stream of events over WebSocket.
+
+If the SDK has no descriptor, define one with the published Lexicon. The [profile example](/docs/tutorials/profile#request-a-profile) uses `Xrpc.query` with the name [`app.bsky.actor.getProfile`](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/actor/getProfile.json), the required `actor` parameter and the two reply fields it needs. If you control the server, you can also [serve a query of your own](/docs/tutorials/serve-query).
+
+## Read one page of posts
+
+[Set up the workspace examples](/docs/how-to/workspace). Use the checkout with Effect 4.2.1. This program contacts public services and needs no sign-in or local servers. From the workspace root, enter the SDK directory.
+
+```sh
+cd packages/atproto
+```
+
+Save the program as `list.mts`. For the example DID, `resolveDidDocument` fetches the account's DID document from `plc.directory`. [`Identity.pdsOrigin`](/docs/reference/identity#pdsorigin) reads the PDS address from that document.
+
+```ts
+import { Console, Effect, Layer, Option, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Identity, Repo, XrpcClient } from "effect-atproto";
+
+const repo = "did:plc:z72i7hdynmk6r22z27h6tvur";
+const collection = "app.bsky.feed.post";
+const params = { repo, collection, limit: 2 } as const;
+const maxPages = 1;
+const posts = Repo.listRecords(
+  Schema.Struct({ $type: Schema.Literal(collection), text: Schema.String }),
+);
+
+const layer = Layer.merge(Identity.Resolver.layer(), XrpcClient.layer).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const list = Effect.gen(function* () {
+  const resolver = yield* Identity.Resolver;
+  const document = yield* resolver.resolveDidDocument(repo);
+  const origin = Identity.pdsOrigin(document);
+  if (Option.isNone(origin)) {
+    return yield* Effect.fail("No PDS origin in the DID document");
+  }
+  yield* Console.log("PDS", origin.value);
+
+  const client = yield* XrpcClient;
+  let cursor: string | undefined;
+  for (let n = 1; n <= maxPages; n++) {
+    const page = yield* client.query(posts, {
+      origin: origin.value,
+      params: cursor === undefined ? params : { ...params, cursor },
+    });
+    yield* Console.log("Page", n, "· Record count", page.records.length);
+    for (const record of page.records) {
+      yield* Console.log(record.uri, record.value.text);
+    }
+    if (page.cursor === undefined) return;
+    cursor = page.cursor;
+  }
+});
+
+await Effect.runPromise(list.pipe(Effect.provide(layer)));
+```
+
+In `packages/atproto`, run the program.
+
+```sh
+node list.mts
+```
+
+Check the PDS address and the record count. The program prints up to two post addresses and their text, then exits. Here's an offline example with a fictional PDS and one post.
+
+<Terminal>{`PDS https://pds.example.com
+Page 1 · Record count 1
+at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3kexample2345 A heron by the lake.`}</Terminal>
+
+## Request another page
+
+Set `maxPages` to `2` and run `node list.mts` again. The program starts at the first page. If the PDS returns a cursor, the next request passes it back unchanged with the same account, collection and order. Even an empty page can have a cursor. If the PDS omits it, the program stops before requesting another page.
+
+## Check a failed request
+
+If you see `No PDS origin in the DID document`, check the document's `#atproto_pds` service for a valid HTTPS origin.
+
+An HTML 404 produces `XrpcResponseError` with reason `error-envelope`. Check whether the printed host serves `/xrpc/com.atproto.repo.listRecords`. An empty collection returns JSON with an empty `records` array.
+
+To try a second operation, find `com.atproto.identity.resolveHandle` in the checkout's `packages/atproto/lexicons` directory. Identify the required parameter and the declared error. Search the API reference for `resolveHandle` and choose the entry under **XRPC descriptors**. Then [resolve a handle](/docs/how-to/resolve-handle).

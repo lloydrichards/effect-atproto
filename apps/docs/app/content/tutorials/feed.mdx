@@ -79,3 +79,5 @@ If the AppView returns an empty array, the program prints `Posts returned 0`. If
 In `feed.ts`, change `limit: 5` to `limit: 1`. Run `node run.mts` again. You should see at most one post. Compare its address with the first address from your earlier run. A newer post may have taken its place.
 
 Copy a real post's AT URI to [read the record from the author's server](/docs/how-to/read-record). That guide uses the [workspace SDK](/docs/how-to/workspace) and starts with a profile. For a post at `at://<DID>/app.bsky.feed.post/<key>`, use the DID for `repo`, `app.bsky.feed.post` for `collection`, and the key for `rkey`.
+
+To receive changes as they happen, [subscribe to repository events](/docs/tutorials/subscribe). You can use the same npm project and start with a local replay.

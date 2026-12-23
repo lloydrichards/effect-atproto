@@ -8,7 +8,7 @@ Bluesky uses AT Protocol, a set of rules that lets apps identify accounts, store
 
 Bob's personal data server (PDS) stores his post as a record. Its address, called an AT URI, stays the same when he edits the text. Ask Bob's PDS for the record to read the text he saved.
 
-To follow changes, subscribe to a Relay. It collects updates from many servers in one stream. When Bob's edit arrives, the AT URI tells Alice's app which post to update.
+To [follow repository changes](/docs/tutorials/subscribe), subscribe to a Relay. It collects updates from many servers in one stream. When Bob's edit arrives, the AT URI tells Alice's app which post to update.
 
 An AppView builds feeds from the stream. One AppView might include every post while another shows only replies. Ask the Bluesky AppView to [fetch up to five recent posts and replies](/docs/tutorials/feed).
 
@@ -33,5 +33,7 @@ handle](/docs/how-to/resolve-handle).
 ## Build a local network
 
 [Publish from two servers to one timeline](/docs/tutorials/stack). Clone the project and start the servers with Bun. Post as Alice and Bob, then check which server stored Bob's edit.
+
+To build a server without running the whole network, [serve a typed query of your own](/docs/tutorials/serve-query).
 
 For checkout and build instructions, see [Set up the workspace examples](/docs/how-to/workspace).

@@ -1,44 +1,61 @@
-# How two servers share a timeline
+# Why a post can be missing from the timeline<span id="how-two-servers-share-a-timeline" />
 
-Alice's composer can say **Accepted by the PDS** while her new post is still missing from the timeline. The receipt and the timeline come from different servers. Each reports a different stage of the write.
+Bob changes `See you at noon` to `See you at one`. His browser can say **Edit accepted by the PDS** while the timeline still says `noon`. The receipt and the timeline come from different servers.
 
 ## Who stores the post?
 
-In the [two-PDS demo](/docs/tutorials/stack), Alice and Bob each have a personal data server (PDS). Alice's browser sends her post to PDS A. That server stores the record in Alice's repository, signs the commit and makes the update available to subscribers. Bob's server takes no part in Alice's write.
-
-## Where the streams meet
-
-The Relay subscribes to both servers. It checks each signed update against the saved state for that account. It publishes verified updates from both repositories in one stream.
-
-```mermaid
-sequenceDiagram
-    participant UI as Browser
-    participant A as PDS A
-    participant B as PDS B
-    participant R as Relay
-    participant V as AppView
-    UI->>A: Publish as Alice
-    A-->>UI: Receipt
-    A->>R: Signed commit
-    R->>V: Verified update
-    UI->>B: Publish as Bob
-    B-->>UI: Receipt
-    B->>R: Signed commit
-    R->>V: Verified update
-    UI->>V: Read timeline
-    V-->>UI: Both posts
-```
-
-When Bob publishes, PDS B sends his receipt to the browser and his signed update to the Relay. The AppView indexes both authors' posts from the Relay stream. The next browser read after both updates reach the index returns both posts.
-
-## Why the timeline can lag
-
-The browser polls the AppView. A post that reaches the index just after a poll waits until a later read to appear. That gap can exceed the time the Relay and AppView spent processing the post. A [local write trace](/docs/how-to/trace-write) separates the work from the wait.
-
-The AppView also decides which records to display. This demo shows text posts and omits blank, embed-only and labeled posts. It sorts the visible posts by creation time, newest first. An edit that preserves the creation time updates the existing entry in place.
+In the [two-server demo](/docs/tutorials/stack), Alice and Bob each have a personal data server (PDS). Bob's browser sends the edit only to Bob's PDS. That server stores the new record in Bob's repository and signs a commit that describes the updated repository. The receipt confirms that Bob's PDS saved the edit.
 
 ## What changes after an edit?
 
-A record's AT URI identifies the account, collection and record key. The content identifier (CID) identifies a specific version of the contents. When Alice changes the text, the URI stays the same and the CID changes.
+The post keeps its address, the AT URI. Bob's account, the collection, and the record key all stay the same. The record's content identifier (CID) changes because the text changed.
 
-The [read-only viewer](https://atproto.lloydrichards.dev/) shows both values under **Inspect record**. Its replay follows a recorded write. The timeline below the replay reads the running AppView independently.
+The commit has its own CID, which identifies the signed repository update. To tell whether the timeline has caught up, compare the record CID the AppView returns for Bob's URI with the one his PDS returns for that same URI.
+
+## Where the streams meet
+
+The Relay subscribes to both servers. It checks each commit's signature and verifies the update against the previous state of that account's repository. The Relay can start this work before Bob's browser receives the receipt.
+
+The AppView builds an index of posts from the Relay's stream of verified updates. It replaces the text and record CID at Bob's URI. When the browser later requests a page of the timeline, the AppView can return both authors' posts. Alice's PDS never needs to store Bob's post.
+
+```mermaid
+sequenceDiagram
+    accTitle: How Bob's edit reaches the timeline
+    accDescr: Bob's PDS saves the edit. The reply to Bob and delivery to the Relay can overlap. The AppView indexes the verified update and answers a later browser request.
+    participant UI as Browser
+    participant B as Bob's PDS
+    participant R as Relay
+    participant V as AppView
+    UI->>B: Save edit
+    B->>B: Store record and sign commit
+    par Reply to Bob
+        B-->>UI: Receipt
+    and Share the edit
+        B-->>R: Signed update
+        R->>R: Verify update
+        R-->>V: Verified update
+        V->>V: Update index
+    end
+    UI->>V: Request timeline after indexing
+    V-->>UI: One page of visible posts
+```
+
+## Why the timeline can lag
+
+The browser polls the AppView, asking for the latest timeline on a schedule. With one page loaded, the demo schedules a refresh every second. With two pages loaded, it refreshes both every two seconds.
+
+Imagine trying a different schedule. In this simulation, Bob saves his edit at 0 ms and the AppView indexes it at 168 ms. His post is on the first page. What would a read at 100 ms show? What about a second read at 900 ms?
+
+The first read gets `noon`. The second gets `one`. Moving the second read to 250 ms would show the edit sooner, even though the AppView did the same work.
+
+If Bob's PDS has the new record CID but the AppView still returns the old one, check Relay verification and AppView indexing. If both return the new CID, the browser may be waiting for its next read. A [local write trace](/docs/how-to/trace-write) shows how long each stage took for a newly published post.
+
+The [read-only viewer](https://atproto.lloydrichards.dev/) replays a recording of Alice publishing a post. The timeline below the recording reads the running AppView independently. **Inspect record** shows the URI and record CID of a post on that timeline.
+
+## Why a later read can still miss the post
+
+The demo AppView sorts posts by creation time, newest first. By default, the AppView returns up to 30 posts per page. Bob's edit keeps the original creation time, so editing a post on the second page won't move it to the top.
+
+The AppView also hides posts from inactive accounts. It omits records with blank text, including posts with only an embed, and any record with a `labels` field. If an edit makes a post ineligible, the AppView removes the old entry. Polling the first page more often can't bring back an older or hidden post.
+
+To build a service like the one the browser reads, [serve a typed query of your own](/docs/tutorials/serve-query). To see what a subscriber receives, [follow repository changes](/docs/tutorials/subscribe).
