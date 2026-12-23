@@ -118,14 +118,40 @@
   font-size: var(--text-sm);
   line-height: 1.65;
 }
+.code-header,
+.code-block summary {
+  background: var(--dot-grid) var(--color-paper);
+}
 .code-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 0.35rem 0 1rem;
-  font-weight: 680;
-  background: var(--dot-grid) var(--color-paper);
+  gap: 0.625rem;
+  padding-left: 1rem;
+  font-weight: 700;
   border-bottom: var(--edge);
+}
+.code-header > svg {
+  flex-shrink: 0;
+}
+.code-header span.text-pretty {
+  padding-block: 0.5rem;
+}
+.code-header .code-copy {
+  align-self: stretch;
+  height: auto;
+  min-height: 44px;
+  margin-left: auto;
+  border-left: var(--edge);
+  background: var(--color-card);
+}
+.code-copy:enabled:hover,
+.code-copy[data-copied] {
+  outline-color: var(--color-ink);
+  color: var(--color-ink);
+  background: var(--color-mint);
+}
+.code-copy:focus-visible {
+  outline-offset: -5px;
 }
 .code-block pre {
   padding: 1rem;
@@ -206,6 +232,9 @@ details.docs-outline a,
   overflow-wrap: anywhere;
 }
 .terminal figcaption {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
   font-weight: 700;
   font-size: var(--text-sm);
   color: var(--color-marker);

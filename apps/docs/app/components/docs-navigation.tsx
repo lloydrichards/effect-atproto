@@ -1,5 +1,16 @@
 import { Array as Arr } from "effect";
-import { ArrowUpRight, BookOpen, Package, Search } from "lucide-react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  Braces,
+  GraduationCap,
+  Lightbulb,
+  Package,
+  PanelsTopLeft,
+  Search,
+  Terminal,
+  Wrench,
+} from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { docsPages, pagePath } from "../docs-pages";
@@ -24,10 +35,19 @@ import "./docs-navigation.css";
 
 const repository = "https://github.com/lloydrichards/effect-atproto";
 
+const sectionIcons = new Map([
+  ["Tutorials", GraduationCap],
+  ["How-to guides", Wrench],
+  ["Explanation", Lightbulb],
+  ["Examples", PanelsTopLeft],
+  ["API reference", Braces],
+]);
+
 const groups = Arr.map(
   Arr.dedupe(Arr.map(docsPages, (page) => page.section)),
   (section) => ({
     section,
+    Icon: sectionIcons.get(section),
     pages: Arr.filter(docsPages, (page) => page.section === section),
   }),
 );
@@ -42,10 +62,13 @@ function PageLinks({ current }: { current: string }) {
 
   return (
     <SidebarContent label="Documentation">
-      {Arr.map(groups, ({ section, pages }) => (
+      {Arr.map(groups, ({ section, pages, Icon }) => (
         <SidebarGroup key={section}>
           {section !== "Overview" && (
-            <SidebarGroupLabel>{section}</SidebarGroupLabel>
+            <SidebarGroupLabel>
+              {Icon && <Icon size={18} aria-hidden="true" />}
+              {section}
+            </SidebarGroupLabel>
           )}
           <SidebarMenu>
             {Arr.map(pages, ({ slug, title }) => (
@@ -57,6 +80,9 @@ function PageLinks({ current }: { current: string }) {
                   onClick={() => sheet.close()}
                 >
                   {slug === "" && <BookOpen size={16} aria-hidden="true" />}
+                  {slug === "how-to/workspace" && (
+                    <Terminal size={16} aria-hidden="true" />
+                  )}
                   {slug === "reference" ? (
                     <>
                       <Search size={16} aria-hidden="true" />
@@ -88,7 +114,7 @@ function DocsSidebar({ current }: { current: string }) {
       label="Browse documentation"
       description="Tutorials, guides, explanations and API reference"
     >
-      <SidebarHeader className="bg-sidebar">
+      <SidebarHeader className="text-ink">
         <Wordmark />
       </SidebarHeader>
       <PageLinks current={current} />
@@ -119,6 +145,16 @@ export function DocsNavigation({
         <header className="docs-toolbar">
           <SidebarTrigger />
           <Wordmark />
+          <Link
+            to="/docs/reference"
+            className="api-shortcut"
+            aria-label="API reference"
+          >
+            <Search size={18} aria-hidden="true" />
+            <span>
+              API<span> reference</span>
+            </span>
+          </Link>
           <Link to="/docs/tutorials/feed">Recent posts</Link>
           <a href={repository}>
             GitHub <ArrowUpRight size={16} />

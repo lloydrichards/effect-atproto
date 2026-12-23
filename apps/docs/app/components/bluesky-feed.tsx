@@ -17,7 +17,7 @@ import {
   Predicate,
 } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { RefreshCw } from "lucide-react";
+import { Braces, ChevronRight, RefreshCw } from "lucide-react";
 import {
   clientLayer,
   getAuthorFeed,
@@ -107,6 +107,7 @@ function Posts({ feed }: { feed: Feed }) {
           <p dir="auto">{post.record.text || "This post has no text."}</p>
           <details>
             <summary aria-label={`Record details for post ${index + 1}`}>
+              <ChevronRight size={18} aria-hidden="true" />
               Record details
             </summary>
             <dl>
@@ -152,7 +153,11 @@ export function BlueskyFeed() {
         </CardAction>
       </CardHeader>
       <details className="feed-request">
-        <summary>{failed ? "Last request" : "Inspect request"}</summary>
+        <summary>
+          <Braces size={18} aria-hidden="true" />
+          {failed ? "Last request" : "Inspect request"}
+          <ChevronRight size={18} aria-hidden="true" />
+        </summary>
         <dl>
           <dt>GET</dt>
           <dd>

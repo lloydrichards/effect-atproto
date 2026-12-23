@@ -1,3 +1,4 @@
+import { Button } from "~/components/atoms/button";
 import {
   InputGroup,
   InputGroupAddon,
@@ -11,7 +12,7 @@ import {
   Record as Rec,
   String as Text,
 } from "effect";
-import { Search, X } from "lucide-react";
+import { ArrowRight, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   Link,
@@ -65,8 +66,7 @@ function matchingModules(query: string) {
 function resultSummary(count: number, term: string) {
   if (!term) return "Search by module, symbol, category or description.";
 
-  if (!count)
-    return "No results. Try Repo.getRecord or a phrase like “byte stream”.";
+  if (!count) return "No results. Try a symbol or a shorter phrase.";
 
   return `${count} matching ${count === 1 ? "module" : "modules"}`;
 }
@@ -116,8 +116,8 @@ export function ApiIndex() {
     setParams(next, { replace: true, preventScrollReset: true });
   }
 
-  function clear() {
-    search("");
+  function replaceQuery(value: string) {
+    search(value);
     input.current?.focus();
   }
 
@@ -140,34 +140,72 @@ export function ApiIndex() {
           value={query}
           onChange={(event) => search(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === "Escape") clear();
+            if (event.key === "Escape") replaceQuery("");
           }}
         />
         {query && (
-          <InputGroupButton aria-label="Clear search" onClick={clear}>
+          <InputGroupButton
+            aria-label="Clear search"
+            onClick={() => replaceQuery("")}
+          >
             <X size={18} aria-hidden="true" />
           </InputGroupButton>
         )}
       </InputGroup>
-      <p role="status" className="api-results">
+      <p role="status" className="api-results" data-filtered={!!term}>
         {resultSummary(results.length, term)}
       </p>
+      {!results.length && (
+        <div
+          className="flex flex-wrap gap-4"
+          role="group"
+          aria-label="Example searches"
+        >
+          {Arr.map(["Repo.getRecord", "byte stream"], (example) => (
+            <Button
+              key={example}
+              variant="neutral"
+              className="max-w-full"
+              onClick={() => replaceQuery(example)}
+            >
+              <Search size={16} aria-hidden="true" />
+              <span>{example}</span>
+            </Button>
+          ))}
+        </div>
+      )}
       {Arr.map(results, ({ title, slug, description, symbols }) => (
         <section key={slug} className="api-module">
           <h2>
-            <Link to={`/docs/${slug}`}>{title}</Link>
+            <Link to={`/docs/${slug}`}>
+              <span>{title}</span>
+              <ArrowRight size={18} aria-hidden="true" />
+            </Link>
           </h2>
           {descriptionMatch(description, term)}
           {Arr.map(
             Rec.toEntries(Arr.groupBy(symbols, (symbol) => symbol.category)),
             ([category, entries]) => (
               <div key={category} className="api-category">
-                {category && <h3>{category}</h3>}
+                {category && (
+                  <h3>
+                    {term && matches(category, term) ? (
+                      <mark>{category}</mark>
+                    ) : (
+                      category
+                    )}
+                  </h3>
+                )}
                 <ul>
                   {Arr.map(entries, (symbol) => (
                     <li key={symbol.id}>
                       <Link to={`/docs/${slug}#${symbol.id}`}>
-                        {symbol.title}
+                        {!matches(title, term) &&
+                        matches(`${title}.${symbol.title}`, term) ? (
+                          <mark>{symbol.title}</mark>
+                        ) : (
+                          symbol.title
+                        )}
                       </Link>
                       {!matches(title, term) &&
                         descriptionMatch(symbol.description, term)}
