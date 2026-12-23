@@ -28,6 +28,12 @@ type Coverage = Record<string, "all" | ReadonlyArray<Area>>;
 // Existing rules run everywhere. New rules can list clean areas during rollout.
 // prettier-ignore
 export const coverage = {
+  "effecttsgo/effect-do-notation": "all",
+  "effecttsgo/for-loop-push-to-for-each": "all",
+  "effecttsgo/nested-effect-gen-yield": "all",
+  "effecttsgo/prefer-schema-type-property": "all",
+  "effecttsgo/provide-merge-all-to-array": "all",
+  "effecttsgo/service-not-as-class": "all",
   "effect/noAliasTestLayer": "all",
   "effect/noEagerAcquire": "all",
   "effect/noManagedRuntimeInEffect": "all",
@@ -119,6 +125,7 @@ export default ratchet(coverage);
 
 // Collect evidence without changing ordinary lint or the enforcement manifest.
 export const candidates = {
+  "effecttsgo/type-union-to-schema-union": "warn",
   "anti-slop-effect/review-retry-filter": "warn",
 } as const;
 

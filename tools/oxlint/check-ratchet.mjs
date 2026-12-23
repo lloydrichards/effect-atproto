@@ -19,6 +19,57 @@ const branch =
 
 // One rejected example and one nearby valid use, run with the project's plugin registrations.
 const examples = {
+  "effecttsgo/effect-do-notation": [
+    "import { Effect } from \"effect\"; export const example = Effect.Do.pipe(Effect.bind('a', () => Effect.succeed(1)))",
+    `import { Effect } from "effect";
+
+export const example = Effect.gen(function* () {
+  const a = yield* Effect.succeed(1);
+
+  return { a };
+});`,
+  ],
+  "effecttsgo/for-loop-push-to-for-each": [
+    'import { Effect } from "effect"; export const run = Effect.gen(function* () { const results: number[] = []; for (const n of [1,2]) { results.push(yield* Effect.succeed(n)); } return results })',
+    `import { Effect } from "effect";
+
+export const run = Effect.forEach([1, 2], (n) => Effect.succeed(n));`,
+  ],
+  "effecttsgo/nested-effect-gen-yield": [
+    'import { Effect } from "effect"; export const run = Effect.gen(function*(){return yield* Effect.gen(function*(){ return yield* Effect.succeed(1) })})',
+    `import { Effect } from "effect";
+
+export const run = Effect.succeed(1);`,
+  ],
+  "effecttsgo/prefer-schema-type-property": [
+    'import { Schema } from "effect"; const Item = Schema.String; export type T = Schema.Schema.Type<typeof Item>',
+    `import { Schema } from "effect";
+
+export const Item = Schema.String;
+
+export type Item = typeof Item.Type;`,
+  ],
+  "effecttsgo/provide-merge-all-to-array": [
+    'import { Effect, Layer } from "effect"; export const run = Effect.provide(Effect.void, Layer.mergeAll(Layer.empty, Layer.empty))',
+    `import { Effect, Layer } from "effect";
+
+export const run = Effect.provide(Effect.void, [Layer.empty, Layer.empty]);`,
+  ],
+  "effecttsgo/service-not-as-class": [
+    "import { Context } from \"effect\"; export const Item = Context.Service<string>('Item')",
+    `import { Context } from "effect";
+
+export class Item extends Context.Service<Item, string>()("Item") {}`,
+  ],
+  "effecttsgo/type-union-to-schema-union": [
+    'import { Schema } from "effect"; const A = Schema.String; const B = Schema.Number; export type T = typeof A.Type | typeof B.Type',
+    `import { Schema } from "effect";
+
+export const Item = Schema.Union([Schema.String, Schema.Finite]);
+
+export type Item = typeof Item.Type;`,
+  ],
+
   "landmines/strict-msw": [
     'import { setupServer } from "msw/node"; const server = setupServer(); server.listen()',
     'import { setupServer } from "msw/node"; const server = setupServer(); server.listen({onUnhandledRequest:"error"})',
@@ -692,8 +743,17 @@ const fixtures = [
   },
 ];
 
+// Native examples need the same Effect plugin settings as workspace source.
+const inputs = [
+  ...fixtures,
+  {
+    filename: `.cache/ratchet-${process.pid}/src/effecttsgo/tsconfig.json`,
+    source: '{"extends":"../../../../packages/config-typescript/base.json"}',
+  },
+];
+
 const writeFixtures = Effect.forEach(
-  fixtures,
+  inputs,
   (file) =>
     Effect.tryPromise({
       try: () => Bun.write(file.filename, file.source),
@@ -735,7 +795,7 @@ verifyNative(
 );
 
 const removeFixtures = Effect.forEach(
-  fixtures,
+  inputs,
   (file) =>
     Effect.tryPromise({
       try: () => Bun.file(file.filename).delete(),
@@ -747,6 +807,18 @@ const removeFixtures = Effect.forEach(
 await Effect.runPromise(removeFixtures);
 
 for (const file of files) {
+  if (!file.bad && Text.startsWith(file.rule, "effecttsgo/")) {
+    const unexpected = Arr.filter(
+      diagnostics,
+      (row) => row.filename === file.filename,
+    );
+
+    for (const row of unexpected)
+      fail(`${file.filename} failed ${row.code}: ${row.message}`);
+
+    continue;
+  }
+
   const matches = Arr.filter(
     findings,
     (row) => row.rule === file.rule && row.filename === file.filename,
