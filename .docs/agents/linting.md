@@ -52,6 +52,8 @@ The [JEV workflow](../../.github/workflows/jev.yml) runs when a same-repository 
 
 **Each eligible update can incur OpenAI charges.** JEV reviews the full PR against its immediate base, so later pushes can resend previously reviewed files. Each request includes the complete file, comments and path. Keep secrets out of source. Configure `OPENAI_API_KEY` as a repository Actions secret. Disable the workflow in Actions to pause paid reviews.
 
+Automatic and manual runs queue together per PR. Automatic runs skip superseded heads and use the current base when they start. Manual runs require both previewed revisions to match.
+
 GitHub runs the workflow and installs dependencies from the default branch. JEV reads the PR's Git blobs as data. It previews the selection without the key, checks that the PR is still open at both revisions and verifies the exact manifest before sending. It skips the whole review if more than ten files qualify or any file exceeds the limits. An empty selection costs nothing and only updates a comment if one already exists.
 
 JEV updates one comment with up to 40 findings and links to the run summary. Each completed report also writes a `JEV usage` JSON line in the publication step. Sum `estimatedUsd` across runs, including reruns, and report `unpriced` separately. If the PR changes during review, the result stays in the run summary. To assess precision, compare each finding with the cited revision and record confirmed and false positives by rule. Track missed issues from human review separately. Model probabilities alone do not measure accuracy.
