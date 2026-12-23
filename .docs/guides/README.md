@@ -32,15 +32,24 @@ Each guide has a separate writer and reviewer. C6–C9 share the `bluesky-profil
 | [S4](server.md#s4--persist-and-verify-a-repository-update)              | [Persist and verify a repository update](../../apps/docs/app/content/tutorials/verify-update.mdx) | A restart preserves the verified state. A failed update leaves it intact.        |
 | [S6](server.md#s6--find-the-delay-between-publishing-and-seeing-a-post) | [Trace a local write](../../apps/docs/app/content/how-to/trace-write.mdx)                         | Distinguish time spent waiting for indexing from time until a reader asks again. |
 
+## Phase 4. Recovery and adaptation
+
+[Resume a consumer after a disconnect](../../apps/docs/app/content/how-to/resume-consumer.mdx) stores one post and its checkpoint in `bob.json`. The `resume` replay repeats the saved event. The `changes` replay still starts at sequence 1. Test both when changing [the fixture](../../apps/docs/public/examples/replay.mjs).
+
+[Build a timeline that selects different posts](../../apps/docs/app/content/how-to/custom-timeline.mdx) adds `timeline.ts` and `delete.ts` to `signed-posts`. Each view stores its rule, head and rows in one file. A view can rebuild from the latest verified snapshot. The verifier still needs each update in order.
+
+### Reader walkthroughs
+
+Two readers followed the rendered site after the individual guide reviews.
+
+| Path   | First guess                         | Evidence and retest                                                                                                                                                                                                                                                                                                                                                                          |
+| ------ | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client | Reuse `changes` after a disconnect. | A live feed post matched its PDS by URI, CID and text. In the local replay, reopening sequence 2 with `changes` failed at sequence 1. Switching to `resume` repeated 2, then saved the edit at 3. A conflict, a gap and `OutdatedCursor` each preserved 3. A clean retry reached 5 and a restart skipped the duplicate.                                                                      |
+| Server | The Relay dropped the edit.         | Searching for `gate 51` showed the AppView had processed the statement. Restoring the filter and restarting the AppView recovered it. The two signed views had equal heads with different rules, then different heads after a missed edit. A failed save preserved the old view. Two rebuilds matched byte for byte. Replaying a verified update failed before replacing the saved snapshot. |
+
+The examples ran on Node 24.24.0 with Effect 4.2.1 and the packed SDK. The migration check used a separate build of `ed5ee971`. When combining the branches, replace the service lookup and `client.subscribe` in `resume.mts` with `XrpcClient.subscribe`, as in the migrated `apply-posts.mts`. Both use the same replay. The signed examples run unchanged.
+
 ## Remaining phases
-
-### Phase 4. Recovery and adaptation
-
-For [C10](client.md#c10--resume-a-consumer-after-a-disconnect), start with `apply-posts.mts`. In `changes` mode Alice creates a post at sequence 1. Bob creates, edits, clears and deletes his at 2–5. Each new connection starts from the beginning. The replay needs a way to resume before a consumer can demonstrate recovery. Keep the existing modes usable for C3 and C9.
-
-For [S5](server.md#s5--build-a-timeline-that-selects-different-posts), start with `read.ts` and reopen the verified snapshot. Extend `write.ts` to stage a delete. Each view needs its own saved rows and matching repository head. Rebuild a view from the snapshot if it missed an update. A page cursor, a stream sequence number and a repository head identify different things.
-
-After both reviews, ask two new readers to work from the rendered site alone. One follows a real post from feed to PDS, then replays edits for one account across a disconnect. The other restarts a local service, explains why two views disagree and shows where a rejected update stopped. Record the first guess, evidence and retest for each.
 
 ### Phase 5. Optional interaction
 

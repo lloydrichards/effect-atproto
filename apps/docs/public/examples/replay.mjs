@@ -83,15 +83,18 @@ const change = Effect.fnUntraced(
 const mode = process.argv[2] ?? "one";
 const first = change(1, "alice", "create", "Coffee at noon?");
 
+const changes = [
+  first,
+  change(2, "bob", "create", "See you at noon"),
+  change(3, "bob", "update", "See you at one"),
+  change(4, "bob", "update", ""),
+  change(5, "bob", "delete"),
+];
+
 const modes = {
   one: [first],
-  changes: [
-    first,
-    change(2, "bob", "create", "See you at noon"),
-    change(3, "bob", "update", "See you at one"),
-    change(4, "bob", "update", ""),
-    change(5, "bob", "delete"),
-  ],
+  changes,
+  resume: changes,
   broken: [first],
   info: [frame("#info", { name: "OutdatedCursor" })],
   idle: [],
@@ -112,15 +115,47 @@ const replay = Effect.gen(function* () {
 
   const frames = yield* Effect.all(modes[selected.value]);
 
+  const fault = process.argv[3];
+
+  const conflict =
+    mode === "resume" && fault === "conflict"
+      ? yield* change(3, "bob", "update", "See you at two")
+      : undefined;
+
   const server = new WebSocketServer({
     host: "127.0.0.1",
     port: 13013,
     path: "/xrpc/com.atproto.sync.subscribeRepos",
   });
 
-  server.on("connection", (socket) => {
+  server.on("connection", (socket, request) => {
     if (mode === "close") {
       socket.close(1011, "Simulated disconnect");
+
+      return;
+    }
+
+    if (mode === "resume") {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1:13013");
+      const cursor = Number(url.searchParams.get("cursor"));
+
+      if (
+        !Number.isSafeInteger(cursor) ||
+        cursor < 0 ||
+        cursor > frames.length
+      ) {
+        socket.close(1008, "Invalid replay cursor");
+
+        return;
+      }
+
+      // Include the saved event so the consumer can compare it before continuing.
+      for (const [index, bytes] of frames.entries()) {
+        const seq = index + 1;
+
+        if (seq < cursor || (fault === "gap" && seq === 4)) continue;
+        socket.send(conflict && cursor === 3 && seq === 3 ? conflict : bytes);
+      }
 
       return;
     }

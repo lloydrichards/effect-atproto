@@ -157,4 +157,4 @@ node apply-posts.mts did:web:alice.example
 
 The consumer exits with status 1. A missing block leaves the text unknown. Treating it as blank could hide a post that still has text. The program checks every post operation before applying any change from that commit.
 
-Press **Ctrl+C** in the first terminal to stop the replay.
+Press **Ctrl+C** in the first terminal to stop the replay. This consumer loses its map when it exits. To keep the rows and pick up at the last saved change, [resume a consumer after a disconnect](/docs/how-to/resume-consumer).

@@ -63,11 +63,14 @@ function snippets(page, mdx) {
     // Pad each snippet to preserve its original MDX line numbers.
     const line = Text.split(Text.slice(mdx, 0, match.index), "\n").length;
 
-    const file = /^`{3}(?:ts|typescript) file="([\w-]+\.m?ts)"/u.exec(
-      match[0],
-    )?.[1];
+    const [, file, project] =
+      /^`{3}(?:ts|typescript) file="([\w-]+\.m?ts)"(?: project="([\w-]+)")?/u.exec(
+        match[0],
+      ) ?? [];
 
-    return { page, file, code: Text.repeat("\n", line) + match[1] };
+    const folder = project ? root + "/" + project : page;
+
+    return { page, folder, file, code: Text.repeat("\n", line) + match[1] };
   });
 }
 
@@ -88,10 +91,10 @@ function check(examples) {
   const directory = host.directoryExists.bind(host);
 
   const folders = new Set(
-    Arr.map([...examples.values()], ({ page }) => ts.sys.resolvePath(page)),
+    Arr.map([...examples.values()], ({ folder }) => ts.sys.resolvePath(folder)),
   );
 
-  // Named fences in one article can import each other without sharing names with other pages.
+  // Only guides that opt into the same project share a directory.
   host.directoryExists = (name) => folders.has(name) || directory(name);
   host.fileExists = (name) => examples.has(name) || exists(name);
 
@@ -141,7 +144,7 @@ const run = Effect.gen(function* () {
     Arr.map(files, (block, index) => [
       ts.sys.resolvePath(
         block.file
-          ? block.page + "/" + block.file
+          ? block.folder + "/" + block.file
           : "apps/docs/app/examples/snippet-" + index + ".mts",
       ),
       block,
@@ -152,7 +155,9 @@ const run = Effect.gen(function* () {
     return yield* Effect.fail("No TypeScript examples found in " + root);
 
   if (examples.size !== files.length)
-    return yield* Effect.fail("Duplicate TypeScript filename in a guide");
+    return yield* Effect.fail(
+      "Duplicate TypeScript filename in a guide or shared project",
+    );
 
   const issues = check(examples);
 
