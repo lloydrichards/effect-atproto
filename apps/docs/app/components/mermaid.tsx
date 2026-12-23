@@ -21,19 +21,24 @@ export function Mermaid({ chart }: MermaidProps) {
   useEffect(() => setReady(true), []);
 
   return (
-    <div
-      className="diagram"
-      role="region"
-      aria-label="Sequence diagram"
-      tabIndex={0}
-    >
-      {ready ? (
-        <Suspense fallback={source}>
-          <Chart chart={chart} config={config} />
-        </Suspense>
-      ) : (
-        source
-      )}
-    </div>
+    <figure>
+      <div
+        className="diagram"
+        role="region"
+        aria-label="Sequence diagram"
+        tabIndex={0}
+      >
+        {ready ? (
+          <Suspense fallback={source}>
+            <Chart chart={chart} config={config} />
+          </Suspense>
+        ) : (
+          source
+        )}
+      </div>
+      <figcaption className="diagram-hint">
+        Scroll horizontally to follow the sequence.
+      </figcaption>
+    </figure>
   );
 }

@@ -24,3 +24,13 @@ Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagra
 The [feed tutorial](app/content/tutorials/feed.mdx) imports [the request](app/examples/feed.ts) as raw text and runs the same module in the [feed panel](app/components/bluesky-feed.tsx). The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
 
 Use `CodeExample`, `Terminal` and `ApiLink` from [example.tsx](app/components/example.tsx) for source files, expected output and links to symbols. Use [Callout](app/components/callout.tsx) for a prerequisite that affects the next step.
+
+## Check the site
+
+Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the tutorials and guides, builds the site, checks internal links and anchors, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
+
+Review the generated changes before you commit. CI fails when the checked-in reference differs from the SDK.
+
+## Publish a build
+
+Serve `apps/docs/dist/client` at the root of a static site. Map each directory URL to its `index.html`. Keep the filenames under `assets/` intact. The browser needs permission to connect to `https://public.api.bsky.app` for the live tutorial. The two-PDS viewer has its own image and hostname.

@@ -38,7 +38,7 @@
   padding: 0.45rem 0.6rem;
   border: 2px solid transparent;
 }
-.docs-layout > aside a.active {
+.docs-layout > aside a[aria-current="page"] {
   background: var(--color-marker);
   color: var(--color-ink);
   font-weight: 680;
@@ -249,7 +249,7 @@
 }
 .diagram svg {
   margin-inline: auto;
-  min-width: 36rem;
+  min-width: 44rem;
 }
 .terminal {
   background: var(--color-ink);
@@ -275,5 +275,23 @@
   .docs-article:not(:has(.docs-outline)) {
     grid-template-columns: 1fr;
     max-width: 54rem;
+  }
+}
+
+.diagram-hint {
+  display: none;
+}
+@media (max-width: 48rem) {
+  .diagram-hint {
+    display: block;
+    font-size: 0.875rem;
+    color: var(--color-muted-foreground);
+    margin-top: 0.5rem;
+  }
+}
+@media (forced-colors: active) {
+  .docs-layout > aside a[aria-current="page"] {
+    text-decoration: underline;
+    border-color: Highlight;
   }
 }
