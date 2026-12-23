@@ -1,0 +1,9 @@
+{
+  "name": "@repo/design-system",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./theme.css": "./src/theme.css"
+  }
+}

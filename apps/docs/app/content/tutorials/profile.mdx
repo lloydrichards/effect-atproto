@@ -1,0 +1,62 @@
+# Read a Bluesky profile
+
+Build a TypeScript client that prints a Bluesky account's handle and decentralized identifier (DID). We'll query the public Bluesky AppView without signing in.
+
+## Install the SDK
+
+Use Node.js 24 or later and npm. Create a project and install the published SDK with its matching version of Effect.
+
+```sh
+mkdir bluesky-profile
+cd bluesky-profile
+npm init -y
+npm install --save-exact effect-atproto@0.1.1 effect@4.2.0
+```
+
+Open `package.json`. Under `dependencies`, you'll see both packages and their versions.
+
+## Request a profile
+
+Create `profile.mts` in the project directory. Paste in this code. The response schema selects the two fields we'll print.
+
+```ts
+import { Console, Effect, Layer, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Xrpc, XrpcBody, XrpcClient } from "effect-atproto";
+
+const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
+  params: Schema.Struct({ actor: Schema.String }),
+  output: XrpcBody.json(
+    Schema.Struct({ did: Schema.String, handle: Schema.String }),
+  ),
+});
+
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+const program = Effect.gen(function* () {
+  const client = yield* XrpcClient;
+  const profile = yield* client.query(getProfile, {
+    origin: "https://public.api.bsky.app",
+    params: { actor: "bsky.app" },
+  });
+  yield* Console.log(profile.handle, profile.did);
+});
+
+await Effect.runPromise(program.pipe(Effect.provide(layer)));
+```
+
+Run the client.
+
+```sh
+node profile.mts
+```
+
+The terminal prints `bsky.app` followed by its DID, which starts with `did:`.
+
+## Find the same account by DID
+
+Copy the entire DID from the terminal. In `params`, replace `"bsky.app"` with the DID in quotes. Run `node profile.mts` again.
+
+You should see the same handle and DID. The endpoint accepts either identifier for the same account.
+
+To publish a post with local test accounts, [run the two-PDS stack](/docs/tutorials/stack).

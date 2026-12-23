@@ -1,0 +1,218 @@
+.docs-layout {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  gap: 3.5rem;
+  margin-block: 3rem 6rem;
+}
+.desktop-menu,
+.docs-outline:not(details) {
+  position: sticky;
+  top: 1.5rem;
+  max-height: calc(100vh - 3rem);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 6px;
+}
+.desktop-menu section + section,
+.mobile-menu section + section {
+  margin-top: 1.4rem;
+}
+.mobile-menu {
+  display: none;
+}
+.docs-layout aside h2,
+.docs-outline p {
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  margin-bottom: 0.5rem;
+}
+.docs-layout aside a,
+.docs-outline a {
+  display: block;
+  color: var(--color-muted-foreground);
+  font-size: 0.9rem;
+  padding: 0.45rem 0;
+  overflow-wrap: anywhere;
+}
+.docs-layout aside a {
+  padding: 0.45rem 0.6rem;
+  border: 2px solid transparent;
+}
+.docs-layout aside a.active {
+  background: var(--color-marker);
+  color: var(--color-ink);
+  font-weight: 680;
+  border-color: var(--color-ink);
+}
+.docs-layout aside a:hover,
+.docs-outline a:hover,
+.adjacent a:hover {
+  text-decoration: underline;
+}
+.docs-article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.docs-prose {
+  grid-column: 1;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  font-size: 1.05rem;
+}
+.docs-prose > * + * {
+  margin-top: 1.25rem;
+}
+.docs-prose h1,
+.docs-prose h2,
+.docs-prose h3,
+.docs-prose h4 {
+  font-weight: 810;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+.docs-prose h1 {
+  font-size: clamp(2.15rem, 3.6vw, 3.1rem);
+}
+.docs-prose h2 {
+  font-size: 1.65rem;
+}
+.docs-prose h3 {
+  font-size: 1.28rem;
+}
+.linked-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.linked-heading:not(:first-child) {
+  margin-top: 2.25rem;
+}
+.heading-anchor {
+  opacity: 0;
+  font-size: 0.9em;
+}
+.linked-heading:hover .heading-anchor,
+.heading-anchor:focus {
+  opacity: 1;
+}
+.docs-prose a {
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.docs-prose ol,
+.docs-prose ul {
+  padding-left: 1.4rem;
+  list-style: revert;
+}
+.docs-prose li + li {
+  margin-top: 0.5rem;
+}
+.docs-prose :not(pre) > code {
+  background: var(--color-paper);
+  padding: 0.1em 0.22em;
+  font-size: 0.9em;
+}
+.table-scroll,
+.code-block pre {
+  overflow: auto;
+}
+.docs-prose td,
+.docs-prose th {
+  border: 1px solid var(--color-border);
+  padding: 0.6rem;
+  text-align: left;
+}
+.docs-prose th {
+  background: var(--color-paper);
+}
+.code-block {
+  border: var(--edge);
+  background: var(--color-card);
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+.code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.35rem 0 1rem;
+  font-weight: 680;
+  background: var(--color-paper);
+  border-bottom: var(--edge);
+}
+.code-block pre {
+  padding: 1rem;
+  tab-size: 2;
+}
+.code-block span[style] {
+  color: light-dark(var(--shiki-light), var(--shiki-dark));
+}
+.code-block [data-line] {
+  display: block;
+}
+.adjacent {
+  grid-column: 1;
+  border-top: var(--edge);
+  margin-top: 1.8rem;
+  padding-top: 1.5rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  font-size: 0.95rem;
+}
+.adjacent a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 680;
+}
+.adjacent a:last-child:has(svg:last-child) {
+  margin-left: auto;
+}
+.docs-outline summary,
+.mobile-menu summary {
+  font-weight: 700;
+  min-height: 44px;
+}
+@media (min-width: 80rem) {
+  .docs-article {
+    grid-template-columns: minmax(0, 1fr) 13rem;
+    column-gap: 3rem;
+  }
+  .docs-outline:not(details) {
+    grid-row: 1/span 2;
+    align-self: start;
+  }
+}
+@media (max-width: 62rem) {
+  .docs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    margin-block: 1.25rem 4rem;
+    max-width: 46rem;
+  }
+  .desktop-menu {
+    display: none;
+  }
+  .mobile-menu {
+    display: block;
+    border-bottom: var(--edge);
+  }
+  .mobile-menu summary {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .mobile-menu nav {
+    margin-bottom: 1rem;
+  }
+  .docs-article {
+    gap: 0.5rem;
+  }
+}

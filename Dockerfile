@@ -5,10 +5,12 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/appview/package.json apps/appview/
 COPY apps/client/package.json apps/client/
+COPY apps/docs/package.json apps/docs/
 COPY apps/pds/package.json apps/pds/
 COPY apps/relay/package.json apps/relay/
 COPY packages/atproto/package.json packages/atproto/
 COPY packages/config-typescript/package.json packages/config-typescript/
+COPY packages/design-system/package.json packages/design-system/
 COPY packages/domain/package.json packages/domain/
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY packages/ packages/

@@ -39,7 +39,10 @@
     "test:interop": "bun run test:fixtures && bun run --cwd packages/atproto pack:check --discovery && tsc -p test/reference-pds/tsconfig.json && bun run --cwd test/reference-pds probe:lex && bun run --cwd test/reference-pds probe:mixed && bun run --cwd apps/appview test:integration -t \"projects rich signed posts\"",
     "changeset": "changeset",
     "release:version": "changeset version && bun install --lockfile-only --ignore-scripts && oxfmt packages/atproto/CHANGELOG.md packages/atproto/package.json",
-    "prepare": "effect-tsgo patch --oxlint"
+    "prepare": "effect-tsgo patch --oxlint",
+    "docs:dev": "bun run --cwd apps/docs dev",
+    "docs:build": "bun run --cwd apps/docs build",
+    "docs:preview": "bun run --cwd apps/docs preview"
   },
   "devDependencies": {
     "@atproto/crypto": "0.5.9",
@@ -69,10 +72,12 @@
   "workspaces": [
     "apps/appview",
     "apps/client",
+    "apps/docs",
     "apps/pds",
     "apps/relay",
     "packages/atproto",
     "packages/config-typescript",
+    "packages/design-system",
     "packages/domain"
   ]
 }

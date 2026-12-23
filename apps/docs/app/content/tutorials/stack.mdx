@@ -1,0 +1,47 @@
+# Run the two-PDS stack
+
+Publish two posts to one local timeline. Alice and Bob each have a personal data server (PDS). We'll use both accounts, then edit Bob's post and check its address.
+
+To explore the timeline without installing anything, open the [read-only viewer](https://atproto.lloydrichards.dev/).
+
+## Start the servers
+
+Use Git, Bun 1.5.0 and Node.js 24 or later. Clone the repository and start the demo.
+
+```sh
+git clone https://github.com/lloydrichards/effect-atproto.git
+cd effect-atproto
+bun install --frozen-lockfile
+bun run dev
+```
+
+Leave the command running. Open the [local app](http://127.0.0.1:13000). Under **Write a post**, you'll see **alice.test** and **bob.test**.
+
+The first launch creates `.alchemy/local.env`. Open it in your editor and keep it private. It contains the local passwords and signing keys.
+
+## Publish as Alice
+
+1. Select **alice.test**, then **Sign in as alice.test**.
+2. Enter the value of `PDS_A_PASSWORD` from `.alchemy/local.env` and sign in.
+3. Approve access. The app shows **Signed in as alice.test**.
+4. In **Post text**, enter `Hello from Alice`.
+5. Select **Publish post**.
+
+The composer shows **Accepted by the PDS for alice.test.** The timeline updates automatically when the Relay verifies the commit and the AppView indexes the post.
+
+## Publish as Bob
+
+1. Select **bob.test**, then **Sign in as bob.test**.
+2. Sign in with `PDS_B_PASSWORD` and approve access.
+3. In **Post text**, enter `Hello from Bob`.
+4. Select **Publish post**.
+
+Find both posts in the timeline. Only Bob's post has an **Edit post** button while you're signed in as Bob.
+
+## Edit Bob's post
+
+Copy the address that starts with `at://` below Bob's post. Select **Edit post**, change the text to `See you tomorrow` and select **Save edit**.
+
+When the timeline refreshes, compare the address with the one you copied. The text changed and the record kept its address.
+
+Press **Ctrl+C** in the terminal to stop the stack. To read data from the public network, [read a Bluesky profile](/docs/tutorials/profile).

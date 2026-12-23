@@ -92,7 +92,7 @@ const icon = <M>(h: Html.H<M>, path: string) =>
 
 const source = <M>(h: Html.H<M>, label: string, url: string) =>
   h.a
-    .class("source-link")
+    .class("ds-link")
     .attr("href", url)
     .children(label, icon(h, "M6 18 18 6M6 6h12v12"));
 
@@ -389,7 +389,7 @@ const recordingControls = PostFlowComponent.fragment(
         ),
       journey &&
         h.button
-          .class("recording-replay")
+          .class("recording-replay ds-button ds-button-primary")
           .attrs({
             type: "button",
             "aria-controls": "post-flow recorded-trace",
@@ -400,7 +400,7 @@ const recordingControls = PostFlowComponent.fragment(
             current ? "Stop" : "Replay",
           ),
       h.button
-        .class("recording-toggle")
+        .class("recording-toggle ds-button")
         .attrs({
           type: "button",
           "aria-expanded": recording ? "true" : "false",
@@ -480,12 +480,18 @@ export const PostFlow = PostFlowComponent.make({
       h.div
         .class("demo-heading")
         .children(
-          h.h1("Effect ", h.span("×"), " AT Protocol"),
+          h.h1
+            .class("ds-heading")
+            .children(
+              "Effect ",
+              h.span.class("ds-mark").children("×"),
+              " AT Protocol",
+            ),
           source(h, "GitHub", repository),
         ),
       h.p("Two independent servers, one shared timeline."),
       h.div
-        .class("diagram")
+        .class("diagram ds-panel")
         .attrs({ id: "post-flow", tabindex: "-1" })
         .children(
           h.p
