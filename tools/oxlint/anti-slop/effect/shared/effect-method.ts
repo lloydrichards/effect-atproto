@@ -1,7 +1,7 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 
 import { resolveVariable } from "../../shared/scope.ts";
-import { isStringLiteral } from "./tagged-values.ts";
+import { isStringLiteral, propertyName } from "./tagged-values.ts";
 import { selection } from "./static-fields.ts";
 import { resolveConst } from "./static-values.ts";
 
@@ -79,4 +79,37 @@ export function isEffectPipe(source: SourceCode, callee: ESTree.Expression) {
 export function isXrpcClient(source: SourceCode, node: ESTree.Expression) {
   const binding = importBinding(source, node);
   return binding?.source === "effect-atproto" && importedName(binding.specifier) === "XrpcClient";
+}
+
+function isAtprotoNamespace(source: SourceCode, expression: ESTree.Expression) {
+  const pkg = importBinding(source, resolveConst(source, expression));
+  return pkg?.source === "effect-atproto" && pkg.specifier.type === "ImportNamespaceSpecifier";
+}
+
+// const { XrpcServer: { error: fail } } = Atproto
+function nestedXrpcError(source: SourceCode, callee: ESTree.Expression) {
+  if (callee.type !== "Identifier") return false;
+  const def = resolveVariable(source, callee)?.defs[0];
+  if (def?.parent?.type !== "VariableDeclaration" || def.parent.kind !== "const" ||
+      def.node.type !== "VariableDeclarator" || def.node.id.type !== "ObjectPattern" ||
+      !def.node.init || !isAtprotoNamespace(source, def.node.init)) return false;
+  return def.node.id.properties.some(server => server.type === "Property" &&
+    propertyName(server) === "XrpcServer" && server.value.type === "ObjectPattern" &&
+    server.value.properties.some(field => field.type === "Property" &&
+      propertyName(field) === "error" && field.value.type === "Identifier" && field.value.name === callee.name));
+}
+
+export function isXrpcError(source: SourceCode, callee: ESTree.Expression) {
+  const field = selection(source, callee);
+  if (!field) return nestedXrpcError(source, callee);
+  if (field.key !== "error") return false;
+  const receiver = resolveConst(source,field.object);
+  const server = selection(source,receiver);
+  if (server?.key === "XrpcServer") {
+    return isAtprotoNamespace(source, server.object);
+  }
+  const binding = importBinding(source,receiver);
+  if (!binding) return false;
+  return (binding.source === "effect-atproto" && importedName(binding.specifier) === "XrpcServer")
+    || (binding.specifier.type === "ImportNamespaceSpecifier" && /\/XrpcServer(?:\.js)?$/.test(binding.source));
 }

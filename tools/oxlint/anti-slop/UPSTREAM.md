@@ -62,3 +62,4 @@ The [reference installation guide](https://github.com/K-Mistele/anti-slop/tree/8
 - The local corrected checks for unbounded retry and throwing inside Effect generators remain authoritative. All plugins use `withModes`.
 - The two concurrency rules share [operator and limit detection](effect/shared/concurrency.ts), including static spreads, piped inputs and fixed collection bounds. Buffer checks share the same [unlimited values](effect/shared/limits.ts).
 - Failure checks follow [constant messages and mapper returns](effect/shared/failures.ts). The cause check also covers tagged and reason handlers, including local case maps and fallback functions.
+- The [redaction rule](effect/rules/no-redacted-telemetry.ts) checks failures, XRPC errors and HTTP response bodies alongside telemetry. It uses the same mapper resolution as the boundary policy.
