@@ -1,3 +1,5 @@
+import { Terminal } from "../../components/example";
+
 # Read a Bluesky profile
 
 Build a TypeScript client that prints a Bluesky account's handle and decentralized identifier (DID). We'll query the public Bluesky AppView without signing in.
@@ -51,7 +53,9 @@ Run the client.
 node profile.mts
 ```
 
-The terminal prints `bsky.app` followed by its DID, which starts with `did:`.
+The terminal prints `bsky.app` followed by its DID. Your output looks like this.
+
+<Terminal>bsky.app did:plc:…</Terminal>
 
 ## Find the same account by DID
 
@@ -59,4 +63,4 @@ Copy the entire DID from the terminal. In `params`, replace `"bsky.app"` with th
 
 You should see the same handle and DID. The endpoint accepts either identifier for the same account.
 
-To publish a post with local test accounts, [run the two-PDS stack](/docs/tutorials/stack).
+Next, [read a Bluesky feed](/docs/tutorials/feed). To publish a post with local test accounts, [run the two-PDS stack](/docs/tutorials/stack).

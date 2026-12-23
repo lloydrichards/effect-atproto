@@ -16,3 +16,11 @@ The [shared theme](../../packages/design-system/README.md) defines the colors an
 ## Update the API reference
 
 Run `bun run docs:api` from the root after changing SDK declarations or JSDoc. Check in the regenerated pages with the SDK changes. See [the generator guide](../../tools/api-docs/README.md) for the source and output formats.
+
+## Add interactive examples
+
+Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include a text description for readers who cannot see the diagram. Only pages with a diagram load the Mermaid renderer.
+
+The [feed tutorial](app/content/tutorials/feed.mdx) imports [the request](app/examples/feed.ts) as raw text and runs the same module in the [feed panel](app/components/bluesky-feed.tsx). The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
+
+Use `CodeExample`, `Terminal` and `ApiLink` from [example.tsx](app/components/example.tsx) for source files, expected output and links to symbols. Use [Callout](app/components/callout.tsx) for a prerequisite that affects the next step.

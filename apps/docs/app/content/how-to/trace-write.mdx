@@ -1,0 +1,34 @@
+# Trace a local write
+
+Find where a post spent time between **Publish post** and its first appearance in the timeline.
+
+## Start tracing
+
+Use the [two-PDS checkout](/docs/tutorials/stack#start-the-servers) with Docker Compose running. If the regular demo is open, stop it with **Ctrl+C**. Run both commands from the repository root.
+
+```sh
+bun run telemetry:up
+bun run dev:telemetry
+```
+
+## Find the delay
+
+1. Open the [local composer](http://127.0.0.1:13000) and [publish as Alice](/docs/tutorials/stack#publish-as-alice).
+2. Select **View trace** on the receipt. Under **Activity**, compare the acceptance, indexing and visibility times.
+3. Expand **Inspect spans** and open **Critical path**.
+4. If most of the delay follows indexing, select **Zoom to timeline read**. Compare the end of indexing with the next browser request.
+5. Select **Reset zoom** to see the full trace. Select a span to inspect its service, timing and status.
+
+If a span shows **Nonce challenge**, check the next request for a successful response. A challenge can be part of a successful sign-in or write.
+
+For more detail, copy the trace ID from **Inspect spans**. Open [Grafana Explore](http://127.0.0.1:3300/explore), select **Tempo** and look up the trace ID.
+
+## Stop tracing
+
+Stop the demo with **Ctrl+C**. Shut down the telemetry services from the workspace root.
+
+```sh
+bun run telemetry:down
+```
+
+To compare the trace with the underlying sequence of events, see [How two servers share a timeline](/docs/explanation/timeline).

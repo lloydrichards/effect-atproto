@@ -1,0 +1,44 @@
+# How two servers share a timeline
+
+Alice's composer can say **Accepted by the PDS** while her new post is still missing from the timeline. The receipt and the timeline come from different servers. Each reports a different stage of the write.
+
+## Who stores the post?
+
+In the [two-PDS demo](/docs/tutorials/stack), Alice and Bob each have a personal data server (PDS). Alice's browser sends her post to PDS A. That server stores the record in Alice's repository, signs the commit and makes the update available to subscribers. Bob's server takes no part in Alice's write.
+
+## Where the streams meet
+
+The Relay subscribes to both servers. It checks each signed update against the saved state for that account. It publishes verified updates from both repositories in one stream.
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser
+    participant A as PDS A
+    participant B as PDS B
+    participant R as Relay
+    participant V as AppView
+    UI->>A: Publish as Alice
+    A-->>UI: Receipt
+    A->>R: Signed commit
+    R->>V: Verified update
+    UI->>B: Publish as Bob
+    B-->>UI: Receipt
+    B->>R: Signed commit
+    R->>V: Verified update
+    UI->>V: Read timeline
+    V-->>UI: Both posts
+```
+
+When Bob publishes, PDS B sends his receipt to the browser and his signed update to the Relay. The AppView indexes both authors' posts from the Relay stream. The next browser read after both updates reach the index returns both posts.
+
+## Why the timeline can lag
+
+The browser polls the AppView. A post that reaches the index just after a poll waits until a later read to appear. That gap can exceed the time the Relay and AppView spent processing the post. A [local write trace](/docs/how-to/trace-write) separates the work from the wait.
+
+The AppView also decides which records to display. This demo shows text posts and omits blank, embed-only and labeled posts. It sorts the visible posts by creation time, newest first. An edit that preserves the creation time updates the existing entry in place.
+
+## What changes after an edit?
+
+A record's AT URI identifies the account, collection and record key. The content identifier (CID) identifies a specific version of the contents. When Alice changes the text, the URI stays the same and the CID changes.
+
+The [read-only viewer](https://atproto.lloydrichards.dev/) shows both values under **Inspect record**. Its replay follows a recorded write. The timeline below the replay reads the running AppView independently.

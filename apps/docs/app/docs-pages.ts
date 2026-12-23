@@ -15,9 +15,44 @@ export const docsPages: ReadonlyArray<Page> = [
     section: "Tutorials",
   },
   {
+    slug: "tutorials/feed",
+    title: "Read a Bluesky feed",
+    section: "Tutorials",
+  },
+  {
     slug: "tutorials/stack",
     title: "Run the two-PDS stack",
     section: "Tutorials",
+  },
+  {
+    slug: "how-to/resolve-handle",
+    title: "Resolve a handle",
+    section: "How-to guides",
+  },
+  {
+    slug: "how-to/read-record",
+    title: "Read a repository record",
+    section: "How-to guides",
+  },
+  {
+    slug: "how-to/xrpc-errors",
+    title: "Handle XRPC errors",
+    section: "How-to guides",
+  },
+  {
+    slug: "how-to/trace-write",
+    title: "Trace a local write",
+    section: "How-to guides",
+  },
+  {
+    slug: "explanation/timeline",
+    title: "How two servers share a timeline",
+    section: "Explanation",
+  },
+  {
+    slug: "explanation/xrpc",
+    title: "How XRPC descriptors work",
+    section: "Explanation",
   },
   {
     slug: "reference",

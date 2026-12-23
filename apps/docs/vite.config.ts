@@ -1,3 +1,4 @@
+import mdxMermaid from "mdx-mermaid";
 import mdx from "@mdx-js/rollup";
 import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -29,7 +30,7 @@ const configureMdx = (
     ],
   });
 
-const docsMdx = configureMdx(remarkGfm);
+const docsMdx = configureMdx(remarkGfm, mdxMermaid);
 
 export default defineConfig({
   plugins: [docsMdx, tailwindcss(), reactRouter()],

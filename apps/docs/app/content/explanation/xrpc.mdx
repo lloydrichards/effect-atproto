@@ -1,0 +1,30 @@
+# How XRPC descriptors work
+
+When a client requests a timeline, it needs to know which parameters the server accepts and how to read the reply. The server needs the same information to check the request and produce that reply. An XRPC descriptor expresses those rules once.
+
+## One query, two callers
+
+The demo's browser and AppView import the same [timeline descriptor](https://github.com/lloydrichards/effect-atproto/blob/main/packages/domain/src/Timeline.ts). It names the query `com.example.appview.getTimeline`, describes its parameters with Effect Schema and defines a JSON response.
+
+The browser passes that descriptor to [`XrpcClient.query`](/docs/reference/xrpcclient#query). A limit of ten becomes a request like this.
+
+```http
+GET /xrpc/com.example.appview.getTimeline?limit=10 HTTP/1.1
+Host: 127.0.0.1:13004
+```
+
+The AppView registers the query in an [`XrpcGroup`](/docs/reference/xrpcgroup#make). [`XrpcServer.handlers`](/docs/reference/xrpcserver#handlers) connects it to the function that reads the index. The server decodes the URL parameter as a number. The handler receives `10` instead of the string `"10"`.
+
+The response travels in the opposite direction. The server encodes the result as JSON. The client checks the response against the schema in [`XrpcBody.json`](/docs/reference/xrpcbody#json) before the browser displays any posts.
+
+## Why the host stays separate
+
+An endpoint name identifies an operation. Different hosts can implement that operation over different data. In the [local stack](/docs/explanation/timeline), the same handle lookup finds Alice on one server and Bob on another.
+
+The caller supplies the origin with each request. A descriptor can therefore describe a third-party endpoint even when the client and server share no source code. The [Bluesky feed tutorial](/docs/tutorials/feed) uses this approach.
+
+## Which failures belong to the endpoint?
+
+The timeline descriptor declares `InvalidCursor`. When the AppView rejects a cursor with that code, the client receives a declared remote error. The application can offer to load the first page again.
+
+A malformed response is different. The SDK cannot decode the result, so the application has no reliable page of posts to display. These failures reach the caller through distinct [XRPC error types](/docs/how-to/xrpc-errors).

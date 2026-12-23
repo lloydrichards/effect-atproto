@@ -1,0 +1,64 @@
+# Resolve a handle
+
+Use [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) to ask an XRPC provider for the decentralized identifier (DID) behind a handle.
+
+## Query a provider
+
+Use the [workspace SDK](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto#install) with Effect 4.2.1. From the repository root, build the SDK and switch to its directory.
+
+```sh
+bun run --cwd packages/atproto build
+cd packages/atproto
+```
+
+Save this as `resolve.mts`. Supply the handle without a leading `@`.
+
+```ts
+import { Console, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Identity, XrpcClient } from "effect-atproto";
+
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+const lookup = Effect.gen(function* () {
+  const client = yield* XrpcClient;
+  const { did } = yield* client.query(Identity.resolveHandle, {
+    origin: "https://public.api.bsky.app",
+    params: { handle: "bsky.app" },
+  });
+  yield* Console.log(did);
+});
+
+await Effect.runPromise(lookup.pipe(Effect.provide(layer)));
+```
+
+Run `node resolve.mts`. Copy the DID to [read a repository record](/docs/how-to/read-record). If the provider reports `HandleNotFound`, [handle the missing account](/docs/how-to/xrpc-errors).
+
+## Check the handle against the DID document
+
+If you need to verify the binding, use [`Identity.Resolver.resolveHandle`](/docs/reference/identity#resolvehandle). The default lookup expects the domain to serve `/.well-known/atproto-did` over HTTPS. For `bsky.app`, supply the provider's result through [`lookupHandle`](/docs/reference/identity#resolveroptions-interface) instead.
+
+Save this as `verify.mts`. Set `handle` and `did` to the pair from your lookup.
+
+```ts
+import { Console, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Identity } from "effect-atproto";
+
+const handle = "bsky.app";
+const did = "did:plc:z72i7hdynmk6r22z27h6tvur";
+const layer = Identity.Resolver.layer({
+  lookupHandle: (name) =>
+    name === handle ? Effect.succeedSome(did) : Effect.succeedNone,
+}).pipe(Layer.provide(FetchHttpClient.layer));
+
+const verify = Effect.gen(function* () {
+  const resolver = yield* Identity.Resolver;
+  const identity = yield* resolver.resolveHandle(handle);
+  yield* Console.log(identity.handle, identity.did);
+});
+
+await Effect.runPromise(verify.pipe(Effect.provide(layer)));
+```
+
+Run `node verify.mts`. The resolver fetches the DID document and checks that it claims the handle. If the resolver reports `handle-mismatch`, reject the binding.
