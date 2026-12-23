@@ -29,7 +29,9 @@ export const rehypeToc = () => (tree: Root) => {
 
     // Grouped API entries put service operations one level below their class.
     if (/^h[234]$/u.test(heading.tagName)) {
-      links.push(h("li", h("a", { href }, title)));
+      links.push(
+        h("li", { dataLevel: heading.tagName }, h("a", { href }, title)),
+      );
     }
 
     parent.children[index] = h("div.linked-heading", [

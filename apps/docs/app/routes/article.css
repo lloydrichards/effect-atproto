@@ -18,6 +18,16 @@
   padding: 0.45rem 0;
   overflow-wrap: anywhere;
 }
+.docs-outline [data-level="h2"]:has(+ [data-level="h3"]) a {
+  color: var(--color-foreground);
+  font-weight: 700;
+}
+.docs-outline [data-level="h3"] {
+  padding-inline-start: 0.75rem;
+}
+.docs-outline [data-level="h4"] {
+  padding-inline-start: 1.5rem;
+}
 .docs-outline a:hover,
 .adjacent a:hover {
   text-decoration: underline;

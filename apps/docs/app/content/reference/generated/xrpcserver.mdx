@@ -7,41 +7,9 @@ register typed implementations and [`layer`](#layer) to mount them on an Effect 
 import { XrpcServer } from "effect-atproto";
 ```
 
-## DeclaredError (interface)
+## Routing
 
-A declared endpoint failure produced by a handler. The server binding
-supplies the HTTP status for this code.
-
-**Signature**
-
-```ts
-export interface DeclaredError<Code extends string> extends Data.TaggedEnum<{
-  XrpcDeclaredError: object
-}> {
-  readonly code: Code
-  readonly message?: string
-}
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L60)
-
-## error
-
-Construct a failure value for a code declared by the endpoint. Return it
-from the handler with `Effect.fail`.
-
-**Signature**
-
-```ts
-declare const error: <const Code extends string>(
-  code: Code,
-  options?: { readonly message?: string }
-) => DeclaredError<Code>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L77)
-
-## handlers
+### handlers
 
 Provide a group's implementations. Chain `.handle` until every descriptor is
 implemented, then provide the Layer to [`layer`](#layer). Handler and schema
@@ -63,7 +31,7 @@ declare const handlers: <G extends Group, R>(
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L322)
 
-## layer
+### layer
 
 Mount a group's unary and WebSocket paths on the application's Effect
 `HttpRouter`. Provide the implementation created with [`handlers`](#handlers).
@@ -78,3 +46,39 @@ declare const layer: <G extends Group>(
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L378)
+
+## Errors
+
+### error
+
+Construct a failure value for a code declared by the endpoint. Return it
+from the handler with `Effect.fail`.
+
+**Signature**
+
+```ts
+declare const error: <const Code extends string>(
+  code: Code,
+  options?: { readonly message?: string }
+) => DeclaredError<Code>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L77)
+
+### DeclaredError (interface)
+
+A declared endpoint failure produced by a handler. The server binding
+supplies the HTTP status for this code.
+
+**Signature**
+
+```ts
+export interface DeclaredError<Code extends string> extends Data.TaggedEnum<{
+  XrpcDeclaredError: object
+}> {
+  readonly code: Code
+  readonly message?: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcServer.ts#L60)

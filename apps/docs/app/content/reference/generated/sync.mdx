@@ -7,7 +7,9 @@ blobs and snapshots, and follow repository events.
 import { Sync } from "effect-atproto";
 ```
 
-## getBlob
+## Downloads
+
+### getBlob
 
 Download a public blob from a PDS by account DID and blob CID. Inspect
 `contentType` and the optional `contentLength` before consuming `body`
@@ -31,28 +33,7 @@ declare const getBlob: Query<
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L12)
 
-## getLatestCommit
-
-Query a repository by DID for the current commit CID and revision.
-A host can reject this read for an inactive repository. Use
-[`getRepoStatus`](#getrepostatus) to check its hosting status.
-
-**Signature**
-
-```ts
-declare const getLatestCommit: Query<
-  "com.atproto.sync.getLatestCommit",
-  {
-    readonly params: Struct<{ readonly did: TemplateLiteral<readonly ["did:", String, ":", String]> }>
-    readonly output: Json<Struct<{ readonly cid: String; readonly rev: String }>>
-    readonly errors: readonly ["RepoNotFound", "RepoTakendown", "RepoSuspended", "RepoDeactivated"]
-  }
->
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L19)
-
-## getRepo
+### getRepo
 
 Download a repository as a CAR byte stream. Supply the account DID and
 omit `since` for a full snapshot. Consume the body within its Effect scope.
@@ -75,7 +56,30 @@ declare const getRepo: Query<
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L25)
 
-## getRepoStatus
+## Repositories
+
+### getLatestCommit
+
+Query a repository by DID for the current commit CID and revision.
+A host can reject this read for an inactive repository. Use
+[`getRepoStatus`](#getrepostatus) to check its hosting status.
+
+**Signature**
+
+```ts
+declare const getLatestCommit: Query<
+  "com.atproto.sync.getLatestCommit",
+  {
+    readonly params: Struct<{ readonly did: TemplateLiteral<readonly ["did:", String, ":", String]> }>
+    readonly output: Json<Struct<{ readonly cid: String; readonly rev: String }>>
+    readonly errors: readonly ["RepoNotFound", "RepoTakendown", "RepoSuspended", "RepoDeactivated"]
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L19)
+
+### getRepoStatus
 
 Ask a PDS or Relay whether it hosts an active repository for a DID.
 The host may omit the current revision or the reason for inactivity.
@@ -102,7 +106,7 @@ declare const getRepoStatus: Query<
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L31)
 
-## listRepos
+### listRepos
 
 Read one page of repository heads from a PDS or Relay. The default limit
 is 500 and the allowed range is 1 to 1000. Pass the returned `cursor`
@@ -139,7 +143,9 @@ declare const listRepos: Query<
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L39)
 
-## subscribeRepos
+## Subscriptions
+
+### subscribeRepos
 
 Follow a PDS or Relay's public repository event stream. Omit `cursor` to
 follow new events, or pass a saved sequence to request replay. Messages

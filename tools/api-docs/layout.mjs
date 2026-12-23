@@ -3,6 +3,84 @@ import { Array as Arr, Record as Rec, String as Text } from "effect";
 // Keep the site's reading order separate from the SDK's editor documentation.
 // A missing symbol should fail generation instead of silently losing an entry.
 const groups = {
+  Car: {
+    Operations: ["read", "write"],
+    Types: ["Archive", "Block"],
+    Errors: ["DecodeError", "EncodeError"],
+  },
+  Collection: {
+    Constructors: ["make"],
+  },
+  Identity: {
+    Resolution: ["Resolver", "ResolverOptions", "ResolvedIdentity"],
+    "DID documents": ["DidDocument", "parseWebDid", "pdsOrigin", "signingKeys"],
+    "XRPC descriptors": ["resolveHandle"],
+    Errors: ["ResolutionError"],
+  },
+  LexCbor: {
+    Codec: ["from"],
+    "CID links": ["CidLink", "CidLinkFromString"],
+  },
+  Lexicon: {
+    Schemas: ["openUnion", "typedObject"],
+  },
+  SignedRepo: {
+    Services: ["Repository"],
+    Snapshots: [
+      "Snapshot",
+      "RecoveredSnapshot",
+      "Head",
+      "RecordPage",
+      "StoredRecord",
+    ],
+    Writes: ["SigningKey", "StagedCreate", "StagedUpdate", "StagedWrite"],
+    Diffs: ["RepoDiff", "CreateDiff", "RecordOperation"],
+    Errors: ["RepositoryError", "RecordAlreadyExists", "RecordNotFound"],
+  },
+  Sync: {
+    Downloads: ["getBlob", "getRepo"],
+    Repositories: ["getLatestCommit", "getRepoStatus", "listRepos"],
+    Subscriptions: ["subscribeRepos"],
+  },
+  Tid: {
+    Generation: ["Generator"],
+    Schemas: ["Tid", "PartsFromString"],
+  },
+  Xrpc: {
+    Queries: ["query", "Query", "QueryOptions"],
+    Procedures: ["procedure", "Procedure", "ProcedureOptions"],
+    Subscriptions: [
+      "subscription",
+      "Subscription",
+      "SubscriptionOptions",
+      "SubscriptionMessage",
+    ],
+  },
+  XrpcBody: {
+    "Byte streams": ["bytes", "Bytes", "ByteBody"],
+    "JSON bodies": ["json", "Json"],
+  },
+  XrpcGroup: {
+    Contracts: ["make", "Group"],
+  },
+  XrpcServer: {
+    Routing: ["handlers", "layer"],
+    Errors: ["error", "DeclaredError"],
+  },
+  XrpcSession: {
+    Sessions: ["client", "Client", "Session"],
+    Errors: ["OriginError", "TransportError"],
+  },
+  RequireAccount: {
+    Middleware: ["RequireAccount", "CurrentAccount"],
+    Verification: [
+      "AccountVerifier",
+      "AccountRequest",
+      "VerifiedAccount",
+      "VerifiedAccountRequest",
+    ],
+    Errors: ["AccountChallenge", "AccountVerifierUnavailable"],
+  },
   XrpcClient: {
     Services: ["XrpcClient"],
     Errors: [
@@ -49,7 +127,7 @@ const guides = {
 };
 
 function orderSections(name, sections) {
-  if (name === "Syntax") {
+  if (name === "Syntax" || name === "LexiconJson") {
     return Arr.map(sections, (section) => ({
       ...section,
       category: Text.endsWith(section.title, "(type alias)")

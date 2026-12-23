@@ -12,24 +12,22 @@ import {
 } from "effect-atproto";
 ```
 
-## ByteBody (interface)
+## Byte streams
 
-An opened byte body together with its actual Content-Type and optional
-reported Content-Length. Consume the body once within its owning scope.
+### bytes
+
+Describe a byte stream and the media type it accepts. An outgoing wildcard
+body supplies a concrete type at the call or handler boundary.
 
 **Signature**
 
 ```ts
-export interface ByteBody<E = never, R = never> {
-  readonly body: Stream.Stream<Uint8Array, E, R>
-  readonly contentType: string
-  readonly contentLength?: number
-}
+declare const bytes: <const MediaType extends string>(mediaType: MediaType) => Bytes<MediaType>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L57)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L44)
 
-## Bytes (interface)
+### Bytes (interface)
 
 A byte body with an exact media type, a type wildcard such as `image/*`,
 or the all-types wildcard.
@@ -46,7 +44,38 @@ export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L34)
 
-## Json (interface)
+### ByteBody (interface)
+
+An opened byte body together with its actual Content-Type and optional
+reported Content-Length. Consume the body once within its owning scope.
+
+**Signature**
+
+```ts
+export interface ByteBody<E = never, R = never> {
+  readonly body: Stream.Stream<Uint8Array, E, R>
+  readonly contentType: string
+  readonly contentLength?: number
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L57)
+
+## JSON bodies
+
+### json
+
+Describe a JSON body that the client and server validate using the same schema.
+
+**Signature**
+
+```ts
+declare const json: <S extends Schema.Top>(schema: S) => Json<S>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L27)
+
+### Json (interface)
 
 A JSON body with its concrete Effect schema.
 
@@ -61,28 +90,3 @@ export interface Json<S extends Schema.Top> extends Data.TaggedEnum<{
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L12)
-
-## bytes
-
-Describe a byte stream and the media type it accepts. An outgoing wildcard
-body supplies a concrete type at the call or handler boundary.
-
-**Signature**
-
-```ts
-declare const bytes: <const MediaType extends string>(mediaType: MediaType) => Bytes<MediaType>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L44)
-
-## json
-
-Describe a JSON body that the client and server validate using the same schema.
-
-**Signature**
-
-```ts
-declare const json: <S extends Schema.Top>(schema: S) => Json<S>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/XrpcBody.ts#L27)

@@ -8,7 +8,9 @@ and [`Generator`](#generator-class) to allocate keys in ascending order.
 import { Tid } from "effect-atproto";
 ```
 
-## Generator (class)
+## Generation
+
+### Generator (class)
 
 Allocates TIDs with one random clock identifier per layer. Calls share a
 monotonic timestamp, including when the wall clock moves backwards.
@@ -21,7 +23,7 @@ declare class Generator
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L94)
 
-### next
+#### next
 
 Allocate a TID with a timestamp strictly after the previous allocation
 and, when supplied, the persisted previous TID. An invalid previous TID
@@ -35,7 +37,7 @@ readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L102)
 
-### layer
+#### layer
 
 Initialize a generator. Reuse the layer across writes that share an
 allocation order and pass a persisted lower bound after restart.
@@ -48,7 +50,33 @@ static readonly layer: Layer.Layer<Generator, never, never>;
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L135)
 
-## PartsFromString
+## Schemas
+
+### Tid
+
+Validates a canonical, 13-character timestamp identifier on the wire.
+
+**Signature**
+
+```ts
+declare const Tid: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L28)
+
+### Tid (type alias)
+
+A decoded [`Tid`](#tid-1) string suitable for use as a record key or revision.
+
+**Signature**
+
+```ts
+type Tid = string
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L35)
+
+### PartsFromString
 
 Decodes a TID into microseconds since the Unix epoch and its 10-bit clock
 identifier. The reserved high bit must be zero. Encoding produces the
@@ -66,27 +94,3 @@ declare const PartsFromString: Schema.decodeTo<
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L51)
-
-## Tid
-
-Validates a canonical, 13-character timestamp identifier on the wire.
-
-**Signature**
-
-```ts
-declare const Tid: Schema.String
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L28)
-
-## Tid (type alias)
-
-A decoded [`Tid`](#tid-1) string suitable for use as a record key or revision.
-
-**Signature**
-
-```ts
-type Tid = string
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L35)

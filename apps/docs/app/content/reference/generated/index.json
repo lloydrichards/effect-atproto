@@ -2,664 +2,960 @@
   {
     "title": "Car",
     "slug": "reference/car",
+    "description": "Read and write buffered AT Protocol CAR v1 archives with read and write. Both operations validate the block hashes and declared roots.",
     "symbols": [
       {
-        "title": "Archive (interface)",
-        "id": "archive-interface"
-      },
-      {
-        "title": "Block (interface)",
-        "id": "block-interface"
-      },
-      {
-        "title": "DecodeError (class)",
-        "id": "decodeerror-class"
-      },
-      {
-        "title": "EncodeError (class)",
-        "id": "encodeerror-class"
-      },
-      {
         "title": "read",
-        "id": "read"
+        "id": "read",
+        "category": "Operations",
+        "description": "Read a complete AT Protocol CAR v1 buffer. Verify each block's SHA-256 hash and confirm that every declared root has a block. The archive uses views into bytes, which callers must keep read-only. Pass cborOnly: true to require DAG-CBOR roots and blocks for a repository archive. Repository signature and tree validation belong to the repository consumer."
       },
       {
         "title": "write",
-        "id": "write"
+        "id": "write",
+        "category": "Operations",
+        "description": "Encode a CAR v1 buffer in the supplied root and block order. Every root must appear in blocks. The writer requires DASL CIDs and checks the bytes of each block against its CID. Keep the input bytes read-only while writing."
+      },
+      {
+        "title": "Archive (interface)",
+        "id": "archive-interface",
+        "category": "Types",
+        "description": "The declared roots and CID-indexed blocks of a verified archive."
+      },
+      {
+        "title": "Block (interface)",
+        "id": "block-interface",
+        "category": "Types",
+        "description": "The wire bytes addressed by one CAR block's content identifier."
+      },
+      {
+        "title": "DecodeError (class)",
+        "id": "decodeerror-class",
+        "category": "Errors",
+        "description": "CAR framing or content verification failed. offset is the byte offset of the header or block section that failed."
+      },
+      {
+        "title": "EncodeError (class)",
+        "id": "encodeerror-class",
+        "category": "Errors",
+        "description": "A CAR could not be encoded. cid identifies the failing block or root when the error is about a particular link."
       }
     ]
   },
   {
     "title": "Collection",
     "slug": "reference/collection",
+    "description": "Define a repository record once with make. Use its record schema for projections and pass the definition to Repo.collection for XRPC operations.",
     "symbols": [
       {
         "title": "make",
-        "id": "make"
+        "id": "make",
+        "category": "Constructors",
+        "description": "Bind a collection NSID to a key rule and a record with a required $type. Extra fields survive decoding and encoding so edits can retain extensions. The JSON or CBOR transport validates the surrounding AT data model."
       }
     ]
   },
   {
     "title": "Identity",
     "slug": "reference/identity",
+    "description": "Resolve AT Protocol account handles and DID documents. Use Resolver to verify the link between a handle and its DID.",
     "symbols": [
       {
-        "title": "DidDocument",
-        "id": "diddocument"
-      },
-      {
-        "title": "DidDocument (type alias)",
-        "id": "diddocument-type-alias"
-      },
-      {
-        "title": "ResolutionError (class)",
-        "id": "resolutionerror-class"
-      },
-      {
-        "title": "ResolvedIdentity (interface)",
-        "id": "resolvedidentity-interface"
-      },
-      {
         "title": "Resolver (class)",
-        "id": "resolver-class"
+        "id": "resolver-class",
+        "category": "Resolution",
+        "description": "Resolve AT Protocol identity over a caller-supplied HTTP transport. Supply a client configured for outbound requests to the appropriate network scope."
       },
       {
         "title": "Resolver.layer (static method)",
-        "id": "layer-static-method"
+        "id": "layer-static-method",
+        "category": "Resolution",
+        "description": "Resolve did:plc with plc.directory and hostname-level did:web with /.well-known/did.json. The default handle lookup uses HTTPS well-known resolution. Provide an HTTP client that surfaces redirects as responses or errors. Fetch-based clients run with redirects and credentials disabled."
       },
       {
         "title": "Resolver.resolveDidDocument",
-        "id": "resolvediddocument"
+        "id": "resolvediddocument",
+        "category": "Resolution",
+        "description": "Fetch a DID document and confirm its ID. Handles in the document are claims."
       },
       {
         "title": "Resolver.resolveHandle",
-        "id": "resolvehandle"
+        "id": "resolvehandle",
+        "category": "Resolution",
+        "description": "Resolve a handle and confirm the DID document claims it."
       },
       {
         "title": "Resolver.resolveDid",
-        "id": "resolvedid"
+        "id": "resolvedid",
+        "category": "Resolution",
+        "description": "Resolve a DID and check that its first claimed handle resolves back to it."
       },
       {
         "title": "ResolverOptions (interface)",
-        "id": "resolveroptions-interface"
+        "id": "resolveroptions-interface",
+        "category": "Resolution",
+        "description": "Configure an identity resolver's development mode or supply a handle lookup backed by an XRPC provider or DNS."
+      },
+      {
+        "title": "ResolvedIdentity (interface)",
+        "id": "resolvedidentity-interface",
+        "category": "Resolution",
+        "description": "An account DID and its verified, normalized handle, with its resolved document."
+      },
+      {
+        "title": "DidDocument",
+        "id": "diddocument",
+        "category": "DID documents",
+        "description": "Decode the DID document fields used for AT Protocol account discovery. Resolver checks the id against the requested DID after decoding."
+      },
+      {
+        "title": "DidDocument (type alias)",
+        "id": "diddocument-type-alias",
+        "category": "DID documents",
+        "description": "The account discovery fields decoded from a DidDocument."
       },
       {
         "title": "parseWebDid",
-        "id": "parsewebdid"
+        "id": "parsewebdid",
+        "category": "DID documents",
+        "description": "Parse a hostname-level did:web and derive its DID document URL. Opt in to development to allow .test hostnames and HTTP localhost with an optional percent-encoded port. Return None for unsupported or invalid DIDs."
       },
       {
         "title": "pdsOrigin",
-        "id": "pdsorigin"
-      },
-      {
-        "title": "resolveHandle",
-        "id": "resolvehandle-1"
+        "id": "pdsorigin",
+        "category": "DID documents",
+        "description": "Read the first AT Protocol PDS service as an HTTPS origin. Development mode also accepts HTTP localhost. Return None if the service is absent or invalid."
       },
       {
         "title": "signingKeys",
-        "id": "signingkeys"
+        "id": "signingkeys",
+        "category": "DID documents",
+        "description": "Extract account-controlled #atproto Multikey candidates in document order. Each candidate is a did:key. Validate curve and key bytes before using a candidate to verify a signature."
+      },
+      {
+        "title": "resolveHandle",
+        "id": "resolvehandle-1",
+        "category": "XRPC descriptors",
+        "description": "Ask an XRPC provider for the DID associated with a handle. The provider can report HandleNotFound. Use Resolver to verify that the DID document also claims the handle before relying on the binding."
+      },
+      {
+        "title": "ResolutionError (class)",
+        "id": "resolutionerror-class",
+        "category": "Errors",
+        "description": "An identity lookup failed. Inspect reason and the applicable status or underlying cause to distinguish missing data from transport and binding failures."
       }
     ]
   },
   {
     "title": "LexCbor",
     "slug": "reference/lexcbor",
+    "description": "Compose AT Protocol DRISL-CBOR bytes with an Effect Schema using from.",
     "symbols": [
       {
+        "title": "from",
+        "id": "from",
+        "category": "Codec",
+        "description": "Decode one DRISL-CBOR value before applying schema. Encoding runs the schema encoder first, then serializes its wire value as DRISL-CBOR. Invalid binary data, unsupported values, and schema mismatches surface as schema issues. CID links and byte strings retain their native types. Signed 64-bit integers outside the safe number range decode as bigint. Encoding still requires integers in JavaScript's safe range."
+      },
+      {
         "title": "CidLink",
-        "id": "cidlink"
+        "id": "cidlink",
+        "category": "CID links",
+        "description": "Validate a raw or DAG-CBOR CIDv1 link with a SHA-256 digest. Restore the native methods of links copied by structuredClone."
       },
       {
         "title": "CidLink (interface)",
-        "id": "cidlink-interface"
+        "id": "cidlink-interface",
+        "category": "CID links",
+        "description": "A native content identifier validated by CidLink for CBOR links and repository blocks."
       },
       {
         "title": "CidLinkFromString",
-        "id": "cidlinkfromstring"
-      },
-      {
-        "title": "from",
-        "id": "from"
+        "id": "cidlinkfromstring",
+        "category": "CID links",
+        "description": "Decode a lowercase base32 CID into a native link for CBOR or CAR values. Encoding returns the canonical string derived from the link bytes."
       }
     ]
   },
   {
     "title": "Lexicon",
     "slug": "reference/lexicon",
+    "description": "Build record and union schemas with canonical Lexicon $type tags. Use typedObject for members and openUnion for extensible sets.",
     "symbols": [
       {
         "title": "openUnion",
-        "id": "openunion"
+        "id": "openunion",
+        "category": "Schemas",
+        "description": "Accept future typed objects while requiring known tags to satisfy their member schema. Use typedObject for members and Schema.Union for a closed set. The enclosing JSON or CBOR codec validates wire values."
       },
       {
         "title": "typedObject",
-        "id": "typedobject"
+        "id": "typedobject",
+        "category": "Schemas",
+        "description": "Require a literal discriminator and preserve additional fields in both directions. Use the bare NSID for a main definition. An invalid discriminator or a second $type declaration throws when defining the schema."
       }
     ]
   },
   {
     "title": "LexiconJson",
     "slug": "reference/lexiconjson",
+    "description": "Validate the JSON wire representation of AT Protocol data. Use JsonObject for Lexicon unknown and JsonValue for open fields.",
     "symbols": [
       {
         "title": "JsonObject",
-        "id": "jsonobject"
-      },
-      {
-        "title": "JsonObject (type alias)",
-        "id": "jsonobject-type-alias"
+        "id": "jsonobject",
+        "category": "Schemas",
+        "description": "Validate a Lexicon unknown field. The root must be an ordinary open JSON object. Nested values may contain compound links, bytes and blobs."
       },
       {
         "title": "JsonValue",
-        "id": "jsonvalue"
+        "id": "jsonvalue",
+        "category": "Schemas",
+        "description": "Validate any JSON wire value in the AT Protocol data model. Numbers must be safe JavaScript integers. This schema preserves object fields and the wire representation of links, bytes and blobs."
+      },
+      {
+        "title": "JsonObject (type alias)",
+        "id": "jsonobject-type-alias",
+        "category": "Decoded types",
+        "description": "The open wire map checked by JsonObject."
       },
       {
         "title": "JsonValue (type alias)",
-        "id": "jsonvalue-type-alias"
+        "id": "jsonvalue-type-alias",
+        "category": "Decoded types",
+        "description": "The wire value checked by JsonValue."
       }
     ]
   },
   {
     "title": "Repo",
     "slug": "reference/repo",
+    "description": "Read and write records on an account's personal data server (PDS). getRecord and listRecords decode records with a schema you supply. streamRecords follows pages automatically.",
     "symbols": [
       {
         "title": "describeRepo",
-        "id": "describerepo"
+        "id": "describerepo",
+        "category": "Read records",
+        "description": "Query a PDS by handle or DID for the account's DID document and the collection NSIDs in its repository. The handleIsCorrect flag reports the PDS's own handle check. Identity.Resolver can verify the binding independently."
       },
       {
         "title": "getRecord",
-        "id": "getrecord"
+        "id": "getrecord",
+        "category": "Read records",
+        "description": "Build a query for one record. The PDS looks up the repository, collection, and record key. Omit cid to read the latest version or supply a CID to request that version."
       },
       {
         "title": "listRecords",
-        "id": "listrecords"
+        "id": "listrecords",
+        "category": "Read records",
+        "description": "Build a query for one page of records. Each entry includes its URI, CID, and decoded value. The page size defaults to 50. The client accepts integer limits from 1 to 100."
       },
       {
         "title": "streamRecords",
-        "id": "streamrecords"
+        "id": "streamrecords",
+        "category": "Read records",
+        "description": "Stream a collection's decoded records in the order the PDS returns them. The stream needs XrpcClient and any services that the record schema needs for decoding."
       },
       {
         "title": "collection",
-        "id": "collection"
+        "id": "collection",
+        "category": "Collections",
+        "description": "Build get, list, create, put, and delete descriptors for a definition from Collection.make. Pass the definition's nsid in each request's collection field. The descriptors check request keys and the collection and key in returned record URIs."
       },
       {
         "title": "createRecord",
-        "id": "createrecord"
+        "id": "createrecord",
+        "category": "Write records",
+        "description": "Build a procedure to create a record. The schema must encode a JSON object with a collection NSID in $type. Encode binary fields and CID links as JSON $bytes and $link objects."
       },
       {
         "title": "putRecord",
-        "id": "putrecord"
+        "id": "putrecord",
+        "category": "Write records",
+        "description": "Build a procedure to create or replace a record at a fixed key. The schema must encode an object with a collection $type."
       },
       {
         "title": "deleteRecord",
-        "id": "deleterecord"
+        "id": "deleterecord",
+        "category": "Write records",
+        "description": "Delete a record by repository, collection, and key. Pass its CID as swapRecord to protect a newer edit from deletion. The response can omit commit when the record was already absent."
       },
       {
         "title": "applyWrites",
-        "id": "applywrites"
+        "id": "applywrites",
+        "category": "Write records",
+        "description": "Send creates, updates, and deletes in one repository transaction. The PDS must support com.atproto.repo.applyWrites. The optional swapCommit field requires a specific repository head."
       },
       {
         "title": "RepeatedCursor (class)",
-        "id": "repeatedcursor-class"
+        "id": "repeatedcursor-class",
+        "category": "Errors",
+        "description": "The PDS returned a cursor that streamRecords already used in this run. The cursor field identifies the repeated value, which can also be the starting cursor. The error tag is RepoRepeatedCursor."
       }
     ]
   },
   {
     "title": "SignedRepo",
     "slug": "reference/signedrepo",
+    "description": "Open account repository snapshots, stage signed writes, and verify incremental updates using Repository.",
     "symbols": [
       {
-        "title": "CreateDiff (interface)",
-        "id": "creatediff-interface"
-      },
-      {
-        "title": "Head (interface)",
-        "id": "head-interface"
-      },
-      {
-        "title": "RecordAlreadyExists (class)",
-        "id": "recordalreadyexists-class"
-      },
-      {
-        "title": "RecordNotFound (class)",
-        "id": "recordnotfound-class"
-      },
-      {
-        "title": "RecordOperation (type alias)",
-        "id": "recordoperation-type-alias"
-      },
-      {
-        "title": "RecordPage (interface)",
-        "id": "recordpage-interface"
-      },
-      {
-        "title": "RecoveredSnapshot (interface)",
-        "id": "recoveredsnapshot-interface"
-      },
-      {
-        "title": "RepoDiff (interface)",
-        "id": "repodiff-interface"
-      },
-      {
         "title": "Repository (class)",
-        "id": "repository-class"
+        "id": "repository-class",
+        "category": "Services",
+        "description": "Opens signed-repository views for PDS writers or Relay consumers."
       },
       {
         "title": "Repository.open",
-        "id": "open"
+        "id": "open",
+        "category": "Services",
+        "description": "Open the account's committed CAR, or pass Option.none() for empty state. The supplied bytes must stay read-only for the lifetime of the view. Provide the persisted head CID in Option.some(cid) to check the CAR root. Pass Option.none() to require empty state. Omit the argument to skip the check."
       },
       {
         "title": "Repository.verify",
-        "id": "verify"
+        "id": "verify",
+        "category": "Services",
+        "description": "Verify a diff against a committed snapshot and trusted signing key. Return the new snapshot after validating the signature, continuity, and advertised record operations. Pass None for the first commit."
       },
       {
         "title": "Repository.recover",
-        "id": "recover"
+        "id": "recover",
+        "category": "Services",
+        "description": "Verify a full snapshot and derive a diff against the last verified CAR, or None for an empty baseline. Callers must match the snapshot's commit CID and revision to an upstream event before using its stream cursor."
       },
       {
         "title": "Repository.layer",
-        "id": "layer"
-      },
-      {
-        "title": "RepositoryError (class)",
-        "id": "repositoryerror-class"
-      },
-      {
-        "title": "SigningKey (interface)",
-        "id": "signingkey-interface"
+        "id": "layer",
+        "category": "Services",
+        "description": "Load the optional @atproto/repo peer for MST changes, signing and proof verification. Install the peer before providing this layer. Each view uses an in-memory blockstore and Effect CAR framing."
       },
       {
         "title": "Snapshot (interface)",
-        "id": "snapshot-interface"
+        "id": "snapshot-interface",
+        "category": "Snapshots",
+        "description": "An account's immutable repository view, backed by a hash-checked CAR snapshot. The empty repository has no head. Stage and verify operations produce separate snapshots that the caller may commit to durable storage."
       },
       {
-        "title": "StagedCreate (interface)",
-        "id": "stagedcreate-interface"
+        "title": "RecoveredSnapshot (interface)",
+        "id": "recoveredsnapshot-interface",
+        "category": "Snapshots",
+        "description": "A complete verified snapshot and its derived transition from the caller's last verified state."
       },
       {
-        "title": "StagedUpdate (interface)",
-        "id": "stagedupdate-interface"
+        "title": "Head (interface)",
+        "id": "head-interface",
+        "category": "Snapshots",
+        "description": "A committed repository head. data identifies the root of its signed MST."
       },
       {
-        "title": "StagedWrite (interface)",
-        "id": "stagedwrite-interface"
+        "title": "RecordPage (interface)",
+        "id": "recordpage-interface",
+        "category": "Snapshots",
+        "description": "A page ordered by record key. Pass its cursor back with the same collection and direction to continue. The last page omits the cursor."
       },
       {
         "title": "StoredRecord (interface)",
-        "id": "storedrecord-interface"
+        "id": "storedrecord-interface",
+        "category": "Snapshots",
+        "description": "Read-only CBOR bytes and the content identifier of a record at a repo path."
+      },
+      {
+        "title": "SigningKey (interface)",
+        "id": "signingkey-interface",
+        "category": "Writes",
+        "description": "A repository key provider. Sign receives the canonical unsigned commit bytes and performs the AT Protocol signature operation."
+      },
+      {
+        "title": "StagedCreate (interface)",
+        "id": "stagedcreate-interface",
+        "category": "Writes",
+        "description": "The result of staging one record creation. Persist the full snapshot and its corresponding diff together before publishing the update."
+      },
+      {
+        "title": "StagedUpdate (interface)",
+        "id": "stagedupdate-interface",
+        "category": "Writes",
+        "description": "A replacement of an existing record, including its new content CID. An identical replacement yields a commit with an empty operation list."
+      },
+      {
+        "title": "StagedWrite (interface)",
+        "id": "stagedwrite-interface",
+        "category": "Writes",
+        "description": "A signed change that can be persisted with its full snapshot."
+      },
+      {
+        "title": "RepoDiff (interface)",
+        "id": "repodiff-interface",
+        "category": "Diffs",
+        "description": "The signed state and advertised operations of a repository event. blocks is the incremental CAR rooted at commit."
+      },
+      {
+        "title": "CreateDiff (interface)",
+        "id": "creatediff-interface",
+        "category": "Diffs",
+        "description": "A repository diff whose operations are all record creations."
+      },
+      {
+        "title": "RecordOperation (type alias)",
+        "id": "recordoperation-type-alias",
+        "category": "Diffs",
+        "description": "A record operation in a signed repository diff. Updates and deletes can include the previous record CID. Deletes carry a null current CID."
+      },
+      {
+        "title": "RepositoryError (class)",
+        "id": "repositoryerror-class",
+        "category": "Errors",
+        "description": "A repository could not be opened, read, staged, or verified. Inspect operation and cause for the failed boundary."
+      },
+      {
+        "title": "RecordAlreadyExists (class)",
+        "id": "recordalreadyexists-class",
+        "category": "Errors",
+        "description": "A create attempted to replace an existing record at path."
+      },
+      {
+        "title": "RecordNotFound (class)",
+        "id": "recordnotfound-class",
+        "category": "Errors",
+        "description": "An update could not find the record at path."
       }
     ]
   },
   {
     "title": "Sync",
     "slug": "reference/sync",
+    "description": "Discover hosted repositories, inspect their current heads, download blobs and snapshots, and follow repository events.",
     "symbols": [
       {
         "title": "getBlob",
-        "id": "getblob"
-      },
-      {
-        "title": "getLatestCommit",
-        "id": "getlatestcommit"
+        "id": "getblob",
+        "category": "Downloads",
+        "description": "Download a public blob from a PDS by account DID and blob CID. Inspect contentType and the optional contentLength before consuming body once within the caller's scope. The stream does not verify the CID."
       },
       {
         "title": "getRepo",
-        "id": "getrepo"
+        "id": "getrepo",
+        "category": "Downloads",
+        "description": "Download a repository as a CAR byte stream. Supply the account DID and omit since for a full snapshot. Consume the body within its Effect scope."
+      },
+      {
+        "title": "getLatestCommit",
+        "id": "getlatestcommit",
+        "category": "Repositories",
+        "description": "Query a repository by DID for the current commit CID and revision. A host can reject this read for an inactive repository. Use getRepoStatus to check its hosting status."
       },
       {
         "title": "getRepoStatus",
-        "id": "getrepostatus"
+        "id": "getrepostatus",
+        "category": "Repositories",
+        "description": "Ask a PDS or Relay whether it hosts an active repository for a DID. The host may omit the current revision or the reason for inactivity."
       },
       {
         "title": "listRepos",
-        "id": "listrepos"
+        "id": "listrepos",
+        "category": "Repositories",
+        "description": "Read one page of repository heads from a PDS or Relay. The default limit is 500 and the allowed range is 1 to 1000. Pass the returned cursor unchanged to request another page from the same host. Use a limit of at least 2 on Bluesky's Relay, which omits the cursor on single-item pages."
       },
       {
         "title": "subscribeRepos",
-        "id": "subscriberepos"
+        "id": "subscriberepos",
+        "category": "Subscriptions",
+        "description": "Follow a PDS or Relay's public repository event stream. Omit cursor to follow new events, or pass a saved sequence to request replay. Messages carry a _tag for commit, sync, identity, account, or info events."
       }
     ]
   },
   {
     "title": "Syntax",
     "slug": "reference/syntax",
+    "description": "Check AT Protocol identifiers and timestamps with Effect Schema. Decoding preserves the original string. The checks run locally, so a valid handle or record URI can still point to an account or record that does not exist.",
     "symbols": [
       {
         "title": "AtIdentifier",
-        "id": "atidentifier"
+        "id": "atidentifier",
+        "category": "Schemas",
+        "description": "Accepts a Did or a Handle as an account identifier. For a repository lookup, either form can supply the repo parameter."
       },
       {
         "title": "AtUri",
-        "id": "aturi"
+        "id": "aturi",
+        "category": "Schemas",
+        "description": "Validates a public AT URI of up to 8,192 characters. The at:// prefix precedes an AtIdentifier. A collection URI adds an Nsid. A record URI adds a RecordKey after the collection."
       },
       {
         "title": "Cid",
-        "id": "cid"
+        "id": "cid",
+        "category": "Schemas",
+        "description": "Validates a lowercase base32 content identifier (CID) in DASL format. The CID must use CIDv1, the raw or DAG-CBOR codec, and a 32-byte SHA-256 digest. LexCbor.CidLinkFromString converts this text to a CID link."
       },
       {
         "title": "Datetime",
-        "id": "datetime"
+        "id": "datetime",
+        "category": "Schemas",
+        "description": "Validates a Lexicon timestamp with a calendar date, time to the second, and either Z or a numeric UTC offset. Fractional seconds are optional. The decoder preserves the offset and all fractional digits."
       },
       {
         "title": "Did",
-        "id": "did"
+        "id": "did",
+        "category": "Schemas",
+        "description": "Validates a decentralized identifier (DID) of up to 2,048 characters. The did: prefix and method use lowercase letters. The method-specific identifier is case-sensitive."
       },
       {
         "title": "Handle",
-        "id": "handle"
+        "id": "handle",
+        "category": "Schemas",
+        "description": "Validates an ASCII handle without a leading @. The handle has at least two dot-separated labels and at most 253 characters. Each label has up to 63 characters. The last label starts with a letter."
       },
       {
         "title": "Nsid",
-        "id": "nsid"
+        "id": "nsid",
+        "category": "Schemas",
+        "description": "Validates a namespaced identifier (NSID) for a Lexicon. The authority has at least two labels and at most 253 characters. Its first label starts with a letter. Each label can contain up to 63 characters."
       },
       {
         "title": "RecordKey",
-        "id": "recordkey"
+        "id": "recordkey",
+        "category": "Schemas",
+        "description": "Validates a record key of 1 to 512 ASCII characters. Keys can contain letters, digits, and the characters ., _, :, ~, and -. The keys . and .. are reserved."
       },
       {
         "title": "AtIdentifier (type alias)",
-        "id": "atidentifier-type-alias"
+        "id": "atidentifier-type-alias",
+        "category": "Decoded types",
+        "description": "An account identifier decoded by AtIdentifier. The string retains the caller's choice of handle or DID."
       },
       {
         "title": "AtUri (type alias)",
-        "id": "aturi-type-alias"
+        "id": "aturi-type-alias",
+        "category": "Decoded types",
+        "description": "An AtUri string addressing a repository, collection, or record."
       },
       {
         "title": "Cid (type alias)",
-        "id": "cid-type-alias"
+        "id": "cid-type-alias",
+        "category": "Decoded types",
+        "description": "A Cid string suitable for a JSON field or a query parameter."
       },
       {
         "title": "Datetime (type alias)",
-        "id": "datetime-type-alias"
+        "id": "datetime-type-alias",
+        "category": "Decoded types",
+        "description": "A timestamp string decoded by Datetime in its original wire format."
       },
       {
         "title": "Did (type alias)",
-        "id": "did-type-alias"
+        "id": "did-type-alias",
+        "category": "Decoded types",
+        "description": "A DID string accepted by Did, including the method prefix."
       },
       {
         "title": "Handle (type alias)",
-        "id": "handle-type-alias"
+        "id": "handle-type-alias",
+        "category": "Decoded types",
+        "description": "A handle string that passed Handle, with its original casing."
       },
       {
         "title": "Nsid (type alias)",
-        "id": "nsid-type-alias"
+        "id": "nsid-type-alias",
+        "category": "Decoded types",
+        "description": "A Lexicon identifier accepted by Nsid, including its authority and final name."
       },
       {
         "title": "RecordKey (type alias)",
-        "id": "recordkey-type-alias"
+        "id": "recordkey-type-alias",
+        "category": "Decoded types",
+        "description": "A RecordKey string that identifies a record within a collection."
       }
     ]
   },
   {
     "title": "Tid",
     "slug": "reference/tid",
+    "description": "Validates AT Protocol timestamp identifiers and generates them from the Effect clock. Use PartsFromString to read or construct wire values and Generator to allocate keys in ascending order.",
     "symbols": [
       {
         "title": "Generator (class)",
-        "id": "generator-class"
+        "id": "generator-class",
+        "category": "Generation",
+        "description": "Allocates TIDs with one random clock identifier per layer. Calls share a monotonic timestamp, including when the wall clock moves backwards."
       },
       {
         "title": "Generator.next",
-        "id": "next"
+        "id": "next",
+        "category": "Generation",
+        "description": "Allocate a TID with a timestamp strictly after the previous allocation and, when supplied, the persisted previous TID. An invalid previous TID or exhausted timestamp range fails with a schema error."
       },
       {
         "title": "Generator.layer",
-        "id": "layer"
-      },
-      {
-        "title": "PartsFromString",
-        "id": "partsfromstring"
+        "id": "layer",
+        "category": "Generation",
+        "description": "Initialize a generator. Reuse the layer across writes that share an allocation order and pass a persisted lower bound after restart."
       },
       {
         "title": "Tid",
-        "id": "tid-1"
+        "id": "tid-1",
+        "category": "Schemas",
+        "description": "Validates a canonical, 13-character timestamp identifier on the wire."
       },
       {
         "title": "Tid (type alias)",
-        "id": "tid-type-alias"
+        "id": "tid-type-alias",
+        "category": "Schemas",
+        "description": "A decoded Tid string suitable for use as a record key or revision."
+      },
+      {
+        "title": "PartsFromString",
+        "id": "partsfromstring",
+        "category": "Schemas",
+        "description": "Decodes a TID into microseconds since the Unix epoch and its 10-bit clock identifier. The reserved high bit must be zero. Encoding produces the canonical sortable string."
       }
     ]
   },
   {
     "title": "Xrpc",
     "slug": "reference/xrpc",
+    "description": "Defines shared XRPC contracts. Use query for GET, procedure for POST, and subscription for WebSocket event streams.",
     "symbols": [
       {
-        "title": "Procedure (type alias)",
-        "id": "procedure-type-alias"
-      },
-      {
-        "title": "ProcedureOptions (interface)",
-        "id": "procedureoptions-interface"
+        "title": "query",
+        "id": "query",
+        "category": "Queries",
+        "description": "Define a GET operation with a literal NSID and concrete schemas. For reusable options, use satisfies QueryOptions to preserve the body kind."
       },
       {
         "title": "Query (type alias)",
-        "id": "query-type-alias"
+        "id": "query-type-alias",
+        "category": "Queries",
+        "description": "A GET operation shared by the XRPC client and server."
       },
       {
         "title": "QueryOptions (interface)",
-        "id": "queryoptions-interface"
-      },
-      {
-        "title": "Subscription (type alias)",
-        "id": "subscription-type-alias"
-      },
-      {
-        "title": "SubscriptionMessage (type alias)",
-        "id": "subscriptionmessage-type-alias"
-      },
-      {
-        "title": "SubscriptionOptions (interface)",
-        "id": "subscriptionoptions-interface"
+        "id": "queryoptions-interface",
+        "category": "Queries",
+        "description": "The schemas and named failures of a unary XRPC query."
       },
       {
         "title": "procedure",
-        "id": "procedure"
+        "id": "procedure",
+        "category": "Procedures",
+        "description": "Define a POST operation with a literal NSID and concrete schemas. For reusable options, use satisfies ProcedureOptions to preserve both body kinds."
       },
       {
-        "title": "query",
-        "id": "query"
+        "title": "Procedure (type alias)",
+        "id": "procedure-type-alias",
+        "category": "Procedures",
+        "description": "A POST operation shared by the XRPC client and server."
+      },
+      {
+        "title": "ProcedureOptions (interface)",
+        "id": "procedureoptions-interface",
+        "category": "Procedures",
+        "description": "The request, response, and failure schemas of a unary XRPC procedure."
       },
       {
         "title": "subscription",
-        "id": "subscription"
+        "id": "subscription",
+        "category": "Subscriptions",
+        "description": "Define a WebSocket subscription with one concrete map of wire tags to schemas. Choose between complete subscriptions when the map varies at runtime."
+      },
+      {
+        "title": "Subscription (type alias)",
+        "id": "subscription-type-alias",
+        "category": "Subscriptions",
+        "description": "A WebSocket operation shared by the XRPC client and server."
+      },
+      {
+        "title": "SubscriptionOptions (interface)",
+        "id": "subscriptionoptions-interface",
+        "category": "Subscriptions",
+        "description": "The parameters, message schemas, and named failures of an XRPC event stream."
+      },
+      {
+        "title": "SubscriptionMessage (type alias)",
+        "id": "subscriptionmessage-type-alias",
+        "category": "Subscriptions",
+        "description": "A decoded subscription message. _tag selects the corresponding payload type."
       }
     ]
   },
   {
     "title": "XrpcBody",
     "slug": "reference/xrpcbody",
+    "description": "Defines body descriptors for shared XRPC contracts. Use json for schema-validated JSON and bytes for a stream of byte chunks.",
     "symbols": [
       {
-        "title": "ByteBody (interface)",
-        "id": "bytebody-interface"
+        "title": "bytes",
+        "id": "bytes",
+        "category": "Byte streams",
+        "description": "Describe a byte stream and the media type it accepts. An outgoing wildcard body supplies a concrete type at the call or handler boundary."
       },
       {
         "title": "Bytes (interface)",
-        "id": "bytes-interface"
+        "id": "bytes-interface",
+        "category": "Byte streams",
+        "description": "A byte body with an exact media type, a type wildcard such as image/*, or the all-types wildcard."
       },
       {
-        "title": "Json (interface)",
-        "id": "json-interface"
-      },
-      {
-        "title": "bytes",
-        "id": "bytes"
+        "title": "ByteBody (interface)",
+        "id": "bytebody-interface",
+        "category": "Byte streams",
+        "description": "An opened byte body together with its actual Content-Type and optional reported Content-Length. Consume the body once within its owning scope."
       },
       {
         "title": "json",
-        "id": "json"
+        "id": "json",
+        "category": "JSON bodies",
+        "description": "Describe a JSON body that the client and server validate using the same schema."
+      },
+      {
+        "title": "Json (interface)",
+        "id": "json-interface",
+        "category": "JSON bodies",
+        "description": "A JSON body with its concrete Effect schema."
       }
     ]
   },
   {
     "title": "XrpcGroup",
     "slug": "reference/xrpcgroup",
+    "description": "Groups shared endpoint descriptors into the contract for an XRPC service. Use make to assemble a group before supplying server handlers.",
     "symbols": [
       {
-        "title": "Group (interface)",
-        "id": "group-interface"
+        "title": "make",
+        "id": "make",
+        "category": "Contracts",
+        "description": "Assemble the operation descriptors for a deployed service."
       },
       {
-        "title": "make",
-        "id": "make"
+        "title": "Group (interface)",
+        "id": "group-interface",
+        "category": "Contracts",
+        "description": "A named contract with the concrete descriptors deployed together. Its protection policy starts empty and is fixed by each middleware attachment."
       }
     ]
   },
   {
     "title": "XrpcServer",
     "slug": "reference/xrpcserver",
+    "description": "Implements a shared XRPC group in two layers. Use handlers to register typed implementations and layer to mount them on an Effect router.",
     "symbols": [
       {
-        "title": "DeclaredError (interface)",
-        "id": "declarederror-interface"
-      },
-      {
-        "title": "error",
-        "id": "error"
-      },
-      {
         "title": "handlers",
-        "id": "handlers"
+        "id": "handlers",
+        "category": "Routing",
+        "description": "Provide a group's implementations. Chain .handle until every descriptor is implemented, then provide the Layer to layer. Handler and schema services are supplied to this Layer, while each request owns its own scope. Narrow the group before registration if its protection policy varies at runtime. Invalid status mappings or inconsistent bindings are configuration defects reported when the Layer is built."
       },
       {
         "title": "layer",
-        "id": "layer"
+        "id": "layer",
+        "category": "Routing",
+        "description": "Mount a group's unary and WebSocket paths on the application's Effect HttpRouter. Provide the implementation created with handlers. Mounting the same NSID twice on one router is a configuration defect."
+      },
+      {
+        "title": "error",
+        "id": "error",
+        "category": "Errors",
+        "description": "Construct a failure value for a code declared by the endpoint. Return it from the handler with Effect.fail."
+      },
+      {
+        "title": "DeclaredError (interface)",
+        "id": "declarederror-interface",
+        "category": "Errors",
+        "description": "A declared endpoint failure produced by a handler. The server binding supplies the HTTP status for this code."
       }
     ]
   },
   {
     "title": "XrpcSession",
     "slug": "reference/xrpcsession",
+    "description": "Bind authenticated JSON XRPC calls to an account's verified PDS. Supply an AT Protocol OAuth resource transport to client.",
     "symbols": [
       {
-        "title": "Client (interface)",
-        "id": "client-interface"
+        "title": "client",
+        "id": "client",
+        "category": "Sessions",
+        "description": "Create an XRPC client bound to the verified PDS in session. The client checks the final request URL, disables redirects and requires a DPoP nonce on the transport's response before XRPC decoding. Each call invokes the supplied transport once."
       },
       {
-        "title": "OriginError (class)",
-        "id": "originerror-class"
+        "title": "Client (interface)",
+        "id": "client-interface",
+        "category": "Sessions",
+        "description": "A client for authenticated queries and procedures with JSON or empty bodies. Calls take the endpoint's typed parameters and input. The session supplies the destination."
       },
       {
         "title": "Session (interface)",
-        "id": "session-interface"
+        "id": "session-interface",
+        "category": "Sessions",
+        "description": "The resource transport of an established OAuth session. origin is the PDS origin verified by OAuth. send must honor the abort signal and redirect policy, add DPoP credentials for the absolute URL, and return HTTP error responses so XRPC can decode them. The transport owns refresh and replay."
+      },
+      {
+        "title": "OriginError (class)",
+        "id": "originerror-class",
+        "category": "Errors",
+        "description": "The session PDS URL must be an HTTPS origin or an HTTP loopback origin."
       },
       {
         "title": "TransportError (class)",
-        "id": "transporterror-class"
-      },
-      {
-        "title": "client",
-        "id": "client"
+        "id": "transporterror-class",
+        "category": "Errors",
+        "description": "A session transport failure reported as the HTTP transport cause of an XRPC request. reason distinguishes a blocked target, unsupported body, adapter failure, redirect, or missing resource-server nonce."
       }
     ]
   },
   {
     "title": "XrpcClient",
     "slug": "reference/xrpcclient",
+    "description": "Call XRPC endpoints with XrpcClient. A descriptor defines the request and response schemas. Each call selects the server by origin.",
     "symbols": [
       {
         "title": "XrpcClient (class)",
-        "id": "xrpcclient-class"
+        "id": "xrpcclient-class",
+        "category": "Services",
+        "description": "Effect service for XRPC queries, procedures, and subscriptions. Use XrpcClient.query to read data, XrpcClient.procedure to submit a request body, or XrpcClient.subscribe to receive events."
       },
       {
         "title": "query",
-        "id": "query"
+        "id": "query",
+        "category": "Services",
+        "description": "Send a GET request and decode the result with the query's output schema. Pass params when the descriptor defines a parameter schema."
       },
       {
         "title": "procedure",
-        "id": "procedure"
+        "id": "procedure",
+        "category": "Services",
+        "description": "Send a POST request. Pass the request body as input and any URL parameters as params. Omit each field if the descriptor omits its schema."
       },
       {
         "title": "subscribe",
-        "id": "subscribe"
+        "id": "subscribe",
+        "category": "Services",
+        "description": "Stream decoded events from a WebSocket endpoint. The client converts an HTTP origin to ws: and an HTTPS origin to wss:."
       },
       {
         "title": "layer",
-        "id": "layer"
+        "id": "layer",
+        "category": "Services",
+        "description": "Build the client with an Effect HTTP transport. The transport must return non-2xx responses so the client can decode XrpcRemoteError."
       },
       {
         "title": "XrpcRequestError (class)",
-        "id": "xrpcrequesterror-class"
+        "id": "xrpcrequesterror-class",
+        "category": "Errors",
+        "description": "The client rejected the request before sending it. The reason identifies the invalid origin, endpoint NSID, URL parameters, or request body. Check message and the optional cause for details."
       },
       {
         "title": "XrpcTransportError (class)",
-        "id": "xrpctransporterror-class"
+        "id": "xrpctransporterror-class",
+        "category": "Errors",
+        "description": "The HTTP client failed to obtain a response. The cause contains the transport failure. Before you retry a write, check whether the server already applied it."
       },
       {
         "title": "XrpcRemoteError (class)",
-        "id": "xrpcremoteerror-class"
+        "id": "xrpcremoteerror-class",
+        "category": "Errors",
+        "description": "The server returned an XRPC error with a non-2xx HTTP status. The reason.code field preserves the server's error name."
       },
       {
         "title": "XrpcResponseError (class)",
-        "id": "xrpcresponseerror-class"
+        "id": "xrpcresponseerror-class",
+        "category": "Errors",
+        "description": "The client received a response it could not decode. Inspect status, mediaType, and reason to identify the failure."
       },
       {
         "title": "XrpcSubscriptionError (class)",
-        "id": "xrpcsubscriptionerror-class"
+        "id": "xrpcsubscriptionerror-class",
+        "category": "Errors",
+        "description": "A WebSocket subscription failed. The reason._tag field distinguishes connection failures (Open, Read, Closed) from invalid frames (Frame), invalid payloads (Message), and XRPC error frames (Remote)."
       },
       {
         "title": "XrpcError (type alias)",
-        "id": "xrpcerror-type-alias"
+        "id": "xrpcerror-type-alias",
+        "category": "Types",
+        "description": "Failures from an XRPC query or procedure. Match the error's _tag to distinguish request validation, transport failure, a server error, and response decoding. Code narrows the declared codes in XrpcRemoteError."
       }
     ]
   },
   {
     "title": "RequireAccount",
     "slug": "reference/requireaccount",
+    "description": "Verifies account credentials before protected XRPC requests are decoded. Attach RequireAccount to an endpoint and yield CurrentAccount from its handler. Provide the deployment's AccountVerifier to the middleware Layer.",
     "symbols": [
       {
-        "title": "AccountChallenge (class)",
-        "id": "accountchallenge-class"
-      },
-      {
-        "title": "AccountRequest (interface)",
-        "id": "accountrequest-interface"
-      },
-      {
-        "title": "AccountVerifier (class)",
-        "id": "accountverifier-class"
-      },
-      {
-        "title": "AccountVerifier.verify",
-        "id": "verify"
-      },
-      {
-        "title": "AccountVerifierUnavailable (class)",
-        "id": "accountverifierunavailable-class"
-      },
-      {
-        "title": "CurrentAccount (class)",
-        "id": "currentaccount-class"
-      },
-      {
-        "title": "CurrentAccount.did",
-        "id": "did"
-      },
-      {
-        "title": "CurrentAccount.scopes",
-        "id": "scopes"
-      },
-      {
         "title": "RequireAccount (class)",
-        "id": "requireaccount-class"
+        "id": "requireaccount-class",
+        "category": "Middleware",
+        "description": "Built-in middleware for unary XRPC endpoints that require an account. Attach it with group.middleware(endpoint, RequireAccount)."
       },
       {
         "title": "protect",
-        "id": "protect"
+        "id": "protect",
+        "category": "Middleware",
+        "description": "Authenticate and supply the request account to the route's suspended effect."
       },
       {
         "title": "layer",
-        "id": "layer"
+        "id": "layer",
+        "category": "Middleware",
+        "description": "Provide the built-in middleware using the application's verifier."
+      },
+      {
+        "title": "CurrentAccount (class)",
+        "id": "currentaccount-class",
+        "category": "Middleware",
+        "description": "The authenticated account of the current request. A protected route provides this service for request decoding, the handler, and response encoding."
+      },
+      {
+        "title": "CurrentAccount.did",
+        "id": "did",
+        "category": "Middleware",
+        "description": ""
+      },
+      {
+        "title": "CurrentAccount.scopes",
+        "id": "scopes",
+        "category": "Middleware",
+        "description": ""
+      },
+      {
+        "title": "AccountVerifier (class)",
+        "id": "accountverifier-class",
+        "category": "Verification",
+        "description": "Deployment-supplied verifier for DPoP credentials. Verify the request for the configured server audience and origin before returning an account."
+      },
+      {
+        "title": "AccountVerifier.verify",
+        "id": "verify",
+        "category": "Verification",
+        "description": "Verify credentials, or fail with a challenge for this request."
+      },
+      {
+        "title": "AccountRequest (interface)",
+        "id": "accountrequest-interface",
+        "category": "Verification",
+        "description": "Request metadata available to a verifier before XRPC reads the body. Resolve the request target against the deployment's trusted public origin when verifying a DPoP proof."
       },
       {
         "title": "VerifiedAccount (interface)",
-        "id": "verifiedaccount-interface"
+        "id": "verifiedaccount-interface",
+        "category": "Verification",
+        "description": "The verified account DID and granted OAuth scopes available to the handler. The handler uses these grants to authorize the operation it is about to perform."
       },
       {
         "title": "VerifiedAccountRequest (interface)",
-        "id": "verifiedaccountrequest-interface"
+        "id": "verifiedaccountrequest-interface",
+        "category": "Verification",
+        "description": "A verified account and the resource-server nonce to send with its response."
+      },
+      {
+        "title": "AccountChallenge (class)",
+        "id": "accountchallenge-class",
+        "category": "Errors",
+        "description": "An expected authentication rejection. The middleware uses the reason to render the HTTP challenge and sends the verifier's resource-server nonce."
+      },
+      {
+        "title": "AccountVerifierUnavailable (class)",
+        "id": "accountverifierunavailable-class",
+        "category": "Errors",
+        "description": "The verifier could not establish an authentication result. The middleware returns a generic server error and sends a nonce when one is available."
       }
     ]
   }

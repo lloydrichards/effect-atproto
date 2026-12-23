@@ -7,7 +7,47 @@ Read and write buffered AT Protocol CAR v1 archives with [`read`](#read) and
 import { Car } from "effect-atproto";
 ```
 
-## Archive (interface)
+## Operations
+
+### read
+
+Read a complete AT Protocol CAR v1 buffer. Verify each block's SHA-256 hash and
+confirm that every declared root has a block. The archive uses views into
+`bytes`, which callers must keep read-only. Pass `cborOnly: true` to
+require DAG-CBOR roots and blocks for a repository archive. Repository
+signature and tree validation belong to the repository consumer.
+
+**Signature**
+
+```ts
+declare const read: (
+  bytes: Uint8Array<ArrayBufferLike>,
+  options?: { readonly cborOnly?: boolean } | undefined
+) => Effect.Effect<Archive, DecodeError, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L119)
+
+### write
+
+Encode a CAR v1 buffer in the supplied root and block order. Every root
+must appear in `blocks`. The writer requires DASL CIDs and checks the bytes
+of each block against its CID. Keep the input bytes read-only while writing.
+
+**Signature**
+
+```ts
+declare const write: (
+  roots: ReadonlyArray<LexCbor.CidLink>,
+  blocks: Iterable<Block>
+) => Effect.Effect<Uint8Array<ArrayBufferLike>, EncodeError, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L221)
+
+## Types
+
+### Archive (interface)
 
 The declared roots and CID-indexed blocks of a verified archive.
 
@@ -35,7 +75,7 @@ export interface Archive {
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L47)
 
-## Block (interface)
+### Block (interface)
 
 The wire bytes addressed by one CAR block's content identifier.
 
@@ -50,7 +90,9 @@ export interface Block {
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L39)
 
-## DecodeError (class)
+## Errors
+
+### DecodeError (class)
 
 CAR framing or content verification failed. `offset` is the byte offset
 of the header or block section that failed.
@@ -67,7 +109,7 @@ export class DecodeError extends Data.TaggedError("CarDecodeError")<{
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L20)
 
-## EncodeError (class)
+### EncodeError (class)
 
 A CAR could not be encoded. `cid` identifies the failing block or root when
 the error is about a particular link.
@@ -83,39 +125,3 @@ export class EncodeError extends Data.TaggedError("CarEncodeError")<{
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L30)
-
-## read
-
-Read a complete AT Protocol CAR v1 buffer. Verify each block's SHA-256 hash and
-confirm that every declared root has a block. The archive uses views into
-`bytes`, which callers must keep read-only. Pass `cborOnly: true` to
-require DAG-CBOR roots and blocks for a repository archive. Repository
-signature and tree validation belong to the repository consumer.
-
-**Signature**
-
-```ts
-declare const read: (
-  bytes: Uint8Array<ArrayBufferLike>,
-  options?: { readonly cborOnly?: boolean } | undefined
-) => Effect.Effect<Archive, DecodeError, never>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L119)
-
-## write
-
-Encode a CAR v1 buffer in the supplied root and block order. Every root
-must appear in `blocks`. The writer requires DASL CIDs and checks the bytes
-of each block against its CID. Keep the input bytes read-only while writing.
-
-**Signature**
-
-```ts
-declare const write: (
-  roots: ReadonlyArray<LexCbor.CidLink>,
-  blocks: Iterable<Block>
-) => Effect.Effect<Uint8Array<ArrayBufferLike>, EncodeError, never>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L221)

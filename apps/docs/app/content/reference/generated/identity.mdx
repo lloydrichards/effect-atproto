@@ -7,7 +7,120 @@ Use [`Resolver`](#resolver-class) to verify the link between a handle and its DI
 import { Identity } from "effect-atproto";
 ```
 
-## DidDocument
+## Resolution
+
+### Resolver (class)
+
+Resolve AT Protocol identity over a caller-supplied HTTP transport. Supply a
+client configured for outbound requests to the appropriate network scope.
+
+**Signature**
+
+```ts
+declare class Resolver
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L245)
+
+#### layer (static method)
+
+Resolve `did:plc` with `plc.directory` and hostname-level `did:web` with
+`/.well-known/did.json`. The default handle lookup uses HTTPS well-known
+resolution. Provide an HTTP client that surfaces redirects as responses or
+errors. Fetch-based clients run with redirects and credentials disabled.
+
+**Signature**
+
+```ts
+declare const layer: (options?: ResolverOptions) => Layer.Layer<Resolver, never, HttpClient.HttpClient>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L277)
+
+#### resolveDidDocument
+
+Fetch a DID document and confirm its ID. Handles in the document are claims.
+
+**Signature**
+
+```ts
+readonly resolveDidDocument: (
+  did: string,
+) => Effect.Effect<DidDocument, ResolutionError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L251)
+
+#### resolveHandle
+
+Resolve a handle and confirm the DID document claims it.
+
+**Signature**
+
+```ts
+readonly resolveHandle: (
+  handle: string,
+) => Effect.Effect<ResolvedIdentity, ResolutionError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L257)
+
+#### resolveDid
+
+Resolve a DID and check that its first claimed handle resolves back to it.
+
+**Signature**
+
+```ts
+readonly resolveDid: (
+  did: string,
+) => Effect.Effect<ResolvedIdentity, ResolutionError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L263)
+
+### ResolverOptions (interface)
+
+Configure an identity resolver's development mode or supply a handle lookup
+backed by an XRPC provider or DNS.
+
+**Signature**
+
+```ts
+export interface ResolverOptions {
+  /**
+   * Allow `.test` names and resolve HTTP `did:web:localhost` identifiers.
+   */
+  readonly allowDevelopment?: boolean
+  /**
+   * Resolve a normalized handle to a DID. Return None for a missing
+   * handle. The resolver checks the result against the DID document.
+   */
+  readonly lookupHandle?: (handle: Handle) => Effect.Effect<Option.Option<string>, ResolutionError>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L227)
+
+### ResolvedIdentity (interface)
+
+An account DID and its verified, normalized handle, with its resolved document.
+
+**Signature**
+
+```ts
+export interface ResolvedIdentity {
+  readonly did: Did
+  readonly handle: Handle
+  readonly document: DidDocument
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L217)
+
+## DID documents
+
+### DidDocument
 
 Decode the DID document fields used for AT Protocol account discovery.
 [`Resolver`](#resolver-class) checks the `id` against the requested DID after decoding.
@@ -33,7 +146,7 @@ declare const DidDocument: Schema.Struct<{
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L35)
 
-## DidDocument (type alias)
+### DidDocument (type alias)
 
 The account discovery fields decoded from a [`DidDocument`](#diddocument).
 
@@ -54,7 +167,83 @@ type DidDocument = {
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L53)
 
-## ResolutionError (class)
+### parseWebDid
+
+Parse a hostname-level `did:web` and derive its DID document URL. Opt in to
+development to allow `.test` hostnames and HTTP `localhost` with an optional
+percent-encoded port. Return None for unsupported or invalid DIDs.
+
+**Signature**
+
+```ts
+declare const parseWebDid: (
+  input: string,
+  options?: { readonly allowDevelopment?: boolean }
+) => Option.Option<{ readonly did: `did:web:${string}`; readonly url: URL }>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L147)
+
+### pdsOrigin
+
+Read the first AT Protocol PDS service as an HTTPS origin. Development mode
+also accepts HTTP `localhost`. Return None if the service is absent or invalid.
+
+**Signature**
+
+```ts
+declare const pdsOrigin: (
+  document: DidDocument,
+  options?: { readonly allowDevelopment?: boolean }
+) => Option.Option<string>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L173)
+
+### signingKeys
+
+Extract account-controlled `#atproto` Multikey candidates in document
+order. Each candidate is a `did:key`. Validate curve and key bytes before
+using a candidate to verify a signature.
+
+**Signature**
+
+```ts
+declare const signingKeys: (document: DidDocument) => ReadonlyArray<string>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L71)
+
+## XRPC descriptors
+
+### resolveHandle
+
+Ask an XRPC provider for the DID associated with a handle. The provider
+can report `HandleNotFound`. Use [`Resolver`](#resolver-class) to verify that the DID
+document also claims the handle before relying on the binding.
+
+**Signature**
+
+```ts
+declare const resolveHandle: Query<
+  "com.atproto.identity.resolveHandle",
+  {
+    readonly params: Schema.Struct<{
+      readonly handle: Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
+    }>
+    readonly output: Json<
+      Schema.Struct<{ readonly did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]> }>
+    >
+    readonly errors: readonly ["HandleNotFound"]
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L29)
+
+## Errors
+
+### ResolutionError (class)
 
 An identity lookup failed. Inspect `reason` and the applicable `status` or
 underlying `cause` to distinguish missing data from transport and binding failures.
@@ -83,184 +272,3 @@ export class ResolutionError extends Data.TaggedError(
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L90)
-
-## ResolvedIdentity (interface)
-
-An account DID and its verified, normalized handle, with its resolved document.
-
-**Signature**
-
-```ts
-export interface ResolvedIdentity {
-  readonly did: Did
-  readonly handle: Handle
-  readonly document: DidDocument
-}
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L217)
-
-## Resolver (class)
-
-Resolve AT Protocol identity over a caller-supplied HTTP transport. Supply a
-client configured for outbound requests to the appropriate network scope.
-
-**Signature**
-
-```ts
-declare class Resolver
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L245)
-
-### layer (static method)
-
-Resolve `did:plc` with `plc.directory` and hostname-level `did:web` with
-`/.well-known/did.json`. The default handle lookup uses HTTPS well-known
-resolution. Provide an HTTP client that surfaces redirects as responses or
-errors. Fetch-based clients run with redirects and credentials disabled.
-
-**Signature**
-
-```ts
-declare const layer: (options?: ResolverOptions) => Layer.Layer<Resolver, never, HttpClient.HttpClient>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L277)
-
-### resolveDidDocument
-
-Fetch a DID document and confirm its ID. Handles in the document are claims.
-
-**Signature**
-
-```ts
-readonly resolveDidDocument: (
-  did: string,
-) => Effect.Effect<DidDocument, ResolutionError>;
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L251)
-
-### resolveHandle
-
-Resolve a handle and confirm the DID document claims it.
-
-**Signature**
-
-```ts
-readonly resolveHandle: (
-  handle: string,
-) => Effect.Effect<ResolvedIdentity, ResolutionError>;
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L257)
-
-### resolveDid
-
-Resolve a DID and check that its first claimed handle resolves back to it.
-
-**Signature**
-
-```ts
-readonly resolveDid: (
-  did: string,
-) => Effect.Effect<ResolvedIdentity, ResolutionError>;
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L263)
-
-## ResolverOptions (interface)
-
-Configure an identity resolver's development mode or supply a handle lookup
-backed by an XRPC provider or DNS.
-
-**Signature**
-
-```ts
-export interface ResolverOptions {
-  /**
-   * Allow `.test` names and resolve HTTP `did:web:localhost` identifiers.
-   */
-  readonly allowDevelopment?: boolean
-  /**
-   * Resolve a normalized handle to a DID. Return None for a missing
-   * handle. The resolver checks the result against the DID document.
-   */
-  readonly lookupHandle?: (handle: Handle) => Effect.Effect<Option.Option<string>, ResolutionError>
-}
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L227)
-
-## parseWebDid
-
-Parse a hostname-level `did:web` and derive its DID document URL. Opt in to
-development to allow `.test` hostnames and HTTP `localhost` with an optional
-percent-encoded port. Return None for unsupported or invalid DIDs.
-
-**Signature**
-
-```ts
-declare const parseWebDid: (
-  input: string,
-  options?: { readonly allowDevelopment?: boolean }
-) => Option.Option<{ readonly did: `did:web:${string}`; readonly url: URL }>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L147)
-
-## pdsOrigin
-
-Read the first AT Protocol PDS service as an HTTPS origin. Development mode
-also accepts HTTP `localhost`. Return None if the service is absent or invalid.
-
-**Signature**
-
-```ts
-declare const pdsOrigin: (
-  document: DidDocument,
-  options?: { readonly allowDevelopment?: boolean }
-) => Option.Option<string>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L173)
-
-## resolveHandle
-
-Ask an XRPC provider for the DID associated with a handle. The provider
-can report `HandleNotFound`. Use [`Resolver`](#resolver-class) to verify that the DID
-document also claims the handle before relying on the binding.
-
-**Signature**
-
-```ts
-declare const resolveHandle: Query<
-  "com.atproto.identity.resolveHandle",
-  {
-    readonly params: Schema.Struct<{
-      readonly handle: Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
-    }>
-    readonly output: Json<
-      Schema.Struct<{ readonly did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]> }>
-    >
-    readonly errors: readonly ["HandleNotFound"]
-  }
->
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L29)
-
-## signingKeys
-
-Extract account-controlled `#atproto` Multikey candidates in document
-order. Each candidate is a `did:key`. Validate curve and key bytes before
-using a candidate to verify a signature.
-
-**Signature**
-
-```ts
-declare const signingKeys: (document: DidDocument) => ReadonlyArray<string>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Identity.ts#L71)
