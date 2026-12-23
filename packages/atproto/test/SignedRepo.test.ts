@@ -3,7 +3,7 @@ import { Secp256k1Keypair } from "@atproto/crypto";
 import { Array as Arr, Data, Effect, Equal, Option, Schema } from "effect";
 import { assert, expect, it } from "vitest";
 import { Car, LexCbor, Lexicon, SignedRepo } from "../src/index.js";
-import { block, check, identify } from "./support/properties.js";
+import { block, check, identify, parseLink } from "./support/properties.js";
 
 class KeyCreationError extends Data.TaggedError("KeyCreationError")<{
   readonly cause: unknown;
@@ -170,6 +170,55 @@ it("preserves CID equivalence across signing, reopening and CBOR", () =>
       }),
     20,
   ).pipe(Effect.provide(SignedRepo.Repository.layer), Effect.runPromise));
+
+it("restores nested CID links in structured clones on create and update", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const repositories = yield* SignedRepo.Repository;
+      const key = yield* signingKey;
+      const empty = yield* repositories.open(did, Option.none());
+
+      const ref = parseLink(
+        "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
+      );
+
+      const post = { ...record, embeds: [{ ref }] };
+      const copy = structuredClone(post);
+
+      expect(Schema.is(SignedRepo.RecordInput)(copy)).toBe(false);
+
+      const created = yield* empty.stageCreate(key, collection, firstKey, copy);
+
+      const opened = yield* repositories.open(
+        did,
+        Option.some(created.snapshot),
+      );
+
+      const edited = { ...post, text: "Edited" };
+
+      const updated = yield* opened.stageUpdate(
+        key,
+        collection,
+        firstKey,
+        structuredClone(edited),
+      );
+
+      const encode = Schema.encodeEffect(LexCbor.from(SignedRepo.RecordInput));
+
+      const initial = yield* identify({
+        codec: 0x71,
+        bytes: yield* encode(post),
+      });
+
+      const changed = yield* identify({
+        codec: 0x71,
+        bytes: yield* encode(edited),
+      });
+
+      expect(created.recordCid.equals(initial)).toBe(true);
+      expect(updated.recordCid.equals(changed)).toBe(true);
+    }).pipe(Effect.provide(SignedRepo.Repository.layer)),
+  ));
 
 it("rejects unsupported nested links before signing creates and updates", () =>
   Effect.runPromise(
