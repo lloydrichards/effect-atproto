@@ -280,7 +280,7 @@ export function SidebarGroupLabel({
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
-        "flex min-h-8 shrink-0 items-center rounded-base px-2 text-sm font-heading text-foreground",
+        "flex min-h-9 shrink-0 items-center gap-2 rounded-base px-2 text-label font-extrabold tracking-tight wrap-anywhere text-foreground [&>svg]:shrink-0",
         className,
       )}
       {...props}
@@ -311,7 +311,7 @@ export function SidebarMenuItem({ className, ...props }: ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button flex w-full scroll-my-2 items-center gap-2 rounded-base border-2 border-transparent px-2 py-1 text-left leading-[1.35] wrap-anywhere hover:border-main-foreground hover:bg-main hover:text-main-foreground focus-visible:border-main-foreground focus-visible:bg-main focus-visible:text-main-foreground data-active:border-main-foreground data-active:bg-main data-active:font-heading data-active:text-main-foreground forced-colors:data-active:underline [&>svg]:size-4 [&>svg]:shrink-0",
+  "peer/menu-button flex w-full scroll-my-2 items-center gap-2 rounded-base border-2 border-transparent px-2 py-1 text-left leading-[1.35] wrap-anywhere hover:border-border hover:bg-paper data-active:border-main-foreground data-active:bg-main data-active:font-heading data-active:text-main-foreground data-active:shadow-shadow forced-colors:data-active:underline [&>svg]:size-4 [&>svg]:shrink-0",
   {
     variants: {
       size: {

@@ -1,11 +1,15 @@
+import { CornerDownRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 export function Terminal({ children }: { children: ReactNode }) {
   return (
     <figure className="terminal">
-      <figcaption>Terminal output</figcaption>
-      <pre tabIndex={0}>{children}</pre>
+      <figcaption>
+        <CornerDownRight size={18} aria-hidden="true" />
+        Terminal output
+      </figcaption>
+      <pre>{children}</pre>
     </figure>
   );
 }

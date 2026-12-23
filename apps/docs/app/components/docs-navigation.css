@@ -4,6 +4,14 @@ html:has([data-slot="sidebar-wrapper"]) {
 [data-slot="sidebar-wrapper"] {
   --toolbar: 4rem;
 }
+[data-slot="sidebar-header"] {
+  --color-focus: var(--color-ink);
+  background: var(--color-lavender);
+}
+[data-slot="sidebar-group-label"] svg {
+  color: var(--color-primary);
+  stroke-width: 2.5;
+}
 :is([data-slot="sidebar-header"], .docs-toolbar) .wordmark {
   overflow-wrap: anywhere;
   font-size: var(--text-brand);
@@ -38,6 +46,7 @@ html:has([data-slot="sidebar-wrapper"]) {
 }
 .docs-toolbar a:hover,
 [data-slot="sidebar-footer"] a:hover {
+  color: var(--color-primary);
   text-decoration: underline;
   text-underline-offset: 0.25rem;
 }
@@ -58,11 +67,25 @@ html:has([data-slot="sidebar-wrapper"]) {
     padding-inline: 0.5rem 1rem;
   }
 }
-@media (width < 34rem) {
-  .docs-toolbar a:not(.wordmark) {
+@container brand (width < 36rem) {
+  .docs-toolbar a:not(.wordmark, .api-shortcut) {
     display: none;
   }
-  .docs-toolbar .theme {
-    margin-left: auto;
+  .docs-toolbar .api-shortcut {
+    min-width: 44px;
+    justify-content: center;
+  }
+  .docs-toolbar .api-shortcut span span {
+    display: none;
+  }
+}
+@container brand (width < 21rem) {
+  .docs-toolbar .wordmark span {
+    display: none;
+  }
+}
+@container brand (width < 15rem) {
+  .docs-toolbar .api-shortcut span {
+    display: none;
   }
 }

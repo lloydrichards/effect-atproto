@@ -12,20 +12,40 @@
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
 }
-.api-module {
-  padding-block: 1.35rem;
-  border-top: 1px solid var(--color-border);
+.api-results[data-filtered="true"] {
+  color: var(--color-foreground);
+  font-weight: 680;
+}
+.api-module + .api-module {
+  margin-top: 2rem;
 }
 .api-index .api-module h2 {
+  display: flex;
+  align-items: end;
   font-size: var(--text-xl);
 }
+.api-module h2::after {
+  content: "";
+  flex: 1;
+  border-bottom: var(--edge);
+}
 .api-module h2 a {
-  color: var(--color-foreground);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0.4rem 0.75rem;
+  color: var(--color-ink);
+  background: var(--color-lavender);
+  border: var(--edge);
   font-weight: 780;
   text-decoration: none;
 }
-.api-module h2 a:hover {
-  text-decoration: underline;
+.api-module h2 svg {
+  flex-shrink: 0;
+}
+.api-module h2 a:is(:hover, :focus-visible) {
+  background: var(--color-marker);
 }
 .api-category {
   margin-top: 0.8rem;
@@ -73,13 +93,20 @@
 .api-module li:has(p) {
   flex-basis: 100%;
 }
+.api-module li {
+  min-width: 0;
+}
 .api-module li a {
   display: inline-block;
   padding-block: 0.1rem;
   font: var(--text-label)/1.7 var(--font-mono);
 }
-.api-module li a:hover {
+.api-module li a:is(:hover, :focus-visible) {
   background: var(--color-paper);
+  text-decoration-thickness: 2px;
+}
+.api-module li a:has(mark) {
+  text-decoration-color: var(--color-ink);
 }
 @container (width < 35rem) {
   .api-category:has(h3) {
@@ -87,7 +114,12 @@
   }
 }
 @media (width < 60rem) {
-  .api-module :is(li, h2) a {
+  @container (width >= 35rem) {
+    .api-index .api-category h3 {
+      padding-block: max(0.1rem, (44px - 1lh) / 2);
+    }
+  }
+  .api-module li a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;

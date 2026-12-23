@@ -29,7 +29,7 @@ Omit `--dry-run` to add the component. Review its dependencies and map its style
 - Use `Card` for framed content. Pass `render={<Link to="…" />}` for a linked tutorial or `render={<section />}` for a named region. The feed uses `CardHeader`, `CardTitle`, `CardDescription` and `CardAction` to keep the refresh button next to its status.
 - Use [Sidebar](https://neobrutalism.dev/r/sidebar.json) for documentation and API navigation. Below 60rem it presents the same groups in a [Sheet](https://neobrutalism.dev/r/sheet.json). `ScrollArea` keeps the current page visible between the header and footer.
 - Use `Tooltip` to describe an icon action. Keep an accessible name on the button. For loading states, pair `Skeleton` with a text status.
-- MDX maps table elements to the `Table` components. Introduce each table under a descriptive heading so keyboard users can identify its scrollable group. Use `Callout` for an aside with an icon, title and description. It composes the `Alert` atoms.
+- MDX maps table elements to the `Table` components. Introduce each table under a descriptive heading so keyboard users can identify its scrollable group. Use `Callout` for a static note with an icon, title and description. Repeated notes stay out of the page landmark list. It composes the `Alert` atoms.
 
 The atoms adapt the Neobrutalism registry to the shared theme. `Wordmark` is local to the docs. The build includes the [MIT notice](public/neobrutalism-LICENSE.txt). Keep React and Base UI in this workspace. The Effect UI client shares the Tailwind tokens and component classes from `@repo/design-system`.
 

@@ -71,6 +71,23 @@ test("guide tables are named by section and scroll within the article", ({
     .then((width) => expect(width).toBeLessThanOrEqual(320));
 });
 
+test("the compact toolbar links directly to the API catalog at double text size", ({
+  page,
+}) => {
+  const toolbar = page.locator(".docs-toolbar");
+  const shortcut = toolbar.getByRole("link", { name: "API reference" });
+
+  return page
+    .setViewportSize({ width: 320, height: 720 })
+    .then(() => page.goto("/docs"))
+    .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+    .then(() => expect(shortcut).toBeInViewport())
+    .then(() => toolbar.evaluate((bar) => bar.scrollWidth <= bar.clientWidth))
+    .then((fits) => expect(fits).toBe(true))
+    .then(() => shortcut.press("Enter"))
+    .then(() => expect(page.getByRole("searchbox")).toBeVisible());
+});
+
 test("the API index finds a service operation and opens its signature", ({
   page,
 }) => {
@@ -83,6 +100,9 @@ test("the API index finds a service operation and opens its signature", ({
     )
     .then(() => search.fill("unknown.module"))
     .then(() => expect(page.getByRole("status")).toContainText("No results"))
+    .then(() => page.getByRole("button", { name: "Repo.getRecord" }).click())
+    .then(() => expect(search).toBeFocused())
+    .then(() => expect(search).toHaveValue("Repo.getRecord"))
     .then(() => search.press("Escape"))
     .then(() => expect(search).toHaveValue(""))
     .then(() => search.fill("XrpcClient.query"))
@@ -217,7 +237,7 @@ test("long signatures expand by keyboard and copy without their labels", ({
 test("reference callouts retain links and examples stay open alongside short signatures", ({
   page,
 }) => {
-  const warning = page.getByRole("complementary", { name: "Gotchas" }).first();
+  const warning = page.getByRole("note", { name: "Gotchas" }).first();
 
   return page
     .goto("/docs/reference/xrpcclient#query-1")
@@ -353,7 +373,9 @@ test("the feed uses the SDK request, retains records on error and retries", ({
       ),
     )
     .then(() => expect(panel).toContainText(post.record.text))
-    .then(() => panel.getByLabel("Record details for post 1").click())
+    .then(() => panel.getByText("Inspect request").press("Enter"))
+    .then(() => expect(panel.getByText("posts_and_replies_only")).toBeVisible())
+    .then(() => panel.getByLabel("Record details for post 1").press("Space"))
     .then(() => expect(panel.getByText(post.cid)).toBeVisible())
     .then(() => panel.getByRole("button", { name: "Refresh" }).click())
     .then(() =>

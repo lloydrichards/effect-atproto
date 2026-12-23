@@ -1,8 +1,48 @@
 import { buttonVariants } from "~/components/atoms/button";
-import { Card } from "~/components/atoms/card";
-import { ArrowRight, Terminal, Network } from "lucide-react";
+import {
+  Card,
+  CardAction,
+  CardDescription,
+  CardHeader,
+} from "~/components/atoms/card";
+import {
+  ArrowRight,
+  SquareTerminal,
+  Server,
+  type LucideIcon,
+} from "lucide-react";
 import { Link } from "react-router";
 import "./home.css";
+
+function TutorialCard({
+  to,
+  icon: Icon,
+  title,
+  children,
+}: {
+  to: string;
+  icon: LucideIcon;
+  title: string;
+  children: string;
+}) {
+  return (
+    <Card
+      render={<Link to={to} />}
+      className="flex-row items-center gap-0 py-0"
+    >
+      <div className="tutorial-symbol" aria-hidden="true">
+        <Icon strokeWidth={2.25} />
+      </div>
+      <CardHeader className="min-w-0 flex-1">
+        <h3>{title}</h3>
+        <CardDescription className="text-base">{children}</CardDescription>
+        <CardAction className="self-center">
+          <ArrowRight aria-hidden="true" />
+        </CardAction>
+      </CardHeader>
+    </Card>
+  );
+}
 
 export default function Home() {
   return (
@@ -32,34 +72,22 @@ export default function Home() {
       <section className="starts">
         <h2>Start with a tutorial</h2>
         <div>
-          <Card
-            className="flex-row"
-            render={<Link to="/docs/tutorials/profile" />}
+          <TutorialCard
+            to="/docs/tutorials/profile"
+            icon={SquareTerminal}
+            title="Read public Bluesky data"
           >
-            <Terminal />
-            <div>
-              <h3>Read public Bluesky data</h3>
-              <p>
-                Read a profile with Node.js and npm, then fetch recent posts. No
-                sign-in required.
-              </p>
-            </div>
-            <ArrowRight />
-          </Card>
-          <Card
-            className="flex-row"
-            render={<Link to="/docs/tutorials/serve-query" />}
+            Read a profile with Node.js and npm, then fetch recent posts. No
+            sign-in required.
+          </TutorialCard>
+          <TutorialCard
+            to="/docs/tutorials/serve-query"
+            icon={Server}
+            title="Serve a typed query"
           >
-            <Network />
-            <div>
-              <h3>Serve a typed query</h3>
-              <p>
-                Write a server handler in Node.js and call it from a TypeScript
-                client.
-              </p>
-            </div>
-            <ArrowRight />
-          </Card>
+            Write a server handler in Node.js and call it from a TypeScript
+            client.
+          </TutorialCard>
         </div>
       </section>
       <nav aria-label="Explore the documentation" className="more">

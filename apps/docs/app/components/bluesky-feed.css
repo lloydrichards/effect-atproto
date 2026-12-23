@@ -2,6 +2,11 @@
   --inset: clamp(1rem, 3vw, 1.5rem);
   overflow-wrap: anywhere;
 }
+@container (width < 14rem) {
+  .feed {
+    --inset: 0.5rem;
+  }
+}
 .feed-header {
   display: flex;
   flex-wrap: wrap;
@@ -13,49 +18,102 @@
 }
 .feed-header > :first-child {
   flex: 1 1 13rem;
+  min-width: 0;
 }
-.feed-request {
-  padding: 0.35rem var(--inset);
+.feed-header [role="status"] {
+  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
 }
 .feed-post {
   margin-inline: var(--inset);
   padding-block: 1rem;
+}
+.feed-post + .feed-post {
   border-top: 1px solid var(--color-border);
 }
 .feed-post p {
-  max-inline-size: 56ch;
   white-space: pre-wrap;
   text-wrap: pretty;
   line-height: 1.55;
 }
 .feed summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   min-height: 44px;
-  width: fit-content;
-  color: var(--color-primary);
+  padding-block: 0.5rem;
   font-size: var(--text-sm);
   font-weight: 700;
-  padding-block: 0.5rem;
 }
-.feed summary:hover {
+.feed summary::-webkit-details-marker {
+  display: none;
+}
+.feed summary svg {
+  flex-shrink: 0;
+}
+.feed details[open] > summary svg:last-of-type {
+  rotate: 90deg;
+}
+.feed-request:has(+ .feed-post) {
+  border-bottom: var(--edge);
+}
+.feed-request summary {
+  padding-inline: var(--inset);
+  font-size: var(--text-label);
+  outline-offset: -5px;
+}
+.feed-request summary svg:last-child {
+  margin-inline-start: auto;
+}
+.feed-request[open] summary,
+.feed-request summary:hover {
+  background: var(--color-mint);
+  color: var(--color-ink);
+  outline-color: currentColor;
+}
+.feed-post summary {
+  width: fit-content;
+  margin-top: 0.25rem;
+  color: var(--color-primary);
+}
+.feed-post summary:hover {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
 .feed dl {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.5rem 1rem;
-  font-family: ui-monospace, monospace;
+  gap: 0.125rem 1rem;
+  grid-template-columns: minmax(0, 1fr);
   font-size: var(--text-meta);
   line-height: 1.55;
-  padding-block: 0.25rem 0.75rem;
+  padding: 1rem var(--inset);
 }
 .feed dt {
   font-weight: 700;
 }
-.feed-post dl {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: 0.125rem;
+.feed dd,
+.feed-request dt {
+  font-family: var(--font-mono);
 }
-.feed-post dd + dt {
+.feed-request dl {
+  border-top: var(--edge);
+}
+.feed-post dl {
+  padding-inline: min(1rem, var(--inset));
+  background: var(--color-paper);
+}
+.feed-post dt {
+  font-size: var(--text-sm);
+}
+.feed dd + dt {
   margin-top: 0.625rem;
+}
+@container (min-width: 23rem) {
+  .feed-request dl {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0.5rem;
+  }
+  .feed-request dd + dt {
+    margin-top: 0;
+  }
 }

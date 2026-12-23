@@ -21,9 +21,10 @@ function Alert({
   className,
   variant,
   ...props
-}: ComponentProps<"aside"> & VariantProps<typeof alertVariants>) {
+}: ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
   return (
-    <aside
+    <div
+      role="note"
       data-slot="alert"
       className={cn(alertVariants({ variant }), className)}
       {...props}
