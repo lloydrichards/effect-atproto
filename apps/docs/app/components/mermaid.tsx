@@ -15,6 +15,13 @@ const config: NonNullable<MermaidProps["config"]> = {
   mermaid: {
     theme: "base",
     securityLevel: "strict",
+    fontFamily: "Inter Variable, sans-serif",
+    htmlLabels: false,
+    look: "classic",
+    flowchart: {
+      minNodeWidth: 0,
+      padding: 8,
+    },
     themeVariables: {
       actorBkg: "var(--color-card)",
       actorBorder: "var(--color-border)",
@@ -35,9 +42,10 @@ const config: NonNullable<MermaidProps["config"]> = {
 };
 
 export function Mermaid({ chart }: MermaidProps) {
+  const flowchart = /^\s*flowchart\b/u.test(chart);
+  const description = /^\s*accDescr:[ \t]*(.+)$/mu.exec(chart)?.[1];
   const region = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
-  const source = <pre>{chart}</pre>;
 
   useEffect(() => {
     const target = region.current;
@@ -56,7 +64,7 @@ export function Mermaid({ chart }: MermaidProps) {
         observer.disconnect();
         setReady(true);
       },
-      // Wait until there is room to read the first row of actors.
+      // Wait until there is room to read the top of the diagram.
       { rootMargin: "0px 0px -80px" },
     );
 
@@ -70,21 +78,23 @@ export function Mermaid({ chart }: MermaidProps) {
       <div
         ref={region}
         className="diagram"
+        data-flowchart={flowchart || undefined}
         role="region"
-        aria-label="Sequence diagram"
+        aria-label={flowchart ? "Flowchart" : "Sequence diagram"}
         tabIndex={0}
       >
-        {ready ? (
-          <Suspense fallback={source}>
+        {description ? <p>{description}</p> : <pre>{chart}</pre>}
+        {ready && (
+          <Suspense fallback={null}>
             <Chart chart={chart} config={config} />
           </Suspense>
-        ) : (
-          source
         )}
       </div>
-      <figcaption className="diagram-hint">
-        Scroll horizontally to follow the sequence.
-      </figcaption>
+      {!flowchart && (
+        <figcaption className="diagram-hint">
+          Scroll horizontally to see the full diagram.
+        </figcaption>
+      )}
     </figure>
   );
 }

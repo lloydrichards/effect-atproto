@@ -8,13 +8,19 @@
   background: var(--color-paper);
   color: var(--color-foreground);
 }
-.diagram pre,
+/* Keep the text fallback visible until Mermaid replaces its source with an SVG. */
+.diagram:has(svg) > :is(p, pre),
 .diagram .mermaid:not(:has(svg)) {
+  display: none;
+}
+.diagram pre {
   white-space: pre;
   font: var(--text-sm)/1.6 var(--font-mono);
 }
 .diagram svg {
   margin-inline: auto;
+}
+.diagram:not([data-flowchart]) svg {
   min-width: 43rem;
 }
 .diagram rect.actor {
@@ -38,5 +44,43 @@
     font-size: var(--text-sm);
     color: var(--color-muted-foreground);
     margin-top: 0.5rem;
+  }
+}
+
+.diagram .node.service {
+  --node-fill: var(--color-mint);
+  --node-text: var(--color-ink);
+}
+.diagram .node.consumer {
+  --node-fill: var(--color-marker);
+  --node-text: var(--color-ink);
+}
+.diagram[data-flowchart] .node > rect {
+  fill: var(--node-fill, var(--color-card)) !important;
+  stroke: var(--color-border) !important;
+  stroke-width: 2px !important;
+}
+.diagram[data-flowchart] .node tspan {
+  font-weight: 700;
+}
+.diagram[data-flowchart] text,
+.diagram[data-flowchart] tspan {
+  fill: var(--node-text, var(--color-foreground)) !important;
+}
+.diagram[data-flowchart] .edgeLabel rect {
+  fill: var(--color-paper) !important;
+  opacity: 1 !important;
+}
+.diagram[data-flowchart] .flowchart-link {
+  stroke: var(--color-primary) !important;
+  stroke-width: 2px !important;
+}
+.diagram[data-flowchart] marker path {
+  fill: var(--color-primary) !important;
+  stroke: var(--color-primary) !important;
+}
+@container (width < 30rem) {
+  .diagram[data-flowchart] {
+    padding: 0.3rem;
   }
 }

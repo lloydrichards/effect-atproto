@@ -1,15 +1,60 @@
 # Get started with effect-atproto
 
-AT Protocol lets independent apps share data. An author can publish a post through one app, and another app can read it from the author's server or include it in a feed.
+AT Protocol lets independent apps share data. Alice and Bob can publish posts on separate servers, and you can read both authors in one feed.
 
-`effect-atproto` is a TypeScript SDK for building AT Protocol clients and servers with Effect. You can query a service, subscribe to changes, or implement an operation that other apps can call.
+## How a post reaches a feed
+
+When Alice posts a book review, her app sends it to her **personal data server (PDS)**. The PDS stores the post as a record in her repository and signs a commit that describes the change.
+
+A **Relay** subscribes to repository updates from many servers, including Alice's and Bob's. It combines those updates into one continuous stream called the firehose.
+
+An **AppView** subscribes to that stream and indexes the records its app uses. When you open a feed, the AppView can serve it from that index without contacting each author's server.
+
+The arrows show how data moves. A reader can get the feed from the AppView or fetch Alice's review directly from her PDS.
+
+```mermaid
+flowchart TD
+    accTitle: How posts reach a feed
+    accDescr: Two authors publish to separate personal data servers. A Relay combines their updates into a stream for an AppView and a book club app. A reader can get the feed from the AppView or a record from the author's server.
+    Alice[Alice's app] -->|Post| A[Alice's PDS]
+    Bob[Bob's app] -->|Post| B[Bob's PDS]
+    A -->|Update| R[Relay]
+    B -->|Update| R
+    R -->|Events| V[AppView]
+    R -->|Events| S[Book club app]
+    V -->|Feed| C[Reader's app]
+    A -->|Record| C
+    class A,B,R,V service
+    class S consumer
+```
+
+You can build your own AppView. The book club app could subscribe to the same stream, index book reviews, and serve a reading list. Alice's review stays in her repository.
+
+## How the SDK fits in<span id="how-effect-helps" />
+
+`effect-atproto` is a TypeScript SDK for building AT Protocol clients and servers with [Effect](https://effect.website/). With Effect, you can combine several requests into one program. For example, look up Alice's server and then fetch her review. If the lookup fails, the program skips the second request.
+
+The SDK uses Effect Schema to check responses at runtime. For a feed query, `{"feed":[]}` means the AppView returned an empty feed. If the reply omits `feed`, decoding fails. Your program can [handle the failure](/docs/how-to/xrpc-errors) and keep the last good result on screen.
+
+## Choose a service<span id="where-to-read-bobs-edit" />
+
+- **Read a feed from an AppView.** Use `client.query` with `app.bsky.feed.getAuthorFeed` to [fetch recent posts](/docs/tutorials/feed) from Bluesky.
+- **Read a record from a PDS.** Use `client.query` with `com.atproto.repo.getRecord` to [read the stored post](/docs/how-to/read-record), even if the feed omits it.
+- **Follow changes from a Relay.** Use `client.subscribe` with `com.atproto.sync.subscribeRepos` to receive an Effect Stream. The book club app could [decode the records](/docs/how-to/apply-posts) in each commit to update its index.
+
+<span id="check-a-handle" />
+Each post has an address called an AT URI. If you only know Alice's handle,
+[resolve it to her decentralized identifier (DID)](/docs/how-to/resolve-handle).
+Her DID document lists her PDS.
+
+When Alice edits the post, the AT URI stays the same and the content identifier (CID) changes. You can [compare the versions](/docs/how-to/read-record#compare-the-versions) returned by the AppView and the PDS.
 
 ## Build a client<span id="read-public-bluesky-data" /><span id="read-and-publish-posts" /><span id="install-the-sdk" />
 
-- **For a single response**, [read a public Bluesky profile](/docs/tutorials/profile). Run your first `client.query` with Node.js and npm. You don't need a Bluesky account.
-- **For continuous updates**, [follow repository changes](/docs/tutorials/subscribe). Use `client.subscribe` to receive an Effect Stream from a live Relay or a local replay. The tutorial limits the stream to one matching event.
+- **For a single response**, [read a public Bluesky profile](/docs/tutorials/profile). Run your first query with Node.js and npm. You don't need a Bluesky account.
+- **For continuous updates**, [follow repository changes](/docs/tutorials/subscribe). Connect to a live Relay or a local replay. The tutorial limits the stream to one matching event.
 
-To call a different operation, [find its Lexicon](/docs/how-to/find-operation). A Lexicon describes the parameters, result, and errors. It also tells you which client method to use. For example, use `client.procedure` to create a post.
+To call a different operation, [find its Lexicon](/docs/how-to/find-operation). A Lexicon describes the parameters, result, and errors. It also tells you which client method to use. For example, to publish a post, use `client.procedure` with an authorized client on the author's PDS.
 
 ## Build a server<span id="build-a-local-network" />
 
@@ -17,42 +62,4 @@ To call a different operation, [find its Lexicon](/docs/how-to/find-operation). 
 
 To work with repository data, [persist and verify a signed update](/docs/tutorials/verify-update). This tutorial runs independently on local files.
 
-A full personal data server (PDS) also needs account management, authentication, and a way to publish repository changes. The tutorials cover individual parts. The optional [two-server example](/docs/tutorials/stack) shows how to combine custom subscriptions with Effect Stream. Its messages are unsigned.
-
-## Choose a service<span id="where-to-read-bobs-edit" />
-
-The same post can appear in several places. These requests are independent. Pick the one that answers your question.
-
-- **What does the feed show?** An AppView indexes records and decides what to include. [Fetch recent posts](/docs/tutorials/feed) from the Bluesky AppView with `app.bsky.feed.getAuthorFeed`.
-- **What does the author store?** The author's PDS hosts their repository. [Read a record](/docs/how-to/read-record) there with `com.atproto.repo.getRecord`. A post can still exist even if the feed omits it.
-- **Which records changed?** A Relay collects updates from many repositories. Subscribe to `com.atproto.sync.subscribeRepos`, then [decode the post records](/docs/how-to/apply-posts) in each commit.
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant A as AppView
-    participant P as PDS
-    participant R as Relay
-    C->>A: getAuthorFeed
-    A-->>C: Feed entries
-    C->>P: getRecord
-    P-->>C: Stored record
-    C->>R: subscribeRepos
-    R-->>C: Repository event
-    R-->>C: Next event
-```
-
-<span id="check-a-handle" />
-Each record has an address called an AT URI. For example, in
-`at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b`, the three parts
-identify Bob's account, the collection, and the record key. If you only know
-Bob's handle, [resolve it to his decentralized identifier
-(DID)](/docs/how-to/resolve-handle). His DID document lists his PDS.
-
-When Bob edits a post, its address stays the same and its content identifier (CID) changes. You can [compare the versions](/docs/how-to/read-record#compare-the-versions) returned by the AppView and the PDS.
-
-## How Effect helps
-
-Effect is a TypeScript library for composing operations that can fail. TypeScript checks the code you write. Effect Schema checks what the server sends at runtime. For example, `{"feed":[]}` is a successful response with no posts. If the response omits `feed`, decoding fails.
-
-An Effect program describes the requests to run and how to handle failures. If a lookup fails, you can skip the request that needs its result. You can also [handle an unknown account](/docs/how-to/xrpc-errors) while letting unexpected errors reach the caller. Supplying the HTTP client separately lets you run the same program against a live service or a saved response.
+A full PDS also needs account management, authentication, and a way to publish repository changes. The tutorials cover individual parts. The optional [two-server example](/docs/tutorials/stack) shows how to combine custom subscriptions with Effect Stream. Its messages are unsigned.
