@@ -61,10 +61,9 @@ type ProvideBrowser = <A, E>(
 ) => Effect.Effect<A, E>;
 
 function tracedResourceFetch(previewFetch: Fetch, provide: ProvideBrowser) {
-  const send: Fetch = (input, init) => {
-    if (!Predicate.hasProperty(input, "url") || init !== undefined)
-      return previewFetch(input, init);
-
+  const send: Fetch = (resource, init) => {
+    // The browser client can pass either a Request or a URL with fetch options.
+    const input = new Request(resource, init);
     const url = new URL(input.url);
 
     if (
