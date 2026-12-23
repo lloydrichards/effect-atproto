@@ -14,7 +14,7 @@ import {
 } from "./internal/cid.js";
 
 /**
- * A native content identifier used for CBOR links and repository blocks.
+ * A native content identifier validated by {@link CidLink} for CBOR links and repository blocks.
  */
 export interface CidLink {
   readonly version: 0 | 1;

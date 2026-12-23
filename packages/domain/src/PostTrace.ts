@@ -25,17 +25,33 @@ export const PostTraceCommit = "atproto.commit.cid";
  */
 export const PostTraceObservedAt = "app.timeline.observed_at";
 
-/** Decodes the action that started a timeline read. */
+/**
+ * Decodes the action that started a timeline read.
+ */
 export const PostTimelineTrigger = Schema.Literals([
   "initial",
   "poll",
   "load-older",
 ]);
 
-/** Decodes the result of a timeline read relative to the published post version. */
+/**
+ * The initial read, poll or older-page request identified by {@link PostTimelineTrigger}.
+ */
+export type PostTimelineTrigger = typeof PostTimelineTrigger.Type;
+
+/**
+ * Decodes the result of a timeline read relative to the published post version.
+ */
 export const PostTimelineOutcome = Schema.Literals(["match", "miss", "error"]);
 
-/** Limits the number of earlier reads associated with a Create post trace. */
+/**
+ * The match, miss or failure recorded by {@link PostTimelineOutcome}.
+ */
+export type PostTimelineOutcome = typeof PostTimelineOutcome.Type;
+
+/**
+ * Limits the number of earlier reads associated with a Create post trace.
+ */
 export const PostTimelineReadLimit = 6;
 
 /**
@@ -46,12 +62,22 @@ export const PostTraceId = Schema.String.check(
 );
 
 /**
+ * A nonzero trace identifier validated by {@link PostTraceId}.
+ */
+export type PostTraceId = typeof PostTraceId.Type;
+
+/**
  * Decodes the identity and start time of a Create post action in this browser.
  */
 export const PostTraceAction = Schema.Struct({
   traceId: PostTraceId,
   startedAt: Schema.Finite,
 });
+
+/**
+ * The browser trace and start time decoded by {@link PostTraceAction}.
+ */
+export type PostTraceAction = typeof PostTraceAction.Type;
 
 /**
  * The OpenTelemetry attributes retained for inspection in the demo.

@@ -4,8 +4,15 @@
 import { Sync, Syntax, type SignedRepo, type Xrpc } from "effect-atproto";
 import { Array as Arr, Schema } from "effect";
 
-/** Validates the timezone-bearing datetime used in repo records and events. */
+/**
+ * Validates the timezone-bearing datetime used in repo records and events.
+ */
 export const RepoTimestamp = Syntax.Datetime;
+
+/**
+ * A repository datetime validated by {@link RepoTimestamp}, including its time zone.
+ */
+export type RepoTimestamp = typeof RepoTimestamp.Type;
 
 const CoreSubscribeRepos = Sync.subscribeRepos;
 const CoreCommit = CoreSubscribeRepos.message["#commit"];
@@ -24,7 +31,9 @@ export const getRepo: Omit<typeof Sync.getRepo, "errors"> & {
   errors: [...Sync.getRepo.errors, "InvalidRequest", "InternalServerError"],
 };
 
-/** Validates a commit emitted by the demo PDS or Relay. */
+/**
+ * Validates a commit emitted by the demo PDS or Relay.
+ */
 export const Commit = CoreCommit.mapFields((fields) => ({
   ...fields,
   seq: fields.seq.check(Schema.isGreaterThan(0)),
@@ -48,10 +57,14 @@ export const Commit = CoreCommit.mapFields((fields) => ({
   tooBig: Schema.Literal(false),
 }));
 
-/** A sequenced commit with its signed commit CID, record operations, and CAR diff. */
+/**
+ * A decoded {@link Commit} with its sequence, signed commit CID, operations and CAR diff.
+ */
 export type Commit = typeof Commit.Type;
 
-/** A provider's sequenced account status, including the optional reason for inactivity. */
+/**
+ * Validates an account status with a positive sequence and an optional reason for inactivity.
+ */
 export const Account = CoreSubscribeRepos.message["#account"].mapFields(
   (fields) => ({
     ...fields,
@@ -59,13 +72,25 @@ export const Account = CoreSubscribeRepos.message["#account"].mapFields(
   }),
 );
 
-/** A signed repository head that can confirm an unchanged snapshot after reactivation. */
+/**
+ * The provider's account status decoded by {@link Account}.
+ */
+export type Account = typeof Account.Type;
+
+/**
+ * Validates a signed repository head with a positive sequence.
+ */
 export const SyncEvent = CoreSubscribeRepos.message["#sync"].mapFields(
   (fields) => ({
     ...fields,
     seq: fields.seq.check(Schema.isGreaterThan(0)),
   }),
 );
+
+/**
+ * A decoded {@link SyncEvent} that can confirm an unchanged snapshot after reactivation.
+ */
+export type SyncEvent = typeof SyncEvent.Type;
 
 /**
  * Follow verified commits, account status, and signed head confirmations.
@@ -88,7 +113,9 @@ export const subscribeRepos = {
   errors: [...CoreSubscribeRepos.errors, "InternalServerError"],
 } as const;
 
-/** A replayable Relay message with its own downstream sequence. */
+/**
+ * A replayable Relay message with its own downstream sequence.
+ */
 export type RelayEvent = Exclude<
   Xrpc.SubscriptionMessage<typeof subscribeRepos>,
   { readonly _tag: "#info" }

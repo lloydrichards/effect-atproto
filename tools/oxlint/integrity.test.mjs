@@ -1,3 +1,5 @@
+import ts from "typescript-ast";
+import { publicApiIssues } from "./public-api.mjs";
 import { String as Text } from "effect";
 import { expect, it } from "vitest";
 import { checkServiceKeys, serviceKeys } from "./service-keys.mjs";
@@ -204,4 +206,130 @@ it("checks direct service values and leaves unapplied class factories alone", ()
   );
 
   expect(keys).toMatchObject([{ owner: "a.ts#item", key: "app/Items" }]);
+});
+
+function publicIssues(body, entry = 'export * from "./models"') {
+  const options = { noLib: true, types: [] };
+
+  const source = ts.createSourceFile(
+    "/models.ts",
+    `interface Schema<A = string> { "~effect/Schema/Schema": string; Type: A }
+     declare const text: Schema
+     ${body}`,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+
+  const index = ts.createSourceFile(
+    "/index.ts",
+    entry,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+
+  const files = new Map([
+    [index.fileName, index],
+    [source.fileName, source],
+  ]);
+
+  const program = ts.createProgram([index.fileName], options, {
+    ...ts.createCompilerHost(options),
+    fileExists: (path) => files.has(path),
+    getSourceFile: (path) => files.get(path),
+  });
+
+  return publicApiIssues(program);
+}
+
+it("checks the exported model, its type and their documentation independently", () => {
+  const issues = publicIssues(`
+    export const Name = text
+    /** Validates a handle. */
+    export const Handle = text
+    /** Decoded handle. */
+    export type Handle = typeof Handle.Type
+    /** Validates a key. */
+    export const Key = text
+    export type Key = typeof Handle.Type
+    export function lookup() {}
+  `);
+
+  expect(issues).toEqual([
+    expect.stringContaining("lookup needs public JSDoc"),
+    expect.stringContaining("Name needs public JSDoc"),
+    expect.stringContaining("Name needs export type Name = typeof Name.Type"),
+    expect.stringContaining("Handle must link to its schema"),
+    expect.stringContaining("Key needs public JSDoc"),
+    expect.stringContaining("Key needs export type Key = typeof Key.Type"),
+  ]);
+});
+
+it("accepts documented models, native interfaces and conversion codecs", () => {
+  expect(
+    publicIssues(`
+    const local = text
+    /** Validates a name. */
+    export const Name = local
+    /** The name checked by {@link Name}. */
+    export type Name = typeof Name.Type
+    /** Native {@link Link}. */
+    export interface Link { readonly bytes: string }
+    /** Validates a link. */
+    export declare const Link: Schema<Link>
+    interface decodeTo extends Schema {}
+    /** Decodes a name from a string. */
+    export declare const NameFromString: decodeTo
+  `),
+  ).toEqual([]);
+});
+
+const privateValue = `
+  export const Model = text
+  /** A public model. */
+  export type Model = typeof Model.Type
+`;
+
+it.each(["{ Model }", "*", "* as Models"])(
+  "only checks public types through export type %s",
+  (clause) => {
+    expect(
+      publicIssues(privateValue, "export type " + clause + ' from "./models"'),
+    ).toEqual([]);
+    expect(
+      publicIssues(privateValue, "export " + clause + ' from "./models"'),
+    ).toHaveLength(2);
+  },
+);
+
+it("checks a runtime export even after seeing the same model as a type", () => {
+  expect(
+    publicIssues(
+      privateValue,
+      'export type { Model } from "./models"; export * as Models from "./models"',
+    ),
+  ).toHaveLength(2);
+});
+
+it("checks only the first overload for documentation", () => {
+  const signatures = `
+    export function read(id: string): string
+    export function read(id: number): number
+    export function read(id: string | number) { return id }
+  `;
+
+  expect(
+    publicIssues("/** Look up a record by key or number. */" + signatures),
+  ).toEqual([]);
+  expect(publicIssues(signatures)).toHaveLength(1);
+});
+
+it("requires a native interface to link to its schema", () => {
+  expect(
+    publicIssues(`
+    /** Native link. */
+    export interface Link { readonly bytes: string }
+    /** Validates a link. */
+    export declare const Link: Schema<Link>
+  `),
+  ).toEqual([expect.stringContaining("Link must link to its schema")]);
 });
