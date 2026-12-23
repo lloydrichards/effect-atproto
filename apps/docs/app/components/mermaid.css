@@ -1,17 +1,67 @@
 .diagram-figure {
   container-type: inline-size;
+  background: var(--color-card);
+}
+.diagram-caption {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-left: 1rem;
+  min-height: 44px;
+  border: var(--edge);
+  border-bottom: 0;
+  font-weight: 750;
+  font-size: var(--text-label);
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+.diagram-caption > svg {
+  flex: none;
+  color: var(--color-primary);
+}
+.diagram-caption > span {
+  padding-block: 0.625rem;
+  text-wrap: pretty;
+}
+.diagram-caption button {
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+  align-self: stretch;
+  border-left: var(--edge);
+}
+.diagram-caption button:hover {
+  background: var(--color-mint);
+  color: var(--color-ink);
+}
+.diagram-caption button:focus-visible {
+  outline-offset: -5px;
+}
+.diagram-figure:not(:has(.diagram svg)) button {
+  display: none;
 }
 .diagram {
   overflow: auto;
-  padding: 1rem;
   border: var(--edge);
+  padding: 1.375rem 1rem;
   background: var(--dot-grid) var(--color-paper);
+  background-size: 16px 16px;
   color: var(--color-foreground);
 }
 /* Keep the text fallback visible until Mermaid replaces its source with an SVG. */
-.diagram:has(svg) > :is(p, pre),
+.diagram-figure:not([data-text]) .diagram:has(svg) > :is(p, pre),
 .diagram .mermaid:not(:has(svg)) {
   display: none;
+}
+/* Keep SVG text measurable if Mermaid lays out new lanes in text view. */
+.diagram-figure[data-text] .mermaid {
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
+}
+.diagram-figure[data-text] .diagram {
+  background-image: none;
+  padding: min(1.25rem, 5cqi);
 }
 .diagram pre {
   white-space: pre;
@@ -19,10 +69,6 @@
 }
 .diagram svg {
   margin-inline: auto;
-}
-.diagram:not([data-flowchart]) svg {
-  /* Override Mermaid's inline width so the same three lanes fit a phone. */
-  max-width: 27rem !important;
 }
 /* Sequence participant IDs carry the same roles as flowchart node classes. */
 .diagram .node.consumer,
@@ -38,18 +84,25 @@
 .diagram rect.actor {
   rx: 0;
   ry: 0;
+}
+.diagram rect.actor,
+.diagram .node > rect {
   filter: drop-shadow(3px 3px var(--color-border));
 }
 .diagram .actor-line {
-  stroke: var(--color-muted-foreground) !important;
+  stroke: color-mix(
+    in srgb,
+    var(--color-foreground) 45%,
+    transparent
+  ) !important;
   stroke-width: 1.5px !important;
-  stroke-dasharray: 5 4;
+  stroke-dasharray: 4 5;
 }
 .diagram :is(rect.note, .messageLine0, .messageLine1) {
   stroke-width: 2px !important;
 }
 .diagram .messageLine1 {
-  stroke-dasharray: 6 4 !important;
+  stroke-dasharray: 5 4 !important;
 }
 /* Mask lifelines behind the labels. Mermaid sets stroke:none with an SVG id. */
 .diagram .messageText,
@@ -88,6 +141,22 @@
 }
 @container (width < 30rem) {
   .diagram {
-    padding: 0.3rem;
+    padding: 0.875rem 0.3rem;
+  }
+  .diagram-caption {
+    padding-left: min(0.75rem, 4cqi);
+    gap: min(0.5rem, 3cqi);
+    font-size: var(--text-sm);
+  }
+  .diagram-caption button {
+    padding: 0;
+  }
+  .diagram-caption button span {
+    display: none;
+  }
+}
+@container (width < 15rem) {
+  .diagram-caption > svg {
+    display: none;
   }
 }

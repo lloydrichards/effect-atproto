@@ -46,16 +46,16 @@ Use the DID from `resolve.mts` to look up the account's own claim. For a `did:pl
 
 ```mermaid
 sequenceDiagram
-    accTitle: Check the provider's answer against the account's handle
+    accTitle: Verifying bsky.app
     accDescr: The first program asks the AppView for the DID of bsky.app. The second uses that DID to fetch the document from plc.directory and checks that the document names bsky.app.
     participant App as Your code
     participant ServiceView as AppView
     participant ServicePLC as plc.directory
     App->>ServiceView: bsky.app
-    ServiceView-->>App: DID
-    App->>ServicePLC: Look up the DID
+    ServiceView-->>App: did:plc:…
+    App->>ServicePLC: Look up did:plc:…
     ServicePLC-->>App: DID document
-    Note over App,ServicePLC: Does it claim bsky.app?
+    Note over App,ServicePLC: Check for at://bsky.app
 ```
 
 Save this as `verify.mts`. [`Identity.Resolver.resolveHandle`](/docs/reference/identity#resolvehandle) lowercases the handle before it calls [`lookupHandle`](/docs/reference/identity#resolveroptions-interface). The callback supplies the DID you copied. The resolver skips the default HTTPS lookup at `/.well-known/atproto-did` and makes no second request to the AppView.

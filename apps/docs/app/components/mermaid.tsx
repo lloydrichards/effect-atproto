@@ -1,5 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ArrowRightLeft, BookOpenText, Network } from "lucide-react";
 import type { MermaidProps } from "mdx-mermaid/lib/Mermaid";
+import { Button } from "./atoms/button";
+import { Tooltip } from "./atoms/tooltip";
 import "./mermaid.css";
 
 const loadMermaid = () => import("mdx-mermaid/lib/Mermaid");
@@ -10,7 +13,7 @@ const Chart = lazy(() =>
   })),
 );
 
-const config: NonNullable<MermaidProps["config"]> = {
+const config = {
   // The SVG inherits the page palette, so switching themes keeps the scroll position.
   mermaid: {
     theme: "base",
@@ -21,6 +24,8 @@ const config: NonNullable<MermaidProps["config"]> = {
     flowchart: {
       minNodeWidth: 0,
       padding: 8,
+      nodeSpacing: 36,
+      rankSpacing: 44,
     },
     themeVariables: {
       actorBkg: "var(--color-card)",
@@ -37,6 +42,7 @@ const config: NonNullable<MermaidProps["config"]> = {
       actorFontFamily: "Inter Variable, sans-serif",
       actorFontWeight: 700,
       messageFontFamily: "Inter Variable, sans-serif",
+      messageFontWeight: 550,
       noteFontFamily: "Inter Variable, sans-serif",
       noteFontWeight: 700,
       diagramMarginX: 8,
@@ -47,13 +53,52 @@ const config: NonNullable<MermaidProps["config"]> = {
       mirrorActors: false,
     },
   },
+} satisfies NonNullable<MermaidProps["config"]>;
+
+const wideConfig = {
+  mermaid: {
+    ...config.mermaid,
+    sequence: {
+      ...config.mermaid.sequence,
+      width: 128,
+      actorMargin: 68,
+      wrapPadding: 10,
+    },
+    flowchart: {
+      ...config.mermaid.flowchart,
+      nodeSpacing: 70,
+      wrappingWidth: 220,
+      padding: 12,
+    },
+  },
 };
 
 export function Mermaid({ chart }: MermaidProps) {
   const flowchart = /^\s*flowchart\b/u.test(chart);
+  const title = /^\s*accTitle:[ \t]*(.+)$/mu.exec(chart)?.[1];
   const description = /^\s*accDescr:[ \t]*(.+)$/mu.exec(chart)?.[1];
+  const Icon = flowchart ? Network : ArrowRightLeft;
   const region = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [textOnly, setTextOnly] = useState(false);
+  const action = textOnly ? "Show diagram" : "Read as text";
+
+  useEffect(() => {
+    const target = region.current;
+    const Resize = target?.ownerDocument.defaultView?.ResizeObserver;
+
+    if (!target || !Resize) return undefined;
+
+    // Increase lane spacing on wide diagrams without scaling up their text.
+    const observer = new Resize(([entry]) => {
+      if (entry) setWide(entry.contentRect.width >= 480);
+    });
+
+    observer.observe(target);
+
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const target = region.current;
@@ -82,19 +127,37 @@ export function Mermaid({ chart }: MermaidProps) {
   }, []);
 
   return (
-    <figure className="diagram-figure">
+    <figure className="diagram-figure" data-text={textOnly || undefined}>
+      {title && (
+        <figcaption className="diagram-caption">
+          <Icon aria-hidden="true" size={18} />
+          <span>{title}</span>
+          {description && (
+            <Tooltip label={action}>
+              <Button
+                variant="ghost"
+                aria-label={action}
+                onClick={() => setTextOnly(!textOnly)}
+              >
+                {textOnly ? <Icon size={18} /> : <BookOpenText size={18} />}
+                <span>{textOnly ? "Diagram" : "Text"}</span>
+              </Button>
+            </Tooltip>
+          )}
+        </figcaption>
+      )}
       <div
         ref={region}
         className="diagram"
         data-flowchart={flowchart || undefined}
         role="region"
         aria-label={flowchart ? "Flowchart" : "Sequence diagram"}
-        tabIndex={0}
+        tabIndex={textOnly ? undefined : 0}
       >
         {description ? <p>{description}</p> : <pre>{chart}</pre>}
         {ready && (
           <Suspense fallback={null}>
-            <Chart chart={chart} config={config} />
+            <Chart chart={chart} config={wide ? wideConfig : config} />
           </Suspense>
         )}
       </div>
