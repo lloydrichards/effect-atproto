@@ -196,7 +196,9 @@ curl -sS http://127.0.0.1:14002/xrpc/com.example.posts.get
 node probe.ts
 ```
 
-Expect `5 s timeout, missing matching timeline response` and a final read marked `(absent)`. The client stops polling. Bob and the Relay both return the new text. The AppView logs the edit and removes the previous question.
+Expect `5 s timeout, missing matching timeline response` and a final read marked `(absent)`. The client stops polling. Bob and the Relay both return the new text.
+
+Search terminal 3 for `gate 51` among the HTTP logs. The `Indexed` line confirms that the AppView processed the edit. The new statement fails the questions filter, so the AppView removes the previous question. To compare both rules side by side, [build two timelines from a verified snapshot](/docs/how-to/custom-timeline).
 
 On any timeout, check which response is missing and what the last read returned. If no read matched, record the time to first match as unknown. Zero would mean you saw the edit immediately. If the receipt is missing, check Bob's stored text before retrying. If the Relay probe misses the edit, [test Bob's subscription directly](#read-the-relay-directly).
 

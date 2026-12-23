@@ -1,0 +1,212 @@
+import { Terminal } from "../../components/example";
+
+# Build a timeline that selects different posts
+
+Keep Bob's posts in one timeline and show only his questions in another. Save each view separately so you can change its rule or rebuild it after a missed edit.
+
+Use the `signed-posts` project from [Persist and verify a repository update](/docs/tutorials/verify-update). Stop before cleanup. Run the commands in order in one terminal with Node.js 24 or later and a POSIX shell. Each program exits on its own.
+
+## Give both views the same posts
+
+Check that `node read.ts` prints a head and one post, `Coffee at one?`. Add two more posts. Verify each write before staging the next one because the writer replaces `local/update.cbor`.
+
+```sh
+node write.ts 3ki5l7q2tr22c "Can we sit outside?" && node verify.ts
+node write.ts 3ki5l7q2tr22d "I'll bring lunch." && node verify.ts
+node read.ts
+```
+
+Look for all three texts under the last verified head. The head identifies the commit that contains this version of the repository.
+
+## Save each timeline with its head
+
+Save `timeline.ts` beside `read.ts`. Both readers use `load().open` to reopen `local/verified.cbor`. The timeline reads two records per page so the third post requires a second page.
+
+```ts file="timeline.ts" project="signed-posts"
+import { renameSync, writeFileSync } from "node:fs";
+import { Effect, Option, Schema } from "effect";
+import { LexCbor, SignedRepo } from "effect-atproto";
+import { collection, did, load } from "./repo.ts";
+
+const [, , name, rule] = process.argv;
+if (name !== "main" && name !== "second") throw new Error("Use main or second");
+if (rule !== "all" && rule !== "questions")
+  throw new Error("Use all or questions");
+
+const Post = LexCbor.from(
+  Schema.Struct({ $type: Schema.Literal(collection), text: Schema.String }),
+);
+const build = Effect.gen(function* () {
+  const view = yield* load().open;
+  if (Option.isNone(view.head)) return yield* Effect.fail("No verified commit");
+  const head = view.head.value.cid.toString();
+  const rows: Array<{ uri: string; text: string }> = [];
+  let cursor: string | undefined;
+  do {
+    const page = yield* view.listRecords(collection, 2, cursor);
+    for (const record of page.records) {
+      const { text } = yield* Schema.decodeEffect(Post)(record.bytes);
+      const trimmed = text.trim();
+      if (!trimmed || (rule === "questions" && !trimmed.endsWith("?")))
+        continue;
+      rows.push({ uri: `at://${did}/${record.path}`, text });
+    }
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+  return { head, rule, rows };
+});
+
+const state = await Effect.runPromise(
+  build.pipe(Effect.provide(SignedRepo.Repository.layer)),
+);
+const file = `local/${name}.json`;
+writeFileSync(`${file}.tmp`, JSON.stringify(state, null, 2) + "\n");
+renameSync(`${file}.tmp`, file);
+console.log(name, rule, state.head);
+for (const row of state.rows) console.log(row.uri, row.text);
+```
+
+The `all` rule keeps every post with nonblank text. The `questions` rule also requires a final question mark after trimming whitespace. Each row uses Bob's DID and the record path to keep the same URI across edits.
+
+Build both views with the same rule.
+
+```sh
+node timeline.ts main all
+node timeline.ts second all
+cmp local/main.json local/second.json
+```
+
+Both commands print the same head and these rows in descending record key order. `cmp` prints nothing when the files match.
+
+<Terminal>{`at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22d I'll bring lunch.
+at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22c Can we sit outside?
+at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b Coffee at one?`}</Terminal>
+
+## Keep only questions in the second view
+
+```sh
+node timeline.ts second questions
+cat local/main.json local/second.json
+```
+
+Compare the heads first. They match, so both views read the same snapshot. Only `main` includes the lunch announcement. The different rules explain the missing row.
+
+If you change a rule, rebuild even when the head matches. For example, switching back to `all` requires the lunch post, which the questions view no longer has.
+
+## Recover a view that missed an edit
+
+Turn the coffee question into a statement. Refresh only `main`.
+
+```sh
+node write.ts 3ki5l7q2tr22b "Coffee is at one." && node verify.ts
+node timeline.ts main all
+cat local/second.json
+```
+
+Now the heads differ. The second view still shows `Coffee at one?` because it hasn't read the edit.
+
+To test a failed save, put a directory where the second view writes its temporary file.
+
+```sh
+mkdir local/second.json.tmp
+node timeline.ts second questions
+```
+
+Expect `EISDIR`. Check the saved copy before you retry.
+
+```sh
+cat local/second.json
+```
+
+The previous head and both questions are still there. The program writes the new head, rule and rows together before renaming the file. The write failed before the rename.
+
+Remove the empty directory. Rebuild the second view and compare the result with another run.
+
+```sh
+rmdir local/second.json.tmp
+node timeline.ts second questions
+cp local/second.json local/before.json
+node timeline.ts second questions
+cmp local/before.json local/second.json
+```
+
+Both runs print the head from `main` and just `Can we sit outside?`. Each run starts with empty rows, so restarting cannot append a duplicate. The coffee post still exists in `main`.
+
+A timeline can miss several writes and rebuild from the latest verified snapshot. The verifier still needs to accept each update in order. If it misses one, the next diff can refer to a head it has never seen. The [verification step](/docs/tutorials/verify-update#reject-a-replay) will reject that diff.
+
+Keep the three positions separate. The page cursor points to the next records within one snapshot. The saved head identifies the repository version the rows describe. A [stream sequence number](/docs/how-to/resume-consumer) marks a position in a provider's event stream.
+
+## Clear a post without deleting it
+
+```sh
+node write.ts 3ki5l7q2tr22d "" && node verify.ts
+node read.ts
+node timeline.ts main all
+node timeline.ts second questions
+```
+
+The reader prints three record CIDs. The lunch CID has no text beside it. Both views skip that record, so `main` now shows two posts and `second` shows one.
+
+## Delete the remaining question
+
+Save `delete.ts` beside `write.ts`. Both programs sign a change and save it to `local/update.cbor`. Here `stageDelete` returns `Option.none()` if the key is missing. In that case the writer exits with `No such post` and leaves the previous diff in place.
+
+```ts file="delete.ts" project="signed-posts"
+import { readFileSync, writeFileSync } from "node:fs";
+import { Secp256k1Keypair } from "@atproto/crypto";
+import { Effect, Option, Schema } from "effect";
+import { SignedRepo } from "effect-atproto";
+import { collection, did, load, Update } from "./repo.ts";
+
+const rkey = process.argv[2];
+if (!rkey) throw new Error("Use node delete.ts KEY");
+const key = await Secp256k1Keypair.import(readFileSync("local/key.bin"));
+
+const remove = Effect.gen(function* () {
+  const view = yield* load().open;
+  const deleted = yield* view.stageDelete(key, collection, rkey);
+  if (Option.isNone(deleted)) return yield* Effect.fail("No such post");
+  return deleted.value;
+});
+
+const staged = await Effect.runPromise(
+  remove.pipe(Effect.provide(SignedRepo.Repository.layer)),
+);
+writeFileSync("local/update.cbor", Schema.encodeSync(Update)(staged.diff));
+console.log("URI", `at://${did}/${collection}/${rkey}`);
+console.log("Commit", staged.diff.commit.toString());
+```
+
+Stage the deletion and read the verified copy before you accept the change.
+
+```sh
+node delete.ts 3ki5l7q2tr22c
+node read.ts
+```
+
+The reader still shows `Can we sit outside?`. Verify the deletion and rebuild both views.
+
+```sh
+node verify.ts
+node read.ts
+node timeline.ts main all
+node timeline.ts second questions
+cat local/second.json
+```
+
+The repository now contains two records, the blank lunch post and the coffee statement. Only the coffee statement appears in `main`. The second file has the same head and an empty `rows` array.
+
+Switch the second view back to `all`. Which post can it recover?
+
+```sh
+node timeline.ts second all
+cmp local/main.json local/second.json
+```
+
+Both files contain `Coffee is at one.` The deleted question is absent from the snapshot, so changing the rule cannot restore it.
+
+To remove the saved views, run the following command before [cleaning up the repository and key](/docs/tutorials/verify-update#reuse-the-snapshot-or-clean-up).
+
+```sh
+rm -f local/main.json local/second.json local/before.json
+```

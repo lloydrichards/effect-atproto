@@ -29,7 +29,7 @@ Save `repo.ts`. It sets Bob's decentralized identifier (DID) and describes two f
 
 The binary format, CBOR, preserves byte arrays and CID links in both files.
 
-```ts file="repo.ts"
+```ts file="repo.ts" project="signed-posts"
 import { readFileSync } from "node:fs";
 import { Option, Schema } from "effect";
 import { LexCbor, SignedRepo } from "effect-atproto";
@@ -80,7 +80,7 @@ export function load() {
 
 Save `setup.ts`. Use only the disposable key this script generates. Keep the `local` directory private and out of version control.
 
-```ts file="setup.ts"
+```ts file="setup.ts" project="signed-posts"
 import { mkdirSync, writeFileSync } from "node:fs";
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { Schema } from "effect";
@@ -106,7 +106,7 @@ Look for `Trusted key did:key:…`. You assigned that public key to `did:web:bob
 
 Save `write.ts`. It opens the last verified snapshot and looks up the record key. The writer creates a post for a new key and replaces the post for an existing key.
 
-```ts file="write.ts"
+```ts file="write.ts" project="signed-posts"
 import { readFileSync, writeFileSync } from "node:fs";
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { Effect, Option, Schema } from "effect";
@@ -156,7 +156,7 @@ Staging gives the writer a full snapshot in memory. The writer saves only the di
 
 Save `verify.ts`. On the first run, `previous` is `Option.none()`. [Repository.verify](/docs/reference/signedrepo#verify) checks the signature and compares the advertised operations with the changes in the blocks. It returns the full repository as a content-addressed archive (CAR).
 
-```ts file="verify.ts"
+```ts file="verify.ts" project="signed-posts"
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Effect, Option, Schema } from "effect";
 import { SignedRepo } from "effect-atproto";
@@ -195,7 +195,7 @@ Look for `Previous head none`, then `Verified` followed by the writer's commit C
 
 Save `read.ts`. Each run calls `load().open` to check that the CAR belongs to Bob and has the saved head. Opening a trusted local copy skips signature verification. The reader decodes the first ten posts from the archive.
 
-```ts file="read.ts"
+```ts file="read.ts" project="signed-posts"
 import { Effect, Option, Schema } from "effect";
 import { LexCbor, SignedRepo } from "effect-atproto";
 import { collection, load } from "./repo.ts";
@@ -259,7 +259,7 @@ Check that the second head and `Coffee at one?` survived the failure.
 
 ## Reuse the snapshot or clean up
 
-To build a local timeline, keep `signed-posts` and start with `read.ts`. Use `record.path` with Bob's DID to identify each row. Save the head with the rows you derived from that snapshot. Each write replaces `update.cbor`, so a view that misses changes can rebuild from the latest verified snapshot. For more than ten posts, follow the [page cursor](/docs/reference/signedrepo#recordpage-interface).
+Keep `signed-posts` and the `local` directory to [build two timelines from the same verified posts](/docs/how-to/custom-timeline). Start with `read.ts`. Use `record.path` with Bob's DID to identify each row. Save the head with the rows you derived from that snapshot. Each write replaces `update.cbor`, so a view that misses changes can rebuild from the latest verified snapshot. For more than ten posts, follow the [page cursor](/docs/reference/signedrepo#recordpage-interface).
 
 When you're done, delete the disposable key, snapshots and temporary files from `signed-posts`.
 

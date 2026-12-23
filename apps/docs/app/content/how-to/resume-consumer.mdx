@@ -1,0 +1,223 @@
+import { Terminal } from "../../components/example";
+
+# Resume a consumer after a disconnect
+
+Bob edits "See you at noon" to "See you at one". If the connection drops during the edit, which event should you request next?
+
+Save the post and the last processed event together. On restart, ask the local replay server to repeat that event. Check that it matches before you accept later changes.
+
+## Start a replay that accepts a cursor
+
+Use Node.js 24 or later and npm. Open two terminals in [`bluesky-profile`](/docs/how-to/workspace#install-the-sdk). Stop any earlier replay with **Ctrl+C**.
+
+First, <a href="/examples/replay.mjs" download="replay.mjs">download replay.mjs</a> into the project. Replace any older copy. In the first terminal, install the dependencies and start the server.
+
+```sh
+npm install --save-exact ws@8.23.3 multiformats@13.4.2
+node replay.mjs resume
+```
+
+Both `changes` and `resume` serve the five events from [Apply post changes to a local view](/docs/how-to/apply-posts). The replay uses unsigned placeholder roots. Use it only with these synthetic events.
+
+The `changes` mode always starts at 1. In `resume` mode, an omitted cursor starts at 1 and `cursor=3` returns 3, 4 and 5. Event 3 is the _boundary_ in that request. The replay includes it even though the consumer already saved it.
+
+## Save the post and checkpoint in one file
+
+Save this program as `resume.mts`. It tracks one AT URI. The file `bob.json` holds the post text and a checkpoint for `subscribeRepos` on this origin. The checkpoint includes the sequence number and a hash of the whole decoded event. The consumer compares hashes to detect a changed event at the same sequence. This comparison cannot verify a signature.
+
+Run only one consumer at a time. The program writes a temporary file in the same directory and renames it over `bob.json`. On a local filesystem with atomic rename, a process interruption leaves either the old file or the new one. This exercise doesn't test a power failure.
+
+```ts file="resume.mts"
+import { hash } from "node:crypto";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { Console, Effect, Layer, Option, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { Car, LexCbor, Sync, XrpcClient } from "effect-atproto";
+
+const origin = "http://127.0.0.1:13013";
+const uri = "at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b";
+const file = "bob.json";
+const trial = process.argv[2];
+const View = Schema.fromJsonString(
+  Schema.Struct({
+    origin: Schema.Literal(origin),
+    uri: Schema.Literal(uri),
+    seq: Schema.Int,
+    boundary: Schema.String,
+    text: Schema.NullOr(Schema.String),
+  }),
+);
+const encode = Schema.encodeEffect(LexCbor.from(Schema.Unknown));
+const decodePost = Schema.decodeEffect(
+  LexCbor.from(
+    Schema.Struct({
+      $type: Schema.Literal("app.bsky.feed.post"),
+      text: Schema.String,
+      createdAt: Schema.String,
+    }),
+  ),
+);
+
+const program = Effect.gen(function* () {
+  let view =
+    trial !== "rebuild" && existsSync(file)
+      ? yield* Schema.decodeEffect(View)(readFileSync(file, "utf8"))
+      : undefined;
+  if (view) yield* Console.log("Opened", view.seq, view.text);
+  const client = yield* XrpcClient;
+  const events = client.subscribe(Sync.subscribeRepos, {
+    origin,
+    params: view ? { cursor: view.seq } : {},
+  });
+  let expectBoundary = view !== undefined;
+
+  yield* Stream.runForEachWhile(events, (event) =>
+    Effect.gen(function* () {
+      if (event._tag === "#info") return yield* Effect.fail(event.payload.name);
+      const { seq } = event.payload;
+      const boundary = hash("sha256", yield* encode(event));
+      if (view && seq === view.seq) {
+        if (boundary !== view.boundary) {
+          return yield* Effect.fail(`Changed event at ${seq}`);
+        }
+        expectBoundary = false;
+        yield* Console.log("Skipped duplicate", seq);
+        return seq < 5;
+      }
+      if (expectBoundary || seq !== (view?.seq ?? 0) + 1) {
+        return yield* Effect.fail(`Unexpected sequence ${seq}`);
+      }
+
+      let text = view?.text ?? null;
+      if (event._tag === "#commit") {
+        const { repo, ops, blocks } = event.payload;
+        for (const { action, path, cid } of ops) {
+          if (`at://${repo}/${path}` !== uri) continue;
+          if (action === "delete") {
+            text = null;
+            continue;
+          }
+          if ((action !== "create" && action !== "update") || !cid) {
+            return yield* Effect.fail("Invalid post operation");
+          }
+          const archive = yield* Car.read(blocks, { cborOnly: true });
+          const block = archive.get(cid);
+          if (Option.isNone(block)) return yield* Effect.fail("Missing block");
+          text = (yield* decodePost(block.value)).text;
+        }
+      }
+
+      view = { origin, uri, seq, boundary, text };
+      if (trial === "rebuild" && seq < 5) return true;
+      writeFileSync(file + ".tmp", JSON.stringify(view), { flush: true });
+      if (seq === 3 && trial === "before") {
+        return yield* Effect.fail("Stopped before rename");
+      }
+      renameSync(file + ".tmp", file);
+      if (seq === 3 && trial === "after") {
+        return yield* Effect.fail("Stopped after rename");
+      }
+      yield* Console.log("Saved", seq, JSON.stringify(text));
+      return seq < 5;
+    }),
+  );
+});
+
+const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+await Effect.runPromise(
+  program.pipe(
+    Effect.provide(layer),
+    Effect.provide(Socket.layerWebSocketConstructorGlobal),
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => {
+      process.exitCode = 1;
+      return Console.error(typeof error === "string" ? error : error._tag);
+    }),
+  ),
+);
+```
+
+The consumer checks `#info` before looking for Bob's URI. Notices have no sequence number. A sequenced event for Alice advances the checkpoint even though it leaves Bob's text unchanged.
+
+## Interrupt the edit twice
+
+Start without a `bob.json` file. To repeat the exercise, move any previous `bob.json` and `bob.json.tmp` out of the project first. Run the following commands one at a time in the second terminal. Both trials exit with status 1 on purpose.
+
+First, interrupt the consumer just before it renames the file for event 3.
+
+```sh
+node resume.mts before
+```
+
+<Terminal>{`Saved 1 null
+Saved 2 "See you at noon"
+Stopped before rename`}</Terminal>
+
+The temporary file contains the edit. The next run reads only `bob.json`. Predict which text it opens, then interrupt it just after the rename.
+
+```sh
+node resume.mts after
+```
+
+<Terminal>{`Opened 2 See you at noon
+Skipped duplicate 2
+Stopped after rename`}</Terminal>
+
+If you see `Unexpected sequence 1` after `Opened 2`, the server may still be in `changes` mode. In the first terminal, press **Ctrl+C** and start `node replay.mjs resume`. Keep `bob.json` and retry `node resume.mts after` in the second terminal.
+
+The `after` trial stops before it can print `Saved 3`. Check the file directly.
+
+```sh
+node -p "const v = require('./bob.json'); [v.seq, v.text]"
+```
+
+<Terminal>{`[ 3, 'See you at one' ]`}</Terminal>
+
+## Reject a changed event or a gap
+
+Keep `bob.json` at sequence 3 for these tests. For each test, press **Ctrl+C** in the first terminal and start the indicated replay there. Run `node resume.mts` in the second terminal.
+
+1. Run `node replay.mjs resume conflict`. The server repeats sequence 3 with "See you at two". The consumer reports `Changed event at 3`.
+2. Run `node replay.mjs resume gap`. The consumer skips the matching event 3. The server omits event 4, so the consumer reports `Unexpected sequence 5`.
+3. Run `node replay.mjs info`. The server sends an unsequenced `#info` notice. The consumer reports `OutdatedCursor` immediately, before the ten-second timeout.
+
+Each run exits with status 1. Repeat the file check after each failure. The result stays `[ 3, 'See you at one' ]`.
+
+## Resume from a matching event
+
+Stop the replay with **Ctrl+C** in the first terminal. Restore the original, complete history.
+
+```sh
+node replay.mjs resume
+```
+
+The local server can now repeat event 3 and supply every later event. In the second terminal, run the consumer twice.
+
+```sh
+node resume.mts
+node resume.mts
+```
+
+<Terminal>{`Opened 3 See you at one
+Skipped duplicate 3
+Saved 4 ""
+Saved 5 null
+Opened 5 null
+Skipped duplicate 5`}</Terminal>
+
+Event 4 stores an empty string, which the [previous view](/docs/how-to/apply-posts#compare-the-rows-after-each-edit) hides. Event 5 deletes the post. The consumer saves `null` to mark its absence. The second run checks the last event and exits without writing.
+
+## Rebuild when replay can't cover a gap
+
+If you can't confirm the saved boundary, keep the last usable view until you have a complete replacement. For this fixture, `node replay.mjs resume` without faults can supply the entire history from event 1. In the second terminal, request that history without a cursor.
+
+```sh
+node resume.mts rebuild
+```
+
+<Terminal>{`Saved 5 null`}</Terminal>
+
+The rebuild keeps changes in memory until event 5. If any event is missing, the previous file stays in place. Press **Ctrl+C** in the first terminal to stop the server.
+
+For a live provider, check how long it retains history, whether it repeats the boundary and whether sequence numbers can skip. Omitting the cursor can start a live stream at the present. After `OutdatedCursor`, stop applying events. If complete replay is unavailable, fetch a [full repository snapshot](/docs/reference/sync#getrepo) for each affected account. Verify the snapshots and reconcile any changes that arrived during the rebuild before saving a new stream checkpoint. A repository head alone can't tell you where to resume on a Relay.

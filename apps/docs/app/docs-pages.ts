@@ -59,6 +59,7 @@ export const docsPages: ReadonlyArray<Page> = [
     title: "Persist and verify a repository update",
     section: "Tutorials",
     previous: "explanation/timeline",
+    next: "how-to/custom-timeline",
   },
   {
     slug: "how-to/workspace",
@@ -98,6 +99,19 @@ export const docsPages: ReadonlyArray<Page> = [
     title: "Apply post changes to a local view",
     section: "How-to guides",
     previous: "tutorials/subscribe",
+    next: "how-to/resume-consumer",
+  },
+  {
+    slug: "how-to/resume-consumer",
+    title: "Resume a consumer after a disconnect",
+    section: "How-to guides",
+    previous: "how-to/apply-posts",
+  },
+  {
+    slug: "how-to/custom-timeline",
+    title: "Build a timeline that selects different posts",
+    section: "How-to guides",
+    previous: "tutorials/verify-update",
   },
   {
     slug: "how-to/trace-write",

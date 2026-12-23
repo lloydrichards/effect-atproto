@@ -652,3 +652,61 @@ test("the timeline explanation leads to a separate signed repository project", (
       ]),
     );
 });
+
+test("the replay guide links to the checkpoint exercise and its downloadable server", ({
+  page,
+}) => {
+  const article = page.locator(".docs-prose");
+
+  return page
+    .goto("/docs/how-to/apply-posts")
+    .then(() =>
+      page
+        .locator(".adjacent")
+        .getByRole("link", { name: "Resume a consumer after a disconnect" })
+        .click(),
+    )
+    .then(() =>
+      expect(article.locator(".code-header span.text-pretty")).toHaveText(
+        "resume.mts",
+      ),
+    )
+    .then(() =>
+      expect(
+        article.getByRole("link", { name: "Download replay.mjs" }),
+      ).toHaveAttribute("href", "/examples/replay.mjs"),
+    )
+    .then(() => expect(article).toContainText("node replay.mjs resume"));
+});
+
+test("readers can continue from the saved repository before removing the key", ({
+  page,
+}) => {
+  const article = page.locator(".docs-prose");
+
+  return page
+    .goto("/docs/tutorials/verify-update#reuse-the-snapshot-or-clean-up")
+    .then(() =>
+      article
+        .getByRole("link", {
+          name: "build two timelines from the same verified posts",
+        })
+        .click(),
+    )
+    .then(() =>
+      expect(article.locator(".code-header span.text-pretty")).toHaveText([
+        "timeline.ts",
+        "delete.ts",
+      ]),
+    )
+    .then(() =>
+      expect(
+        article.getByRole("link", {
+          name: "cleaning up the repository and key",
+        }),
+      ).toHaveAttribute(
+        "href",
+        "/docs/tutorials/verify-update#reuse-the-snapshot-or-clean-up",
+      ),
+    );
+});
