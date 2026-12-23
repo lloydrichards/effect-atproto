@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T06:52:00.331Z",
+  "generatedAt": "2026-12-23T15:42:33.164Z",
   "title": "Design System: Effect × AT Protocol",
   "extensions": {
     "colorMeta": {
@@ -220,6 +220,10 @@
     ],
     "breakpoints": [
       {
+        "name": "docs-toolbar",
+        "value": "34rem"
+      },
+      {
         "name": "header",
         "value": "44rem"
       },
@@ -237,7 +241,7 @@
       },
       {
         "name": "sidebar",
-        "value": "62rem"
+        "value": "60rem"
       },
       {
         "name": "outline",
@@ -284,7 +288,7 @@
       "refersTo": "active-page",
       "description": "Selected sidebar link.",
       "html": "<a class=\"ds-active\" href=\"/docs/tutorials/feed\" aria-current=\"page\">Read a Bluesky feed</a>",
-      "css": ".ds-active{display:block;padding:.45rem .6rem;font:680 .9rem/1.5 \"Inter Variable\",sans-serif;border:2px solid #16141c;background:#e1fc57;color:#16141c;text-decoration:none}.ds-active:hover,.ds-active:active{text-decoration:underline}.ds-active:focus-visible{outline:3px solid light-dark(#4824de,#79f5ed);outline-offset:3px}"
+      "css": ".ds-active{display:flex;align-items:center;gap:.5rem;box-sizing:border-box;min-height:2.125rem;padding:.35rem .625rem;font:700 .875rem/1.35 \"Inter Variable\",sans-serif;border:2px solid #16141c;background:#e1fc57;color:#16141c;text-decoration:none;overflow-wrap:anywhere}.ds-active:focus-visible{outline:3px solid light-dark(#4824de,#79f5ed);outline-offset:3px}@media(width < 60rem){.ds-active{min-height:44px}}@media(forced-colors:active){.ds-active{border-color:Highlight;text-decoration:underline}}"
     },
     {
       "name": "API search",
@@ -297,7 +301,7 @@
   ],
   "narrative": {
     "northStar": "The read-only viewer",
-    "overview": "The docs and the read-only viewer share a [Tailwind theme](../../packages/design-system/src/theme.css). The tilted × and pixel faces connect the homepage to the viewer. Inside articles, the bright accents mark the current page and interactive examples.",
+    "overview": "The docs and the read-only viewer share a [Tailwind theme](../../../packages/design-system/src/theme.css). The tilted × and pixel faces connect the homepage to the viewer. Inside articles, the bright accents mark the current page and interactive examples.",
     "keyCharacteristics": [
       "Square panels with solid offset shadows.",
       "Dark ink on lime, lavender and mint in both themes.",
@@ -305,12 +309,12 @@
     ],
     "rules": [],
     "dos": [
-      "Do keep the 3px keyboard focus outline and its 3px offset visible.",
-      "Do keep live, sample and stale data distinguishable in text."
+      "Keep the 3px keyboard focus outline and its 3px offset visible.",
+      "Keep live, sample and stale data distinguishable in text."
     ],
     "donts": [
-      "Don't apply the viewer palette to the local composer.",
-      "Don't add an offset shadow to every code block or post."
+      "Do not apply the viewer palette to the local composer.",
+      "Do not add an offset shadow to every code block or post."
     ]
   }
 }
