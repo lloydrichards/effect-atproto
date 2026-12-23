@@ -1,7 +1,7 @@
 import { Mermaid } from "../components/mermaid";
 import { Array as Arr, Option } from "effect";
 import { MDXProvider } from "@mdx-js/react";
-import type { ComponentProps } from "react";
+import { Table } from "~/components/atoms/table";
 import { Link, Outlet, useLocation } from "react-router";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { CodeBlock } from "../components/code-block";
@@ -12,11 +12,7 @@ import "./article.css";
 const components = {
   pre: CodeBlock,
   mermaid: Mermaid,
-  table: (props: ComponentProps<"table">) => (
-    <div className="table-scroll" role="region" aria-label="Table" tabIndex={0}>
-      <table {...props} />
-    </div>
-  ),
+  table: Table,
 };
 
 export default function Docs() {

@@ -31,6 +31,30 @@ typography:
     fontFamily: "Inter Variable, sans-serif"
     fontSize: "1.05rem"
     lineHeight: 1.75
+  section:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "1.65rem"
+  title:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "1.25rem"
+  brand:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "1.125rem"
+  base:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "1rem"
+  label:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "0.9375rem"
+  supporting:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "0.875rem"
+  meta:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "0.8125rem"
+  group:
+    fontFamily: "Inter Variable, sans-serif"
+    fontSize: "0.75rem"
 rounded:
   square: "0px"
 components:
@@ -68,9 +92,9 @@ Name: Effect × AT Protocol
 
 Colors: primary: primary light-dark(#4528aa, #c8b3ff); secondary: marker #e1fc57; tertiary: lavender #c6a6ff; neutral: background light-dark(#f7f5ed, #14141a) (+8 more in the sidecar)
 
-Fonts: Inter Variable (display, headline, body)
+Fonts: Inter Variable
 
-Type sizes: display clamp(3.5rem, 7.15vw, 5.6rem), headline clamp(2.15rem, 3.6vw, 3.1rem), body 1.05rem
+Type sizes: display clamp(3.5rem, 7.15vw, 5.6rem), headline clamp(2.15rem, 3.6vw, 3.1rem), body 1.05rem, section 1.65rem, title 1.25rem, brand 1.125rem, base 1rem, label 0.9375rem, supporting 0.875rem, meta 0.8125rem, group 0.75rem
 
 Radius: square 0px
 

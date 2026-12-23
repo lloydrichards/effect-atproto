@@ -1,28 +1,10 @@
-.api-filter {
-  isolation: isolate;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-}
-.api-filter > * {
-  grid-area: 1 / 1;
-}
-.api-filter > svg {
-  z-index: 1;
-  margin-inline-start: 0.9rem;
-  pointer-events: none;
-}
 .api-filter input::-webkit-search-cancel-button {
   appearance: none;
-}
-.api-filter button {
-  justify-self: end;
-  margin-inline-end: 0.25rem;
 }
 .api-results {
   margin-block: 0.8rem 1.25rem;
   color: var(--color-muted-foreground);
-  font-size: 0.925rem;
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
 }
 .api-module {
@@ -30,7 +12,7 @@
   border-top: 1px solid var(--color-border);
 }
 .api-index .api-module h2 {
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
 }
 .api-module h2 a {
   color: var(--color-foreground);
@@ -54,8 +36,15 @@
 .api-module li a {
   display: inline-block;
   padding-block: 0.1rem;
-  font: 0.925rem/1.7 var(--font-mono);
+  font: var(--text-label)/1.7 var(--font-mono);
 }
 .api-module li a:hover {
   background: var(--color-paper);
+}
+@media (width < 60rem) {
+  .api-module :is(li, h2) a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }

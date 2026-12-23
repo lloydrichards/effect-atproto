@@ -25,10 +25,13 @@ bunx shadcn@4.24.1 add @neo/badge --dry-run
 Omit `--dry-run` to add the component. Review its dependencies and map its styles to the shared theme. Preserve local changes to existing atoms when adding a component that depends on them.
 
 - Use `Button` for actions. Use `size="icon"` with an accessible name for icon controls. The ghost variant has no frame and the outline variant has a square border.
-- Use `Input` for text fields. The API search adds its own search icon and clear button.
+- Use `Input` for text fields. Compose an `InputGroup` with an icon and a clear button for API search.
 - Use `Card` for framed content. Pass `render={<Link to="…" />}` for a linked tutorial or `render={<section />}` for a named region.
+- Use [Sidebar](https://neobrutalism.dev/r/sidebar.json) for documentation and API navigation. Below 60rem it presents the same groups in a [Sheet](https://neobrutalism.dev/r/sheet.json). `ScrollArea` keeps the current page visible between the header and footer.
+- Use `Tooltip` to describe an icon action. Keep an accessible name on the button. For loading states, pair `Skeleton` with a text status.
+- MDX renders tables through `Table`. Use `Callout` for an aside with an icon, title and description. It composes the `Alert` atoms.
 
-These atoms adapt the registry's [button](https://neobrutalism.dev/r/button.json), [input](https://neobrutalism.dev/r/input.json) and [card](https://neobrutalism.dev/r/card.json). The build includes the [MIT notice](public/neobrutalism-LICENSE.txt). Keep React and Base UI in this workspace. The Effect UI client shares the Tailwind tokens and component classes from `@repo/design-system`.
+The atoms adapt the Neobrutalism registry to the shared theme. `Wordmark` is local to the docs. The build includes the [MIT notice](public/neobrutalism-LICENSE.txt). Keep React and Base UI in this workspace. The Effect UI client shares the Tailwind tokens and component classes from `@repo/design-system`.
 
 ## Update the API reference
 
@@ -36,7 +39,7 @@ Run `bun run docs:api` from the root after changing SDK declarations or JSDoc. C
 
 ## Add interactive examples
 
-Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include a text description for readers who cannot see the diagram. Only pages with a diagram load the Mermaid renderer.
+Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include a text description for readers who cannot see the diagram. The diagram shows its source until the first row comes into view. Mermaid then renders the SVG with the current theme.
 
 The [feed tutorial](app/content/tutorials/feed.mdx) imports [the request](app/examples/feed.ts) as raw text and runs the same module in the [feed panel](app/components/bluesky-feed.tsx). The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
 
@@ -44,7 +47,7 @@ Use `CodeExample`, `Terminal` and `ApiLink` from [example.tsx](app/components/ex
 
 ## Check the site
 
-Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the introduction, tutorials and guides, builds the site, checks internal links and anchors, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
+Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the introduction, tutorials and guides, builds the site, checks internal links and anchors, verifies at least 4.5:1 contrast for every emitted syntax color in both themes, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
 
 Review the generated changes before you commit. CI fails when the checked-in reference differs from the SDK.
 

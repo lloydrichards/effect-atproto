@@ -1,3 +1,4 @@
+import { Tooltip } from "~/components/atoms/tooltip";
 import { Button } from "~/components/atoms/button";
 import { Check, Copy } from "lucide-react";
 import { useRef, useState, type ComponentProps } from "react";
@@ -21,23 +22,24 @@ export function CopyButton({ text }: { text: () => string }) {
   }
 
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className={status === "Copy failed" ? "w-auto gap-2 px-2" : undefined}
-      onClick={(event) => copy(event.currentTarget)}
-      onBlur={() => setStatus("Copy")}
-      aria-label={status}
-      title={status}
-    >
-      {status === "Copied" ? <Check size={17} /> : <Copy size={17} />}
-      <span
-        className={status === "Copy failed" ? "" : "sr-only"}
-        aria-live="polite"
+    <Tooltip label={status}>
+      <Button
+        variant="ghost"
+        size="icon"
+        className={status === "Copy failed" ? "w-auto gap-2 px-2" : undefined}
+        onClick={(event) => copy(event.currentTarget)}
+        onBlur={() => setStatus("Copy")}
+        aria-label={status}
       >
-        {status}
-      </span>
-    </Button>
+        {status === "Copied" ? <Check size={17} /> : <Copy size={17} />}
+        <span
+          className={status === "Copy failed" ? "" : "sr-only"}
+          aria-live="polite"
+        >
+          {status}
+        </span>
+      </Button>
+    </Tooltip>
   );
 }
 

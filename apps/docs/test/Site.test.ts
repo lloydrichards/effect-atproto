@@ -53,6 +53,7 @@ test("the mobile menu reaches the diagram and the theme persists", ({
         .getByRole("link", { name: "How two servers share a timeline" })
         .click(),
     )
+    .then(() => page.locator(".diagram").scrollIntoViewIfNeeded())
     .then(() =>
       expect(page.locator(".diagram svg")).toBeVisible({ timeout: 12000 }),
     )
@@ -155,7 +156,7 @@ test("a direct tutorial URL marks the active page and copies the shell command",
   page,
   context,
 }) => {
-  const active = page.locator('.desktop-menu [aria-current="page"]');
+  const active = page.locator('[data-slot="sidebar"] [aria-current="page"]');
   const block = page.locator(".code-block").first();
 
   return context
@@ -270,4 +271,80 @@ test("mobile controls have room to tap and clear returns focus to search", ({
     .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
     .then(() => page.locator("html").evaluate((root) => root.scrollWidth))
     .then((width) => expect(width).toBeLessThanOrEqual(320));
+});
+
+test("the navigation sheet closes when switching to the desktop sidebar", ({
+  page,
+}) => {
+  const trigger = page.getByRole("button", { name: "Browse documentation" });
+  const sheet = page.getByRole("dialog");
+
+  return page
+    .setViewportSize({ width: 375, height: 680 })
+    .then(() => page.goto("/docs"))
+    .then(() => trigger.click())
+    .then(() =>
+      sheet.getByRole("button", { name: "Close documentation" }).click(),
+    )
+    .then(() => expect(trigger).toBeFocused())
+    .then(() => trigger.click())
+    .then(() => expect(sheet).toBeVisible())
+    .then(() => page.setViewportSize({ width: 1080, height: 680 }))
+    .then(() => expect(sheet).toBeHidden())
+    .then(() =>
+      expect(
+        page.getByRole("navigation", { name: "Documentation", exact: true }),
+      ).toBeVisible(),
+    )
+    .then(() => page.setViewportSize({ width: 375, height: 680 }))
+    .then(() => expect(trigger).toBeVisible())
+    .then(() => expect(sheet).toBeHidden());
+});
+
+test("the sequence diagram renders on approach and follows the theme", ({
+  page,
+}) => {
+  const diagram = page.getByRole("region", { name: "Sequence diagram" });
+  const signal = diagram.locator(".messageLine0").first();
+
+  return page
+    .setViewportSize({ width: 375, height: 600 })
+    .then(() => page.emulateMedia({ colorScheme: "light" }))
+    .then(() => page.goto("/docs/explanation/timeline"))
+    .then(() => expect(diagram.locator("pre")).toBeAttached())
+    .then(() => expect(diagram.locator("svg")).toHaveCount(0))
+    .then(() => diagram.scrollIntoViewIfNeeded())
+    .then(() =>
+      expect(signal).toHaveCSS("stroke", "rgb(69, 40, 170)", {
+        timeout: 12000,
+      }),
+    )
+    .then(() => page.getByRole("button", { name: "Dark mode" }).click())
+    .then(() =>
+      expect(diagram).toHaveCSS("background-color", "rgb(44, 41, 59)"),
+    )
+    .then(() => expect(signal).toHaveCSS("stroke", "rgb(200, 179, 255)"));
+});
+
+test("keyboard users can skip the sidebar without moving the toolbar", ({
+  page,
+}) => {
+  const skip = page.getByRole("link", { name: "Skip to content" });
+  const toolbar = page.locator(".docs-toolbar");
+
+  return page
+    .goto("/docs/reference")
+    .then(() => page.keyboard.press("Tab"))
+    .then(() => expect(skip).toBeFocused())
+    .then(() => expect(skip).toBeInViewport())
+    .then(() => toolbar.boundingBox())
+    .then((box) => expect(box?.y).toBe(0))
+    .then(() => page.keyboard.press("Enter"))
+    .then(() => expect(page.getByRole("main")).toBeFocused())
+    .then(() => page.keyboard.press("Tab"))
+    .then(() =>
+      expect(
+        page.getByRole("link", { name: "Link to API reference" }),
+      ).toBeFocused(),
+    );
 });
