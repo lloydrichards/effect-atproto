@@ -529,6 +529,115 @@ test("the docs and API share one sidebar across articles and direct links", ({
     .then(() => expect(page.getByRole("searchbox")).toBeVisible());
 });
 
+test.describe("prerendered documentation navigation", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the native menu links to guides and API modules without scripts", ({
+    page,
+  }) => {
+    const trigger = page.getByRole("button", { name: "Browse documentation" });
+
+    const nav = page.getByRole("navigation", {
+      name: "Documentation",
+      exact: true,
+    });
+
+    return page
+      .setViewportSize({ width: 375, height: 760 })
+      .then(() => page.goto("/docs"))
+      .then(() => expect(nav).toBeHidden())
+      .then(() => trigger.press("Enter"))
+      .then(() =>
+        expect(nav.getByRole("link", { name: "Get started" })).toHaveAttribute(
+          "aria-current",
+          "page",
+        ),
+      )
+      .then(() => page.keyboard.press("Escape"))
+      .then(() => expect(nav).toBeHidden())
+      .then(() => trigger.click())
+      .then(() =>
+        page.getByRole("button", { name: "Close documentation" }).click(),
+      )
+      .then(() => expect(nav).toBeHidden())
+      .then(() => trigger.click())
+      .then(() =>
+        nav.getByRole("link", { name: "XrpcClient", exact: true }).click(),
+      )
+      .then(() => expect(page).toHaveURL(/\/docs\/reference\/xrpcclient\/?$/u))
+      .then(() => page.setViewportSize({ width: 1280, height: 720 }))
+      .then(() => expect(trigger).toBeHidden())
+      .then(() => nav.getByRole("link", { name: "Resolve a handle" }).click())
+      .then(() =>
+        expect(page).toHaveURL(/\/docs\/how-to\/resolve-handle\/?$/u),
+      );
+  });
+});
+
+test("the menu stays open during startup and Escape returns focus to its trigger", ({
+  page,
+}) => {
+  const trigger = page.getByRole("button", { name: "Browse documentation" });
+
+  const menu = page.getByRole("navigation", {
+    name: "Documentation",
+    exact: true,
+  });
+
+  return page
+    .setViewportSize({ width: 375, height: 760 })
+    .then(() =>
+      page.route("**/*.js", (route) =>
+        menu.waitFor().then(() => route.continue()),
+      ),
+    )
+    .then(() => page.goto("/docs/reference", { waitUntil: "commit" }))
+    .then(() => trigger.press("Enter"))
+    .then(() => expect(page.getByRole("searchbox")).toBeEnabled())
+    .then(() => expect(menu).toBeVisible())
+    .then(() => page.keyboard.press("Escape"))
+    .then(() => expect(trigger).toHaveAttribute("aria-haspopup", "dialog"))
+    .then(() => expect(trigger).toBeFocused())
+    .then(() => page.keyboard.press("Enter"))
+    .then(() => expect(page.getByRole("dialog")).toBeVisible());
+});
+
+test.describe("touch heading links", () => {
+  test.use({ hasTouch: true });
+
+  test("permalinks are visible and tappable without hover", ({ page }) => {
+    const link = page.getByRole("link", {
+      name: "Link to API reference",
+      exact: true,
+    });
+
+    return page
+      .setViewportSize({ width: 390, height: 844 })
+      .then(() => page.goto("/docs/reference"))
+      .then(() => expect(link).toHaveCSS("opacity", "1"))
+      .then(() => link.boundingBox())
+      .then((box) => {
+        expect(box?.width).toBeGreaterThanOrEqual(44);
+        expect(box?.height).toBeGreaterThanOrEqual(44);
+      })
+      .then(() => link.tap())
+      .then(() => expect(page).toHaveURL(/#api-reference$/u))
+      .then(() => page.setViewportSize({ width: 320, height: 720 }))
+      .then(() => page.goto("/docs/reference/repo"))
+      .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+      .then(() =>
+        page.locator(".heading-anchor").evaluateAll((links) => {
+          for (const entry of links) {
+            if (entry.getBoundingClientRect().right > 320) return false;
+          }
+
+          return links.length > 0;
+        }),
+      )
+      .then((fits) => expect(fits).toBe(true));
+  });
+});
+
 test("the mobile drawer restores focus on Escape and closes on navigation", ({
   page,
 }) => {
@@ -538,6 +647,7 @@ test("the mobile drawer restores focus on Escape and closes on navigation", ({
   return page
     .setViewportSize({ width: 360, height: 680 })
     .then(() => page.goto("/docs/reference/xrpcclient#query-1"))
+    .then(() => expect(trigger).toHaveAttribute("aria-haspopup", "dialog"))
     .then(() => trigger.click())
     .then(() =>
       expect(dialog.locator('[aria-current="page"]')).toBeInViewport(),
@@ -561,6 +671,7 @@ test("the short landscape menu scrolls past its header to the guide links", ({
     .setViewportSize({ width: 667, height: 240 })
     .then(() => page.goto("/docs/reference/repo"))
     .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+    .then(() => expect(trigger).toHaveAttribute("aria-haspopup", "dialog"))
     .then(() => trigger.click())
     .then(() => expect(current).toBeInViewport())
     .then(() => page.keyboard.press("Escape"))
@@ -609,6 +720,7 @@ test("the navigation sheet closes when switching to the desktop sidebar", ({
   return page
     .setViewportSize({ width: 375, height: 680 })
     .then(() => page.goto("/docs"))
+    .then(() => expect(trigger).toHaveAttribute("aria-haspopup", "dialog"))
     .then(() => trigger.click())
     .then(() =>
       sheet.getByRole("button", { name: "Close documentation" }).click(),
@@ -760,6 +872,33 @@ for (const [path, title] of [
       .then((fits) => expect(fits).toBe(true));
   });
 }
+
+test("the diagram toggle keeps an ink focus outline on mint in both themes", ({
+  page,
+}) => {
+  const diagram = page.getByRole("region", { name: "Sequence diagram" });
+  const read = page.getByRole("button", { name: "Read as text" });
+
+  const checkRing = () =>
+    read
+      .hover()
+      .then(() => expect(read).toBeFocused())
+      .then(() =>
+        expect(read).toHaveCSS("background-color", "rgb(101, 237, 196)"),
+      )
+      .then(() => expect(read).toHaveCSS("outline-style", "solid"))
+      .then(() => expect(read).toHaveCSS("outline-color", "rgb(22, 20, 28)"));
+
+  return page
+    .emulateMedia({ colorScheme: "light" })
+    .then(() => page.goto("/docs/explanation/xrpc"))
+    .then(() => diagram.scrollIntoViewIfNeeded())
+    .then(() => expect(read).toBeVisible({ timeout: 12000 }))
+    .then(() => diagram.press("Shift+Tab"))
+    .then(checkRing)
+    .then(() => page.emulateMedia({ colorScheme: "dark" }))
+    .then(checkRing);
+});
 
 test("readers can switch to text, resize and return to a legible diagram", ({
   page,

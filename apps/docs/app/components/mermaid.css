@@ -33,6 +33,7 @@
 .diagram-caption button:hover {
   background: var(--color-mint);
   color: var(--color-ink);
+  outline-color: var(--color-ink);
 }
 .diagram-caption button:focus-visible {
   outline-offset: -5px;

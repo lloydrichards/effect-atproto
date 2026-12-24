@@ -101,6 +101,21 @@
 .heading-anchor:focus {
   opacity: 1;
 }
+@media (hover: none), (any-pointer: coarse) {
+  .linked-heading {
+    gap: 0;
+  }
+  .heading-anchor {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    /* Let the tap target use the gutter and space around the heading. */
+    margin-block: -10px;
+    margin-inline-end: -12px;
+    opacity: 1;
+  }
+}
 .docs-prose a {
   color: var(--color-primary);
   font-weight: 600;

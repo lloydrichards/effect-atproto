@@ -27,14 +27,14 @@ import { Tooltip } from "./tooltip";
 
 interface SidebarState {
   open: boolean;
-  isMobile: boolean;
+  mode: "static" | "mobile" | "desktop";
   toggleSidebar: () => void;
   sheet: ReturnType<typeof createSheetHandle>;
 }
 
 const SidebarContext = createContext<SidebarState>({
   open: true,
-  isMobile: false,
+  mode: "static",
   toggleSidebar: () => undefined,
   sheet: createSheetHandle(),
 });
@@ -51,7 +51,8 @@ export function SidebarProvider({
 }: Omit<ComponentProps<"div">, "ref"> & { defaultOpen?: boolean }) {
   const breakpoint = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(defaultOpen);
-  const [isMobile, setMobile] = useState(false);
+  // Until the first measurement, the prerendered menu works as a native popover.
+  const [mode, setMode] = useState<SidebarState["mode"]>("static");
   const [sheet] = useState(createSheetHandle);
 
   useEffect(() => {
@@ -60,14 +61,29 @@ export function SidebarProvider({
 
     if (!marker || !Resize) return undefined;
 
-    // Follow the same container query as the toolbar, including text-only zoom.
-    const observer = new Resize(([entry]) => {
-      if (entry) setMobile(entry.contentRect.width > 0);
-    });
+    // Match the toolbar's container query, including text-only zoom. If the
+    // reader opened the native menu during startup, wait for it to close.
+    const measure = () => {
+      const menu = marker.ownerDocument.getElementById("docs-menu");
 
+      if (menu?.popover && menu.matches(":popover-open")) {
+        menu.addEventListener("toggle", measure, { once: true });
+
+        return;
+      }
+
+      setMode(marker.offsetWidth > 0 ? "mobile" : "desktop");
+    };
+
+    const observer = new Resize(measure);
     observer.observe(marker);
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      marker.ownerDocument
+        .getElementById("docs-menu")
+        ?.removeEventListener("toggle", measure);
+    };
   }, []);
 
   function toggleSidebar() {
@@ -75,7 +91,7 @@ export function SidebarProvider({
   }
 
   return (
-    <SidebarContext.Provider value={{ open, isMobile, toggleSidebar, sheet }}>
+    <SidebarContext.Provider value={{ open, mode, toggleSidebar, sheet }}>
       <div
         data-slot="sidebar-wrapper"
         data-state={open ? "expanded" : "collapsed"}
@@ -109,9 +125,9 @@ export function Sidebar({
   description: string;
   initialFocus?: ComponentProps<typeof SheetContent>["initialFocus"];
 }) {
-  const { isMobile, open, sheet } = useSidebar();
+  const { mode, open, sheet } = useSidebar();
 
-  if (isMobile) {
+  if (mode === "mobile") {
     return (
       <Sheet handle={sheet}>
         <SheetContent
@@ -135,6 +151,7 @@ export function Sidebar({
   return (
     <aside
       id="docs-menu"
+      popover={mode === "static" ? "auto" : undefined}
       data-slot="sidebar"
       data-sidebar="sidebar"
       data-state={open ? "expanded" : "collapsed"}
@@ -150,9 +167,19 @@ export function Sidebar({
 }
 
 export function SidebarTrigger() {
-  const { isMobile, open, toggleSidebar, sheet } = useSidebar();
+  const { mode, open, toggleSidebar, sheet } = useSidebar();
 
-  if (isMobile) {
+  if (mode !== "desktop") {
+    // Keep the trigger mounted so Escape can return focus across hydration.
+    const native =
+      mode === "static"
+        ? {
+            popoverTarget: "docs-menu",
+            "aria-haspopup": undefined,
+            "aria-expanded": undefined,
+          }
+        : {};
+
     return (
       <SheetTrigger
         handle={sheet}
@@ -160,6 +187,7 @@ export function SidebarTrigger() {
         data-sidebar="trigger"
         render={<Button size="icon" />}
         aria-label="Browse documentation"
+        {...native}
       >
         <Menu size={21} />
       </SheetTrigger>
@@ -198,7 +226,7 @@ export function SidebarHeader({
   className,
   ...props
 }: ComponentProps<"div">) {
-  const { isMobile } = useSidebar();
+  const { mode } = useSidebar();
 
   return (
     <div
@@ -211,7 +239,18 @@ export function SidebarHeader({
       {...props}
     >
       {children}
-      {isMobile && (
+      {mode === "static" && (
+        <Button
+          variant="ghost"
+          size="icon"
+          popoverTarget="docs-menu"
+          popoverTargetAction="hide"
+          aria-label="Close documentation"
+        >
+          <X size={20} />
+        </Button>
+      )}
+      {mode === "mobile" && (
         <SheetClose
           aria-label="Close documentation"
           render={<Button variant="ghost" size="icon" />}

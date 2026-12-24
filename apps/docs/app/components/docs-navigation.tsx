@@ -59,7 +59,7 @@ function PageLinks({
   current: string;
   active: ReturnType<typeof createRef<HTMLAnchorElement>>;
 }) {
-  const { isMobile, sheet } = useSidebar();
+  const { mode, sheet } = useSidebar();
 
   useEffect(() => {
     // scrollIntoView also moves the next Tab away from a linked article heading.
@@ -98,10 +98,15 @@ function PageLinks({
             {Arr.map(pages, ({ slug, title }) => (
               <SidebarMenuItem key={slug}>
                 <SidebarMenuButton
-                  render={<Link to={pagePath(slug)} />}
+                  render={
+                    <Link
+                      to={pagePath(slug)}
+                      reloadDocument={mode === "static"}
+                    />
+                  }
                   ref={current === slug ? active : undefined}
                   isActive={current === slug}
-                  onClick={isMobile ? () => sheet.close() : undefined}
+                  onClick={mode === "mobile" ? () => sheet.close() : undefined}
                 >
                   {slug === "" && <BookOpen size={16} aria-hidden="true" />}
                   {slug === "how-to/workspace" && (
@@ -126,13 +131,13 @@ function PageLinks({
 }
 
 function DocsSidebar({ current }: { current: string }) {
-  const { isMobile, sheet } = useSidebar();
+  const { mode, sheet } = useSidebar();
   const active = useRef<HTMLAnchorElement>(null);
   const location = useLocation();
 
   useEffect(() => {
-    if (isMobile) sheet.close();
-  }, [isMobile, location, sheet]);
+    if (mode === "mobile") sheet.close();
+  }, [mode, location, sheet]);
 
   return (
     <Sidebar
@@ -148,7 +153,7 @@ function DocsSidebar({ current }: { current: string }) {
         <a href="https://lloydrichards.dev">
           lloydrichards.dev <ArrowUpRight size={14} />
         </a>
-        {isMobile && <a href={repository}>GitHub</a>}
+        {mode === "mobile" && <a href={repository}>GitHub</a>}
         <a href="https://www.npmjs.com/package/effect-atproto">
           <Package size={16} /> npm
         </a>
