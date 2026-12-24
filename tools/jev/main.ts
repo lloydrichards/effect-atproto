@@ -19,6 +19,8 @@ import {
   type ChangedLines,
 } from "../oxlint/anti-slop/modes/changed.ts";
 import {
+  Cache,
+  cacheEntries,
   eligible,
   openAi,
   questions,
@@ -175,7 +177,7 @@ const planReview = Effect.fn("Jev.planReview")(function* (
 ) {
   const { text, blob } = Option.isSome(head)
     ? yield* committedSource(head.value, path)
-    : { text: yield* localSource(path), blob: undefined };
+    : { text: yield* localSource(path), blob: "" };
 
   const batch = questions(path, text, lines, rule);
 
@@ -189,12 +191,47 @@ const planReview = Effect.fn("Jev.planReview")(function* (
   return { path, text, blob, questions: batch };
 });
 
+const scores = Schema.fromJsonString(Cache);
+
+const readCache = Effect.fnUntraced(
+  function* (path: string) {
+    const fs = yield* FileSystem.FileSystem;
+
+    if (!(yield* fs.exists(path))) return [];
+
+    return yield* fs
+      .readFileString(path)
+      .pipe(Effect.flatMap(Schema.decodeEffect(scores)));
+  },
+  Effect.catch(() =>
+    Console.warn("JEV cache unavailable. Reviewing fresh.").pipe(Effect.as([])),
+  ),
+);
+
+const writeCache = Effect.fnUntraced(
+  function* (path: string, data: Cache) {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.writeFileString(path, yield* Schema.encodeEffect(scores)(data));
+  },
+  Effect.catch(() => Console.warn("JEV could not save reusable scores.")),
+);
+
 const send = Effect.fn("Jev.send")(function* (
   files: ReadonlyArray<Review | (Review & Labeled)>,
   json: boolean,
-  automatic = false,
+  options: {
+    readonly automatic: boolean;
+    readonly cache: Option.Option<string>;
+  } = { automatic: false, cache: Option.none() },
 ) {
-  const audit = yield* reviewAll(files, automatic);
+  const saved = Option.isSome(options.cache)
+    ? yield* readCache(options.cache.value)
+    : [];
+
+  const audit = yield* reviewAll(files, options.automatic, saved);
+
+  if (Option.isSome(options.cache))
+    yield* writeCache(options.cache.value, cacheEntries(files, audit.reports));
 
   const samples = Arr.filter(files, (item) => "targets" in item);
   const metrics = samples.length ? accuracy(samples, audit.reports) : undefined;
@@ -305,11 +342,13 @@ const runReview = Effect.fn("Jev.runReview")(function* (
     live,
     json,
     committed,
+    cache,
     automatic,
   }: {
     readonly live: boolean;
     readonly json: boolean;
     readonly committed: boolean;
+    readonly cache: Option.Option<string>;
     readonly automatic: boolean;
   },
 ) {
@@ -355,8 +394,17 @@ const runReview = Effect.fn("Jev.runReview")(function* (
       message: overLimit(committed),
     });
 
-  return yield* send(files, json, automatic);
+  return yield* send(files, json, { automatic, cache });
 });
+
+const encodeManifest = (files: ReadonlyArray<Review>) =>
+  Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
+    Arr.map(files, ({ path, blob, questions: batchQuestions }) => ({
+      path,
+      blob,
+      questions: batchQuestions.length,
+    })),
+  );
 
 const readApproval = Effect.fnUntraced(function* (
   approved: Option.Option<string>,
@@ -380,6 +428,10 @@ const command = Command.make(
       Flag.withDescription(
         "Batch a committed JSON review with the automatic review budget.",
       ),
+    ),
+    cache: Flag.String("cache").pipe(
+      Flag.withDescription("Trusted local score cache for automatic reviews."),
+      Flag.optional,
     ),
     approved: Flag.String("approved").pipe(
       Flag.withDescription(
@@ -439,6 +491,7 @@ const command = Command.make(
   },
   Effect.fnUntraced(function* ({
     approved,
+    cache,
     automatic,
     base,
     head,
@@ -460,6 +513,11 @@ const command = Command.make(
     if (automatic && (Option.isNone(head) || !json || Option.isSome(rule)))
       return yield* new ReviewFailure({
         message: "Use --automatic only for a full --head --json review.",
+      });
+
+    if (Option.isSome(cache) && (!automatic || !live))
+      return yield* new ReviewFailure({
+        message: "Use --cache only with --automatic --send.",
       });
 
     if (Option.isSome(approved) && (!live || Option.isNone(head)))
@@ -485,15 +543,7 @@ const command = Command.make(
     const files = yield* selectFiles(file, base, head, rule);
 
     if (Option.isSome(head) && (json || live)) {
-      const manifest = yield* Schema.encodeEffect(
-        Schema.fromJsonString(Schema.Unknown),
-      )(
-        Arr.map(files, ({ path, blob, questions: batchQuestions }) => ({
-          path,
-          blob,
-          questions: batchQuestions.length,
-        })),
-      );
+      const manifest = yield* encodeManifest(files);
 
       if (!live) {
         if (!automatic && files.length > 10)
@@ -514,6 +564,7 @@ const command = Command.make(
       live,
       json,
       committed: Option.isSome(head),
+      cache,
       automatic,
     });
   }),

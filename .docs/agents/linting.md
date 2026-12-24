@@ -30,7 +30,7 @@ Use `--base` to compare the working tree with the merge base of that ref and `HE
 
 **Adding `--send` makes paid requests.** Check the preview and contents first. Each request sends the repository-relative path, **complete numbered source including comments**, and applicable questions to the [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions), even for a one-line change. Keep secrets out of reviewed files. Load `OPENAI_API_KEY` into the local environment through your secret manager, then repeat the preview command with `--send`. Never commit the key.
 
-The runner uses Effect's `DecisionModel` with `gpt-6-luna`. It limits a manual run to ten files, two concurrent requests and 60 seconds per request. It rejects files over 64,000 characters or 400 questions before sending anything. For working-tree reviews, use `--file` or `--rule` to narrow the selection. Each run makes fresh requests.
+The runner uses Effect's `DecisionModel` with `gpt-6-luna`. It limits a manual run to ten files, two concurrent requests and 60 seconds per request. It rejects files over 64,000 characters or 400 questions before sending anything. For working-tree reviews, use `--file` or `--rule` to narrow the selection. Manual runs make fresh requests.
 
 The selector asks naming questions for named functions and bound Effect operations. Untyped anonymous callbacks skip the primitive-value question. Comment checks exclude functions that have no comments outside their nested functions. Ask about each function’s own body to avoid repeating a finding on its enclosing factory.
 
@@ -52,7 +52,7 @@ The [JEV workflow](../../.github/workflows/jev.yml) starts alongside [CI](../../
 
 JEV skips pushes to the default branch, forks, Dependabot and runs without a single associated PR. If GitHub skips PR CI, for example because of a merge conflict, use [manual review](#manual-review). Changes to the trigger take effect once they reach the default branch.
 
-**Each eligible update can incur OpenAI charges.** JEV reviews the full PR against its immediate base, so later pushes can resend previously reviewed files. Each request includes the complete file, comments and path. Keep secrets out of source. Configure `OPENAI_API_KEY` as a repository Actions secret. Disable the workflow in Actions to pause paid reviews.
+**Each eligible update can incur OpenAI charges.** JEV compares the full PR with its immediate base. Automatic runs reuse complete scores from the last available PR cache when the Git blob, path, model and ordered prompts match. The cache key includes the trusted reviewer code and lockfile. Only scores and matching metadata are cached. Source text and credentials stay out of the cache. Cached answers contribute to coverage and findings, with zero new tokens or cost. A cache miss, partial answer or changed scope triggers a fresh request. Each request includes the complete file, comments and path. Keep secrets out of source. Configure `OPENAI_API_KEY` as a repository Actions secret. Disable the workflow in Actions to pause paid reviews.
 
 Automatic and manual runs queue together per PR. Automatic runs skip superseded heads and use the current base when they start. Manual runs require both previewed revisions to match.
 
