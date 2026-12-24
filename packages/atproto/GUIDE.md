@@ -11,17 +11,34 @@ Start with [a public profile query](README.md#read-a-public-profile). All exampl
 | Authenticate           | [Client sessions](#send-authenticated-requests) · [Protected routes](#protect-a-server-endpoint)                                                                                                        |
 | Contribute             | [Generate descriptors](#generate-xrpc-descriptors) · [Build and test](#develop)                                                                                                                         |
 
+## Upgrade from 0.1.1
+
+During beta, minor releases can break compatibility. Version 0.2 changes public imports and call signatures. Install `effect@4.2.1` and, if you provide `SignedRepo.Repository.layer`, `@atproto/repo@0.13.0`. You can import each module from the package root or its own subpath.
+
+| In 0.1.1                                                           | In 0.2                                                                                                                                                                     |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Identity.Did`, `Identity.Handle`, `Tid.Tid`                       | `Syntax.Did`, `Syntax.Handle`, `Syntax.Tid`                                                                                                                                |
+| `LexiconJson.JsonValue`, `LexiconJson.JsonObject`, root `CidLink`  | `Lexicon.JsonValue`, `Lexicon.JsonObject`, `LexCbor.CidLink`                                                                                                               |
+| `XrpcBody.json`, `XrpcBody.bytes`                                  | `Xrpc.json`, `Xrpc.bytes`                                                                                                                                                  |
+| `yield* XrpcClient`, `XrpcClient["Service"]`                       | `yield* XrpcClient.Client`, type `XrpcClient.Client`                                                                                                                       |
+| `XrpcError`, `XrpcRemoteError`                                     | `XrpcClient.UnaryError`, `XrpcClient.RemoteError`. Other client error classes also lose the `Xrpc` prefix. Keep existing `catchTag` strings.                               |
+| `XrpcSession.client(session)`                                      | [`XrpcClient.fromSession(session)`](#send-authenticated-requests). Catch `XrpcSessionTransportError` directly on the call.                                                 |
+| `Collection.make`, `Repo.collection`                               | [`Lexicon.collection`, `Repo.endpoints`](#define-a-collection). Use `key: "tid"` or `key: "any"` for generated keys. Custom key schemas require an explicit key on create. |
+| `Repo.streamRecords(schema, options)`                              | `Repo.streamRecords(Repo.listRecords(schema), options)`. For collection checks, pass `Repo.endpoints(profile).listRecords` as the first argument.                          |
+| `XrpcGroup.make`, separate `XrpcServer.handlers` and `layer` calls | [`XrpcServer.group`, `XrpcServer.layer(group, build)`](#serve-a-group)                                                                                                     |
+| `.middleware(endpoint, RequireAccount)`, `RequireAccount.layer`    | [`.requireAccount(endpoint)`](#protect-a-server-endpoint). Provide `XrpcServer.AccountVerifier` directly and read `XrpcServer.CurrentAccount` in the handler.              |
+
+Use `Option` from `effect` to check [identity lookups](#read-a-repository-record), [snapshot heads and missing records](#work-with-signed-repository-snapshots), [XRPC error metadata](#handle-xrpc-errors) and [subscription close reasons](#subscribe-to-an-event-stream). When opening a snapshot, omitting the third argument skips the head check. Passing `Option.none()` there requires an empty repository.
+
 ## Handle XRPC errors
 
 Use `Effect.catchTag` to handle an invalid request (`XrpcRequestError`), transport failure (`XrpcTransportError`), remote XRPC error (`XrpcRemoteError`), or invalid response (`XrpcResponseError`). Inspect `XrpcClient.RemoteError.reason` to identify a declared error code. The HTTP status is always present. Use `Option` from `effect` to read `retryAfter`, `reason.message` on remote errors and `mediaType` on invalid responses. For example, `Option.getOrElse(error.reason.message, () => error.reason.code)` falls back to the code only when the server omitted the message.
 
 Provide an Effect `HttpClient` that returns responses for error statuses so XRPC can decode them. Pass an explicit HTTP or HTTPS origin on every call. Use `Xrpc.procedure` for POST. Omit its output descriptor when success has no body.
 
-Use `satisfies Xrpc.QueryOptions` or `satisfies Xrpc.ProcedureOptions` to keep the exact schema types when reusing options. Each descriptor needs a definite parameter schema and body kind for each declared field. If those vary at runtime, choose between complete descriptors. Pass arguments accepted by every possible endpoint and provide all the services they need. Narrow the endpoint first when their inputs differ.
+Use `satisfies Xrpc.QueryOptions` or `satisfies Xrpc.ProcedureOptions` to keep the exact schema types when reusing options. Spreading an existing descriptor into the options also copies its identity, which the constructor rejects. Each descriptor needs a definite parameter schema and body kind for each declared field. If those vary at runtime, choose between complete descriptors. Pass arguments accepted by every possible endpoint and provide all the services they need. Narrow the endpoint first when their inputs differ.
 
 ## Look up a handle and describe a repository
-
-The SDK is in beta and minor releases can break compatibility. In 0.2, use `Syntax.Did` and `Syntax.Handle` for schemas and types. Use `Identity` for lookup and verification.
 
 Ask a provider for the DID behind a handle with `Identity.resolveHandle`. On a PDS that serves `Repo.describeRepo`, pass a handle or DID to list the collections with stored records. This example assumes the caller already knows the PDS origin.
 
@@ -443,7 +460,7 @@ Build the package before importing it from another workspace. The root `bun run 
 
 Place future public APIs in `src/` and export them from `src/index.ts`. Keep implementation details in `src/internal/` when needed. Use `.js` extensions for relative imports in compiled library code.
 
-Libraries that export inferred queries or blob downloads can use the root types `Query`, `Json`, `Bytes` and `ByteBody` in their declarations. The package check emits a library's declarations from a clean install and compiles a second consumer against them.
+Libraries that export inferred queries or blob downloads can use `Xrpc.Query`, `Xrpc.Json`, `Xrpc.Bytes` and `Xrpc.ByteBody` in their declarations. The package check emits a library's declarations from a clean install and compiles a second consumer against them.
 
 Place package tests in `test/`. For source-level tests, import the public entry through `../src/index.js`. Use the package name to check the compiled entry. See the [testing skill](https://github.com/lloydrichards/effect-atproto/blob/main/.agents/skills/atproto-testing/SKILL.md).
 

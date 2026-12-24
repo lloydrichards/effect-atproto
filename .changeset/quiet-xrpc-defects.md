@@ -1,5 +1,5 @@
 ---
-"effect-atproto": patch
+effect-atproto: patch
 ---
 
-XRPC servers log handler defects, frame encoding failures and unexpected socket closures with the endpoint NSID. Clients still receive generic internal errors.
+XRPC servers now log the endpoint NSID for handler defects, frame encoding failures and unexpected socket closures. If a subscription error cannot be encoded, the client receives `InternalServerError`.

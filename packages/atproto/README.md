@@ -4,7 +4,7 @@ Define an AT Protocol endpoint once with Effect Schema and share it between Type
 
 ## Install
 
-Use Node.js 24 or later with ES modules. These examples require the 0.2 SDK and Effect 4.2.1. Until 0.2 is published, use the checkout instructions below. For an existing 0.1.1 project, see the [0.1.1 examples](https://www.npmjs.com/package/effect-atproto/v/0.1.1).
+Use Node.js 24 or later with ES modules. These examples require the 0.2 SDK and Effect 4.2.1. If you use 0.1.1, see the [upgrade guide](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#upgrade-from-011) or the [0.1.1 examples](https://www.npmjs.com/package/effect-atproto/v/0.1.1).
 
 **From npm**, install the SDK and its matching Effect peer in your project.
 

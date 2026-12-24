@@ -2,4 +2,4 @@
 effect-atproto: patch
 ---
 
-Invalid XRPC handler bindings and duplicate routes now report an `XrpcBindingError` defect when the server layer is built.
+XRPC servers now report invalid handler bindings and duplicate routes at startup with an `XrpcBindingError` defect.
