@@ -30,7 +30,7 @@ Use `--base` to compare the working tree with the merge base of that ref and `HE
 
 **Adding `--send` makes paid requests.** Check the preview and contents first. Each request sends the repository-relative path, **complete numbered source including comments**, and applicable questions to the [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions), even for a one-line change. Keep secrets out of reviewed files. Load `OPENAI_API_KEY` into the local environment through your secret manager, then repeat the preview command with `--send`. Never commit the key.
 
-The runner uses Effect's `DecisionModel` with `gpt-6-luna`. It limits a live run to ten files, two concurrent requests and 60 seconds per request. It rejects files over 64,000 characters or 400 questions before sending anything. For working-tree reviews, use `--file` or `--rule` to narrow the selection. Each run makes fresh requests.
+The runner uses Effect's `DecisionModel` with `gpt-6-luna`. It limits a manual run to ten files, two concurrent requests and 60 seconds per request. It rejects files over 64,000 characters or 400 questions before sending anything. For working-tree reviews, use `--file` or `--rule` to narrow the selection. Each run makes fresh requests.
 
 The selector asks naming questions for named functions and bound Effect operations. Untyped anonymous callbacks skip the primitive-value question. Comment checks exclude functions that have no comments outside their nested functions. Ask about each function’s own body to avoid repeating a finding on its enclosing factory.
 
@@ -56,7 +56,7 @@ JEV skips pushes to the default branch, forks, Dependabot and runs without a sin
 
 Automatic and manual runs queue together per PR. Automatic runs skip superseded heads and use the current base when they start. Manual runs require both previewed revisions to match.
 
-GitHub runs the workflow and installs dependencies from the default branch. JEV reads the PR's Git blobs as data. It previews the selection without the key, checks that the PR is still open at both revisions and verifies the exact manifest before sending. It skips the whole review if more than ten files qualify or any file exceeds the limits. An empty selection costs nothing and only updates a comment if one already exists.
+GitHub runs the workflow and installs dependencies from the default branch. JEV reads the PR's Git blobs as data. It previews the selection without the key, checks that the PR is still open at both revisions and verifies the exact manifest before sending. Automatic reviews use `--automatic` with the complete approved manifest. They run up to six sequential batches of ten files with two concurrent requests. After each batch the runner stops if usage is missing or estimated charges have reached $0.25. This is a stop threshold, so the last batch can exceed it. Deferred files make the report incomplete. Per-file limits still apply before sending. An empty selection costs nothing and only updates a comment if one already exists.
 
 JEV updates one comment with up to 40 findings and links to the run summary. Each completed report also writes a `JEV usage` JSON line in the publication step. Sum `estimatedUsd` across runs, including reruns, and report `unpriced` separately. If the PR changes during review, the result stays in the run summary. To assess precision, compare each finding with the cited revision and record confirmed and false positives by rule. Track missed issues from human review separately. Model probabilities alone do not measure accuracy.
 

@@ -64,7 +64,11 @@ const requestBody = Schema.fromJsonString(
   }),
 );
 
-function provider(answers: ReadonlyArray<object>, aggregateOnly = false) {
+function provider(
+  answers: ReadonlyArray<object>,
+  aggregateOnly = false,
+  tokens = 10000,
+) {
   const http = HttpClient.make((request, url) =>
     Effect.gen(function* () {
       expect(url.href).toBe("https://api.openai.com/v1/decisions");
@@ -112,9 +116,9 @@ function provider(answers: ReadonlyArray<object>, aggregateOnly = false) {
           model: body.model,
           answers,
           usage: {
-            input_tokens: 10000,
+            input_tokens: tokens,
             output_tokens: 0,
-            total_tokens: 10000,
+            total_tokens: tokens,
             input_tokens_details: {
               cached_tokens: 1000,
               cache_write_tokens: 3000,
@@ -487,3 +491,100 @@ it("selects multiline operations when just the binding or wrapper changes", () =
   expect(select(5)).toEqual([]);
   expect(select(1)).toEqual([]);
 });
+
+const paid = provider([
+  { name: "q0", type: "predicate", probability: 0 },
+  ...remaining,
+]);
+
+it("reviews multiple batches and accounts for a partial last batch", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const audit = yield* reviewAll(Arr.replicate(input, 21), true);
+      expect(audit).toMatchObject({
+        batches: 3,
+        eligible: 21,
+        deferred: 0,
+        incomplete: 0,
+      });
+      expect(audit.reports).toHaveLength(21);
+      expect(audit.estimatedUsd).toBeCloseTo(21 * 0.00111, 8);
+    }).pipe(Effect.provide(paid)),
+  ));
+
+it("reports the unreviewed tail when a batch cannot be priced", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const unavailable = {
+        ...input,
+        path: "packages/atproto/src/Unavailable.ts",
+      };
+
+      const audit = yield* reviewAll(
+        [unavailable, ...Arr.replicate(input, 11)],
+        true,
+      );
+
+      expect(audit).toMatchObject({
+        batches: 1,
+        eligible: 12,
+        deferred: 2,
+        incomplete: 3,
+        unpriced: 1,
+      });
+      expect(audit.reports).toHaveLength(9);
+    }).pipe(Effect.provide(paid)),
+  ));
+
+it("stops at sixty automatic requests without treating skipped files as clean", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const audit = yield* reviewAll(Arr.replicate(input, 61), true);
+      expect(audit).toMatchObject({
+        batches: 6,
+        eligible: 61,
+        deferred: 1,
+        incomplete: 1,
+      });
+      expect(audit.reports).toHaveLength(60);
+    }).pipe(Effect.provide(paid)),
+  ));
+
+it("stops at exactly 25 cents after fifty half-cent requests", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const audit = yield* reviewAll(Arr.replicate(input, 60), true);
+      expect(audit).toMatchObject({
+        batches: 5,
+        estimatedUsd: 0.25,
+        deferred: 10,
+        incomplete: 10,
+      });
+      expect(audit.reports).toHaveLength(50);
+    }).pipe(
+      Effect.provide(
+        provider(
+          [{ name: "q0", type: "predicate", probability: 0 }, ...remaining],
+          false,
+          48900,
+        ),
+      ),
+    ),
+  ));
+
+it("checks the measured spend before starting another batch", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const audit = yield* reviewAll(Arr.replicate(input, 12), true);
+      expect(audit.estimatedUsd).toBeGreaterThan(0.25);
+      expect(audit).toMatchObject({ batches: 1, deferred: 2, incomplete: 2 });
+    }).pipe(
+      Effect.provide(
+        provider(
+          [{ name: "q0", type: "predicate", probability: 0 }, ...remaining],
+          false,
+          260000,
+        ),
+      ),
+    ),
+  ));

@@ -192,8 +192,9 @@ const planReview = Effect.fn("Jev.planReview")(function* (
 const send = Effect.fn("Jev.send")(function* (
   files: ReadonlyArray<Review | (Review & Labeled)>,
   json: boolean,
+  automatic = false,
 ) {
-  const audit = yield* reviewAll(files);
+  const audit = yield* reviewAll(files, automatic);
 
   const samples = Arr.filter(files, (item) => "targets" in item);
   const metrics = samples.length ? accuracy(samples, audit.reports) : undefined;
@@ -300,9 +301,17 @@ const overLimit = (committed: boolean) =>
 
 const runReview = Effect.fn("Jev.runReview")(function* (
   files: ReadonlyArray<Review>,
-  live: boolean,
-  json: boolean,
-  committed: boolean,
+  {
+    live,
+    json,
+    committed,
+    automatic,
+  }: {
+    readonly live: boolean;
+    readonly json: boolean;
+    readonly committed: boolean;
+    readonly automatic: boolean;
+  },
 ) {
   if (!live || !json)
     yield* Effect.forEach(
@@ -330,7 +339,7 @@ const runReview = Effect.fn("Jev.runReview")(function* (
       `OpenAI requests: ${files.length} · Questions: ${total}`,
     );
 
-  if (!live && files.length > 10)
+  if (!live && !automatic && files.length > 10)
     return yield* Console.log(overLimit(committed));
 
   if (!live)
@@ -340,21 +349,41 @@ const runReview = Effect.fn("Jev.runReview")(function* (
         : "Preview only. Add --send to call OpenAI.",
     );
 
-  if (files.length > 10)
+  if (!automatic && files.length > 10)
     return yield* new ReviewFailure({
       code: "limit",
       message: overLimit(committed),
     });
 
-  return yield* send(files, json);
+  return yield* send(files, json, automatic);
+});
+
+const readApproval = Effect.fnUntraced(function* (
+  approved: Option.Option<string>,
+  automatic: boolean,
+) {
+  const value = Option.getOrElse(approved, () => "");
+
+  if (!automatic || !Text.startsWith(value, "@")) return value;
+
+  const fs = yield* FileSystem.FileSystem;
+  const contents = yield* fs.readFileString(Text.slice(value, 1));
+
+  return Text.replace(contents, /\n$/u, "");
 });
 
 const command = Command.make(
   "lint:jev",
   {
+    automatic: Flag.Boolean("automatic").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Batch a committed JSON review with the automatic review budget.",
+      ),
+    ),
     approved: Flag.String("approved").pipe(
       Flag.withDescription(
-        "Exact JSON preview required for --head with --send.",
+        "Exact JSON preview for --head with --send. Automatic runs also accept @file.",
       ),
       Flag.optional,
     ),
@@ -410,6 +439,7 @@ const command = Command.make(
   },
   Effect.fnUntraced(function* ({
     approved,
+    automatic,
     base,
     head,
     file,
@@ -425,6 +455,11 @@ const command = Command.make(
     )
       return yield* new ReviewFailure({
         message: "Use --head with a full commit SHA and --base.",
+      });
+
+    if (automatic && (Option.isNone(head) || !json || Option.isSome(rule)))
+      return yield* new ReviewFailure({
+        message: "Use --automatic only for a full --head --json review.",
       });
 
     if (Option.isSome(approved) && (!live || Option.isNone(head)))
@@ -461,12 +496,13 @@ const command = Command.make(
       );
 
       if (!live) {
-        if (files.length > 10) yield* Console.warn(overLimit(true));
+        if (!automatic && files.length > 10)
+          yield* Console.warn(overLimit(true));
 
         return yield* Console.log(manifest);
       }
 
-      if (Option.isNone(approved) || approved.value !== manifest)
+      if ((yield* readApproval(approved, automatic)) !== manifest)
         return yield* new ReviewFailure({
           code: "manifest",
           message:
@@ -474,7 +510,12 @@ const command = Command.make(
         });
     }
 
-    return yield* runReview(files, live, json, Option.isSome(head));
+    return yield* runReview(files, {
+      live,
+      json,
+      committed: Option.isSome(head),
+      automatic,
+    });
   }),
 );
 
