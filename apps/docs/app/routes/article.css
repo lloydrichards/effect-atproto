@@ -1,4 +1,8 @@
+[data-slot="sidebar-inset"] {
+  container: reading-area / inline-size;
+}
 .docs-outline:not(details) {
+  display: none;
   position: sticky;
   top: calc(var(--toolbar) + 2rem);
   max-height: calc(100dvh - var(--toolbar) - 3rem);
@@ -194,18 +198,28 @@ details.docs-outline a,
   font-weight: 700;
   min-height: 44px;
 }
-@media (min-width: 80rem) {
+/* Leave 40rem for prose after the outline, gap and page margins. */
+@container reading-area (min-width: 62rem) {
   .docs-article {
     width: min(100% - 6rem, var(--measure) + 16rem);
     grid-template-columns: minmax(0, 1fr) 13rem;
     column-gap: 3rem;
   }
   .docs-outline:not(details) {
+    display: block;
+    grid-column: 2;
     grid-row: 1/span 2;
     align-self: start;
   }
+  details.docs-outline {
+    display: none;
+  }
+  .docs-article:not(:has(.docs-outline)) {
+    grid-template-columns: 1fr;
+    max-width: 54rem;
+  }
 }
-@media (max-width: 60rem) {
+@container reading-area (width < 42.5rem) {
   .docs-article {
     width: min(100% - 2.5rem, var(--measure));
     margin-block: 1.25rem 4rem;
@@ -243,10 +257,4 @@ details.docs-outline a,
   font-size: var(--text-sm);
   color: var(--color-marker);
   margin-bottom: 0.4rem;
-}
-@media (min-width: 80rem) {
-  .docs-article:not(:has(.docs-outline)) {
-    grid-template-columns: 1fr;
-    max-width: 54rem;
-  }
 }

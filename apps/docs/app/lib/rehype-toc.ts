@@ -57,30 +57,15 @@ export const rehypeToc = () => (tree: Root) => {
     return SKIP;
   });
 
-  const mobileOutline = h(
-    "details.docs-outline",
-    { className: ["xl:hidden"] },
-    [
-      h("summary", "On this page"),
-      h("nav", { ariaLabel: "On this page" }, h("ul", links)),
-    ],
-  );
+  const mobileOutline = h("details.docs-outline", [
+    h("summary", "On this page"),
+    h("nav", { ariaLabel: "On this page" }, h("ul", links)),
+  ]);
 
-  const desktopOutline = h(
-    "nav.docs-outline",
-    {
-      ariaLabel: "On this page",
-      className: [
-        "hidden",
-        "xl:block",
-        "xl:sticky",
-        "xl:top-8",
-        "xl:col-start-2",
-        "xl:row-start-1",
-      ],
-    },
-    [h("p", "On this page"), h("ul", links)],
-  );
+  const desktopOutline = h("nav.docs-outline", { ariaLabel: "On this page" }, [
+    h("p", "On this page"),
+    h("ul", links),
+  ]);
 
   // Leave MDX imports and exports at the root, including author-defined route handles.
   const article: Element = {

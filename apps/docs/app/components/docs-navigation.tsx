@@ -11,7 +11,7 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type createRef } from "react";
 import { Link, useLocation } from "react-router";
 import { docsPages, pagePath } from "../docs-pages";
 import {
@@ -52,13 +52,37 @@ const groups = Arr.map(
   }),
 );
 
-function PageLinks({ current }: { current: string }) {
-  const active = useRef<HTMLAnchorElement>(null);
-  const { sheet } = useSidebar();
+function PageLinks({
+  current,
+  active,
+}: {
+  current: string;
+  active: ReturnType<typeof createRef<HTMLAnchorElement>>;
+}) {
+  const { isMobile, sheet } = useSidebar();
 
   useEffect(() => {
-    active.current?.scrollIntoView({ block: "nearest" });
-  }, [current]);
+    // scrollIntoView also moves the next Tab away from a linked article heading.
+    const link = active.current;
+    const viewport = link?.closest('[data-slot="scroll-area-viewport"]');
+
+    if (!link || !viewport) return;
+
+    const scroller =
+      viewport.scrollHeight > viewport.clientHeight
+        ? viewport
+        : link.closest('[data-sidebar="sidebar"]');
+
+    if (!scroller) return;
+
+    const item = link.getBoundingClientRect();
+    const bounds = scroller.getBoundingClientRect();
+
+    if (item.top < bounds.top || item.bottom > bounds.bottom) {
+      scroller.scrollTop +=
+        item.top - bounds.top - (bounds.height - item.height) / 2;
+    }
+  }, [current, active]);
 
   return (
     <SidebarContent label="Documentation">
@@ -77,7 +101,7 @@ function PageLinks({ current }: { current: string }) {
                   render={<Link to={pagePath(slug)} />}
                   ref={current === slug ? active : undefined}
                   isActive={current === slug}
-                  onClick={() => sheet.close()}
+                  onClick={isMobile ? () => sheet.close() : undefined}
                 >
                   {slug === "" && <BookOpen size={16} aria-hidden="true" />}
                   {slug === "how-to/workspace" && (
@@ -103,21 +127,23 @@ function PageLinks({ current }: { current: string }) {
 
 function DocsSidebar({ current }: { current: string }) {
   const { isMobile, sheet } = useSidebar();
+  const active = useRef<HTMLAnchorElement>(null);
   const location = useLocation();
 
   useEffect(() => {
-    sheet.close();
-  }, [location, sheet]);
+    if (isMobile) sheet.close();
+  }, [isMobile, location, sheet]);
 
   return (
     <Sidebar
+      initialFocus={active}
       label="Browse documentation"
       description="Tutorials, guides, explanations and API reference"
     >
       <SidebarHeader className="text-ink">
         <Wordmark />
       </SidebarHeader>
-      <PageLinks current={current} />
+      <PageLinks current={current} active={active} />
       <SidebarFooter className="bg-sidebar">
         <a href="https://lloydrichards.dev">
           lloydrichards.dev <ArrowUpRight size={14} />
