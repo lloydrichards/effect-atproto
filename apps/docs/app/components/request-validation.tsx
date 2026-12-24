@@ -1,4 +1,3 @@
-import { Array as Arr } from "effect";
 import {
   Check,
   CodeXml,
@@ -8,10 +7,11 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
 import { Tooltip } from "./atoms/tooltip";
+import { ExperimentOptions } from "./experiment-options";
 import "./request-validation.css";
 
 const limits = ["0", "1", "2"] as const;
@@ -81,40 +81,6 @@ function inspect({ limit, cursor }: Query): Comparison {
     curl: { stop: "none", value: authors },
     sdk: { stop: "none", value: authors },
   };
-}
-
-function Options<T extends string>({
-  label,
-  options,
-  value,
-  onSelect,
-}: {
-  label: string;
-  options: ReadonlyArray<T>;
-  value: T;
-  onSelect: (next: T) => void;
-}) {
-  const name = useId();
-
-  return (
-    <fieldset>
-      <legend>{label}</legend>
-      <div className="ds-options">
-        {Arr.map(options, (option) => (
-          <label key={option}>
-            <input
-              type="radio"
-              name={name}
-              value={option}
-              checked={value === option}
-              onChange={() => onSelect(option)}
-            />
-            {option}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
 }
 
 function Stage({
@@ -232,13 +198,13 @@ export function RequestValidation() {
         className="ds-experiment gap-0 py-0 text-base"
       >
         <div className="ds-experiment-controls request-controls">
-          <Options
+          <ExperimentOptions
             label="Limit"
             options={limits}
             value={query.limit}
             onSelect={(limit) => setQuery({ ...query, limit })}
           />
-          <Options
+          <ExperimentOptions
             label="Cursor"
             options={cursors}
             value={query.cursor}

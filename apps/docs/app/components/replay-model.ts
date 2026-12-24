@@ -1,8 +1,9 @@
-// Match public/examples/replay.mjs in resume mode. A fixture stands for
+// Match public/examples/replay.mjs in changes and resume modes. A fixture stands for
 // the whole commit, including the fields the diagram doesn't display.
 export const events = [
   {
     seq: 1,
+    author: "Alice",
     label: "Alice",
     text: "null",
     value: "null",
@@ -10,6 +11,7 @@ export const events = [
   },
   {
     seq: 2,
+    author: "Bob",
     label: "“noon”",
     text: '"See you at noon"',
     value: "noon",
@@ -17,6 +19,7 @@ export const events = [
   },
   {
     seq: 3,
+    author: "Bob",
     label: "“one”",
     text: '"See you at one"',
     value: "one",
@@ -24,6 +27,7 @@ export const events = [
   },
   {
     seq: 4,
+    author: "Bob",
     label: "Clear",
     text: '""',
     value: '""',
@@ -31,6 +35,7 @@ export const events = [
   },
   {
     seq: 5,
+    author: "Bob",
     label: "Delete",
     text: "null",
     value: "null",

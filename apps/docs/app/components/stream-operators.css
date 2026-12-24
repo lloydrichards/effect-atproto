@@ -1,0 +1,126 @@
+.stream-controls fieldset {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex: 0 1 21rem;
+  min-width: 0;
+}
+.stream-controls legend {
+  float: left;
+  font-size: 0.9rem;
+  font-weight: 750;
+}
+.stream-board {
+  --guide: 1.25rem;
+  border-bottom: var(--edge);
+}
+.stream-input {
+  --offset: 1.7rem;
+  padding-top: var(--offset);
+}
+.stream-input span {
+  position: absolute;
+  bottom: calc(100% + 8px);
+}
+.stream-input [data-used="false"] b {
+  background: var(--color-card);
+  color: var(--color-muted-foreground);
+  box-shadow: none;
+  border-color: currentColor;
+}
+.stream-input [data-used="false"] span {
+  color: var(--color-muted-foreground);
+}
+.stream-board [data-used="true"]::after {
+  content: "";
+  position: absolute;
+  border-left: 2px dashed var(--color-focus);
+  height: calc(var(--guide) - 6px);
+  bottom: calc(100% + 4px);
+}
+.stream-input [data-used="true"]::after {
+  top: calc(100% + 6px);
+}
+.stream-step:not(:last-child) .marble-slot:has(b)::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--size) + 6px);
+  bottom: calc(-1 * var(--guide));
+  border-left: 2px dashed var(--color-focus);
+}
+.stream-output[data-ended="true"]::before {
+  right: auto;
+  width: calc(var(--stop) + 5px);
+}
+.stream-output[data-ended="true"]::after {
+  right: auto;
+  left: var(--stop);
+  width: 3px;
+  height: 1.4rem;
+  background: var(--track-color);
+  border: none;
+}
+.stream-output svg {
+  background: var(--color-paper);
+  color: var(--color-error);
+}
+.stream-output span {
+  margin-top: 7px;
+}
+.stream-output .marble-slot {
+  grid-template-rows: var(--size) 1.55rem;
+}
+@container (width < 36rem) {
+  .stream-controls fieldset {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .stream-controls .ds-options {
+    flex: 1;
+  }
+  .stream-board {
+    --guide: 1rem;
+  }
+}
+@container (width < 17rem) {
+  .stream-controls .ds-button {
+    gap: 0.2rem;
+    font-size: clamp(14px, 9cqi, 0.875rem);
+  }
+  .stream-board .marble-rule {
+    flex-wrap: wrap;
+    gap: 0.2rem;
+    padding-inline: 2px;
+    font-size: clamp(13px, 7cqi, 0.85rem);
+  }
+  .stream-board .marble-rule svg {
+    display: none;
+  }
+  .stream-controls .ds-options label {
+    padding-inline: 0;
+    flex: 1;
+  }
+}
+@container (width < 15rem) {
+  .stream-controls legend {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stream-output::before {
+    transition: width 220ms ease-out;
+  }
+  .stream-output::after {
+    transition: left 220ms ease-out;
+  }
+  .stream-output b {
+    animation: stream-arrive 220ms ease-out;
+  }
+  @keyframes stream-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(-12px);
+    }
+  }
+}
