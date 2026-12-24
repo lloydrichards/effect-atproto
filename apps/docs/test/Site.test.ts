@@ -960,6 +960,70 @@ test("server readers start with a handler and can use the same query from a clie
     .then(() => expect(article).toContainText("Repo.listRecords"));
 });
 
+test("the same bad limit stops curl on the server and the SDK before HTTP", ({
+  page,
+}) => {
+  const experiment = page.getByRole("region", { name: "Request validation" });
+  const result = experiment.getByRole("status");
+
+  const choice = (name: string) =>
+    experiment.getByRole("radio", { name, exact: true });
+
+  const path = result.locator(".request-stage span");
+  const counts = result.locator(".request-counts b");
+
+  return page
+    .setViewportSize({ width: 320, height: 800 })
+    .then(() => page.goto("/docs/tutorials/serve-query"))
+    .then(() => expect(result).toContainText("HTTP 400 · InvalidCursor"))
+    .then(() => expect(path).toHaveText(["Sent", "Passed", "Rejected"]))
+    .then(() => expect(counts).toHaveText(["1", "1"]))
+    .then(() => choice("0").check())
+    .then(() => expect(result).toContainText("limit=0&cursor=unknown"))
+    .then(() => expect(result).toContainText("HTTP 400 · InvalidRequest"))
+    .then(() => expect(path).toHaveText(["Sent", "Rejected", "Skipped"]))
+    .then(() => expect(counts).toHaveText(["1", "0"]))
+    .then(() => choice("curl").press("ArrowRight"))
+    .then(() => expect(choice("SDK")).toBeChecked())
+    .then(() => expect(result).toContainText("XrpcRequestError · params"))
+    .then(() => expect(result).not.toContainText("GET"))
+    .then(() => expect(path).toHaveText(["Rejected", "Skipped", "Skipped"]))
+    .then(() => expect(counts).toHaveText(["0", "0"]))
+    .then(() => experiment.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then((fits) => expect(fits).toBe(true))
+    .then(() =>
+      experiment.getByRole("button", { name: "Reset request" }).click(),
+    )
+    .then(() => expect(choice("curl")).toBeChecked())
+    .then(() => expect(choice("1")).toBeChecked())
+    .then(() => expect(result).toContainText("HTTP 400 · InvalidCursor"));
+});
+
+test("a valid cursor continues after Bob and a missing cursor starts the first page", ({
+  page,
+}) => {
+  const experiment = page.getByRole("region", { name: "Request validation" });
+  const result = experiment.getByRole("status");
+
+  const choose = (name: string) =>
+    experiment.getByRole("radio", { name, exact: true }).check();
+
+  return page
+    .goto("/docs/tutorials/serve-query")
+    .then(() => choose("SDK"))
+    .then(() => expect(result).toContainText("XrpcRemoteError"))
+    .then(() => choose("None"))
+    .then(() => expect(result).toContainText("HTTP 200 · Bob"))
+    .then(() => expect(result).not.toContainText("cursor="))
+    .then(() => choose("after-bob"))
+    .then(() => expect(result).toContainText("limit=1&cursor=after-bob"))
+    .then(() => expect(result).toContainText("HTTP 200 · Alice"))
+    .then(() => choose("2"))
+    .then(() => expect(result).toContainText("HTTP 200 · Alice"))
+    .then(() => choose("None"))
+    .then(() => expect(result).toContainText("HTTP 200 · Bob and Alice"));
+});
+
 test("the signed repository tutorial starts independently and covers pagination and deletion", ({
   page,
 }) => {
