@@ -1,3 +1,4 @@
+import { PageMetadata } from "../components/page-metadata";
 import { buttonVariants } from "~/components/atoms/button";
 import {
   Card,
@@ -47,10 +48,10 @@ function TutorialCard({
 export default function Home() {
   return (
     <main className="wrap home" tabIndex={-1} id="main">
-      <title>Effect × AT Protocol | Documentation</title>
-      <meta
-        name="description"
-        content="Build typed AT Protocol clients and servers with Effect. Query Bluesky, follow repository changes, or serve a typed query."
+      <PageMetadata
+        path="/"
+        title="effect-atproto | AT Protocol SDK for TypeScript and Effect"
+        description="Build typed AT Protocol clients and servers with Effect. Query Bluesky, follow repository changes, or serve a typed query."
       />
       <section className="intro">
         <div>

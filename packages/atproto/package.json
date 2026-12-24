@@ -20,7 +20,7 @@
   "version": "0.2.0",
   "type": "module",
   "sideEffects": false,
-  "homepage": "https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto#readme",
+  "homepage": "https://effect-atproto.lloydrichards.dev/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lloydrichards/effect-atproto.git",

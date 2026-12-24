@@ -12,6 +12,8 @@ import githubLight from "shiki/themes/github-light.mjs";
 import type { ShikiTransformer } from "shiki";
 import { createUnifont, providers } from "unifont";
 import { defineConfig } from "vite";
+import { docsPages, pagePath } from "./app/docs-pages.ts";
+import { siteUrl } from "./app/site-url.ts";
 import { rehypeReference } from "./app/lib/rehype-reference.ts";
 import { rehypeToc } from "./app/lib/rehype-toc.ts";
 
@@ -64,6 +66,42 @@ const docsMdx = configureMdx(remarkGfm, mdxMermaid);
 
 export default defineConfig({
   plugins: [
+    {
+      name: "docs-sitemap",
+      applyToEnvironment: (environment) => environment.name === "client",
+      generateBundle() {
+        const paths = [
+          "/",
+          ...Arr.map(docsPages, ({ slug }) => pagePath(slug)),
+        ];
+
+        const entries = Arr.map(
+          paths,
+          (path) => `  <url><loc>${siteUrl(path)}</loc></url>`,
+        );
+
+        this.emitFile({
+          type: "asset",
+          fileName: "sitemap.xml",
+          source: Arr.join(
+            [
+              '<?xml version="1.0" encoding="UTF-8"?>',
+              '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+              ...entries,
+              "</urlset>",
+              "",
+            ],
+            "\n",
+          ),
+        });
+
+        this.emitFile({
+          type: "asset",
+          fileName: "robots.txt",
+          source: `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl("/sitemap.xml")}\n`,
+        });
+      },
+    },
     {
       name: "docs-inter-preload",
       enforce: "pre",
