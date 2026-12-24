@@ -194,6 +194,19 @@
   .request-controls fieldset:first-child label {
     flex-basis: 0;
   }
+  /* Show the outcome just below the controls when the two traces stack. */
+  .request-board {
+    order: 1;
+    border-top: var(--edge);
+    border-bottom: 0;
+  }
+  .request-board + .ds-experiment-result {
+    padding: 0.625rem 12px 0.75rem;
+  }
+  .request-board + .ds-experiment-result strong {
+    display: block;
+    line-height: 1.2;
+  }
   .request-paths {
     grid-template-columns: 1fr;
     row-gap: 1rem;

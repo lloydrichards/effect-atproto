@@ -27,6 +27,26 @@ test("the primary link presses into its shadow and stays still with reduced moti
     .then(() => expect(action).toHaveCSS("transition-duration", "0s"));
 });
 
+test("the homepage header wraps at tablet widths with enlarged text", ({
+  page,
+}) => {
+  const header = page.getByRole("banner");
+  const theme = header.getByRole("button", { name: "Dark mode" });
+
+  return page
+    .setViewportSize({ width: 769, height: 800 })
+    .then(() => page.goto("/"))
+    .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+    .then(() =>
+      expect(header.locator(".wordmark img")).toBeInViewport({ ratio: 1 }),
+    )
+    .then(() => expect(theme).toBeInViewport({ ratio: 1 }))
+    .then(() => header.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then((fits) => expect(fits).toBe(true))
+    .then(() => page.setViewportSize({ width: 875, height: 800 }))
+    .then(() => expect(theme).toBeInViewport({ ratio: 1 }));
+});
+
 test("the query tutorial keeps its heading line count when the preloaded font arrives", ({
   page,
 }) => {
@@ -469,6 +489,38 @@ test("the feed uses the SDK request, retains records on error and retries", ({
       expect(panel.getByRole("button", { name: "Refresh" })).toBeFocused(),
     )
     .then(() => expect(panel).not.toContainText(post.record.text));
+});
+
+test.describe("recent posts without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("readers can inspect fictional records without waiting for a live feed", ({
+    page,
+  }) => {
+    const panel = page.getByRole("region", { name: "Bluesky feed" });
+
+    return page
+      .goto(feedUrl)
+      .then(() =>
+        expect(panel.getByText("Sample posts", { exact: true })).toBeVisible(),
+      )
+      .then(() =>
+        expect(panel.getByRole("status")).toContainText("fictional posts"),
+      )
+      .then(() =>
+        expect(
+          panel.getByRole("button", { name: /Refresh|Retry/u }),
+        ).toHaveCount(0),
+      )
+      .then(() => expect(panel.getByRole("article")).toHaveCount(2))
+      .then(() => panel.getByLabel("Record details for post 1").press("Enter"))
+      .then(() =>
+        expect(
+          panel.getByText(/^at:\/\/did:web:birds\.example\//u).first(),
+        ).toBeVisible(),
+      )
+      .then(() => expect(panel.getByText(/^bafyre/u).first()).toBeVisible());
+  });
 });
 
 test("the first failed read shows samples until the next successful fetch", ({
@@ -1334,6 +1386,34 @@ for (const [path, name] of [
       );
   });
 }
+
+test("the validation outcome stays in view when the request paths stack", ({
+  page,
+}) => {
+  const widget = page.getByRole("region", { name: "Request validation" });
+  const outcome = widget.getByRole("status");
+  const limit = widget.getByRole("radio", { name: "0", exact: true });
+
+  return page
+    .setViewportSize({ width: 320, height: 800 })
+    .then(() => page.goto("/docs/tutorials/serve-query"))
+    .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+    .then(() => widget.evaluate((el) => el.scrollIntoView({ block: "start" })))
+    .then(() => limit.press("ArrowRight"))
+    .then(() =>
+      expect(
+        widget.getByRole("radio", { name: "1", exact: true }),
+      ).toBeFocused(),
+    )
+    .then(() =>
+      expect(outcome.getByText("Both reach the handler")).toBeInViewport({
+        ratio: 1,
+      }),
+    )
+    .then(() =>
+      expect(widget.getByRole("group", { name: "curl" })).not.toBeInViewport(),
+    );
+});
 
 test("the shared limit changes where curl and the SDK stop", ({ page }) => {
   const experiment = page.getByRole("region", { name: "Request validation" });
