@@ -1,4 +1,5 @@
 @import "tw-animate-css";
+@import "./experiment.css";
 
 /* https://neobrutalism.dev/r/styling/lime.json with the Effect × AT Protocol palette. */
 @layer theme {

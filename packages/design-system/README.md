@@ -30,6 +30,23 @@ Apply `ds-focus` to the container that owns keyboard navigation. Use native link
 </main>
 ```
 
+## Interactive examples
+
+Use the [experiment styles](src/experiment.css) when a reader can change an input and observe the result. The theme imports them for both apps. The [checkpoint replay](../../apps/docs/app/components/checkpoint-replay.tsx) shows how to compose them with the docs `Card` and `Button` atoms. Keep the simulation, event labels and diagram geometry in the app.
+
+| Class                    | Purpose                                                                                                                                                                                                  |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ds-experiment`          | Add to a named `ds-panel` or a `Card` with `gap-0 py-0`. The panel width controls the layout.                                                                                                            |
+| `ds-experiment-controls` | Place the primary action first and a quiet Reset action last. Keep Pause and Resume on the same button.                                                                                                  |
+| `ds-options`             | Group related choices between the actions. Use a named radio group with each native input inside its label.                                                                                              |
+| `ds-experiment-board`    | Draw the diagram on dotted paper. Keep positions stable as the reader switches scenarios.                                                                                                                |
+| `ds-experiment-compare`  | Put the initial and current values in two `div` elements. Pair each `strong` label with a `samp` value. The current value uses mint. An optional arrow between the two disappears when the values stack. |
+| `ds-experiment-result`   | Give the result a short title and a sentence explaining the cause. Use an atomic `role="status"` so a screen reader announces the change.                                                                |
+
+Use `ds-optional` for words that can disappear in a narrow column. Keep an accessible name on any button that becomes icon-only. Provide a text explanation for readers without JavaScript.
+
+For a stream, put incoming events above the rule and align each output below its event. A ring marks the chosen starting point. A dashed arrow follows the active step. Keep a missing event’s position empty on the output line. Stop the line where the consumer detects the problem and label that point **Stop**.
+
 ## Theme reference
 
 The [stylesheet](src/theme.css) defines the color values. For example, `text-primary` and `var(--color-primary)` select the same color.

@@ -25,6 +25,8 @@ components:
     rounded: "{rounded.base}"
   panel:
     rounded: "{rounded.base}"
+  experiment:
+    rounded: "{rounded.base}"
   mark:
     backgroundColor: "{colors.marker}"
     textColor: "{colors.ink}"
@@ -63,6 +65,12 @@ Use square corners and 2px edges.
 ## Components
 
 Use [React atoms](apps/docs/app/components/atoms) in docs and shared CSS in Effect UI.
+
+### Interactive examples
+
+Show the outcome before playback. Put the main action, a choice of scenarios and Reset above a dotted diagram. Align inputs with their results. Keep the reader’s selection ring in place while a dashed guide follows the active event. Label skipped and stopped events in words.
+
+Show the original and current values together. Explain why the value changed or stayed the same. Support keyboard input, vertical touch scrolling and reduced motion. See the [shared example styles](packages/design-system/README.md#interactive-examples).
 
 ## Do's and Don'ts
 
