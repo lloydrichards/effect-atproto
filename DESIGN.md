@@ -10,7 +10,7 @@ rounded:
   base: "0px"
 typography:
   article:
-    fontFamily: "Inter Variable, sans-serif"
+    fontFamily: "Inter Variable, Inter Fallback, sans-serif"
     fontSize: "1.05rem"
     fontWeight: 400
     lineHeight: 1.75
@@ -48,7 +48,7 @@ Use dark ink on lime actions, lavender for Alice and mint for Bob. Label both ac
 
 ## Typography
 
-Docs use Inter Variable. The client uses system sans.
+Docs use Inter Variable. While it loads, Inter Fallback adjusts local Arial or Liberation Sans to keep line breaks stable. The client uses system sans.
 
 ## Layout
 

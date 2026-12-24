@@ -12,6 +12,7 @@ import { ArrowUpRight } from "lucide-react";
 import { TooltipProvider } from "./components/atoms/tooltip";
 import { Wordmark } from "./components/atoms/wordmark";
 import { ThemeToggle } from "./components/theme-toggle";
+import interLatin from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import "@fontsource-variable/inter/index.css";
 import "./app.css";
 
@@ -29,6 +30,13 @@ export const Layout = ({ children }: { children: React.ReactNode }) => (
     <head>
       <meta charSet="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <link
+        rel="preload"
+        href={interLatin}
+        as="font"
+        type="font/woff2"
+        crossOrigin="anonymous"
+      />
       <script dangerouslySetInnerHTML={themeScript} />
       <link rel="icon" href="/mark.svg" />
       <Links />

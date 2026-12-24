@@ -27,6 +27,55 @@ test("the primary link presses into its shadow and stays still with reduced moti
     .then(() => expect(action).toHaveCSS("transition-duration", "0s"));
 });
 
+test("the query tutorial keeps its heading line count when the preloaded font arrives", ({
+  page,
+}) => {
+  const heading = page.locator("article h1");
+  const preload = page.locator('link[rel="preload"][as="font"]');
+  const requests: Array<string> = [];
+  let fallbackLines = 0;
+
+  const lines = () =>
+    heading.evaluate((el) =>
+      Math.round(
+        el.getBoundingClientRect().height /
+          parseFloat(getComputedStyle(el).lineHeight),
+      ),
+    );
+
+  return page
+    .setViewportSize({ width: 1440, height: 900 })
+    .then(() =>
+      page.route("**/inter-latin-wght-normal*.woff2", (route) => {
+        requests.push(route.request().url());
+
+        // Hold the response until layout has used the fallback face.
+        return page
+          .waitForLoadState("domcontentloaded")
+          .then(lines)
+          .then((count) => {
+            fallbackLines = count;
+
+            return route.continue();
+          });
+      }),
+    )
+    .then(() => page.goto("/docs/tutorials/serve-query"))
+    .then(() =>
+      heading.evaluate((el) =>
+        el.ownerDocument.fonts.ready.then((fonts) =>
+          fonts.check('810 1em "Inter Variable"'),
+        ),
+      ),
+    )
+    .then((loaded) => expect(loaded).toBe(true))
+    .then(lines)
+    .then((count) => expect(count).toBe(fallbackLines))
+    .then(() => expect(preload).toHaveCount(1))
+    .then(() => preload.evaluate((el: HTMLLinkElement) => el.href))
+    .then((href) => expect(requests).toEqual([href]));
+});
+
 test("sidebar hints describe the control and dismiss without moving focus", ({
   page,
 }) => {
