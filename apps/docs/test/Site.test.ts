@@ -374,7 +374,9 @@ test("the mobile menu reaches the diagram and the theme persists", ({
     )
     .then(() => page.locator(".diagram").scrollIntoViewIfNeeded())
     .then(() =>
-      expect(page.locator(".diagram svg")).toBeVisible({ timeout: 12000 }),
+      expect(
+        page.getByRole("img", { name: "How posts reach a feed" }),
+      ).toBeVisible(),
     )
     .then(() => expect(page.locator(".diagram")).toContainText("AppView"))
     .then(() =>
@@ -701,17 +703,6 @@ test.describe("prerendered documentation navigation", () => {
     return page
       .setViewportSize({ width: 375, height: 760 })
       .then(() => page.goto("/docs"))
-      .then(() =>
-        expect(
-          page.getByRole("region", { name: "Flowchart" }),
-        ).not.toHaveAttribute("tabindex"),
-      )
-      .then(() =>
-        expect(page.getByRole("region", { name: "Flowchart" })).toHaveCSS(
-          "background-image",
-          "none",
-        ),
-      )
       .then(() => expect(nav).toBeHidden())
       .then(() => trigger.press("Enter"))
       .then(() => trigger.click({ trial: true }))
@@ -999,60 +990,77 @@ test("guide diagrams align with prose and API signatures have extra room", ({
     );
 });
 
-test("a failed Mermaid download leaves the guide and diagram description usable", ({
-  page,
-}) => {
-  const diagram = page.getByRole("region", { name: "Flowchart" });
+test.describe("prerendered diagrams", () => {
+  test.use({ javaScriptEnabled: false });
 
-  return page
-    .setViewportSize({ width: 390, height: 800 })
-    .then(() => page.route("**/Mermaid-*.js", (route) => route.abort()))
-    .then(() => page.goto("/docs"))
-    .then(() => diagram.scrollIntoViewIfNeeded())
-    .then(() =>
-      expect(page.locator(".diagram-figure")).toHaveAttribute(
-        "data-text",
-        "true",
-      ),
-    )
-    .then(() => expect(diagram).not.toHaveAttribute("tabindex"))
-    .then(() =>
-      expect(diagram.getByText("Two authors", { exact: false })).toBeVisible(),
-    )
-    .then(() =>
-      expect(page.getByRole("button", { name: "Read as text" })).toBeHidden(),
-    )
-    .then(() =>
-      page
-        .getByRole("article")
-        .getByRole("link", { name: "Read a public Bluesky profile" })
-        .click(),
-    )
-    .then(() => expect(page).toHaveURL(/\/docs\/tutorials\/profile\/?$/u));
+  for (const [path, title] of [
+    ["/docs", "How posts reach a feed"],
+    ["/docs/explanation/xrpc", "When getProfile runs"],
+    ["/docs/how-to/resolve-handle", "Verifying bsky.app"],
+    ["/docs/how-to/read-record", "AT URI to getRecord"],
+    ["/docs/tutorials/verify-update", "Verify an update"],
+  ] as const) {
+    test(`${path} has a named diagram and text without JavaScript`, ({
+      page,
+    }) => {
+      const diagram = page.getByRole("region", {
+        name: /Flowchart|Sequence diagram/u,
+      });
+
+      const svg = diagram.getByRole("img");
+
+      return page
+        .setViewportSize({ width: 320, height: 720 })
+        .then(() => page.goto(path))
+        .then(() => expect(svg).toHaveAccessibleName(title))
+        .then(() => expect(diagram).toHaveAttribute("tabindex", "0"))
+        .then(() => expect(diagram).toHaveCSS("background-image", "none"))
+        .then(() => expect(diagram.locator("p")).toBeVisible())
+        .then(() => diagram.locator("p").innerText())
+        .then((description) => {
+          expect(description).not.toBe("");
+
+          return expect(svg).toHaveAccessibleDescription(description);
+        })
+        .then(() =>
+          expect(
+            page.getByRole("button", { name: "Read as text" }),
+          ).toBeHidden(),
+        )
+        .then(() =>
+          expect(svg.locator("text > tspan.row ~ tspan.row")).toHaveCount(0),
+        )
+        .then(() =>
+          diagram.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth,
+          ),
+        )
+        .then((fits) => expect(fits).toBe(true))
+        .then(() => page.setViewportSize({ width: 1440, height: 900 }))
+        .then(() => expect(svg).toHaveAccessibleName(title));
+    });
+  }
 });
 
 test("the flowchart fits a phone and follows the theme", ({ page }) => {
   const diagram = page.getByRole("region", { name: "Flowchart" });
-  const signal = diagram.locator(".flowchart-link").first();
+  const svg = diagram.getByRole("img");
+  const signal = svg.locator(".flowchart-link").first();
 
   return page
     .setViewportSize({ width: 320, height: 600 })
     .then(() => page.emulateMedia({ colorScheme: "light" }))
     .then(() => page.goto("/docs"))
     .then(() => expect(diagram.locator("p")).toContainText("Two authors"))
-    .then(() => expect(diagram.locator("svg")).toHaveCount(0))
+    .then(() => expect(svg).toBeVisible())
     .then(() => diagram.scrollIntoViewIfNeeded())
-    .then(() =>
-      expect(signal).toHaveCSS("stroke", "rgb(69, 40, 170)", {
-        timeout: 12000,
-      }),
-    )
+    .then(() => expect(signal).toHaveCSS("stroke", "rgb(69, 40, 170)"))
     .then(() => expect(diagram.locator("p")).toBeHidden())
     .then(() =>
-      expect(diagram.locator("svg title")).toHaveText("How posts reach a feed"),
+      expect(svg.locator("title")).toHaveText("How posts reach a feed"),
     )
     .then(() =>
-      expect(diagram.locator(".node.service")).toHaveText([
+      expect(svg.locator(".node.service")).toHaveText([
         "Alice's PDS",
         "Bob's PDS",
         "Relay",
@@ -1060,7 +1068,7 @@ test("the flowchart fits a phone and follows the theme", ({ page }) => {
       ]),
     )
     .then(() =>
-      expect(diagram.locator(".node.consumer")).toHaveText("Book club app"),
+      expect(svg.locator(".node.consumer")).toHaveText("Book club app"),
     )
     .then(() =>
       diagram.evaluate((element) => element.scrollWidth <= element.clientWidth),
@@ -1072,45 +1080,12 @@ test("the flowchart fits a phone and follows the theme", ({ page }) => {
     )
     .then(() => expect(signal).toHaveCSS("stroke", "rgb(200, 179, 255)"))
     .then(() =>
-      expect(diagram.locator(".node.default tspan").first()).toHaveCSS(
+      expect(svg.locator(".node.default tspan").first()).toHaveCSS(
         "fill",
         "rgb(249, 247, 238)",
       ),
     );
 });
-
-for (const [path, title] of [
-  ["explanation/xrpc", "When getProfile runs"],
-  ["how-to/resolve-handle", "Verifying bsky.app"],
-  ["how-to/read-record", "AT URI to getRecord"],
-  ["tutorials/verify-update", "Verify an update"],
-] as const) {
-  test(`the diagram in ${path} fits a narrow phone`, ({ page }) => {
-    const diagram = page.getByRole("region", {
-      name: /Flowchart|Sequence diagram/u,
-    });
-
-    return page
-      .setViewportSize({ width: 320, height: 720 })
-      .then(() => page.goto("/docs/" + path))
-      .then(() => diagram.scrollIntoViewIfNeeded())
-      .then(() =>
-        expect(diagram.locator("svg title")).toHaveText(title, {
-          timeout: 12000,
-        }),
-      )
-      .then(() => expect(diagram.locator("svg desc")).not.toBeEmpty())
-      .then(() =>
-        expect(diagram.locator("text > tspan.row ~ tspan.row")).toHaveCount(0),
-      )
-      .then(() =>
-        diagram.evaluate(
-          (element) => element.scrollWidth <= element.clientWidth,
-        ),
-      )
-      .then((fits) => expect(fits).toBe(true));
-  });
-}
 
 test("the diagram toggle keeps an ink focus outline on mint in both themes", ({
   page,
@@ -1132,7 +1107,7 @@ test("the diagram toggle keeps an ink focus outline on mint in both themes", ({
     .emulateMedia({ colorScheme: "light" })
     .then(() => page.goto("/docs/explanation/xrpc"))
     .then(() => diagram.scrollIntoViewIfNeeded())
-    .then(() => expect(read).toBeVisible({ timeout: 12000 }))
+    .then(() => expect(read).toBeVisible())
     .then(() => diagram.press("Shift+Tab"))
     .then(checkRing)
     .then(() => page.emulateMedia({ colorScheme: "dark" }))
@@ -1143,26 +1118,28 @@ test("readers can switch to text, resize and return to a legible diagram", ({
   page,
 }) => {
   const diagram = page.getByRole("region", { name: "Sequence diagram" });
+  const svg = diagram.getByRole("img");
   const read = page.getByRole("button", { name: "Read as text" });
   const show = page.getByRole("button", { name: "Show diagram" });
-  const note = diagram.locator("rect.note");
+  const note = svg.locator("rect.note");
 
   return page
     .setViewportSize({ width: 1440, height: 900 })
     .then(() => page.goto("/docs/explanation/xrpc"))
     .then(() => diagram.scrollIntoViewIfNeeded())
-    .then(() => expect(read).toBeVisible({ timeout: 12000 }))
+    .then(() => expect(read).toBeVisible())
+    .then(() =>
+      expect(svg.locator("rect.actor").first()).toHaveAttribute("width", "128"),
+    )
     .then(() => read.press("Enter"))
     .then(() => expect(diagram.locator("p")).toBeVisible())
-    .then(() => expect(diagram.locator("svg")).toBeHidden())
+    .then(() => expect(svg).toHaveCount(0))
+    .then(() => expect(diagram).not.toHaveAttribute("tabindex"))
     .then(() => page.setViewportSize({ width: 320, height: 720 }))
-    .then(() =>
-      expect(diagram.locator("rect.actor").first()).toHaveAttribute(
-        "width",
-        "92",
-      ),
-    )
     .then(() => show.press("Space"))
+    .then(() =>
+      expect(svg.locator("rect.actor").first()).toHaveAttribute("width", "92"),
+    )
     .then(() => expect(read).toBeFocused())
     .then(() => expect(note).toBeVisible())
     .then(() =>
@@ -1180,17 +1157,16 @@ test("the sequence keeps the caller and service distinct across themes", ({
   page,
 }) => {
   const diagram = page.getByRole("region", { name: "Sequence diagram" });
-  const caller = diagram.locator('rect.actor[name="App"]');
-  const service = diagram.locator('rect.actor[name="Service"]');
-  const reply = diagram.locator(".messageLine1").first();
+  const svg = diagram.getByRole("img");
+  const caller = svg.locator('rect.actor[name="App"]');
+  const service = svg.locator('rect.actor[name="Service"]');
+  const reply = svg.locator(".messageLine1").first();
 
   return page
     .emulateMedia({ colorScheme: "light" })
     .then(() => page.goto("/docs/explanation/xrpc"))
     .then(() => diagram.scrollIntoViewIfNeeded())
-    .then(() =>
-      expect(caller).toHaveCSS("fill", "rgb(225, 252, 87)", { timeout: 12000 }),
-    )
+    .then(() => expect(caller).toHaveCSS("fill", "rgb(225, 252, 87)"))
     .then(() => expect(service).toHaveCSS("fill", "rgb(101, 237, 196)"))
     .then(() => expect(reply).toHaveCSS("stroke", "rgb(69, 40, 170)"))
     .then(() => page.getByRole("button", { name: "Dark mode" }).click())
@@ -1198,7 +1174,7 @@ test("the sequence keeps the caller and service distinct across themes", ({
     .then(() => expect(caller).toHaveCSS("fill", "rgb(225, 252, 87)"))
     .then(() =>
       expect(
-        diagram.locator("text.actor").filter({ hasText: "AppView" }),
+        svg.locator("text.actor").filter({ hasText: "AppView" }),
       ).toHaveCSS("fill", "rgb(22, 20, 28)"),
     );
 });

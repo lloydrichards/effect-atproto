@@ -1,5 +1,7 @@
 # Effect × AT Protocol docs
 
+Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. The dev server and production build use it to render Mermaid diagrams. Vercel builds use the Chromium binary from `@sparticuz/chromium`.
+
 Run `bun run docs:dev` at the workspace root and open [the local docs](http://localhost:5175/). The site runs without the demo stack.
 
 Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` from a static host with directory indexes. To check the production build locally, run `bun run docs:preview` and open [the preview](http://127.0.0.1:4175/).
@@ -74,7 +76,7 @@ Readers start with Node.js and npm. Include the files and commands for a standal
 
 The site targets the SDK released alongside it. Use `effect-atproto@latest` with the exact Effect peer from the SDK manifest. Before publication, build the SDK, run `npm pack` in `packages/atproto` and substitute the tarball path for `effect-atproto@latest` in a clean project outside the workspace. Test the guide there to catch imports that only work with workspace dependencies.
 
-Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include an `accTitle` and a single-line `accDescr` in the diagram. The page shows the description until Mermaid renders the SVG. Without a description, the page shows the source.
+Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include an `accTitle` and a single-line `accDescr` in the diagram. The [MDX plugin](app/lib/rehype-mermaid.ts) generates compact and wide SVGs using the local Inter font. The page picks the layout and theme with CSS. Readers can choose **Read as text** to see the description. With JavaScript disabled, the description appears alongside the diagram. If the description is missing, the source serves as the fallback.
 
 The [feed tutorial](app/content/tutorials/feed.mdx) uses `<CodeExample file="feed.ts" />` to show [the request](app/examples/feed.ts) that the [feed panel](app/components/bluesky-feed.tsx) runs. Vite expands this tag into a TypeScript fence before MDX highlights the code. The browser contacts the public Bluesky AppView when you open the tutorial. The static build makes no live requests.
 
@@ -88,7 +90,7 @@ Use `Terminal` and `ApiLink` from [example.tsx](app/components/example.tsx) for 
 
 ## Check the site
 
-Install Chromium once with `bun run --cwd apps/docs playwright install chromium`. From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the introduction, tutorials, guides and API reference, builds the site, checks internal links and anchors, verifies at least 4.5:1 contrast for every emitted syntax color in both themes, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
+From the root, run `bun run docs:check`. It regenerates the reference, compiles each TypeScript example in the introduction, tutorials, guides and API reference, builds the site, checks internal links and anchors, verifies at least 4.5:1 contrast for every emitted syntax color in both themes, and runs Playwright. The tests use controlled Bluesky responses on a temporary server at port 4176.
 
 Review the generated changes before you commit. CI fails when the checked-in reference differs from the SDK.
 
