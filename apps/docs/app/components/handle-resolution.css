@@ -1,0 +1,220 @@
+.claim-controls fieldset {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: 0 1 18rem;
+  min-width: 0;
+}
+.claim-controls legend {
+  float: left;
+  font-weight: 750;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.claim-controls .ds-options {
+  flex: 1;
+}
+.claim-board {
+  border-bottom: var(--edge);
+  padding-bottom: 1.35rem;
+}
+.claim-lookup {
+  display: grid;
+  grid-template-columns: 1fr auto 1.35fr;
+  gap: 0.75rem;
+  align-items: end;
+}
+.claim-lookup > div {
+  display: grid;
+  min-width: 0;
+  gap: 0.4rem;
+  position: relative;
+}
+.claim-lookup > svg {
+  align-self: end;
+  margin-bottom: 12px;
+}
+.claim-board strong,
+.claim-heading {
+  font-size: 0.9rem;
+  font-weight: 780;
+}
+.claim-lookup samp,
+.claim-document {
+  border: var(--edge);
+  background: var(--color-card);
+}
+.claim-lookup samp {
+  padding: 0.65rem 0.4rem;
+  text-align: center;
+}
+.claim-board samp {
+  font-size: 0.9rem;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+.claim-board [data-name] {
+  background: var(--color-lavender);
+  color: var(--color-ink);
+}
+.claim-controls label:has(input[value="Bob"]:checked),
+.claim-board [data-name="Bob"] {
+  background: var(--color-mint);
+}
+.claim-lookup > div:last-child::before,
+.claim-lookup > div:last-child::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+}
+.claim-lookup > div:last-child::before {
+  top: 100%;
+  height: 1.75rem;
+  border-left: var(--edge);
+}
+.claim-lookup > div:last-child::after {
+  top: calc(100% + 1.75rem - 8px);
+  border-inline: 6px solid transparent;
+  border-top: 9px solid var(--color-border);
+}
+.claim-document {
+  margin-top: 1.75rem;
+  box-shadow: 3px 3px var(--color-border);
+}
+.claim-heading,
+.claim-document li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.9rem;
+}
+.claim-heading samp {
+  margin-left: auto;
+}
+.claim-board .claim-document ol {
+  padding: 0;
+}
+.claim-board .claim-document li {
+  margin: 0;
+}
+.claim-document li {
+  justify-content: space-between;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.84rem;
+  font-weight: 690;
+  background-color: var(--color-card);
+  color: var(--color-muted-foreground);
+}
+.claim-document li span {
+  flex: none;
+}
+.claim-document li[data-name] {
+  font-weight: 800;
+}
+.claim-result strong {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.claim-result svg {
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .claim-document li[data-name] {
+    animation: claim-up 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .claim-document li:last-child {
+    animation: claim-down 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @keyframes claim-up {
+    from {
+      translate: 0 100%;
+    }
+  }
+  @keyframes claim-down {
+    from {
+      translate: 0 -100%;
+    }
+  }
+}
+@container (width < 35rem) {
+  .claim-controls fieldset {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .claim-lookup {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+  .claim-lookup > svg {
+    display: none;
+  }
+  .claim-lookup > div {
+    gap: 0.2rem;
+  }
+  .claim-board samp {
+    font-size: 0.81rem;
+  }
+  .claim-heading,
+  .claim-document li {
+    padding: 0.5rem 0.6rem;
+  }
+}
+@container (width < 24rem) {
+  .claim-document li {
+    flex-direction: column;
+    align-items: start;
+    gap: 0.1rem;
+  }
+  .claim-heading {
+    flex-wrap: wrap;
+  }
+  .claim-heading samp {
+    margin-left: auto;
+  }
+  .claim-board samp {
+    font-size: clamp(12px, 3.9cqi, 0.85rem);
+  }
+  .claim-result strong {
+    font-size: 1rem;
+  }
+}
+@container (width < 21rem) {
+  .claim-heading svg {
+    display: none;
+  }
+}
+@container (width < 17rem) {
+  .claim-board {
+    padding-inline: 12px;
+  }
+  .claim-controls legend {
+    font-size: clamp(14px, 8cqi, 0.9rem);
+    float: none;
+  }
+  .claim-controls .ds-button {
+    font-size: clamp(14px, 8cqi, 0.875rem);
+  }
+  .claim-board strong,
+  .claim-heading,
+  .claim-controls .ds-options label,
+  .claim-document li {
+    font-size: clamp(14px, 7cqi, 0.9rem);
+  }
+  .claim-heading,
+  .claim-document li,
+  .claim-lookup samp {
+    padding: 7px;
+  }
+  .claim-heading samp {
+    margin-left: 0;
+  }
+  .claim-result strong {
+    font-size: clamp(16px, 8cqi, 1rem);
+  }
+  .claim-controls .ds-options label {
+    flex-basis: 0;
+  }
+}

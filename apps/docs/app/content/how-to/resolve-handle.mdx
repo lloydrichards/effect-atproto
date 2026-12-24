@@ -1,4 +1,5 @@
 import { Terminal } from "../../components/example";
+import { HandleResolution } from "../../components/handle-resolution";
 
 # Resolve a handle
 
@@ -106,6 +107,8 @@ Look for `reason.code` near the end of an `XrpcRemoteError`. If the provider ret
 If you see [`XrpcTransportError`](/docs/how-to/xrpc-errors#diagnose-other-failures), the client didn't get a response. That tells you nothing about whether the handle exists.
 
 ## Test a conflicting claim
+
+<HandleResolution />
 
 Save this offline example as `claim.mts`. The `lookupHandle` callback stands in for the provider and always maps `alice.example.com` to the same DID. A replacement for Fetch returns a DID document with the handle you pass on the command line.
 
