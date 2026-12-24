@@ -1,3 +1,7 @@
+body:has(.home) {
+  background: var(--dot-grid) var(--color-background);
+  background-size: 16px 16px;
+}
 .home {
   max-width: 69rem;
   padding-block: clamp(2rem, 5.8vw, 6rem) 5rem;
@@ -28,7 +32,6 @@
   letter-spacing: -0.02em;
 }
 .intro img {
-  background: var(--dot-grid);
   width: 100%;
   height: auto;
 }
