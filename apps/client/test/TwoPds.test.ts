@@ -423,6 +423,7 @@ describe("read-only viewer", () => {
     { width: 375, height: 720, fontSize: 16 },
     { width: 320, height: 720, fontSize: 32 },
     { width: 568, height: 320, fontSize: 32 },
+    { width: 320, height: 250, fontSize: 32 },
   ])("$width × $height with $fontSize px text", (view) => {
     it("replays the six steps in the diagram and waterfall with reduced motion", async () => {
       await openReplay(view.width, view.height, view.fontSize);
