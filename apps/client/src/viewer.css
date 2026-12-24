@@ -251,7 +251,9 @@
   border-top: var(--edge);
   padding: 0.875rem 1.5rem;
 }
-.diagram:has([aria-current="step"]) .recording-bar {
+/* Let the controls scroll away when the reader tabs into the waterfall. */
+.diagram:has([aria-current="step"]):not(:has(#recorded-trace:focus-within))
+  .recording-bar {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -270,6 +272,7 @@
 }
 .recording-bar button {
   flex: none;
+  scroll-margin-block: 8px;
 }
 .recording-replay {
   min-width: 6.25rem;
@@ -631,9 +634,6 @@ button.recording-row:not([data-highlight="true"]):hover {
   .recording-label {
     order: 1;
   }
-  .recording-replay {
-    scroll-margin-bottom: 6px;
-  }
   .recording-bar button {
     flex: 1 1 100%;
     min-width: 0;
@@ -658,6 +658,31 @@ button.recording-row:not([data-highlight="true"]):hover {
   .flow-info,
   .recording {
     padding-inline: 0.5rem;
+  }
+}
+/* On short screens the actions share one row, leaving room for the span. */
+@media (max-height: 24rem) {
+  @container viewer (max-width: 30em) {
+    .diagram:has([aria-current="step"]) .recording-bar {
+      flex-wrap: nowrap;
+      gap: 12px;
+      padding: 10px 0.5rem;
+
+      .recording-label {
+        display: none;
+      }
+      button {
+        flex: 1 1 auto;
+        min-width: min-content;
+        overflow-wrap: normal;
+        padding-inline: 0.25rem;
+      }
+    }
+  }
+  @container viewer (max-width: 13em) {
+    .diagram:has([aria-current="step"]) .recording-bar svg {
+      display: none;
+    }
   }
 }
 @media (min-width: 46.01rem) and (max-height: 50rem) {

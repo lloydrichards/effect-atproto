@@ -98,16 +98,28 @@ const source = <M>(h: Html.H<M>, label: string, url: string) =>
 
 class RevealRecording extends Command.Service<RevealRecording>()(
   "client/RevealRecording",
-  { args: { replay: Schema.Boolean }, success: Schema.Void },
+  {
+    args: { target: Schema.Literals(["trace", "step", "controls"]) },
+    success: Schema.Void,
+  },
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
       Browser,
       ({ frame }) =>
-        ({ replay }) =>
+        ({ target }) =>
           Effect.sync(() => {
-            // Reveal the whole waterfall when it fits on a short screen.
             frame((document, innerHeight) => {
+              const focus = document.activeElement;
+
+              // When the controls unpin, follow focus only if it stayed there.
+              if (target === "controls") {
+                if (focus?.matches(".recording-bar button"))
+                  focus.scrollIntoView({ block: "nearest" });
+
+                return;
+              }
+
               const chart = document.getElementById("recorded-trace");
 
               if (!chart) return;
@@ -115,7 +127,15 @@ class RevealRecording extends Command.Service<RevealRecording>()(
               const { bottom, height } = chart.getBoundingClientRect();
               const diagram = document.getElementById("post-flow");
 
-              if (replay && diagram) {
+              if (target === "step" && diagram) {
+                // Readers can tab into a span and stay there while playback continues.
+                if (
+                  focus &&
+                  focus !== document.body &&
+                  !focus.matches(".recording-bar button")
+                )
+                  return;
+
                 const current = chart.querySelector('[aria-current="step"]');
 
                 if (!current) return;
@@ -144,11 +164,9 @@ class RevealRecording extends Command.Service<RevealRecording>()(
                 block: height > innerHeight ? "start" : "nearest",
               });
 
-              const toggle = document.activeElement;
-
               if (
-                toggle?.matches(".recording-toggle") &&
-                toggle.getBoundingClientRect().top < 0
+                focus?.matches(".recording-toggle") &&
+                focus.getBoundingClientRect().top < 0
               )
                 chart.focus({ preventScroll: true });
             });
@@ -436,27 +454,31 @@ export const PostFlow = PostFlowComponent.make({
       $.model.recording
         ? $.evolve({ recording: false, inspected: null, replay: null })
         : $.evolve({ recording: true }).run(
-            RevealRecording.make({ replay: false }).pipe(Command.asNoop),
+            RevealRecording.make({ target: "trace" }).pipe(Command.asNoop),
           ),
     ToggleReplay: ($) =>
       $.model.replay !== null
-        ? $.evolve({ replay: null })
+        ? $.evolve({ replay: null }).run(
+            RevealRecording.make({ target: "controls" }).pipe(Command.asNoop),
+          )
         : $.evolve({
             recording: true,
             inspected: null,
             selected: "Browser",
             replay: 0,
-          }).run(RevealRecording.make({ replay: true }).pipe(Command.asNoop)),
+          }).run(RevealRecording.make({ target: "step" }).pipe(Command.asNoop)),
     Advance: ($) => {
       const index = $.model.replay;
       const next = index === null ? undefined : journey?.steps[index + 1];
 
       return index === null || !next
-        ? $.evolve({ replay: null })
+        ? $.evolve({ replay: null }).run(
+            RevealRecording.make({ target: "controls" }).pipe(Command.asNoop),
+          )
         : $.evolve({
             replay: index + 1,
             selected: stageByService[next.service],
-          }).run(RevealRecording.make({ replay: true }).pipe(Command.asNoop));
+          }).run(RevealRecording.make({ target: "step" }).pipe(Command.asNoop));
     },
   },
   // Give short spans a readable beat. The waterfall retains their measured durations.
