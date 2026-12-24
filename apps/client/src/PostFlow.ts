@@ -96,6 +96,22 @@ const source = <M>(h: Html.H<M>, label: string, url: string) =>
     .attr("href", url)
     .children(label, icon(h, "M6 18 18 6M6 6h12v12"));
 
+function revealStep(current: Element, diagram: Element) {
+  current.scrollIntoView({ block: "nearest" });
+
+  // Sticky controls can cover the service and action when a row is taller
+  // than the remaining viewport. Align the top of the row below the bar.
+  const bar = diagram.querySelector(".recording-bar");
+
+  if (!bar) return;
+
+  const top = current.getBoundingClientRect().top;
+  const edge = bar.getBoundingClientRect().bottom;
+
+  if (top < edge)
+    current.ownerDocument.scrollingElement?.scrollBy(0, Math.floor(top - edge));
+}
+
 class RevealRecording extends Command.Service<RevealRecording>()(
   "client/RevealRecording",
   {
@@ -157,7 +173,7 @@ class RevealRecording extends Command.Service<RevealRecording>()(
                     chart.scrollIntoView({ block: "nearest" });
                 }
 
-                current.scrollIntoView({ block: "nearest" });
+                revealStep(current, diagram);
 
                 return;
               }

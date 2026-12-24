@@ -1,5 +1,4 @@
 import { Button } from "~/components/atoms/button";
-import { Skeleton } from "~/components/atoms/skeleton";
 import {
   Card,
   CardAction,
@@ -17,6 +16,7 @@ import {
   Predicate,
 } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { RefCallback } from "react";
 import { Braces, ChevronRight, RefreshCw } from "lucide-react";
 import {
   clientLayer,
@@ -107,6 +107,15 @@ function status(result: Result) {
     : `This request returned no posts. Updated at ${time}.`;
 }
 
+// Keep the reader in this panel when live posts replace a focused sample.
+const trackRecord: RefCallback<HTMLElement> = (summary) => () => {
+  if (summary?.matches(":focus"))
+    summary
+      .closest(".feed")
+      ?.querySelector<HTMLElement>(".feed-request summary")
+      ?.focus();
+};
+
 function Posts({ feed }: { feed: Feed }) {
   return (
     <>
@@ -114,7 +123,10 @@ function Posts({ feed }: { feed: Feed }) {
         <article key={post.uri} className="feed-post">
           <p dir="auto">{post.record.text || "This post has no text."}</p>
           <details>
-            <summary aria-label={`Record details for post ${index + 1}`}>
+            <summary
+              ref={trackRecord}
+              aria-label={`Record details for post ${index + 1}`}
+            >
               <ChevronRight size={18} aria-hidden="true" />
               Record details
             </summary>
@@ -137,7 +149,6 @@ export function BlueskyFeed() {
   const feed = Option.getOrUndefined(AsyncResult.value(result));
   const loading = result.waiting;
   const failed = !loading && AsyncResult.isFailure(result);
-  const showSamples = !loading && !feed;
 
   return (
     <Card
@@ -148,7 +159,7 @@ export function BlueskyFeed() {
       <CardHeader className="feed-header">
         <div>
           <CardTitle className="text-xl leading-snug tracking-tight">
-            {showSamples ? "Sample posts" : `@${params.actor}`}
+            {feed ? `@${params.actor}` : "Sample posts"}
           </CardTitle>
           <CardDescription className="text-label leading-normal" role="status">
             {status(result)}
@@ -182,13 +193,7 @@ export function BlueskyFeed() {
           <dd>{params.limit}</dd>
         </dl>
       </details>
-      {loading && !feed && (
-        <div className="feed-post space-y-3" aria-hidden="true">
-          <Skeleton className="h-4 w-11/12" />
-          <Skeleton className="h-4 w-2/3" />
-        </div>
-      )}
-      {feed ? <Posts feed={feed} /> : showSamples && <Posts feed={samples} />}
+      <Posts feed={feed ?? samples} />
     </Card>
   );
 }

@@ -526,6 +526,36 @@ test.describe("recent posts without JavaScript", () => {
   });
 });
 
+test("a reader inspecting a sample keeps focus while live posts load", ({
+  page,
+}) => {
+  const panel = page.getByRole("region", { name: "Bluesky feed" });
+  const sample = panel.getByLabel("Record details for post 1");
+
+  return page
+    .route("**/*.js", (route) =>
+      panel
+        .locator("article details[open]")
+        .waitFor()
+        .then(() => route.continue()),
+    )
+    .then(() =>
+      page.route(appView, (route) =>
+        expect(panel.getByRole("status"))
+          .toContainText("Loading posts")
+          .then(() => expect(sample).toBeFocused())
+          .then(() =>
+            expect(panel.locator("article details[open]")).toBeVisible(),
+          )
+          .then(() => route.fulfill({ json: { feed: [{ post }] } })),
+      ),
+    )
+    .then(() => page.goto(feedUrl, { waitUntil: "commit" }))
+    .then(() => sample.press("Enter"))
+    .then(() => expect(panel.getByText(post.record.text)).toBeVisible())
+    .then(() => expect(panel.getByText("Inspect request")).toBeFocused());
+});
+
 test("the first failed read shows samples until the next successful fetch", ({
   page,
 }) => {
@@ -684,6 +714,12 @@ test.describe("prerendered documentation navigation", () => {
       )
       .then(() => expect(nav).toBeHidden())
       .then(() => trigger.press("Enter"))
+      .then(() => trigger.click({ trial: true }))
+      .then(() => page.keyboard.press("Tab"))
+      .then(() => page.keyboard.press("Shift+Tab"))
+      .then(() => expect(trigger).toBeFocused())
+      .then(() => trigger.click({ trial: true }))
+      .then(() => expect(page.getByRole("main")).toBeHidden())
       .then(() =>
         expect(nav.getByRole("link", { name: "Get started" })).toHaveAttribute(
           "aria-current",
@@ -692,6 +728,7 @@ test.describe("prerendered documentation navigation", () => {
       )
       .then(() => page.keyboard.press("Escape"))
       .then(() => expect(nav).toBeHidden())
+      .then(() => expect(page.getByRole("main")).toBeVisible())
       .then(() => trigger.click())
       .then(() =>
         page.getByRole("button", { name: "Close documentation" }).click(),
@@ -746,8 +783,34 @@ test("the menu stays open during startup and Escape returns focus to its trigger
   );
 });
 
-test.describe("touch heading links", () => {
+test.describe("touch controls", () => {
   test.use({ hasTouch: true });
+
+  test("a failed copy gives touch readers visible feedback", ({ page }) => {
+    const copy = page.getByRole("button", { name: "Copy" }).first();
+
+    return page
+      .goto("/docs/tutorials/profile")
+      .then(() =>
+        copy.evaluate((button) => {
+          const host = button.ownerDocument.defaultView;
+
+          if (host)
+            Object.defineProperty(host.navigator, "clipboard", {
+              value: undefined,
+            });
+        }),
+      )
+      .then(() => copy.tap())
+      .then(() =>
+        expect(page.locator(".code-copy-failure")).toHaveText("Copy failed"),
+      )
+      .then(() =>
+        expect(page.locator(".code-copy-failure")).toBeInViewport({
+          ratio: 0.99,
+        }),
+      );
+  });
 
   test("permalinks are visible and tappable without hover", ({ page }) => {
     const link = page.getByRole("link", {
@@ -1394,8 +1457,27 @@ for (const [path, name] of [
     return page
       .setViewportSize({ width: 320, height: 800 })
       .then(() => page.goto("/docs/" + path))
-      .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
       .then(() => expect(widget.getByRole("status")).toBeVisible())
+      .then(() =>
+        widget.locator(".ds-experiment-controls").evaluate((controls) => {
+          const reset = controls.querySelector("button:last-child");
+          const selected = controls.querySelectorAll("input:checked");
+
+          if (!reset) return false;
+
+          for (const choice of selected) {
+            if (
+              choice.getBoundingClientRect().top >
+              reset.getBoundingClientRect().bottom
+            )
+              return false;
+          }
+
+          return true;
+        }),
+      )
+      .then((resetFollowsChoices) => expect(resetFollowsChoices).toBe(true))
+      .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
       .then(() =>
         widget.evaluate((panel) => {
           const labels = panel.querySelectorAll(

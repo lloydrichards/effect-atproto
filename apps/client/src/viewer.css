@@ -683,6 +683,9 @@ button.recording-row:not([data-highlight="true"]):hover {
     .diagram:has([aria-current="step"]) .recording-bar svg {
       display: none;
     }
+    .recording-row {
+      row-gap: 0.25rem;
+    }
   }
 }
 @media (min-width: 46.01rem) and (max-height: 50rem) {
