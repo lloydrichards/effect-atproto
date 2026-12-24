@@ -6,6 +6,7 @@ import { Tooltip } from "./atoms/tooltip";
 import "./mermaid.css";
 
 const loadMermaid = () => import("mdx-mermaid/lib/Mermaid");
+const fontFamily = "Inter Variable, Inter Fallback, sans-serif";
 
 const Chart = lazy(() =>
   loadMermaid().then((module) => ({
@@ -18,7 +19,7 @@ const config = {
   mermaid: {
     theme: "base",
     securityLevel: "strict",
-    fontFamily: "Inter Variable, sans-serif",
+    fontFamily,
     htmlLabels: false,
     look: "classic",
     flowchart: {
@@ -39,11 +40,11 @@ const config = {
       noteTextColor: "var(--color-ink)",
     },
     sequence: {
-      actorFontFamily: "Inter Variable, sans-serif",
+      actorFontFamily: fontFamily,
       actorFontWeight: 700,
-      messageFontFamily: "Inter Variable, sans-serif",
+      messageFontFamily: fontFamily,
       messageFontWeight: 550,
-      noteFontFamily: "Inter Variable, sans-serif",
+      noteFontFamily: fontFamily,
       noteFontWeight: 700,
       diagramMarginX: 8,
       width: 92,

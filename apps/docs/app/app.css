@@ -12,6 +12,28 @@
   --text-section: 1.65rem;
   --text-article: 1.05rem;
 }
+/* Match Inter's text widths separately for regular and bold. The vertical
+   overrides use Inter's 1984/494 metrics at 2048 units per em, divided by
+   each size adjustment. Both fallback faces use local fonts only. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Liberation Sans");
+  font-weight: 100 500;
+  size-adjust: 106.7%;
+  ascent-override: 90.79%;
+  descent-override: 22.61%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Inter Fallback";
+  src:
+    local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold");
+  font-weight: 501 900;
+  size-adjust: 104%;
+  ascent-override: 93.15%;
+  descent-override: 23.19%;
+  line-gap-override: 0%;
+}
 html {
   color-scheme: light dark;
   scroll-padding-top: 1.6rem;
@@ -23,7 +45,7 @@ html[data-theme="dark"] {
   color-scheme: dark;
 }
 body {
-  font-family: "Inter Variable", sans-serif;
+  font-family: "Inter Variable", "Inter Fallback", sans-serif;
   background: var(--color-background);
   color: var(--color-foreground);
   -webkit-font-smoothing: antialiased;
