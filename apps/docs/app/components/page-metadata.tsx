@@ -21,6 +21,10 @@ export function PageMetadata({
       <title>{title}</title>
       <meta name="description" content={description} />
       <link rel="canonical" href={canonical} />
+      <link rel="describedby" href={siteUrl("/llms.txt")} />
+      {path !== "/" && (
+        <link rel="alternate" type="text/markdown" href={canonical + ".md"} />
+      )}
       <meta property="og:site_name" content="Effect × AT Protocol" />
       <meta property="og:type" content={path === "/" ? "website" : "article"} />
       <meta property="og:url" content={canonical} />

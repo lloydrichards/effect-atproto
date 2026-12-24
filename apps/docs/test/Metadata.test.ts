@@ -28,6 +28,14 @@ function readHead(head: Element) {
       head.querySelectorAll('link[rel="canonical"]'),
       (link) => link.getAttribute("href"),
     ),
+    markdown: Array.from(
+      head.querySelectorAll('link[rel="alternate"][type="text/markdown"]'),
+      (link) => link.getAttribute("href"),
+    ),
+    index: Array.from(
+      head.querySelectorAll('link[rel="describedby"]'),
+      (link) => link.getAttribute("href"),
+    ),
     description: Array.from(
       head.querySelectorAll<HTMLMetaElement>('meta[name="description"]'),
       (tag) => tag.content,
@@ -51,10 +59,12 @@ test.describe("prerendered previews", () => {
       page
         .goto(path)
         .then(() => page.locator("head").evaluate(readHead))
-        .then(({ title, canonical, description, tags }) => {
+        .then(({ title, canonical, description, tags, markdown, index }) => {
           expect(title).toContain("effect-atproto");
           expect(title).toContain(route.title);
           expect(canonical).toEqual([origin + path]);
+          expect(index).toEqual([origin + "/llms.txt"]);
+          expect(markdown).toEqual(path === "/" ? [] : [origin + path + ".md"]);
           expect(description).toEqual([route.description]);
           expect(description[0]).toMatch(/\S/u);
 
@@ -121,6 +131,41 @@ test("Vercel permanently redirects each index.html to its canonical path in one 
       location: path,
     });
     expect(redirect(path), path).toBeUndefined();
+  }
+});
+
+test("Vercel identifies Markdown copies with their canonical HTML page", () => {
+  const config = getTransformedRoutes(vercel);
+
+  expect(config.error).toBeNull();
+
+  for (const { slug } of docsPages) {
+    const path = pagePath(slug);
+    const markdown = path + ".md";
+
+    const headers = Arr.flatMap(config.routes ?? [], (rule) => {
+      if (isHandler(rule) || !rule.headers?.["Link"]) return [];
+
+      const pattern = new RegExp(rule.src, "u");
+
+      if (!pattern.test(markdown)) return [];
+
+      expect(pattern.test(path)).toBe(false);
+
+      return [
+        {
+          type: rule.headers["Content-Type"],
+          canonical: Text.replace(markdown, pattern, rule.headers["Link"]),
+        },
+      ];
+    });
+
+    expect(headers).toEqual([
+      {
+        type: "text/markdown; charset=utf-8",
+        canonical: `<${origin}${path}>; rel="canonical"`,
+      },
+    ]);
   }
 });
 
