@@ -1,5 +1,33 @@
 # effect-atproto
 
+## 0.2.0
+
+### Minor Changes
+
+- 3882828: Stream a public blob from a PDS with `Sync.getBlob`. Pass the account DID and blob CID, then read the content type and optional length before consuming the stream inside `Effect.scoped`.
+- 7d688fe: **Breaking change.** Missing identity results, repository state and XRPC metadata now use `Option` from `effect`. Explicit protocol `null` values stay `null`.
+
+  For example, pass `Option.some(bytes)` to open an existing snapshot or `Option.none()` to start with an empty repository. Return `Effect.succeedSome(value)` or `Effect.succeedNone` from `lookupHandle` and `traceFrame`.
+
+- 45ca082: Read a repository’s commit CID and revision with `Sync.getLatestCommit`, check its hosting status with `Sync.getRepoStatus`, or page through repositories on a PDS or Relay with `Sync.listRepos`.
+- 0617993: Look up a handle’s DID with `Identity.resolveHandle` and inspect the account’s collections, DID document and handle status with `Repo.describeRepo` ([#32](https://github.com/lloydrichards/effect-atproto/issues/32)). Use `Identity.Resolver` to verify the handle against the DID document.
+- 28a2326: **Breaking change.** The SDK now exports twelve modules from `effect-atproto` and matching subpaths. See [Upgrade from 0.1.1](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#upgrade-from-011) for renamed imports and call signatures.
+
+  - Use `Xrpc.json` and `Xrpc.bytes` for bodies. Call `XrpcClient.query` directly or acquire the client with `yield* XrpcClient.Client`.
+  - Replace `Collection.make` with `Lexicon.collection` and `Repo.collection` with `Repo.endpoints`. Pass a list descriptor to `Repo.streamRecords`.
+  - Replace `XrpcGroup.make` with `XrpcServer.group` and register handlers in `XrpcServer.layer(group, build)`.
+  - Pass `SignedRepo.RecordInput` to `stageCreate` and `stageUpdate`. Both methods restore CID links in records copied with `structuredClone`.
+
+  Libraries can now emit TypeScript declarations for inferred XRPC operations, client methods and blob downloads without TS2883.
+
+- f1ef8ba: The SDK now requires `effect@4.2.1`. Applications that provide `SignedRepo.Repository.layer` also need `@atproto/repo@0.13.0`.
+
+### Patch Changes
+
+- 50749fc: XRPC servers now report invalid handler bindings and duplicate routes at startup with an `XrpcBindingError` defect.
+- a0353c4: Editor tooltips now show SDK quickstarts, usage examples and guidance on handling errors.
+- 277fc21: XRPC servers now log the endpoint NSID for handler defects, frame encoding failures and unexpected socket closures. If a subscription error cannot be encoded, the client receives `InternalServerError`.
+
 ## 0.1.1
 
 ### Patch Changes
