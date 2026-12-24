@@ -1,6 +1,6 @@
 # AT Protocol specifications
 
-Read [AT Protocol for frontend engineers](../getting-started.md) for an explanation of how these parts work together.
+The [two-PDS demo](../two-pds-proof-of-concept.md) shows how the services work together.
 
 ## Accounts and services
 

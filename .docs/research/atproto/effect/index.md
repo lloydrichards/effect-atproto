@@ -1,6 +1,6 @@
 # Effect protocol precedents
 
-`effect-atproto` pins Effect **4.2.0** in its peer and development dependencies. These notes use the tag `effect@4.2.0` at [`b16fde2`](https://github.com/Effect-TS/effect/commit/b16fde22dd9ade441a56c0b05006b171cf3a31a8). Start local lookups in `.references/effect/LLMS.md` using the project guide at `.docs/agents/effect-guidance.md`.
+The original experiments used `effect@4.2.0` at [`b16fde2`](https://github.com/Effect-TS/effect/commit/b16fde22dd9ade441a56c0b05006b171cf3a31a8). The 0.2 SDK pins Effect 4.2.1. For new work, match the package manifest when you open `.references/effect/LLMS.md`.
 
 - [GraphQL codegen and runtime](graphql-codegen.md) follows an external IDL through generated Effect Schemas, a typed client, transport, middleware, and tests.
 - [Protobuf and OTLP](protobuf-otlp.md) traces descriptor resolution, byte codecs, and an interoperable HTTP export layer.

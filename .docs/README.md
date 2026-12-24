@@ -4,7 +4,9 @@ For installation and package locations, see the [project README](../README.md). 
 
 For version-matched Effect APIs and coding conventions, see [Effect guidance](agents/effect-guidance.md).
 
-See the [effect-atproto roadmap](roadmap.md) for the proposed issue order, PR dependencies and release checks after 0.1.1.
+Track work and dependencies in [the SDK roadmap](https://github.com/lloydrichards/effect-atproto/issues/47). Use the [release checklist](../.changeset/README.md) to review and publish a version.
+
+For SDK examples, start with [the documentation site](../apps/docs/README.md). The [public API audit](public-api-audit.md) records module decisions and TypeScript declaration measurements.
 
 ## Commands
 
@@ -21,12 +23,7 @@ Run commands from the project root unless noted. For package-specific commands, 
 
 ## Research
 
-[AT Protocol for frontend engineers](research/atproto/getting-started.md) explains the roles in the Effect stack.
-
-[Effect AT Protocol stack research](research/atproto/index.md) is an Open
-Knowledge Format bundle. The [two-PDS proof of concept](research/atproto/two-pds-proof-of-concept.md)
-maps the first demo. Use the repository's `$okf` skill to update the bundle and
-`$okf-validate` to check it.
+The [research index](research/atproto/index.md) links to protocol references, design decisions and experiments. See [network services](research/atproto/protocol/network-services.md) for the roles in the stack and [mixed-server replay](research/atproto/two-pds-proof-of-concept.md#mixed-server-replay) for the recovery checks. Use `$okf` to update the Open Knowledge Format bundle and `$okf-validate` to check it.
 
 From the workspace root:
 

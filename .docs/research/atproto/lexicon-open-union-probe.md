@@ -17,7 +17,7 @@ An open union admits future variants identified by `$type`. A variant whose tag 
 
 ## Reproduce
 
-The fixture uses the workspace's Bun 1.4.2 and Effect 4.2.0. To run the TypeScript block from the workspace root:
+The original run used Bun 1.4.2 and Effect 4.2.0. Run the fixture against the installed Effect version from the workspace root.
 
 ````sh
 awk '/^```ts$/{show=1;next} /^```$/{show=0} show' .docs/research/atproto/lexicon-open-union-probe.md | bun run -

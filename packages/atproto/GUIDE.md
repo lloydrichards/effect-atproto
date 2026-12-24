@@ -464,4 +464,4 @@ Libraries that export inferred queries or blob downloads can use `Xrpc.Query`, `
 
 Place package tests in `test/`. For source-level tests, import the public entry through `../src/index.js`. Use the package name to check the compiled entry. See the [testing skill](https://github.com/lloydrichards/effect-atproto/blob/main/.agents/skills/atproto-testing/SKILL.md).
 
-See the [XRPC API design](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/xrpc-api-design.md) for the public contract and [AT Protocol for frontend engineers](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/getting-started.md) for the protocol background.
+See the [XRPC API design](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/xrpc-api-design.md) for the public contract and [network services](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/protocol/network-services.md) for the roles of the PDS, Relay and AppView.

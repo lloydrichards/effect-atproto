@@ -50,8 +50,8 @@ sources:
     resource: ../../../../packages/atproto/test/XrpcClient.test.ts
     title: AppView and PDS destinations, response failures, and schema scopes
   - id: usage
-    resource: ../../../../packages/atproto/README.md
-    title: Package usage and compiled example
+    resource: ../../../../packages/atproto/GUIDE.md#develop
+    title: Package checks and compiled example
   - id: xrpc
     resource: https://atproto.com/specs/xrpc
     title: AT Protocol XRPC specification
@@ -59,45 +59,37 @@ sources:
 
 # First end-to-end Effect XRPC slice
 
-The first package slice uses a JSON query and a JSON-input procedure whose success returns `void`. Both use the same descriptors on the client and server. The Notes fixture exercises the public API against a single in-memory store. `createNote` writes a note and `listNotes` reads it back. The fixture lives in the package tests.[^descriptors][^integration]
+The [XRPC design](xrpc-api-design.md) defines how clients and servers share descriptors. The checks below distinguish behavior observed in process from behavior verified over a connection. Run the in-process tests with `bun run --cwd packages/atproto test`.[^usage]
 
 ## Package boundary
 
-`Xrpc.query` and `Xrpc.procedure` preserve the literal NSID and its concrete schemas. Use `Xrpc.json` or `Xrpc.bytes` to describe either body. On the server, group descriptors with `XrpcServer.group`. `XrpcServer.layer(group, build)` checks the handler chain and mounts those routes on Effect's `HttpRouter`. The application supplies the HTTP platform and handler dependencies. On the client, supply an Effect `HttpClient` to `XrpcClient.layer` and pass the origin to `XrpcClient.query` or `XrpcClient.procedure`.[^client][^descriptors][^server][^usage]
+The Notes fixture shares one store and two descriptors. A JSON procedure writes a note and returns an empty HTTP 200. A query reads it back. A duplicate write returns HTTP 409 with `NoteAlreadyExists`. The client distinguishes a declared code from an unknown one.[^descriptors][^client][^server][^integration][^xrpc]
 
-The [XRPC design](xrpc-api-design.md#shared-descriptors-and-explicit-destinations) also supports a fixed destination. The session tests pass `XrpcClient.fromSession` a verified origin and a transport. They check that a caller cannot redirect the write by supplying a different origin and that the transport receives a single encoded request. The type checks exclude byte bodies and subscriptions from `XrpcClient.SessionClient`.[^tests][^client]
-
-This slice uses Effect HTTP directly. XRPC owns the URL and JSON codecs, status checks, and error envelope. The client observes a status and its envelope, so it can narrow a declared error by code and preserve an unknown code separately. The server fixture binds `NoteAlreadyExists` to 409 and returns an empty HTTP 200 when creation succeeds.[^client][^server][^wire][^integration][^xrpc]
+Session tests check that a caller cannot override the verified PDS origin. The transport receives one encoded request. Type checks exclude byte bodies and subscriptions from the bound client.[^tests]
 
 ## How the slice verifies the wire
 
-The package tests supply an in-process Effect Web handler to `FetchHttpClient.Fetch`. The typed client makes real Web requests against the actual router. Hand-built Web requests independently verify server behavior. The harness disposes of the handler when its scope closes.[^integration]
-
-The tests check that the typed query emits its default and repeated keys, raw requests exercise omitted and invalid URL parameters before a handler runs, and the duplicate write returns the exact XRPC envelope. The typed client separately classifies the same failure as a declared remote error. Run the package tests with `bun run --cwd packages/atproto test`. The compiled example is `bun run --cwd packages/atproto example`.[^integration][^usage]
+The typed client sends Web requests through an in-process router via `FetchHttpClient.Fetch`. Tests inspect default and repeated query keys. Independent raw requests exercise omitted and invalid parameters before the handler runs and check the exact error envelope for a duplicate write. Closing the scope disposes of the handler.[^wire][^integration]
 
 ## Protected unary requests
 
-To protect a write, use `group.requireAccount(endpoint)` and supply `XrpcServer.AccountVerifier` when mounting the resulting group. The verifier supplies the account identity, granted scope strings, and next nonce or a typed rejection. The middleware provides `XrpcServer.CurrentAccount` for the active request and renders challenges before the route reads its body. It adds nonce headers to the final HTTP response after a successful verification.[^account-middleware][^server]
-
-The in-process tests use a deterministic verifier. They check that an early challenge leaves the malformed body unread and skips the handler, overlapping requests keep distinct accounts and nonces, and success, declared errors, and validation errors carry the nonce. The type check rejects a public handler that needs `XrpcServer.CurrentAccount` even when a sibling route requires an account.[^auth-tests]
+A deterministic verifier can challenge a request before anyone reads its malformed body. The handler never runs. Overlapping requests keep separate accounts, scopes and nonces. After verification, success, declared errors and validation failures carry the nonce. A public handler that requires `XrpcServer.CurrentAccount` fails type checking even if a sibling route requires an account.[^account-middleware][^auth-tests]
 
 ## Streaming HTTP bodies
 
-`Xrpc.bytes` describes an exact media type or a wildcard. The same descriptor checks the outgoing body and the incoming `Content-Type`. Handlers receive uploaded byte streams with the concrete type. Client downloads open inside a caller-provided `Scope`, return metadata before the caller reads, and expose a one-shot body. A child scope keeps each download attempt alive and closes it when its body stops, even if the caller's scope stays open.[^bodies][^client][^server]
+The byte descriptor checks exact or wildcard media types. An invalid upload returns HTTP 415 without reading the request. A protected download retains its account while sending chunks.[^bodies][^streaming-tests]
 
-The in-process Web handler serves streamed bodies from typed handlers. The tests verify that invalid uploads return 415 without reading the body, and that protected downloads can use `XrpcServer.CurrentAccount` while sending chunks. Taking one chunk or leaving the owning scope with an unread download releases server request resources. A controlled Fetch transport checks that client opening validates headers before pulling, a failed open aborts immediately, and a pending reader or upload releases on interruption. An early HTTP 413 also releases an unfinished upload.[^streaming-tests]
+Controlled Fetch tests check headers before pulling any bytes. A failed open aborts immediately. Interrupting a pending read or upload releases the attempt, as does an early HTTP 413 for an unfinished upload. Taking one chunk releases the download even while its parent scope stays open. Leaving the scope releases an unread body.[^client][^streaming-tests]
 
-The loopback test uploads bytes to a local HTTP server and reads them back from an open response. It checks that the server stream is still active when the client opens the download and that the server releases it when the reader stops. Run it with `bun run --cwd packages/atproto test:integration`.[^loopback]
+The loopback test uploads bytes over HTTP, opens the response while the server stream is active and checks that the server releases it when the reader stops. Run `bun run --cwd packages/atproto test:integration`.[^loopback]
 
 ## WebSocket subscriptions
 
-`Xrpc.subscription` preserves one payload schema per wire tag. `XrpcClient.subscribe` returns a typed `Stream` of `{ _tag, payload }` and opens one socket per run. The SDK's local CBOR codec reads and writes the header and payload maps in each binary message. The SDK limits each message it encodes or decodes to 8 MiB and requests a 16 MiB byte high-water mark from Effect's reader. A runtime's transport limit controls allocation before the decoder sees the message.[^client][^descriptors][^frames][^event-stream]
+Each run opens one socket. The codec checks the CBOR header and payload and limits each encoded or decoded message to 8 MiB. The reader requests a 16 MiB high-water mark. Allocation before decoding depends on the runtime transport.[^frames][^client][^event-stream]
 
-The SDK tests supply a WebSocket constructor on the client and a socket at the server upgrade boundary. They check cleanup after `take`, interruption during handshake or read, and release of a waiting server handler when its peer disconnects. The client forwards the supplied cursor, delivers a replayed boundary event and reports closure without reconnecting.[^subscription-tests]
+Tests substitute the client constructor and the server socket at upgrade. They check cleanup after `take`, interruption during handshake or read, and peer disconnect. The SDK forwards the cursor, delivers a replayed boundary and reports closure without reconnecting. Server subscriptions are public. [Authenticated upgrades](oauth-client-api-design.md#deferred-authenticated-subscriptions) remain deferred.[^subscription-tests][^server]
 
-The Relay owns reconnection and deduplication. Its integration tests resume from the saved sequence after a transient upstream error. They verify that the Relay publishes each commit once whether the source replays the boundary event or starts with the next event.[^relay-tests]
-
-The deployed app chooses its client WebSocket constructor and upgrade-capable server runtime. The server binding supports public subscriptions. [Authenticated upgrades](oauth-client-api-design.md#deferred-authenticated-subscriptions) are deferred. The [first two-PDS slice](../two-pds-proof-of-concept.md#first-implementation-slice) uses protected unary writes and public streams.[^server]
+The [mixed-server probe](../two-pds-proof-of-concept.md#mixed-server-replay) exercises real connections. The Relay reconnects and publishes each verified commit once whether the source repeats the saved event or starts with the next one.[^relay-tests]
 
 [^client]: Public client service, request encoding, response decoding, and typed failures.
 

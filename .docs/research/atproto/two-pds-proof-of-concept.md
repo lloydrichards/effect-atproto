@@ -89,6 +89,9 @@ sources:
   - id: relay-worker
     resource: ../../../apps/relay/src/Relay.ts
     title: Upstream gap detection and snapshot reconciliation
+  - id: mixed-fixture
+    resource: ../../../test/reference-pds/package.json
+    title: Stock PDS version used by the interoperability suite
   - id: mixed-probe
     resource: ../../../test/reference-pds/sync-probe.ts
     title: Launch a stock PDS and pass its loopback fixture to Bun
@@ -141,7 +144,7 @@ flowchart LR
 | **Effect Relay**   | Subscribe to two configured PDS origins, verify repository updates, and publish both sources on one `subscribeRepos` stream. Track a resume position for each upstream and give downstream consumers a cursor in the Relay's stream. |
 | **Effect AppView** | Read the Relay's stream, store the posts by AT URI, and serve one timeline query with the post text, author identity, and creation time.                                                                                             |
 
-The apps share XRPC descriptors, repository codecs and verification services. The [SDK coverage report](sdks/effect-coverage.md) distinguishes the implemented modules from the proposals in the [Effect SDK design map](effect-sdk-map.md).[^repository][^sync]
+The apps share XRPC descriptors, repository codecs and verification services. The [SDK package map](sdks/effect-coverage.md#what-to-own-and-what-to-reuse) shows which responsibilities stay in each app.[^repository][^sync]
 
 ## What to demonstrate
 
@@ -167,7 +170,7 @@ The integration tests run the actual Bun HTTP and WebSocket routes on two ports.
 
 ## Relay implementation slice
 
-The Relay follows one stream per configured PDS origin. Each source has a DID and either a pinned public key or a key resolved from the DID document. The verifier checks the signature, commit CID, revision, previous repository state and advertised record operations against the CAR diff.[^sync][^relay-verification][^relay-guide]
+The Relay shares one subscription and cursor across all configured accounts on a PDS origin. Each DID has either a pinned public key or a key resolved from its DID document. The verifier checks the signature, commit CID, revision, previous repository state and advertised record operations against the CAR diff.[^sync][^relay-verification][^relay-guide]
 
 Each accepted commit updates the provider cursor and the DID's verified snapshot in the same SQLite transaction that assigns a new Relay sequence number. An identical replay at the upstream boundary leaves the combined stream unchanged.[^relay-store]
 
@@ -189,11 +192,11 @@ The integration test writes a post to each PDS, checks both on the timeline, sto
 
 ## Mixed-server replay
 
-Run `bun run test:interop` from the workspace root to start a disposable `@atproto/pds` 0.7.2 and both demo servers. The probe pins the stock account's public signing key from the local PLC fixture. It checks that the stock PDS retained the language and link facet, then indexes four posts from the three accounts.[^mixed-probe][^mixed-replay]
+Run `bun run test:interop` from the workspace root to start both demo servers and a disposable stock PDS. The fixture pins `@atproto/pds` 0.7.3.[^mixed-fixture] The probe pins the stock account's public signing key from the local PLC fixture. It checks that the stock PDS retained the language and link facet, then indexes four posts from the three accounts.[^mixed-probe][^mixed-replay]
 
 With the Relay and AppView stopped, the probe edits one stock post, deletes another and creates a post on demo A. It restarts both consumers with their saved databases and the same Relay address. The Relay adds exactly three events. A fresh pair of databases produces the same four timeline rows, three verified head CIDs and revisions, and provider cursors. The test also compares each head with a fresh CAR from its PDS.[^mixed-replay]
 
-An edit on demo A before shutdown gives all three providers distinct checkpoints. Reusing another provider’s cursor now fails the probe. In the loopback run, the stock PDS returned sequence 7 for cursor 6. Demo A repeated sequence 2 for cursor 2, and demo B resumed at cursor 1. The AppView independently resumed at Relay sequence 7. The probe checks the boundary behavior without assuming fixed sequence numbers.[^mixed-replay]
+An edit on demo A before shutdown gives all three providers distinct checkpoints. Reusing another provider’s cursor now fails the probe. In the original loopback run with `@atproto/pds` 0.7.2, the stock PDS returned sequence 7 for cursor 6. Demo A repeated sequence 2 for cursor 2, and demo B resumed at cursor 1. The AppView independently resumed at Relay sequence 7. The probe checks the boundary behavior without assuming fixed sequence numbers.[^mixed-replay]
 
 The comparison with Indigo is from source at `bc7a9ac`. Its Relay resumes each upstream with the host's last positive sequence. Downstream, its disk reader seeks to the first sequence greater than a positive cursor. The event manager buffers live events during playback to bridge the handoff. The demo Relay includes the saved event so the AppView can detect a replaced log.[^indigo-upstream][^indigo-disk][^indigo-replay][^appview-ingestion]
 
@@ -205,7 +208,7 @@ The Effect UI account picker offers `alice.test` and `bob.test`. Sign-in starts 
 
 The official provider hosts sign-in and consent on a separate loopback port. The browser exchanges the code using PKCE and requests `atproto` and `repo:app.bsky.feed.post`. The official browser client saves sessions in IndexedDB and supplies the DPoP token and proof. The issuer and resource verifier run in the PDS process. The browser binds the signed-in session with `XrpcClient.fromSession`. On the PDS, `XrpcServer.AccountVerifier` checks the proof and audience. The [protected write handler](effect/xrpc-api-design.md#protected-unary-endpoints) reads the verified DID and scopes through `XrpcServer.CurrentAccount`. The browser sends the CID it read when editing or deleting a post.[^browser-oauth][^local-issuer][^oauth-profile][^post-contract]
 
-The PDS allows `Authorization`, `DPoP`, and `Content-Type` from the configured frontend origin, and exposes `DPoP-Nonce` and `WWW-Authenticate` to the browser. The client keeps cookies out of XRPC calls and disables distributed trace headers there. The AppView timeline polls separately and shows a post after the Relay and AppView have processed its event.[^browser-http][^local-issuer][^browser-timeline]
+The PDS allows `Authorization`, `DPoP`, `Content-Type`, `traceparent` and `b3` from the configured frontend origin and exposes `DPoP-Nonce` and `WWW-Authenticate`. Browser XRPC calls omit cookies. With tracing enabled, the composer propagates trace headers on publish attempts and timeline reads. The timeline polls separately and shows a post after indexing.[^pds-entry][^browser-http][^browser-oauth][^browser-timeline]
 
 The Chromium test follows handle lookup, DID document fetch, pushed authorization, issuer sign-in and consent, and token exchange for each account. It confirms that both writes use DPoP at the account's PDS and both posts appear under their authors' DIDs in the AppView. It also restores Alice's saved session when switching back from Bob and reloading the page. The issuers keep authorization and token state in memory, so an issuer restart requires signing in again. Production identity resolution and durable OAuth storage remain open. Run `bun run --cwd apps/client test` after installing Chromium.[^browser-test][^issuer-store][^browser-guide]
 
@@ -213,7 +216,7 @@ The Chromium test follows handle lookup, DID document fetch, pushed authorizatio
 
 Compose builds the frontend with `VITE_READ_ONLY=1`. The viewer serves the UI, a health check and a same-origin timeline query. It skips browser sign-in and the composer. Only the viewer joins the public proxy network on Coolify. The presenter runs inside a PDS container, so visitors never need write credentials.[^viewer][^compose][^staging]
 
-Select Alice, Bob, Relay or AppView to open the source for that step. The diagram illustrates the connections. The posts below it come from the running index. Expand **Inspect record** during a presenter edit. The AT URI stays fixed while the CID changes. The inspector keeps focus and the previous data if a poll fails.[^flow][^browser-timeline][^browser-guide]
+The viewer replays a recorded publish trace. Its timeline reads the running index independently. Expand **Inspect record** during a presenter edit. The AT URI stays fixed while the CID changes. The inspector keeps focus and the previous data if a poll fails.[^flow][^browser-timeline][^browser-guide]
 
 The default Chromium suite exercises a temporary viewer build with controlled timeline responses. The opt-in HTTPS test checks the running gateway. A presenter smoke test checks the complete path by creating, editing and deleting records through the private stack.[^browser-test][^compose]
 
@@ -280,6 +283,8 @@ The default Chromium suite exercises a temporary viewer build with controlled ti
 [^compose]: Presenter commands and gateway checks.
 
 [^staging]: Proxy isolation and verification on Coolify.
+
+[^mixed-fixture]: Pinned dependencies for the disposable reference PDS.
 
 [^mixed-probe]: Stock PDS startup, authenticated writes and local signing key lookup.
 
