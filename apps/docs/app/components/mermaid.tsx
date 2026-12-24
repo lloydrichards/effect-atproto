@@ -143,8 +143,9 @@ export function Mermaid({ chart }: MermaidProps) {
     }
 
     const observer = new Observer(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return;
+      (entries) => {
+        // A fast scroll can arrive in the same batch as the initial offscreen entry.
+        if (!entries.at(-1)?.isIntersecting) return;
 
         observer.disconnect();
         setReady(true);
