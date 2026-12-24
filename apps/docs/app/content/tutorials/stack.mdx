@@ -1,4 +1,5 @@
 import { Terminal } from "../../components/example";
+import { StreamMerge } from "../../components/stream-merge";
 
 # Combine two XRPC subscriptions with Effect Stream<span id="run-the-two-pds-stack" /><span id="publish-from-two-servers-to-one-timeline" />
 
@@ -150,7 +151,11 @@ Bob's reply contains `did:web:bob.example`. Alice still says `Coffee at noon?`. 
 
 ## Merge the two streams
 
-Save `relay.ts`. A Relay makes changes from several sources available through one subscription. Here, each downstream subscriber opens a pair of upstream connections. `Stream.merge` forwards whichever message arrives next. If either stream fails, the Relay reports `SourceUnavailable` to the subscriber.
+A Relay makes changes from several sources available through one subscription. Here, each downstream subscriber opens a pair of upstream connections. `Stream.merge` forwards whichever message arrives next. If either stream fails, the Relay reports `SourceUnavailable` to the subscriber.
+
+<StreamMerge />
+
+Save this as `relay.ts`.
 
 ```ts file="relay.ts"
 import { NodeRuntime } from "@effect/platform-node";
