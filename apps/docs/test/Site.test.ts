@@ -1080,6 +1080,45 @@ test("the signed repository tutorial starts independently and covers pagination 
     );
 });
 
+test("operator order changes which commits count toward the limit", ({
+  page,
+}) => {
+  const experiment = page.getByRole("region", {
+    name: "Stream operator order",
+  });
+
+  const result = experiment.getByRole("status");
+  const swap = experiment.getByRole("button", { name: "Swap order" });
+  const one = experiment.getByRole("radio", { name: "1", exact: true });
+  const printed = experiment.locator(".stream-output").last().locator("b");
+
+  return page
+    .setViewportSize({ width: 320, height: 800 })
+    .then(() => page.goto("/docs/tutorials/subscribe#follow-bobs-changes"))
+    .then(() => expect(one).toBeChecked())
+    .then(() => expect(printed).toHaveText(["2"]))
+    .then(() => swap.press("Enter"))
+    .then(() => expect(result).toContainText("Nothing printed"))
+    .then(() => expect(printed).toHaveCount(0))
+    .then(() => one.press("ArrowRight"))
+    .then(() => expect(printed).toHaveText(["2"]))
+    .then(() => swap.click())
+    .then(() => expect(printed).toHaveText(["2", "3"]))
+    .then(() => experiment.getByRole("radio", { name: "5" }).check())
+    .then(() => expect(printed).toHaveText(["2", "3", "4", "5"]))
+    .then(() => expect(result).toContainText("times out after 10 seconds"))
+    .then(() => swap.click())
+    .then(() => expect(printed).toHaveText(["2", "3", "4", "5"]))
+    .then(() => expect(result).not.toContainText("times out"))
+    .then(() => experiment.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then((fits) => expect(fits).toBe(true))
+    .then(() =>
+      experiment.getByRole("button", { name: "Reset stream" }).click(),
+    )
+    .then(() => expect(one).toBeChecked())
+    .then(() => expect(result).toContainText("Printed event 2"));
+});
+
 test("the replay guide links to the checkpoint exercise and its downloadable server", ({
   page,
 }) => {

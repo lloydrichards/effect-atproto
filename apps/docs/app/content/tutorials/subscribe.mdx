@@ -1,4 +1,5 @@
 import { Terminal } from "../../components/example";
+import { StreamOperators } from "../../components/stream-operators";
 
 # Follow repository changes
 
@@ -120,7 +121,11 @@ node subscribe.mts http://127.0.0.1:13013 did:web:bob.example
 
 <Terminal>{`#commit 2 did:web:bob.example create app.bsky.feed.post/3ki5l7q2tr22b`}</Terminal>
 
-Alice's event still reaches the client. `Stream.filter` skips it before `Stream.take` counts the first match. A consumer that saves progress must [check stream notices before filtering](/docs/how-to/resume-consumer).
+Alice's event still reaches the client. `Stream.filter` skips it before `Stream.take` counts the first match.
+
+<StreamOperators />
+
+A consumer that saves progress must [check stream notices before filtering](/docs/how-to/resume-consumer).
 
 ## See why the client stops
 

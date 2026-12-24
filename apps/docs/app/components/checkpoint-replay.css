@@ -34,130 +34,55 @@
   opacity: 0;
   pointer-events: none;
 }
-.checkpoint-lane {
-  --size: 42px;
-  --track-color: var(--color-border);
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  position: relative;
-  isolation: isolate;
-}
-.checkpoint-lane::before,
-.checkpoint-lane::after {
-  content: "";
-  position: absolute;
-  top: calc(var(--offset, 0px) + var(--size) / 2);
-  translate: 0 -50%;
-  z-index: -1;
-}
-.checkpoint-lane::before {
-  left: -5px;
-  right: -5px;
-  height: 2px;
-  background: var(--track-color);
-}
-.checkpoint-lane::after {
-  right: -9px;
-  border-block: 6px solid transparent;
-  border-left: 10px solid var(--track-color);
-}
 .checkpoint-input {
   --offset: calc(2.45rem + 8px);
   padding-top: var(--offset);
 }
-.checkpoint-slot {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  grid-template-rows: var(--size);
-}
-.checkpoint-slot span {
-  font-size: 0.83rem;
-  line-height: 1.2;
-  font-weight: 680;
-}
-.checkpoint-input .checkpoint-slot span {
+.checkpoint-input .marble-slot span {
   position: absolute;
   bottom: calc(100% + 9px);
 }
-.checkpoint-slot b {
-  display: grid;
-  place-items: center;
-  width: var(--size);
-  height: var(--size);
-  border: var(--edge);
-  background: var(--color-mint);
-  color: var(--color-ink);
-  font-weight: 820;
-  font-size: 1.12rem;
-  border-radius: 50%;
-  line-height: 1;
-  box-shadow: 2px 2px var(--color-border);
-}
-.checkpoint-slot:first-child b {
-  background: var(--color-lavender);
-}
-.checkpoint-slot[data-past="true"] {
+.marble-slot[data-past="true"] {
   color: var(--color-muted-foreground);
 }
-.checkpoint-slot[data-past="true"] b {
+.marble-slot[data-past="true"] b {
   background: var(--color-card);
   color: inherit;
   border-color: currentColor;
   box-shadow: none;
 }
-.checkpoint-slot[data-selected="true"] b {
+.marble-slot[data-selected="true"] b {
   outline: 2px solid var(--color-border);
   outline-offset: 3px;
   background: var(--color-marker);
   box-shadow: none;
 }
-.checkpoint-slot[data-selected="true"] span {
+.marble-slot[data-selected="true"] span {
   font-weight: 820;
 }
 .checkpoint-track:has(:focus-visible) [data-selected="true"] b {
   outline: 3px solid var(--color-focus);
   outline-offset: 4px;
 }
-.checkpoint-slot[data-missing="true"] b {
+.marble-slot[data-missing="true"] b {
   background: var(--color-paper);
   color: var(--color-muted-foreground);
   border-style: dashed;
   box-shadow: none;
   text-decoration: line-through 2px;
 }
-.checkpoint-slot[data-changed="true"] b {
+.marble-slot[data-changed="true"] b {
   background: var(--color-error);
   color: var(--color-card);
-}
-.checkpoint-rule {
-  margin: var(--guide) 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-height: 44px;
-  box-shadow: 0 2px var(--color-border);
-  border: var(--edge);
-  background: var(--color-card);
-  font-size: 0.92rem;
-  font-weight: 750;
-  text-align: center;
-  padding: 0.375rem;
-}
-.checkpoint-rule svg {
-  flex: none;
 }
 .checkpoint-board {
   --guide: 1.65rem;
 }
-.checkpoint-slot[data-active="true"] span {
+.marble-slot[data-active="true"] span {
   color: var(--color-focus);
   font-weight: 800;
 }
-.checkpoint-slot[data-active="true"]::after {
+.marble-slot[data-active="true"]::after {
   content: "";
   position: absolute;
   left: 50%;
@@ -178,7 +103,7 @@
   border-top: 6px solid var(--color-focus);
   border-inline: 5px solid transparent;
 }
-.checkpoint-output .checkpoint-slot {
+.checkpoint-output .marble-slot {
   grid-template-rows: var(--size) 1.2rem;
   row-gap: 8px;
 }
@@ -224,30 +149,10 @@
     }
   }
 }
-@container (width < 36rem) {
-  .checkpoint-lane {
-    --size: 37px;
-  }
-  .checkpoint-slot span {
-    font-size: 0.78rem;
-  }
-}
 @container (width < 29rem) {
   .checkpoint-board {
     --guide: 1.35rem;
     padding-block: 0.8rem;
-  }
-  .checkpoint-lane {
-    --size: 33px;
-  }
-  .checkpoint-slot span {
-    font-size: 0.75rem;
-  }
-  .checkpoint-slot b {
-    font-size: 1rem;
-  }
-  .checkpoint-rule {
-    font-size: 0.85rem;
   }
   .checkpoint-caption span {
     font-size: 0.79rem;
@@ -261,24 +166,9 @@
     --guide: 24px;
     padding-inline: 12px;
   }
-  .checkpoint-lane {
-    --size: 28px;
-  }
-  .checkpoint-slot span {
-    font-size: 12px;
-    white-space: nowrap;
-  }
-  .checkpoint-slot b {
-    font-size: 16px;
-  }
 }
 @media (forced-colors: active) {
-  .checkpoint-lane::before,
-  .checkpoint-lane::after {
-    forced-color-adjust: none;
-    --track-color: CanvasText;
-  }
-  .checkpoint-slot[data-selected="true"] b {
+  .marble-slot[data-selected="true"] b {
     outline-color: Highlight;
   }
 }

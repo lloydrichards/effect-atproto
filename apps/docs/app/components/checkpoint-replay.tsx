@@ -19,6 +19,7 @@ import {
   type Checkpoint,
   type Mode,
 } from "./replay-model";
+import "./marbles.css";
 import "./checkpoint-replay.css";
 
 function snapshot(event: Checkpoint) {
@@ -113,7 +114,7 @@ function ServerEvents({
         gesture.current = null;
       }}
     >
-      <div className="checkpoint-lane checkpoint-input" aria-hidden="true">
+      <div className="marble-lane checkpoint-input" aria-hidden="true">
         {Arr.map(events, ({ seq, label }) => {
           const missing = mode === "Drop 4" && seq === 4;
           const changed = mode === "Change 3" && seq === 3;
@@ -121,7 +122,7 @@ function ServerEvents({
 
           return (
             <div
-              className="checkpoint-slot"
+              className="marble-slot"
               key={seq}
               data-past={seq < start.seq}
               data-selected={seq === start.seq}
@@ -335,12 +336,12 @@ function ReplayBoard({
         active={active}
         onSelect={onSelect}
       />
-      <div className="checkpoint-rule">
+      <div className="marble-rule">
         <ListChecks aria-hidden="true" size={18} className="text-focus" />
         {active ? current.rule : "Check hash, then sequence"}
       </div>
       <div
-        className="checkpoint-lane checkpoint-output"
+        className="marble-lane checkpoint-output"
         aria-hidden="true"
         data-stopped={current.outcome === "Stop"}
         style={line}
@@ -352,7 +353,7 @@ function ReplayBoard({
 
           return (
             <div
-              className="checkpoint-slot"
+              className="marble-slot"
               data-outcome={outcome}
               data-active={seq === active}
               key={seq}
