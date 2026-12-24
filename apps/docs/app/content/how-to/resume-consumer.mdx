@@ -1,10 +1,15 @@
+import { CheckpointReplay } from "../../components/checkpoint-replay";
 import { Terminal } from "../../components/example";
 
 # Resume a consumer after a disconnect
 
 Save your data and the last processed sequence number together. This checkpoint tells your consumer where to resume the [repository stream](/docs/tutorials/subscribe) after a disconnect.
 
-The local replay numbers events consecutively from 1 to 5. Its cursor is inclusive. Ask for `cursor=3` and it returns events 3, 4, and 5. Check the repeated event against the one you saved before accepting event 4. **These rules belong to the replay.** Check your provider's cursor semantics, sequence numbering, and retention period before adapting this code.
+Step through the local replay to see what the consumer saves in `bob.json`. It disconnects after event 3. When it reconnects with `cursor=3`, the server sends event 3 again.
+
+<CheckpointReplay />
+
+This replay uses an inclusive cursor and numbers events consecutively. Check your provider's cursor rules, sequence numbering and retention period before adapting the code.
 
 ## Start a replay that accepts a cursor
 
