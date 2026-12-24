@@ -960,6 +960,47 @@ test("an edit changes the record CID before the AppView indexes it", ({
     .then(() => expect(feed.getByTitle(original)).toBeVisible());
 });
 
+test("the Relay forwards both of Bob’s messages while Alice is delayed", ({
+  page,
+}) => {
+  const widget = page.getByRole("region", { name: "Merge two streams" });
+  const result = widget.getByRole("status");
+  const output = widget.locator(".merge-output b");
+
+  const button = (name: string) =>
+    widget.getByRole("button", { name, exact: true });
+
+  const arrival = widget.getByRole("radio", { name: "3 seconds" });
+
+  return page
+    .setViewportSize({ width: 320, height: 850 })
+    .then(() => page.goto("/docs/tutorials/stack#merge-the-two-streams"))
+    .then(() => expect(arrival).toBeChecked())
+    .then(() => expect(output).toHaveText(["B1", "A", "B2"]))
+    .then(() => arrival.press("ArrowRight"))
+    .then(() => expect(output).toHaveText(["B1", "B2", "A"]))
+    .then(() => button("Replay").press("Enter"))
+    .then(() => expect(button("Skip")).toBeVisible())
+    .then(() => expect(output).toHaveCount(0))
+    .then(() => expect(output).toHaveText(["B1"]))
+    .then(() => expect(output).toHaveText(["B1", "B2"]))
+    .then(() => expect(output).toHaveText(["B1", "B2", "A"]))
+    .then(() => expect(button("Replay")).toBeFocused())
+    .then(() => widget.getByRole("radio", { name: "Failure" }).check())
+    .then(() => arrival.check())
+    .then(() => expect(output).toHaveText(["B1"]))
+    .then(() => expect(result).toContainText("SourceUnavailable at 3 s"))
+    .then(() => arrival.press("ArrowLeft"))
+    .then(() => button("Replay").click())
+    .then(() => expect(result).toContainText("SourceUnavailable at 1 s"))
+    .then(() => expect(output).toHaveCount(0))
+    .then(() => widget.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then((fits) => expect(fits).toBe(true))
+    .then(() => button("Reset merge").click())
+    .then(() => expect(arrival).toBeChecked())
+    .then(() => expect(output).toHaveText(["B1", "A", "B2"]));
+});
+
 test("the optional network example includes four files and its own troubleshooting steps", ({
   page,
 }) => {
