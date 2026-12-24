@@ -15,11 +15,14 @@ import { docsPages, pagePath } from "./app/docs-pages.ts";
 import { siteUrl } from "./app/site-url.ts";
 import { rehypeReference } from "./app/lib/rehype-reference.ts";
 import { rehypeToc } from "./app/lib/rehype-toc.ts";
+import { createAgentDocs } from "./app/lib/agent-docs.ts";
 import { rehypeMermaid } from "./app/lib/rehype-mermaid.ts";
+
+const agentDocs = createAgentDocs();
 
 const docsMdx = mdx({
   providerImportSource: "@mdx-js/react",
-  remarkPlugins: [remarkGfm],
+  remarkPlugins: [remarkGfm, agentDocs.remark],
   rehypePlugins: [
     rehypeSlug,
     rehypeMermaid,
@@ -140,7 +143,7 @@ export default defineConfig({
       name: "docs-example-source",
       enforce: "pre",
       transform(code, id) {
-        if (!Text.endsWith(id, ".mdx")) return null;
+        if (!/\.mdx(?:\?|$)/u.test(id)) return null;
 
         // Expand the tutorial's runnable file before MDX highlights its fences.
         const example = /^<CodeExample file="([\w-]+\.m?ts)" \/>$/mu.exec(code);
@@ -165,6 +168,7 @@ export default defineConfig({
         });
       },
     },
+    agentDocs.plugin,
     docsMdx,
     tailwindcss(),
     reactRouter(),

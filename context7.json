@@ -1,0 +1,12 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "effect-atproto",
+  "description": "TypeScript SDK for AT Protocol clients and servers built with Effect. Read Bluesky data, define XRPC operations, verify repository updates and consume event streams.",
+  "folders": ["apps/docs/app/content", "packages/atproto"],
+  "excludeFolders": ["test", "src", "scripts", "dist", "node_modules"],
+  "excludeFiles": ["CHANGELOG.md", "NEWS.md"],
+  "rules": [
+    "Use the Effect peer version required by the installed effect-atproto release.",
+    "Import SDK modules from effect-atproto and use the public API reference for signatures."
+  ]
+}

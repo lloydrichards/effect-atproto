@@ -29,6 +29,16 @@ bun run playwright screenshot --viewport-size=1200,630 apps/docs/social-card.htm
 
 Check the [PNG](public/social-card.png) at thumbnail size and commit it with the layout.
 
+## Markdown for agents
+
+The production build publishes `/llms.txt` as a directory of guides, examples and API modules. Append `.md` to a docs URL to read the same article as Markdown, for example `/docs.md` or `/docs/tutorials/profile.md`. The HTML links to both the directory and the article's Markdown version. Vercel points each Markdown response back to its canonical HTML page.
+
+Use `/llms-guides.txt` for the guides and examples or `/llms-full.txt` for the complete set including API signatures. The build reads versions from the [SDK manifest](../../packages/atproto/package.json). To inspect the files locally, run `bun run docs:build` followed by `bun run docs:preview`.
+
+The [Markdown exporter](app/lib/agent-docs.ts) reads the MDX tree after example expansion and before syntax highlighting. When adding an interactive component, include a text explanation of its behavior in the exporter. The build fails if it encounters an unsupported component or a diagram missing its accessible title or description. Run `bun run docs:check` to compare the exports with the prerendered code and text.
+
+[Context7 configuration](../../context7.json) selects the public MDX and SDK guides from the repository. Once the configuration is on `main`, [add the repository to Context7](https://context7.com/add-library) using `https://github.com/lloydrichards/effect-atproto`. Check that a lookup for `effect-atproto` returns this project and that a public profile query uses the documented Effect version.
+
 ## Review a guide
 
 Give a reviewer the rendered URL, the reader's goal and a starting state. Ask them to follow the page in a clean project before sharing implementation details. Record the first unclear step, what happened and what they expected. Retest that step after editing.
