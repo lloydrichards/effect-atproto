@@ -98,9 +98,10 @@
 }
 .record-cid {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.15rem 0.45rem;
   font-size: 0.85rem;
 }
 .record-empty {
@@ -129,6 +130,8 @@
   }
   .record-controls button:last-child {
     width: 100%;
+    height: 100%;
+    min-height: 44px;
   }
   .record-controls button:last-child span {
     display: inline;
@@ -138,14 +141,9 @@
   }
   .record-cid {
     flex-direction: column;
-    gap: 0.15rem;
-    font-size: clamp(11px, 3.45cqi, 14px);
   }
   .record-copy strong {
     font-size: 0.85rem;
-  }
-  .record-empty {
-    font-size: 0.8rem;
   }
 }
 @container (width < 25rem) {
@@ -161,22 +159,13 @@
   .record-empty {
     min-height: 8.2rem;
   }
-  .record-copy strong {
-    font-size: 0.8rem;
-  }
 }
-
 @container (width < 21rem) {
   .record-address {
     padding: 0.5rem;
-    font-size: 0.77rem;
   }
   .record-cid span {
     display: none;
-  }
-  .record-cid,
-  .record-empty {
-    font-size: 0.75rem;
   }
   .record-value,
   .record-empty {
@@ -194,15 +183,11 @@
   .record-controls button.ds-button {
     max-width: 100%;
   }
-  .record-controls button {
-    font-size: clamp(14px, 8cqi, 0.875rem);
-  }
   .record-board {
     padding-inline: 12px;
   }
   .record-address {
     padding: 6px;
-    font-size: clamp(12px, 6cqi, 0.8rem);
   }
   .record-copy {
     margin-top: 0;
@@ -218,7 +203,6 @@
   .record-copy strong,
   .record-value,
   .record-empty {
-    font-size: clamp(14px, 8cqi, 1rem);
     padding: 0.2rem;
     min-height: 0;
   }
@@ -227,6 +211,5 @@
   }
   .record-cid {
     flex-direction: row;
-    font-size: clamp(13px, 7cqi, 0.8rem);
   }
 }

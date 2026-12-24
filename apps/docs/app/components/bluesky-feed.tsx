@@ -146,7 +146,7 @@ export function BlueskyFeed() {
           </CardDescription>
         </div>
         <CardAction className="self-center">
-          <Button disabled={loading} onClick={refresh}>
+          <Button disabled={loading} focusableWhenDisabled onClick={refresh}>
             <RefreshCw size={16} aria-hidden="true" />
             {failed ? "Retry" : "Refresh"}
           </Button>

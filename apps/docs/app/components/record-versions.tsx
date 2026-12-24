@@ -3,7 +3,6 @@ import {
   Database,
   Pencil,
   RefreshCw,
-  RotateCcw,
   Rows3,
   Trash2,
   Undo2,
@@ -11,7 +10,7 @@ import {
 import { useEffect, useState } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
-import { Tooltip } from "./atoms/tooltip";
+import { ExperimentReset, ExperimentResult } from "./experiment-options";
 import "./record-versions.css";
 
 // CIDs for the full records in the guide’s compare-record.mts fixture.
@@ -173,26 +172,21 @@ export function RecordVersions() {
           >
             <Trash2 size={17} aria-hidden="true" /> Delete post
           </Button>
-          <Tooltip label="Reset post">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Reset post"
-              onClick={() => {
-                setPds("noon");
-                setFeed("noon");
-              }}
-            >
-              <RotateCcw size={18} aria-hidden="true" />
-              <span>Reset</span>
-            </Button>
-          </Tooltip>
+          <ExperimentReset
+            label="Reset post"
+            onClick={() => {
+              setPds("noon");
+              setFeed("noon");
+            }}
+          >
+            <span>Reset</span>
+          </ExperimentReset>
         </div>
         <Records pds={pds} feed={feed} />
-        <div className="ds-experiment-result" role="status" aria-atomic="true">
+        <ExperimentResult>
           <strong>{title}</strong>
           <p>{reason}</p>
-        </div>
+        </ExperimentResult>
       </Card>
     </>
   );

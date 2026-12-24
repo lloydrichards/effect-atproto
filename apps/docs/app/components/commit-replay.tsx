@@ -2,18 +2,16 @@ import { useAtomValue } from "@effect/atom-react/Hooks";
 import { Array as Arr, Effect, Option, Schema } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Car, LexCbor } from "effect-atproto";
-import {
-  ArrowRight,
-  CornerDownRight,
-  RotateCcw,
-  StepForward,
-} from "lucide-react";
+import { ArrowRight, CornerDownRight, StepForward } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
 import { Skeleton } from "./atoms/skeleton";
-import { Tooltip } from "./atoms/tooltip";
-import { ExperimentOptions } from "./experiment-options";
+import {
+  ExperimentOptions,
+  ExperimentReset,
+  ExperimentResult,
+} from "./experiment-options";
 import "./marbles.css";
 import "./commit-replay.css";
 
@@ -247,19 +245,13 @@ function Comparison() {
             if (step === "B") setStep("Done");
           }}
         />
-        <Tooltip label="Reset commit">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Reset commit"
-            onClick={() => {
-              setAvailability("Missing");
-              setStep("Done");
-            }}
-          >
-            <RotateCcw size={18} aria-hidden="true" />
-          </Button>
-        </Tooltip>
+        <ExperimentReset
+          label="Reset commit"
+          onClick={() => {
+            setAvailability("Missing");
+            setStep("Done");
+          }}
+        />
       </div>
       {loading && (
         <div className="ds-experiment-board commit-board" aria-busy="true">
@@ -267,7 +259,7 @@ function Comparison() {
         </div>
       )}
       {edits && frame && <Board edits={edits} step={step} frame={frame} />}
-      <div className="ds-experiment-result" role="status" aria-atomic="true">
+      <ExperimentResult>
         <strong>
           {frame?.title ??
             (loading
@@ -275,7 +267,7 @@ function Comparison() {
               : "Couldn’t read the sample archive.")}
         </strong>
         {frame && <p>{frame.reason}</p>}
-      </div>
+      </ExperimentResult>
     </Card>
   );
 }

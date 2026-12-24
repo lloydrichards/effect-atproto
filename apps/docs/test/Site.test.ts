@@ -399,18 +399,24 @@ test("the feed uses the SDK request, retains records on error and retries", ({
     .then(() => expect(panel.getByText("posts_and_replies_only")).toBeVisible())
     .then(() => panel.getByLabel("Record details for post 1").press("Space"))
     .then(() => expect(panel.getByText(post.cid)).toBeVisible())
-    .then(() => panel.getByRole("button", { name: "Refresh" }).click())
+    .then(() => panel.getByRole("button", { name: "Refresh" }).press("Enter"))
     .then(() =>
       expect(panel.getByRole("status")).toContainText(
         "Refresh failed. Showing posts fetched at",
       ),
     )
     .then(() => expect(panel).toContainText(post.record.text))
-    .then(() => panel.getByRole("button", { name: "Retry" }).click())
+    .then(() =>
+      expect(panel.getByRole("button", { name: "Retry" })).toBeFocused(),
+    )
+    .then(() => page.keyboard.press("Enter"))
     .then(() =>
       expect(panel.getByRole("status")).toContainText(
         "This request returned no posts.",
       ),
+    )
+    .then(() =>
+      expect(panel.getByRole("button", { name: "Refresh" })).toBeFocused(),
     )
     .then(() => expect(panel).not.toContainText(post.record.text));
 });
@@ -1160,11 +1166,62 @@ test("server readers start with a handler and can use the same query from a clie
     .then(() => expect(article).toContainText("Repo.listRecords"));
 });
 
+for (const [path, name] of [
+  ["how-to/apply-posts", "Apply two post edits"],
+  ["how-to/read-record", "Record versions"],
+  ["how-to/resolve-handle", "Handle verification"],
+  ["how-to/resume-consumer", "Checkpoint replay"],
+  ["tutorials/stack", "Merge two streams"],
+  ["tutorials/serve-query", "Request validation"],
+  ["tutorials/subscribe", "Stream operator order"],
+] as const) {
+  test(`${name} keeps enlarged controls and event labels inside a narrow panel`, ({
+    page,
+  }) => {
+    const widget = page.getByRole("region", { name });
+
+    return page
+      .setViewportSize({ width: 320, height: 800 })
+      .then(() => page.goto("/docs/" + path))
+      .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+      .then(() => expect(widget.getByRole("status")).toBeVisible())
+      .then(() =>
+        widget.evaluate((panel) => {
+          const labels = panel.querySelectorAll(
+            "button, legend, .ds-options label, .marble-slot span",
+          );
+
+          const bounds = panel.getBoundingClientRect();
+          const failures: Array<string> = [];
+
+          for (const label of labels) {
+            const box = label.getBoundingClientRect();
+
+            if (!box.width) continue;
+
+            if (
+              parseFloat(getComputedStyle(label).fontSize) < 24 ||
+              box.left < bounds.left ||
+              box.right > bounds.right
+            ) {
+              failures.push(label.textContent);
+            }
+          }
+
+          return { failures, overflow: panel.scrollWidth > panel.clientWidth };
+        }),
+      )
+      .then((layout) =>
+        expect(layout).toEqual({ failures: [], overflow: false }),
+      );
+  });
+}
+
 test("the shared limit changes where curl and the SDK stop", ({ page }) => {
   const experiment = page.getByRole("region", { name: "Request validation" });
   const result = experiment.getByRole("status");
-  const curl = result.getByRole("group", { name: "curl" });
-  const sdk = result.getByRole("group", { name: "SDK" });
+  const curl = experiment.getByRole("group", { name: "curl" });
+  const sdk = experiment.getByRole("group", { name: "SDK" });
 
   const limit = experiment.getByRole("radio", { name: "0", exact: true });
 
@@ -1172,7 +1229,10 @@ test("the shared limit changes where curl and the SDK stop", ({ page }) => {
     .setViewportSize({ width: 320, height: 800 })
     .then(() => page.goto("/docs/tutorials/serve-query"))
     .then(() => expect(limit).toBeChecked())
-    .then(() => expect(result).toContainText("limit=0&cursor=unknown"))
+    .then(() => expect(experiment).toContainText("limit=0&cursor=unknown"))
+    .then(() => expect(result).toContainText("Only curl sends a request"))
+    .then(() => expect(result).not.toContainText("GET /xrpc/"))
+    .then(() => expect(result.getByRole("group")).toHaveCount(0))
     .then(() =>
       expect(curl.locator(".request-stage span")).toHaveText([
         "Sent",
@@ -1192,7 +1252,7 @@ test("the shared limit changes where curl and the SDK stop", ({ page }) => {
     .then(() => expect(sdk).toContainText("No HTTP request"))
     .then(() => expect(sdk).toContainText("XrpcRequestError"))
     .then(() =>
-      result.evaluate((el) => {
+      experiment.evaluate((el) => {
         const paths = el.querySelectorAll(".request-path");
         const left = paths[0]?.getBoundingClientRect();
         const right = paths[1]?.getBoundingClientRect();
@@ -1208,9 +1268,10 @@ test("the shared limit changes where curl and the SDK stop", ({ page }) => {
     )
     .then((fits) => expect(fits).toBe(true))
     .then(() => limit.press("ArrowRight"))
-    .then(() => expect(result).toContainText("limit=1&cursor=unknown"))
+    .then(() => expect(experiment).toContainText("limit=1&cursor=unknown"))
+    .then(() => expect(result).toContainText("Both reach the handler"))
     .then(() =>
-      expect(result.locator(".request-stage span")).toHaveText([
+      expect(experiment.locator(".request-stage span")).toHaveText([
         "Sent",
         "Passed",
         "Rejected",
@@ -1234,7 +1295,7 @@ test("both clients follow the same cursor through Bob and Alice's posts", ({
 }) => {
   const experiment = page.getByRole("region", { name: "Request validation" });
   const result = experiment.getByRole("status");
-  const replies = result.locator(".request-outcome samp");
+  const replies = experiment.locator(".request-outcome samp");
 
   const choose = (name: string) =>
     experiment.getByRole("radio", { name, exact: true }).check();
@@ -1244,9 +1305,10 @@ test("both clients follow the same cursor through Bob and Alice's posts", ({
     .then(() => choose("1"))
     .then(() => choose("None"))
     .then(() => expect(replies).toHaveText(["Bob", "Bob"]))
-    .then(() => expect(result).not.toContainText("cursor="))
+    .then(() => expect(experiment).not.toContainText("cursor="))
     .then(() => choose("after-bob"))
-    .then(() => expect(result).toContainText("limit=1&cursor=after-bob"))
+    .then(() => expect(result).toContainText("The last page has one post"))
+    .then(() => expect(experiment).toContainText("limit=1&cursor=after-bob"))
     .then(() => expect(replies).toHaveText(["Alice", "Alice"]))
     .then(() => choose("2"))
     .then(() => expect(replies).toHaveText(["Alice", "Alice"]))
@@ -1450,6 +1512,43 @@ test("replay skips the duplicate and writes the clear and deletion in order", ({
     .then(() => expect(control("Replay")).toBeFocused())
     .then(() => replay.evaluate((el) => el.scrollWidth <= el.clientWidth))
     .then((fits) => expect(fits).toBe(true));
+});
+
+test("a single replay event can be inspected repeatedly without advancing the checkpoint", ({
+  page,
+}) => {
+  const replay = page.getByRole("region", { name: "Checkpoint replay" });
+  const status = replay.getByRole("status");
+  const cursor = replay.getByRole("slider", { name: "Last saved event" });
+  const inspect = replay.getByRole("button", { name: "Inspect" });
+
+  return page
+    .emulateMedia({ reducedMotion: "reduce" })
+    .then(() => page.goto("/docs/how-to/resume-consumer"))
+    .then(() => replay.getByRole("radio", { name: "Change 3" }).check())
+    .then(() => inspect.press("Enter"))
+    .then(() => expect(status).toContainText("Changed event 3"))
+    .then(() =>
+      expect(status).toContainText('Saved now seq 3 · "See you at one"'),
+    )
+    .then(() =>
+      expect(replay.getByRole("button", { name: "Back" })).toBeFocused(),
+    )
+    .then(() => page.keyboard.press("Space"))
+    .then(() => expect(inspect).toBeFocused())
+    .then(() => expect(status).toContainText("The hash differs"))
+    .then(() => page.keyboard.press("Enter"))
+    .then(() => expect(status).toContainText("Changed event 3"))
+    .then(() => cursor.press("ArrowRight"))
+    .then(() => replay.getByRole("radio", { name: "Drop 4" }).check())
+    .then(() => inspect.press("Enter"))
+    .then(() => expect(status).toContainText("Expected event 4"))
+    .then(() => expect(status).toContainText('Saved now seq 4 · ""'))
+    .then(() => cursor.press("End"))
+    .then(() => inspect.press("Enter"))
+    .then(() => expect(status).toContainText("Skipped event 5"))
+    .then(() => expect(status).toContainText("Saved now seq 5 · null"))
+    .then(() => expect(status).toContainText("0 writes"));
 });
 
 test("a changed repeat or a gap stops before the unsafe write", ({ page }) => {

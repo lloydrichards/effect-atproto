@@ -1,10 +1,13 @@
 import { Array as Arr } from "effect";
-import { ArrowDownUp, Funnel, ListEnd, RotateCcw, X } from "lucide-react";
+import { ArrowDownUp, Funnel, ListEnd, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
-import { Tooltip } from "./atoms/tooltip";
-import { ExperimentOptions } from "./experiment-options";
+import {
+  ExperimentOptions,
+  ExperimentReset,
+  ExperimentResult,
+} from "./experiment-options";
 import { events, type Checkpoint } from "./replay-model";
 import "./marbles.css";
 import "./stream-operators.css";
@@ -168,29 +171,23 @@ export function StreamOperators() {
             value={limit}
             onSelect={setLimit}
           />
-          <Tooltip label="Reset stream">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Reset stream"
-              onClick={() => {
-                setTakeFirst(false);
-                setLimit(1);
-              }}
-            >
-              <RotateCcw size={18} aria-hidden="true" />
-            </Button>
-          </Tooltip>
+          <ExperimentReset
+            label="Reset stream"
+            onClick={() => {
+              setTakeFirst(false);
+              setLimit(1);
+            }}
+          />
         </div>
         <Diagram takeFirst={takeFirst} limit={limit} result={result} />
-        <div className="ds-experiment-result" role="status" aria-atomic="true">
+        <ExperimentResult>
           <span className="sr-only">
             {takeFirst ? "Take then filter" : "Filter then take"}. Limit {limit}
             .{" "}
           </span>
           <strong>{result.title}</strong>
           <p>{result.reason}</p>
-        </div>
+        </ExperimentResult>
       </Card>
     </>
   );

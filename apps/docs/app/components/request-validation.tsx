@@ -1,17 +1,11 @@
-import {
-  Check,
-  CodeXml,
-  Minus,
-  RotateCcw,
-  Server,
-  SquareTerminal,
-  X,
-} from "lucide-react";
+import { Check, CodeXml, Minus, Server, SquareTerminal, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
-import { Tooltip } from "./atoms/tooltip";
-import { ExperimentOptions } from "./experiment-options";
+import {
+  ExperimentOptions,
+  ExperimentReset,
+  ExperimentResult,
+} from "./experiment-options";
 import "./request-validation.css";
 
 const limits = ["0", "1", "2"] as const;
@@ -151,7 +145,7 @@ function Trace({ query }: { query: Query }) {
     "limit=" + limit + (cursor === "None" ? "" : "&cursor=" + cursor);
 
   return (
-    <div role="status" aria-atomic="true">
+    <>
       <div className="ds-experiment-board request-board">
         <div className="request-url">
           <span className="sr-only">
@@ -169,11 +163,11 @@ function Trace({ query }: { query: Query }) {
           <Path client="SDK" result={result.sdk} />
         </div>
       </div>
-      <div className="ds-experiment-result">
+      <ExperimentResult>
         <strong>{result.title}</strong>
         <p>{result.reason}</p>
-      </div>
-    </div>
+      </ExperimentResult>
+    </>
   );
 }
 
@@ -210,16 +204,10 @@ export function RequestValidation() {
             value={query.cursor}
             onSelect={(cursor) => setQuery({ ...query, cursor })}
           />
-          <Tooltip label="Reset request">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Reset request"
-              onClick={() => setQuery(initial)}
-            >
-              <RotateCcw size={18} aria-hidden="true" />
-            </Button>
-          </Tooltip>
+          <ExperimentReset
+            label="Reset request"
+            onClick={() => setQuery(initial)}
+          />
         </div>
         <Trace query={query} />
       </Card>

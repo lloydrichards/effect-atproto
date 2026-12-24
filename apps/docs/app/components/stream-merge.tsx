@@ -1,12 +1,15 @@
 import { useAtomValue } from "@effect/atom-react/Hooks";
 import { Array as Arr, Duration, Effect, Option, Order, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { GitMerge, Play, Plus, RotateCcw, SkipForward, X } from "lucide-react";
+import { GitMerge, Play, Plus, SkipForward, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
-import { Tooltip } from "./atoms/tooltip";
-import { ExperimentOptions } from "./experiment-options";
+import {
+  ExperimentOptions,
+  ExperimentReset,
+  ExperimentResult,
+} from "./experiment-options";
 import "./marbles.css";
 import "./stream-merge.css";
 
@@ -238,16 +241,10 @@ function MergeExperiment() {
           value={mode}
           onSelect={(next) => setSelection({ at, mode: next, play: false })}
         />
-        <Tooltip label="Reset merge">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Reset merge"
-            onClick={() => setSelection(initial)}
-          >
-            <RotateCcw size={18} aria-hidden="true" />
-          </Button>
-        </Tooltip>
+        <ExperimentReset
+          label="Reset merge"
+          onClick={() => setSelection(initial)}
+        />
       </div>
       <div className="ds-experiment-board merge-board" data-playing={playing}>
         <AliceLane
@@ -267,13 +264,13 @@ function MergeExperiment() {
           <Lane events={events} output stop={stop} />
         </div>
       </div>
-      <div className="ds-experiment-result" role="status" aria-atomic="true">
+      <ExperimentResult>
         {AsyncResult.isFailure(result) ? (
           <strong>Couldn’t replay the streams</strong>
         ) : (
           <Outcome events={events} playing={playing} />
         )}
-      </div>
+      </ExperimentResult>
     </Card>
   );
 }

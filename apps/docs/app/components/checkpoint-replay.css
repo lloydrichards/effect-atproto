@@ -161,10 +161,15 @@
     font-size: 0.91rem;
   }
 }
-@container (width < 17rem) {
-  .checkpoint-board {
-    --guide: 24px;
-    padding-inline: 12px;
+@container (width < 14rem) {
+  .checkpoint-input {
+    --offset: 4rem;
+  }
+  .checkpoint-output .marble-slot {
+    grid-template-rows: var(--size) 2.5rem;
+  }
+  .checkpoint-output span {
+    align-self: start;
   }
 }
 @media (forced-colors: active) {
