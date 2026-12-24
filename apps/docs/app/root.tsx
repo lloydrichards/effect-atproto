@@ -12,7 +12,7 @@ import { ArrowUpRight } from "lucide-react";
 import { TooltipProvider } from "./components/atoms/tooltip";
 import { Wordmark } from "./components/atoms/wordmark";
 import { ThemeToggle } from "./components/theme-toggle";
-import interLatin from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
+import interLatin from "virtual:inter-latin?url";
 import "@fontsource-variable/inter/index.css";
 import "./app.css";
 
