@@ -21,6 +21,16 @@ Run commands from the project root unless noted. For package-specific commands, 
 | `bun run format`     | Format files                                          |
 | `bun run test`       | Run tests from a package that defines a `test` script |
 
+## GitHub social preview
+
+The [project README](../README.md) uses the [1280 × 640 repository card](social-preview.png). After editing [the layout](social-preview.html) or the shared logo and illustration, render the card from the workspace root with Chromium installed.
+
+```sh
+bun run playwright screenshot --viewport-size=1280,640 .docs/social-preview.html .docs/social-preview.png
+```
+
+Upload the PNG under **Settings → Social preview** on GitHub to update repository link previews.
+
 ## Research
 
 The [research index](research/atproto/index.md) links to protocol references, design decisions and experiments. See [network services](research/atproto/protocol/network-services.md) for the roles in the stack and [mixed-server replay](research/atproto/two-pds-proof-of-concept.md#mixed-server-replay) for the recovery checks. Use `$okf` to update the Open Knowledge Format bundle and `$okf-validate` to check it.
