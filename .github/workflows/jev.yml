@@ -46,7 +46,7 @@ jobs:
         !github.event.workflow_run.pull_requests[1].number))
     continue-on-error: ${{ github.event_name == 'workflow_run' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       PR_NUMBER: ${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
       HEAD_SHA: ${{ inputs.head || github.event.workflow_run.head_sha }}
@@ -93,10 +93,10 @@ jobs:
         id: preview
         run: |
           manifest="$RUNNER_TEMP/manifest.json"
-          if ! bun --no-env-file tools/jev/main.ts --base "$BASE" --head "$HEAD_SHA" --json > "$manifest" 2> "$RUNNER_TEMP/jev.log"; then
+          if ! bun --no-env-file tools/jev/main.ts --base "$BASE" --head "$HEAD_SHA" --automatic --json > "$manifest" 2> "$RUNNER_TEMP/jev.log"; then
             echo "skip=error" >> "$GITHUB_OUTPUT"
           else
-            jq -r 'if length == 0 then "skip=empty" elif length > 10 then "skip=limit" else empty end' "$manifest" >> "$GITHUB_OUTPUT"
+            jq -r 'if length == 0 then "skip=empty" else empty end' "$manifest" >> "$GITHUB_OUTPUT"
           fi
       - name: Verify both previewed revisions
         id: verify
@@ -117,11 +117,13 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           APPROVED: ${{ inputs.manifest }}
         run: |
+          mode=()
           if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
-            APPROVED=$(cat "$RUNNER_TEMP/manifest.json")
+            mode=(--automatic)
+            APPROVED="@$RUNNER_TEMP/manifest.json"
           fi
           # The CLI also exits nonzero for findings and partial reports.
-          if ! bun --no-env-file tools/jev/main.ts --base "$BASE" --head "$HEAD_SHA" --approved "$APPROVED" --send --json > "$RUNNER_TEMP/jev.json" 2> "$RUNNER_TEMP/jev.log"; then
+          if ! bun --no-env-file tools/jev/main.ts --base "$BASE" --head "$HEAD_SHA" "${mode[@]}" --approved "$APPROVED" --send --json > "$RUNNER_TEMP/jev.json" 2> "$RUNNER_TEMP/jev.log"; then
             echo "::warning::JEV returned findings or could not complete the review."
           fi
       - name: Publish one advisory comment
@@ -137,8 +139,6 @@ jobs:
             const raw = SKIP ? "" : require("node:fs").readFileSync(`${RUNNER_TEMP}/jev.json`, "utf8")
             if (SKIP === "empty") {
               lines.push("No eligible TypeScript changes. No requests sent.")
-            } else if (SKIP === "limit") {
-              lines.push("**Review skipped.** More than 10 eligible files. No requests sent.")
             } else if (!raw.trim()) {
               // Only surface known diagnostics. Raw stderr can contain PR-controlled paths.
               const log = require("node:fs").readFileSync(`${RUNNER_TEMP}/jev.log`, "utf8")
@@ -156,12 +156,13 @@ jobs:
               if (context.eventName === "workflow_dispatch") core.setFailed(message)
               else core.warning(message)
             } else {
-              const { reports, failures, incomplete, estimatedUsd, unpriced } = JSON.parse(raw)
+              const { reports, failures, incomplete, estimatedUsd, unpriced, eligible, deferred, batches } = JSON.parse(raw)
               const sum = fn => reports.reduce((total, report) => total + fn(report), 0)
               const findings = sum(r => r.findings.length)
               const answered = sum(r => r.scores.length - r.unanswered.length)
               lines.push(
                 `**${incomplete ? "Review incomplete" : "Review complete"}** · Files reviewed: ${reports.length} · Findings: ${findings}`,
+                `\nEligible files: ${eligible} · Batches: ${batches} · Deferred by budget: ${deferred}`,
                 `\nQuestions answered: ${answered}`,
                 `\n${incomplete} incomplete files · ${failures.length} failed requests · ${sum(r => r.unanswered.length)} unanswered questions`,
                 `\nReported tokens: ${sum(r => r.inputTokens ?? 0)} input · ${sum(r => r.outputTokens ?? 0)} output`,

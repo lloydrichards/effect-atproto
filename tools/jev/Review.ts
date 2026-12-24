@@ -301,13 +301,14 @@ export const review = Effect.fn("Jev.review")(function* (file: Review) {
   };
 });
 
-export const reviewAll = Effect.fn("Jev.reviewAll")(function* (
+// Each token rate is an integer number of nanodollars. Sum before converting back to USD.
+const nanosPerDollar = 1_000_000_000;
+
+const reviewBatch = Effect.fn("Jev.reviewBatch")(function* (
   files: ReadonlyArray<Review>,
 ) {
-  const selected = Arr.filter(files, (file) => file.questions.length > 0);
-
   const results = yield* Effect.forEach(
-    selected,
+    files,
     (file) => Effect.result(review(file)),
     { concurrency: 2 },
   );
@@ -323,15 +324,56 @@ export const reviewAll = Effect.fn("Jev.reviewAll")(function* (
     Arr.some(r.findings, (item) => item.severity === "error"),
   );
 
-  const costs = Arr.flatMap(reports, (r) => (r.usage ? [r.usage.usd] : []));
-  const estimatedUsd = Num.sumAll(costs);
+  const costs = Arr.flatMap(reports, (r) =>
+    r.usage ? [Math.round(r.usage.usd * nanosPerDollar)] : [],
+  );
 
   return {
     reports,
     failures,
     incomplete,
     errors,
-    estimatedUsd,
-    unpriced: selected.length - costs.length,
+    nanoUsd: Num.sumAll(costs),
+    unpriced: files.length - costs.length,
+  };
+});
+
+// A batch is the accounting boundary. Never start another with unknown costs.
+export const reviewAll = Effect.fn("Jev.reviewAll")(function* (
+  files: ReadonlyArray<Review>,
+  automatic = false,
+) {
+  const selected = Arr.filter(files, (file) => file.questions.length > 0);
+  const pending = automatic ? Arr.take(selected, 60) : selected;
+  const groups = Arr.chunksOf(pending, 10);
+  const start = yield* reviewBatch([]);
+
+  const { nanoUsd, ...audit } = yield* Effect.reduce(
+    groups,
+    () => ({ ...start, batches: 0 }),
+    (previous, group) =>
+      automatic &&
+      (previous.unpriced > 0 || previous.nanoUsd >= nanosPerDollar / 4)
+        ? Effect.succeed(previous)
+        : Effect.map(reviewBatch(group), (next) => ({
+            batches: previous.batches + 1,
+            reports: [...previous.reports, ...next.reports],
+            failures: [...previous.failures, ...next.failures],
+            incomplete: previous.incomplete + next.incomplete,
+            errors: previous.errors || next.errors,
+            nanoUsd: previous.nanoUsd + next.nanoUsd,
+            unpriced: previous.unpriced + next.unpriced,
+          })),
+  );
+
+  const deferred =
+    selected.length - audit.reports.length - audit.failures.length;
+
+  return {
+    ...audit,
+    estimatedUsd: nanoUsd / nanosPerDollar,
+    eligible: selected.length,
+    deferred,
+    incomplete: audit.incomplete + deferred,
   };
 });
