@@ -63,6 +63,8 @@ summary {
   cursor: pointer;
 }
 .mast {
+  --mast-action: max(44px, 2.625rem);
+  container: masthead / inline-size;
   border-bottom: var(--edge);
   background: var(--color-card);
 }
@@ -113,6 +115,9 @@ summary {
   width: 1.05rem;
   height: 1.05rem;
 }
+.mast .theme {
+  width: var(--mast-action);
+}
 .mast nav .theme svg {
   width: 1.2rem;
   height: 1.2rem;
@@ -140,6 +145,8 @@ summary {
   .wrap {
     width: calc(100% - 2.5rem);
   }
+}
+@container masthead (max-width: 48rem) {
   .mast .wrap {
     flex-wrap: wrap;
     padding: 0.7rem 0;
@@ -150,7 +157,7 @@ summary {
     font-size: var(--text-sm);
   }
 }
-@media (max-width: 44rem) {
+@container masthead (max-width: 44rem) {
   .mast .wrap {
     display: block;
     position: relative;
@@ -158,8 +165,8 @@ summary {
   .mast .wordmark {
     gap: min(0.7rem, 3vw);
     width: fit-content;
-    max-width: calc(100% - 56px);
-    min-height: 44px;
+    max-width: calc(100% - var(--mast-action) - 12px);
+    min-height: var(--mast-action);
     overflow-wrap: anywhere;
   }
   .mast nav {

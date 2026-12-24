@@ -48,9 +48,18 @@ const samples: Feed = [
   },
 ];
 
+const sampleNotice =
+  "Showing fictional posts. Their addresses work only in this example.";
+
+// The static page has no pending request. The browser starts one on hydration.
+const idle = AsyncResult.initial<Feed>();
+
 const feedAtom = Atom.runtime(clientLayer)
   .atom(readFeed)
-  .pipe(Atom.setIdleTTL(Duration.zero), Atom.withServerValueInitial);
+  .pipe(
+    Atom.setIdleTTL(Duration.zero),
+    Atom.withServerValue(() => idle),
+  );
 
 type Result = Atom.Type<typeof feedAtom>;
 
@@ -70,7 +79,8 @@ function message(result: Result) {
 }
 
 function status(result: Result) {
-  if (AsyncResult.isInitial(result)) return "Loading posts…";
+  if (AsyncResult.isInitial(result))
+    return result.waiting ? "Loading posts…" : sampleNotice;
 
   const snapshot = AsyncResult.isSuccess(result)
     ? result
@@ -78,9 +88,7 @@ function status(result: Result) {
 
   if (result.waiting) return snapshot ? "Refreshing posts…" : "Loading posts…";
 
-  if (!snapshot) {
-    return `${message(result)} Showing fictional posts. Their addresses work only in this example.`;
-  }
+  if (!snapshot) return `${message(result)} ${sampleNotice}`;
 
   const time = new Intl.DateTimeFormat(undefined, {
     timeStyle: "medium",
@@ -127,8 +135,9 @@ export function BlueskyFeed() {
   const result = useAtomValue(feedAtom);
   const refresh = useAtomRefresh(feedAtom);
   const feed = Option.getOrUndefined(AsyncResult.value(result));
-  const loading = result.waiting || AsyncResult.isInitial(result);
+  const loading = result.waiting;
   const failed = !loading && AsyncResult.isFailure(result);
+  const showSamples = !loading && !feed;
 
   return (
     <Card
@@ -139,18 +148,20 @@ export function BlueskyFeed() {
       <CardHeader className="feed-header">
         <div>
           <CardTitle className="text-xl leading-snug tracking-tight">
-            {failed && !feed ? "Sample posts" : `@${params.actor}`}
+            {showSamples ? "Sample posts" : `@${params.actor}`}
           </CardTitle>
           <CardDescription className="text-label leading-normal" role="status">
             {status(result)}
           </CardDescription>
         </div>
-        <CardAction className="self-center">
-          <Button disabled={loading} focusableWhenDisabled onClick={refresh}>
-            <RefreshCw size={16} aria-hidden="true" />
-            {failed ? "Retry" : "Refresh"}
-          </Button>
-        </CardAction>
+        {(loading || !AsyncResult.isInitial(result)) && (
+          <CardAction className="self-center">
+            <Button disabled={loading} focusableWhenDisabled onClick={refresh}>
+              <RefreshCw size={16} aria-hidden="true" />
+              {failed ? "Retry" : "Refresh"}
+            </Button>
+          </CardAction>
+        )}
       </CardHeader>
       <details className="feed-request">
         <summary>
@@ -177,7 +188,7 @@ export function BlueskyFeed() {
           <Skeleton className="h-4 w-2/3" />
         </div>
       )}
-      {feed ? <Posts feed={feed} /> : failed && <Posts feed={samples} />}
+      {feed ? <Posts feed={feed} /> : showSamples && <Posts feed={samples} />}
     </Card>
   );
 }

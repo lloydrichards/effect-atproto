@@ -3,17 +3,17 @@ import { Terminal } from "../../components/example";
 
 # Fetch recent posts<span id="read-a-bluesky-feed" />
 
-Inspect one request to the public Bluesky AppView. Your browser asks for up to five recent posts and replies from `bsky.app` when you open this page. No sign-in is required.
+Inspect a Bluesky feed without signing in. Your browser uses JavaScript to ask the public AppView for up to five recent posts and replies from `bsky.app`. Without JavaScript, you can inspect sample posts.
 
 <BlueskyFeed />
 
 ## Inspect the response
 
-Open **Inspect request** to see what the browser sent to `app.bsky.feed.getAuthorFeed`. The `actor` selects `bsky.app` and `filter` excludes reposts.
+Open **Inspect request** to see the parameters for `app.bsky.feed.getAuthorFeed`. The `actor` selects `bsky.app` and `filter` excludes reposts.
 
 With `limit: 5`, the AppView can return up to five entries. If you see three posts, the response contained three entries in `feed`. The panel shows them all.
 
-If the AppView returned posts, open **Record details** under the first one. The panel reads three fields from `feed[0].post`.
+Open **Record details** under the first live or sample post. The panel reads three fields from `feed[0].post`.
 
 - `record.text` holds the post's text.
 - `uri` is the post's address, called an AT URI.
