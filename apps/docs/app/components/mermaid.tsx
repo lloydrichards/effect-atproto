@@ -184,7 +184,7 @@ export function Mermaid({ chart }: MermaidProps) {
         data-flowchart={flowchart || undefined}
         role="region"
         aria-label={flowchart ? "Flowchart" : "Sequence diagram"}
-        tabIndex={textOnly && description ? undefined : 0}
+        tabIndex={description && (!ready || textOnly) ? undefined : 0}
       >
         {description ? <p>{description}</p> : <pre>{chart}</pre>}
         {ready && (

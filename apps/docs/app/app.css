@@ -118,6 +118,14 @@ summary {
 .mast .theme {
   width: var(--mast-action);
 }
+@media (scripting: none) {
+  button.theme,
+  button.code-copy,
+  .api-index .api-filter,
+  .api-index .api-results {
+    display: none;
+  }
+}
 .mast nav .theme svg {
   width: 1.2rem;
   height: 1.2rem;

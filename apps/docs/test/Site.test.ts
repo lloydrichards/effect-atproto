@@ -502,6 +502,9 @@ test.describe("recent posts without JavaScript", () => {
     return page
       .goto(feedUrl)
       .then(() =>
+        expect(page.getByRole("button", { name: "Copy" })).toHaveCount(0),
+      )
+      .then(() =>
         expect(panel.getByText("Sample posts", { exact: true })).toBeVisible(),
       )
       .then(() =>
@@ -634,6 +637,27 @@ test("the docs and API share one sidebar across articles and direct links", ({
 test.describe("prerendered documentation navigation", () => {
   test.use({ javaScriptEnabled: false });
 
+  test("readers can browse the static API index without inactive controls", ({
+    page,
+  }) => {
+    return page
+      .goto("/")
+      .then(() =>
+        expect(page.getByRole("button", { name: "Dark mode" })).toHaveCount(0),
+      )
+      .then(() => page.goto("/docs/reference"))
+      .then(() => expect(page.getByRole("searchbox")).toHaveCount(0))
+      .then(() => expect(page.locator("article noscript p")).toBeVisible())
+      .then(() =>
+        expect(
+          page
+            .locator("article")
+            .getByRole("link", { name: "getRecord", exact: true })
+            .first(),
+        ).toBeVisible(),
+      );
+  });
+
   test("the native menu links to guides and API modules without scripts", ({
     page,
   }) => {
@@ -647,6 +671,17 @@ test.describe("prerendered documentation navigation", () => {
     return page
       .setViewportSize({ width: 375, height: 760 })
       .then(() => page.goto("/docs"))
+      .then(() =>
+        expect(
+          page.getByRole("region", { name: "Flowchart" }),
+        ).not.toHaveAttribute("tabindex"),
+      )
+      .then(() =>
+        expect(page.getByRole("region", { name: "Flowchart" })).toHaveCSS(
+          "background-image",
+          "none",
+        ),
+      )
       .then(() => expect(nav).toBeHidden())
       .then(() => trigger.press("Enter"))
       .then(() =>
@@ -911,6 +946,12 @@ test("a failed Mermaid download leaves the guide and diagram description usable"
     .then(() => page.route("**/Mermaid-*.js", (route) => route.abort()))
     .then(() => page.goto("/docs"))
     .then(() => diagram.scrollIntoViewIfNeeded())
+    .then(() =>
+      expect(page.locator(".diagram-figure")).toHaveAttribute(
+        "data-text",
+        "true",
+      ),
+    )
     .then(() => expect(diagram).not.toHaveAttribute("tabindex"))
     .then(() =>
       expect(diagram.getByText("Two authors", { exact: false })).toBeVisible(),
@@ -1503,6 +1544,7 @@ test("both clients follow the same cursor through Bob and Alice's posts", ({
     .then(() => choose("1"))
     .then(() => choose("None"))
     .then(() => expect(replies).toHaveText(["Bob", "Bob"]))
+    .then(() => expect(result).toContainText("the cursor “after-bob”"))
     .then(() => expect(experiment).not.toContainText("cursor="))
     .then(() => choose("after-bob"))
     .then(() => expect(result).toContainText("The last page has one post"))
