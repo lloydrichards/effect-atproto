@@ -2,6 +2,8 @@
 
 Define an AT Protocol endpoint once with Effect Schema and share it between TypeScript clients and servers. Use the built-in APIs to read records, publish edits and follow repository events.
 
+[Tutorials and guides](https://effect-atproto.lloydrichards.dev/docs) · [API reference](https://effect-atproto.lloydrichards.dev/docs/reference)
+
 ## Install
 
 Use Node.js 24 or later with ES modules. These examples require the 0.2 SDK and Effect 4.2.1. If you use 0.1.1, see the [upgrade guide](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#upgrade-from-011) or the [0.1.1 examples](https://www.npmjs.com/package/effect-atproto/v/0.1.1).

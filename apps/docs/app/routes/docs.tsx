@@ -1,3 +1,4 @@
+import { PageMetadata } from "../components/page-metadata";
 import { Mermaid } from "../components/mermaid";
 import { Array as Arr, Option, String as Text } from "effect";
 import { MDXProvider } from "@mdx-js/react";
@@ -90,7 +91,13 @@ export default function Docs() {
         className="docs-article"
         data-reference={reference || undefined}
       >
-        <title>{`${page?.title ?? "Documentation"} | Effect × AT Protocol`}</title>
+        {page && (
+          <PageMetadata
+            path={pagePath(page.slug)}
+            title={`${page.title}${reference && page.slug !== "reference" ? " API" : ""} | effect-atproto`}
+            description={page.description}
+          />
+        )}
         <MDXProvider components={components}>
           <Outlet />
         </MDXProvider>

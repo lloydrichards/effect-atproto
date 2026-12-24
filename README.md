@@ -2,7 +2,7 @@
 
 Build AT Protocol clients and servers with Effect and TypeScript. In the demo, Alice and Bob publish from independent servers to one shared timeline.
 
-**[Live demo](https://atproto.lloydrichards.dev/)** · [Local documentation site](apps/docs/README.md) · [SDK guide](packages/atproto/README.md) · [Run locally](#run-locally)
+**[Documentation](https://effect-atproto.lloydrichards.dev/)** · [Live demo](https://atproto.lloydrichards.dev/) · [Local documentation site](apps/docs/README.md) · [SDK guide](packages/atproto/README.md) · [Run locally](#run-locally)
 
 Explore the isolated, read-only demo without signing in. Select **Relay** to see how it verifies signed commits, then **Inspect record** to find a post’s address and content identifier.
 

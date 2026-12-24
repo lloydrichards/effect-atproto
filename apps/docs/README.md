@@ -8,10 +8,22 @@ Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` 
 
 1. Identify the reader and the decision or working result they need. Check the [existing pages](app/docs-pages.ts). If a page already covers that task, extend it. Keep advice specific to one example with that example.
 2. Create an MDX file under `app/content/`. Use one level-one heading and level-two headings for the page outline.
-3. Register the slug, title and section in [docs-pages.ts](app/docs-pages.ts). The sidebar groups pages by section in reading order. The slug matches the path under `app/content/` without the extension unless you specify a file. The empty slug serves [the introduction](app/content/overview.mdx) at `/docs`.
+3. Register the slug, title, description and section in [docs-pages.ts](app/docs-pages.ts). The sidebar groups pages by section in reading order. The slug matches the path under `app/content/` without the extension unless you specify a file. The empty slug serves [the introduction](app/content/overview.mdx) at `/docs`.
 4. Open the page under `/docs/` and check its navigation and heading links. When merging pages, update incoming links and leave a static redirect in [public/docs](public/docs) for old bookmarks. Test the redirect with JavaScript disabled.
 
 The [shared theme](../../packages/design-system/README.md) defines the colors and controls. The app owns article typography and layout.
+
+## Search and link previews
+
+Write a distinct description for each page. The build uses it for search snippets and social previews. API modules use their generated summaries. The build also lists the homepage and all registered pages in `sitemap.xml` and links to it from `robots.txt`. [Canonical URLs](app/site-url.ts) always use the production host.
+
+To update the shared preview image, edit [the card layout](social-card.html) and render it from the workspace root with Chromium installed.
+
+```sh
+bun run playwright screenshot --viewport-size=1200,630 apps/docs/social-card.html apps/docs/public/social-card.png
+```
+
+Check the [PNG](public/social-card.png) at thumbnail size and commit it with the layout.
 
 ## Review a guide
 
