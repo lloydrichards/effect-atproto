@@ -5,13 +5,21 @@
       <rect x="8" y="8" width="8" height="8" rx="1.5"/>
     </g>
     <g id="layer" stroke="#16141c" stroke-width="4" stroke-linejoin="round">
-      <path d="M-113 0 0 61 113 0v21L0 82l-113-61Z" fill="#16141c"/>
-      <path d="M-113 0 0 61v16l-113-61Z"/>
-      <path d="M0 61 113 0v16L0 77Z" fill="#16141c"/>
-      <path d="M0-61 113 0 0 61-113 0Z"/>
-      <path d="m-101 13 6 3m5 3 6 3" stroke="#16141c"/>
-      <path d="m77 27 23-12" stroke="#fffef9" stroke-width="3"/>
+      <path d="M-110 0H110V19Q110 31 93 40L30 74Q0 90-30 74L-93 40Q-110 31-110 19Z" fill="#16141c"/>
+      <path d="M-110 0V14Q-110 26-93 35L-30 69Q-15 77 0 77V45Z"/>
+      <path d="M-93-21-30-55Q0-71 30-55L93-21C116-9 116 9 93 21L30 55Q0 71-30 55L-93 21C-116 9-116-9-93-21Z"/>
+      <path d="M-84 33.9l6 3.24m5 2.7 6 3.24" stroke-width="3.5"/>
+      <path d="M58 47.9l22-11.88" stroke="#fffef9" stroke-width="3"/>
     </g>
+    <path id="handle-face" fill-rule="evenodd" d="
+      M92.7 15.7 32.3 48.3C14.4 58-14.5 58-32.3 48.3L-94.2 15C-112 5.3-112-10.3-94.2-19.9
+      L-26.7-56.3C-8.8-66 20.1-66 37.9-56.3L75.9-35.9C89.9-28.3 89.9-16.1 75.9-8.6
+      L73.1-7Q64.3-2.3 52-1.8Q52.7 4 41.3 10.1L21.1 21C11 26.5-5.4 26.5-15.5 21
+      L-43.6 5.9C-53.7 0.4-53.7-8.4-43.6-13.9L-15.5-29C-5.4-34.5 11-34.5 21.1-29
+      L42.2-17.7C45.3-16 50.2-16 53.4-17.7L56.2-19.2C59.4-20.9 59.4-23.5 56.2-25.2
+      L18.3-45.7C11.3-49.5-.1-49.5-7-45.7L-74.5-9.3C-81.5-5.5-81.5.6-74.5 4.3
+      L-12.7 37.7C-5.7 41.5 5.7 41.5 12.6 37.7L73.1 5.1C78.5 2.2 87.3 2.2 92.7 5.1C98.2 8 98.2 12.8 92.7 15.7Z
+      M-24.4-6.5Q-29.1-4-24.4-1.5L-1.9 10.7Q2.8 13.2 7.5 10.7L30-1.5Q34.7-4 30-6.5L7.5-18.7Q2.8-21.2-1.9-18.7Z"/>
     <path id="spark" d="M-3-14h6v7h4v4h7v6H7v4H3v7h-6V7h-4V3h-7v-6h7v-4h4z"/>
     <path id="record" d="M0 0h54l22 22v68H0Z"/>
   </defs>
@@ -46,8 +54,19 @@
   <g transform="translate(232 126)">
     <use href="#layer" y="93" fill="#65edc4"/>
     <use href="#layer" y="47" fill="#c6a6ff"/>
-    <use href="#layer" fill="#e1fc57"/>
-    <use href="#handle" transform="scale(4.1 2.55) skewX(-12) translate(-12 -12)"/>
+    <!-- The boxed @ forms the top layer. Its lit edges face left. -->
+    <g stroke="#16141c" stroke-width="3.8" stroke-linejoin="round" fill="#e1fc57">
+      <use href="#handle-face" y="18" fill="#16141c"/>
+      <use href="#handle-face" y="9" fill="#16141c"/>
+      <path d="M86.4-22.2v18M96.8 10.4v18M-107.6-2.5v18M-51.2-4v18"/>
+      <path d="M5.6-48.5V-34.5C10.2-34.5 14.8-33.6 18.3-31.7L56.2-11.2Q58.6-10 58.6-8.2V-24L5.6-52Z"/>
+      <path d="M2.8-20V-6Q5.2-6 7.5-4.7L30 7.5Q32.4 8.7 32.4 10V-5L2.8-22Z"/>
+      <path d="M-51.2-4V10C-51.2 13.6-48.6 17.2-43.6 19.9L-15.5 35C-10.4 37.7-3.8 39.1 2.8 39.1V20Z"/>
+      <path d="M-107.6-2.5V11.5C-107.6 17.8-103.1 24.1-94.2 29L-32.3 62.3C-23.4 67.2-11.7 69.6 0 69.6V49Z"/>
+      <use href="#handle-face"/>
+      <path d="M-87 25.8l6 3.24m5 2.7 6 3.24" stroke-width="3.5"/>
+      <path d="M54 43.6l22-11.88" stroke="#fffef9" stroke-width="3"/>
+    </g>
   </g>
 
   <g transform="translate(361 137) rotate(5 61 56)" stroke="#16141c" stroke-width="4" stroke-linejoin="round">
