@@ -56,7 +56,7 @@ function trace(limit: Limit, takeFirst: boolean) {
 
   return {
     ...path,
-    reason: `The filter skips Alice’s commit. Only Bob’s commits count, so the client stops at event ${end}.`,
+    reason: `Only Bob’s commits count. At event ${end}, take completes and stops pulling from the filter.`,
   };
 }
 
@@ -112,7 +112,10 @@ function Diagram({
       {Arr.map([!takeFirst, takeFirst], (filter, step) => (
         <div key={filter ? "filter" : "take"} className="stream-step">
           <Operator filter={filter} limit={limit} />
-          <div className="marble-lane stream-output" data-ended={complete}>
+          <div
+            className="marble-lane stream-output"
+            data-ended={complete && (takeFirst || step === 1)}
+          >
             {Arr.map(events, (event) => {
               const { seq } = event;
               const skip = filter && seq <= end && !isBob(event);

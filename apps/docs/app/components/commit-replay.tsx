@@ -79,7 +79,7 @@ const replay = Atom.family((availability: Availability) =>
   ),
 );
 
-type Step = "Start" | "A" | "B" | "Done";
+type Step = "Preview" | "Start" | "A" | "B" | "Done";
 
 type Edits = { A: string; B?: string };
 
@@ -88,7 +88,22 @@ function compare(step: Step, edits: Edits) {
   const complete = edits.B !== undefined;
   const finished = { ...immediate, B: edits.B ?? original.B };
 
+  const outcome = {
+    action: "Step through",
+    next: "Start",
+    immediate: finished,
+    staged: complete ? finished : original,
+    pending: {},
+  } as const;
+
   const frames = {
+    Preview: {
+      ...outcome,
+      title: complete ? "Preview with both blocks" : "Preview without block B",
+      reason: complete
+        ? "Both strategies can save both edits. Step through to see when each map changes."
+        : "Only the staged map keeps both originals. Step through to see why.",
+    },
     Start: {
       action: "Decode A",
       next: "A",
@@ -120,11 +135,7 @@ function compare(step: Step, edits: Edits) {
         "Both edits are in pending. Run the second loop to copy them into the map.",
     },
     Done: {
-      action: "Step through",
-      next: "Start",
-      immediate: finished,
-      staged: complete ? finished : original,
-      pending: {},
+      ...outcome,
       title: complete
         ? "Both maps show 1 pm at the pier"
         : "Missing block for B",
@@ -211,7 +222,7 @@ function Board({
 
 function Comparison() {
   const [availability, setAvailability] = useState<Availability>("Missing");
-  const [step, setStep] = useState<Step>("Done");
+  const [step, setStep] = useState<Step>("Preview");
   const result = useAtomValue(replay(availability));
 
   const loading = AsyncResult.isInitial(result);
@@ -241,15 +252,14 @@ function Comparison() {
           value={availability}
           onSelect={(value) => {
             setAvailability(value);
-
-            if (step === "B") setStep("Done");
+            setStep("Preview");
           }}
         />
         <ExperimentReset
           label="Reset commit"
           onClick={() => {
             setAvailability("Missing");
-            setStep("Done");
+            setStep("Preview");
           }}
         />
       </div>

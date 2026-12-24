@@ -87,7 +87,8 @@
   font-weight: 600;
 }
 .record-value mark,
-.record-cid samp {
+.record-cid summary samp {
+  display: inline-block;
   background: var(--record-highlight, var(--color-mint));
   padding: 0.1em 0.25em;
   font-weight: 750;
@@ -97,12 +98,22 @@
   --record-highlight: var(--color-marker);
 }
 .record-cid {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 0.15rem 0.45rem;
   font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.record-cid summary {
+  min-height: 44px;
+  padding-block: 0.6rem;
+  color: var(--color-primary);
+  outline-offset: -3px;
+}
+.record-cid summary:hover {
+  text-decoration: underline;
+}
+.record-cid > samp {
+  display: block;
+  text-align: left;
+  user-select: all;
 }
 .record-empty {
   color: var(--color-muted-foreground);
@@ -139,8 +150,9 @@
   .record-value {
     font-size: 0.94rem;
   }
-  .record-cid {
-    flex-direction: column;
+  .record-cid summary samp {
+    display: table;
+    margin: 0.2rem auto 0;
   }
   .record-copy strong {
     font-size: 0.85rem;
@@ -208,8 +220,5 @@
   }
   .record-value mark {
     display: inline;
-  }
-  .record-cid {
-    flex-direction: row;
   }
 }

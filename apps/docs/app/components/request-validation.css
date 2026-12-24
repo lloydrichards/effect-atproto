@@ -147,15 +147,11 @@
 }
 @container (width < 35rem) {
   .request-controls {
-    grid-template-columns: 1fr 44px;
+    grid-template-columns: minmax(0, 1fr) 44px;
     gap: 0.625rem;
   }
-  .request-controls fieldset:last-of-type {
+  .request-controls fieldset:first-of-type {
     grid-column: 1 / -1;
-  }
-  .request-controls button {
-    grid-column: 2;
-    grid-row: 1;
   }
   .request-stage {
     flex-direction: column;

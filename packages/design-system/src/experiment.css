@@ -136,9 +136,18 @@
     text-wrap: pretty;
   }
   @container (width < 36rem) {
+    /* Keep Reset after the options in both reading and keyboard order. */
+    .ds-experiment-controls:has(> fieldset:only-of-type, > .ds-options) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 44px;
+      align-items: end;
+
+      & > button:first-child {
+        grid-column: 1 / -1;
+        min-width: 100%;
+      }
+    }
     .ds-experiment-controls fieldset:only-of-type {
-      order: 3;
-      flex-basis: 100%;
       max-width: none;
     }
     .ds-experiment-compare {
@@ -160,8 +169,6 @@
       padding-block: 0.7rem 0.8rem;
     }
     .ds-experiment-controls .ds-options {
-      order: 3;
-      flex-basis: 100%;
       font-size: 0.81rem;
     }
     .ds-experiment-compare {
@@ -195,7 +202,7 @@
       gap: 12px 6px;
     }
     .ds-experiment-controls .ds-button {
-      max-width: calc(100% - 50px);
+      max-width: 100%;
     }
     .ds-experiment-controls .ds-optional {
       display: none;

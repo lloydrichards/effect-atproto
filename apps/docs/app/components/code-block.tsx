@@ -1,12 +1,18 @@
 import { Tooltip } from "~/components/atoms/tooltip";
 import { Button } from "~/components/atoms/button";
 import { Check, Copy, CopyX, FileCode, Terminal } from "lucide-react";
-import { useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 
 const copyIcons = { Copy, Copied: Check, "Copy failed": CopyX };
 
 export function CopyButton({ text }: { text: () => string }) {
   const [status, setStatus] = useState<keyof typeof copyIcons>("Copy");
+  const feedback = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (status === "Copy failed")
+      feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [status]);
 
   function copy(button: HTMLButtonElement) {
     const host = button.ownerDocument.defaultView;
@@ -26,22 +32,28 @@ export function CopyButton({ text }: { text: () => string }) {
   const Icon = copyIcons[status];
 
   return (
-    <Tooltip label={status}>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="code-copy"
-        data-copied={status === "Copied" || undefined}
-        onClick={(event) => copy(event.currentTarget)}
-        onBlur={() => setStatus("Copy")}
-        aria-label={status}
+    <>
+      <Tooltip label={status}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="code-copy"
+          data-copied={status === "Copied" || undefined}
+          onClick={(event) => copy(event.currentTarget)}
+          onBlur={() => setStatus("Copy")}
+          aria-label={status}
+        >
+          <Icon size={17} aria-hidden="true" />
+        </Button>
+      </Tooltip>
+      <span
+        ref={feedback}
+        className={status === "Copy failed" ? "code-copy-failure" : "sr-only"}
+        aria-live="polite"
       >
-        <Icon size={17} aria-hidden="true" />
-        <span className="sr-only" aria-live="polite">
-          {status}
-        </span>
-      </Button>
-    </Tooltip>
+        {status === "Copy" ? "" : status}
+      </span>
+    </>
   );
 }
 
@@ -80,7 +92,7 @@ export function CodeBlock(
         <summary className="min-h-[44px] py-2.5 pr-[56px] pl-[16px] font-semibold hover:underline hover:underline-offset-4">
           Signature ({lines} lines)
         </summary>
-        <div className="absolute top-0 right-0">{copy}</div>
+        {copy}
         <div className="border-t-2 border-border">{code}</div>
       </details>
     );

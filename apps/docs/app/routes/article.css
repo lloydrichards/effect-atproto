@@ -146,15 +146,13 @@
   background: var(--dot-grid) var(--color-paper);
 }
 .code-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.625rem;
+  column-gap: 0.625rem;
   padding-left: 1rem;
   font-weight: 700;
   border-bottom: var(--edge);
-}
-.code-header > svg {
-  flex-shrink: 0;
 }
 .code-header span.text-pretty {
   padding-block: 0.5rem;
@@ -166,6 +164,20 @@
   margin-left: auto;
   border-left: var(--edge);
   background: var(--color-card);
+}
+details.code-block > .code-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.code-copy-failure {
+  display: block;
+  grid-column: 1 / -1;
+  padding-block: 0.4rem;
+  font-weight: 700;
+}
+details.code-block > .code-copy-failure {
+  padding-inline: 1rem;
 }
 .code-copy:enabled:hover,
 .code-copy[data-copied] {
