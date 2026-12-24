@@ -6,12 +6,25 @@ Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` 
 
 ## Add a page
 
-1. Identify the reader, the decision or working result they need, and what they would lose without this page. Check the [guide audit](../../.docs/guides/purpose-audit.md) for overlap. Keep advice specific to one example with that example.
+1. Identify the reader and the decision or working result they need. Check the [existing pages](app/docs-pages.ts). If a page already covers that task, extend it. Keep advice specific to one example with that example.
 2. Create an MDX file under `app/content/`. Use one level-one heading and level-two headings for the page outline.
 3. Register the slug, title and section in [docs-pages.ts](app/docs-pages.ts). The sidebar groups pages by section in reading order. The slug matches the path under `app/content/` without the extension unless you specify a file. The empty slug serves [the introduction](app/content/overview.mdx) at `/docs`.
 4. Open the page under `/docs/` and check its navigation and heading links. When merging pages, update incoming links and leave a static redirect in [public/docs](public/docs) for old bookmarks. Test the redirect with JavaScript disabled.
 
 The [shared theme](../../packages/design-system/README.md) defines the colors and controls. The app owns article typography and layout.
+
+## Review a guide
+
+Give a reviewer the rendered URL, the reader's goal and a starting state. Ask them to follow the page in a clean project before sharing implementation details. Record the first unclear step, what happened and what they expected. Retest that step after editing.
+
+The example checker compiles TypeScript. Run the commands in the guide to check setup, output and cleanup. Before publishing, use the packed SDK. After publishing, repeat the install with `@latest`.
+
+Choose the checks that apply to the guide.
+
+- **Identity and records.** Try a mixed-case handle and a conflicting DID document. Only a declared `HandleNotFound` means the provider found no account. Follow a feed URI to the author's PDS. A changed CID identifies a different version but cannot tell you which came first.
+- **Queries.** Follow two pages without changing the other parameters. Try a repeated cursor. Compare an invalid raw request with one the SDK rejects before sending.
+- **Subscriptions.** Use the same record key on two accounts. Check a matching replay, a conflicting event, an expired cursor and an unsequenced notice. A failed save must leave the previous checkpoint usable. Restart and check for duplicate rows.
+- **Signed updates.** Distinguish the record CID from the commit CID. Try a stale head and a failed save. Check that the last verified snapshot survives a restart. The two-server tutorial uses unsigned messages and cannot demonstrate this guarantee.
 
 ## Add a UI component
 

@@ -6,7 +6,8 @@ okf_version: "0.3"
 
 ## Start here
 
-- [AT Protocol for frontend engineers](getting-started.md) - Follow a post from the author's account to a feed, then see where Effect fits.
+- [Network services](protocol/network-services.md) - Choose the service that handles a record, a feed or a stream of updates.
+- [AT Protocol for frontend engineers](getting-started.md) - Find the SDK introduction and the demo walkthrough.
 
 ## Design and prior findings
 
@@ -19,7 +20,6 @@ okf_version: "0.3"
 - [Signed repository export](effect/signed-repo-export.md) - Write a signed post in TypeScript and verify the CAR in Rust.
 - [Repository writes and sync events across restart](effect/signed-repo-restart.md) - Kill the writer before it saves the sync event and compare the saved repo with stream replay.
 - [Concurrent account writes on one PDS](effect/concurrent-pds-restart.md) - Replay both accounts from one ordered stream after writer contention and a crash.
-- [Effect SDK design map](effect-sdk-map.md) - Candidate boundaries for shared clients, codecs, and synchronization.
 - [Effect SDK coverage and migration priorities](sdks/effect-coverage.md) - Compare official packages, measured Lexicon coverage and next steps for each app.
 - [Lexicon open union probe](lexicon-open-union-probe.md) - A runnable Effect Schema experiment for discriminators and unknown fields.
 
@@ -27,4 +27,4 @@ okf_version: "0.3"
 
 - [AT Protocol](protocol/index.md) - Reference notes on network services, identity, accounts, data, requests, sign-in, synchronization, and Spaces.
 - [TypeScript SDKs](sdks/index.md) - The official Lex libraries and legacy API, atcute, and the design tradeoffs between them.
-- [Effect 4.2.0](effect/index.md) - Source-matched precedents for Protobuf, GraphQL, HTTP clients, and scoped streams.
+- [Effect precedents](effect/index.md) - Protobuf, GraphQL, HTTP clients and scoped streams studied at Effect 4.2.0.
