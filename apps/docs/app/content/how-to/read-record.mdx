@@ -1,4 +1,5 @@
 import { Terminal } from "../../components/example";
+import { RecordVersions } from "../../components/record-versions";
 
 # Read a repository record
 
@@ -97,7 +98,9 @@ await Effect.runPromise(read.pipe(Effect.provide(layer)));
 
 ## Compare the versions
 
-An AppView builds its own index. An edit can reach the feed later than the author's PDS, and the feed can omit a stored post because of its filters or page order.
+The AT URI tells you where to look for a record. The CID identifies its contents. When the author edits a post, the URI stays the same and the CID changes. The feed can still show the previous version until the AppView indexes the edit.
+
+<RecordVersions />
 
 To check a live post, [copy its URI and CID](#get-a-post-address) and [save the reader as `record.mts`](#locate-the-accounts-pds). You can also [compare two versions offline](#compare-two-versions-offline).
 
@@ -113,7 +116,7 @@ Check that the first value matches the URI you requested. The program leaves the
 - Different CIDs at the same URI mean the content differs. Compare `record.value.text` with `post.record.text`. If the text matches, another field changed. The CIDs alone don't tell you which version came first.
 - `No CID` means the PDS returned a record without a CID. Matching text alone can't establish that the whole record matches.
 
-If the PDS has the edit and the feed still shows the old CID, refresh the feed to check what the AppView returns now.
+Refresh the feed to check what the AppView returns now. A post can also drop out of the feed because of filters or page order, even when it still exists on the PDS.
 
 ## Diagnose a missing record
 
