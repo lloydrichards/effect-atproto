@@ -1012,6 +1012,63 @@ test("the replay guide links to the checkpoint exercise and its downloadable ser
     .then(() => expect(article).toContainText("node replay.mjs resume"));
 });
 
+test("reconnecting checks the duplicate before clearing and deleting Bob’s post", ({
+  page,
+}) => {
+  const replay = page.getByRole("region", { name: "Checkpoint replay" });
+  const status = replay.getByRole("status");
+
+  const advance = replay.getByRole("button", {
+    name: /Next event|Reconnect|Restart/u,
+  });
+
+  const saved = (seq: number, text: string) =>
+    expect(status.locator("b")).toHaveText([String(seq), text]);
+
+  return page
+    .setViewportSize({ width: 320, height: 800 })
+    .then(() => page.goto("/docs/how-to/resume-consumer"))
+    .then(() => saved(1, "null"))
+    .then(() => advance.press("Enter"))
+    .then(() => saved(2, '"See you at noon"'))
+    .then(() => advance.press("Enter"))
+    .then(() => saved(3, '"See you at one"'))
+    .then(() => expect(advance).toHaveAccessibleName("Reconnect"))
+    .then(() => advance.press("Space"))
+    .then(() => expect(advance).toBeFocused())
+    .then(() => expect(status).toContainText("skips the duplicate"))
+    .then(() => saved(3, '"See you at one"'))
+    .then(() => advance.click())
+    .then(() => saved(4, '""'))
+    .then(() => advance.click())
+    .then(() => saved(5, "null"))
+    .then(() => advance.click())
+    .then(() => saved(1, "null"))
+    .then(() => replay.getByRole("button", { name: "Event 5" }).click())
+    .then(() => replay.getByRole("button", { name: "Back" }).click())
+    .then(() => saved(4, '""'))
+    .then(() => replay.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then((fits) => expect(fits).toBe(true));
+});
+
+test.describe("checkpoint replay without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the text version includes both deliveries of event 3", ({ page }) => {
+    const items = page
+      .getByRole("list", { name: "Checkpoint replay" })
+      .getByRole("listitem");
+
+    return page
+      .goto("/docs/how-to/resume-consumer")
+      .then(() => expect(items).toHaveCount(6))
+      .then(() =>
+        expect(items.nth(2)).toContainText('seq 3, text "See you at one"'),
+      )
+      .then(() => expect(items.nth(3)).toContainText("skips the duplicate"));
+  });
+});
+
 test.describe("bookmarks to retired guides", () => {
   test.use({ javaScriptEnabled: false });
 
