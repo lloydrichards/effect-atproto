@@ -36,6 +36,8 @@ concurrency:
 
 jobs:
   review:
+    # workflow_run defaults to read-only. Only trusted default-branch code runs here.
+    cache-mode: write
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       (github.event_name == 'workflow_dispatch' ||
@@ -98,6 +100,16 @@ jobs:
           else
             jq -r 'if length == 0 then "skip=empty" else empty end' "$manifest" >> "$GITHUB_OUTPUT"
           fi
+      - name: Restore complete scores for this PR
+        id: scores
+        if: steps.resolve.outputs.current == 'true' && github.event_name == 'workflow_run' && !steps.preview.outputs.skip
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/jev-scores.json
+          key: jev-v1-${{ env.PR_NUMBER }}-${{ hashFiles('tools/jev/*.ts', 'bun.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            jev-v1-${{ env.PR_NUMBER }}-${{ hashFiles('tools/jev/*.ts', 'bun.lock') }}-
       - name: Verify both previewed revisions
         id: verify
         if: steps.resolve.outputs.current == 'true'
@@ -119,13 +131,20 @@ jobs:
         run: |
           mode=()
           if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
-            mode=(--automatic)
+            mode=(--automatic --cache "$RUNNER_TEMP/jev-scores.json")
             APPROVED="@$RUNNER_TEMP/manifest.json"
           fi
           # The CLI also exits nonzero for findings and partial reports.
           if ! bun --no-env-file tools/jev/main.ts --base "$BASE" --head "$HEAD_SHA" "${mode[@]}" --approved "$APPROVED" --send --json > "$RUNNER_TEMP/jev.json" 2> "$RUNNER_TEMP/jev.log"; then
             echo "::warning::JEV returned findings or could not complete the review."
           fi
+      - name: Save complete scores for subsequent pushes
+        if: steps.verify.outputs.current == 'true' && steps.scores.outputs.cache-primary-key && !steps.preview.outputs.skip
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/jev-scores.json
+          key: ${{ steps.scores.outputs.cache-primary-key }}
       - name: Publish advisory summary and inline comments
         if: steps.verify.outputs.current == 'true'
         env:
@@ -157,19 +176,19 @@ jobs:
               if (context.eventName === "workflow_dispatch") core.setFailed(message)
               else core.warning(message)
             } else {
-              const { reports, failures, incomplete, estimatedUsd, unpriced, eligible, deferred, batches } = JSON.parse(raw)
+              const { reports, failures, incomplete, estimatedUsd, unpriced, eligible, deferred, batches, cached } = JSON.parse(raw)
               const sum = fn => reports.reduce((total, report) => total + fn(report), 0)
               const findings = sum(r => r.findings.length)
               const answered = sum(r => r.scores.length - r.unanswered.length)
               lines.push(
                 `**${incomplete ? "Review incomplete" : "Review complete"}** · Files reviewed: ${reports.length} · Findings: ${findings}`,
-                `\nEligible files: ${eligible} · Batches: ${batches} · Deferred by budget: ${deferred}`,
+                `\nEligible files: ${eligible} · Cached: ${cached} · Batches: ${batches} · Deferred by budget: ${deferred}`,
                 `\nQuestions answered: ${answered}`,
                 `\n${incomplete} incomplete files · ${failures.length} failed requests · ${sum(r => r.unanswered.length)} unanswered questions`,
                 `\nReported tokens: ${sum(r => r.inputTokens ?? 0)} input · ${sum(r => r.outputTokens ?? 0)} output`,
                 `\nEstimated cost: $${estimatedUsd.toFixed(6)} USD · ${unpriced} unpriced requests excluded`, ""
               )
-              core.info(`JEV usage ${JSON.stringify({ pr, head, base, answered, findings, incomplete, estimatedUsd, unpriced })}`)
+              core.info(`JEV usage ${JSON.stringify({ pr, head, base, answered, findings, incomplete, estimatedUsd, unpriced, cached, deferred })}`)
               if (incomplete) core.warning("JEV review incomplete.")
               let shown = 0
               for (const report of reports) {

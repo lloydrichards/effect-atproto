@@ -11,7 +11,14 @@ import {
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { expect, it } from "vitest";
 import { accuracy, benchmark, calibration } from "./Calibration.ts";
-import { eligible, openAi, questions, review, reviewAll } from "./Review.ts";
+import {
+  cacheEntries,
+  eligible,
+  openAi,
+  questions,
+  review,
+  reviewAll,
+} from "./Review.ts";
 
 const path = "packages/atproto/src/Example.ts";
 const text = "function first() { return 1 }\nfunction second() { return 2 }";
@@ -601,6 +608,79 @@ it("anchors a function to a changed body line while keeping file findings distin
     expect.objectContaining({ scope: "2:1-4:1", line: 3 }),
   );
 });
+
+it("reuses only complete matches and reanchors findings without charging twice", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const file = { ...input, blob: "version-1" };
+      const initial = yield* reviewAll([file], true);
+      const saved = cacheEntries([file], initial.reports);
+
+      const moved = {
+        ...file,
+        questions: Arr.map(batch, (q) => ({ ...q, line: 3 })),
+      };
+
+      const replay = yield* reviewAll([moved], true, saved);
+      expect(replay).toMatchObject({
+        cached: 1,
+        batches: 0,
+        estimatedUsd: 0,
+        unpriced: 0,
+        errors: true,
+      });
+      expect(replay.reports[0]?.findings).toMatchObject([{ line: 3 }]);
+      expect(replay.reports[0]?.inputTokens).toBe(0);
+
+      const changes = [
+        { ...file, blob: "version-2" },
+        { ...file, path: "apps/pds/src/Other.ts" },
+        {
+          ...file,
+          questions: Arr.map(batch, (q) => ({
+            ...q,
+            rule: { ...q.rule, question: "Changed" },
+          })),
+        },
+      ];
+
+      const fresh = yield* reviewAll(changes, true, saved);
+      expect(fresh.cached).toBe(0);
+      expect(fresh.estimatedUsd).toBeGreaterThan(0);
+
+      const otherModel = Arr.map(saved, (entry) => ({
+        ...entry,
+        model: "different",
+      }));
+
+      expect((yield* reviewAll([file], true, otherModel)).cached).toBe(0);
+    }).pipe(Effect.provide(paid)),
+  ));
+
+it("never reuses partially answered files", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const files = [{ ...input, blob: "version-1" }];
+      const initial = yield* reviewAll(files, true);
+      expect(cacheEntries(files, initial.reports)).toEqual([]);
+    }).pipe(Effect.provide(provider(remaining))),
+  ));
+
+it("keeps fresh and cached reports in selection order before limiting comments", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const cached = { ...input, blob: "unchanged" };
+      const first = { ...input, path: "apps/pds/src/First.ts", blob: "new" };
+      const initial = yield* reviewAll([cached], true);
+      const saved = cacheEntries([cached], initial.reports);
+      const replay = yield* reviewAll([first, cached], true, saved);
+      expect(replay.cached).toBe(1);
+      expect(Arr.map(replay.reports, (report) => report.path)).toEqual([
+        first.path,
+        cached.path,
+      ]);
+    }).pipe(Effect.provide(paid)),
+  ));
 
 it("excludes nested bodies from the outer function's inline anchors", () => {
   const source = [
