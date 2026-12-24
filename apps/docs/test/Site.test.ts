@@ -960,68 +960,98 @@ test("server readers start with a handler and can use the same query from a clie
     .then(() => expect(article).toContainText("Repo.listRecords"));
 });
 
-test("the same bad limit stops curl on the server and the SDK before HTTP", ({
-  page,
-}) => {
+test("the shared limit changes where curl and the SDK stop", ({ page }) => {
   const experiment = page.getByRole("region", { name: "Request validation" });
   const result = experiment.getByRole("status");
+  const curl = result.getByRole("group", { name: "curl" });
+  const sdk = result.getByRole("group", { name: "SDK" });
 
-  const choice = (name: string) =>
-    experiment.getByRole("radio", { name, exact: true });
-
-  const path = result.locator(".request-stage span");
-  const counts = result.locator(".request-counts b");
+  const limit = experiment.getByRole("radio", { name: "0", exact: true });
 
   return page
     .setViewportSize({ width: 320, height: 800 })
     .then(() => page.goto("/docs/tutorials/serve-query"))
-    .then(() => expect(result).toContainText("HTTP 400 · InvalidCursor"))
-    .then(() => expect(path).toHaveText(["Sent", "Passed", "Rejected"]))
-    .then(() => expect(counts).toHaveText(["1", "1"]))
-    .then(() => choice("0").check())
+    .then(() => expect(limit).toBeChecked())
     .then(() => expect(result).toContainText("limit=0&cursor=unknown"))
-    .then(() => expect(result).toContainText("HTTP 400 · InvalidRequest"))
-    .then(() => expect(path).toHaveText(["Sent", "Rejected", "Skipped"]))
-    .then(() => expect(counts).toHaveText(["1", "0"]))
-    .then(() => choice("curl").press("ArrowRight"))
-    .then(() => expect(choice("SDK")).toBeChecked())
-    .then(() => expect(result).toContainText("XrpcRequestError · params"))
-    .then(() => expect(result).not.toContainText("GET"))
-    .then(() => expect(path).toHaveText(["Rejected", "Skipped", "Skipped"]))
-    .then(() => expect(counts).toHaveText(["0", "0"]))
-    .then(() => experiment.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then(() =>
+      expect(curl.locator(".request-stage span")).toHaveText([
+        "Sent",
+        "Rejected",
+        "Skipped",
+      ]),
+    )
+    .then(() =>
+      expect(sdk.locator(".request-stage span")).toHaveText([
+        "Rejected",
+        "Skipped",
+        "Skipped",
+      ]),
+    )
+    .then(() => expect(curl).toContainText("HTTP 400"))
+    .then(() => expect(curl).toContainText("InvalidRequest"))
+    .then(() => expect(sdk).toContainText("No HTTP request"))
+    .then(() => expect(sdk).toContainText("XrpcRequestError"))
+    .then(() =>
+      result.evaluate((el) => {
+        const paths = el.querySelectorAll(".request-path");
+        const left = paths[0]?.getBoundingClientRect();
+        const right = paths[1]?.getBoundingClientRect();
+
+        return (
+          left &&
+          right &&
+          left.top === right.top &&
+          left.right < right.left &&
+          el.scrollWidth <= el.clientWidth
+        );
+      }),
+    )
     .then((fits) => expect(fits).toBe(true))
+    .then(() => limit.press("ArrowRight"))
+    .then(() => expect(result).toContainText("limit=1&cursor=unknown"))
+    .then(() =>
+      expect(result.locator(".request-stage span")).toHaveText([
+        "Sent",
+        "Passed",
+        "Rejected",
+        "Sent",
+        "Passed",
+        "Rejected",
+      ]),
+    )
+    .then(() => expect(curl).toContainText("InvalidCursor"))
+    .then(() => expect(sdk).toContainText("HTTP 400"))
+    .then(() => expect(sdk).toContainText("XrpcRemoteError"))
     .then(() =>
       experiment.getByRole("button", { name: "Reset request" }).click(),
     )
-    .then(() => expect(choice("curl")).toBeChecked())
-    .then(() => expect(choice("1")).toBeChecked())
-    .then(() => expect(result).toContainText("HTTP 400 · InvalidCursor"));
+    .then(() => expect(limit).toBeChecked())
+    .then(() => expect(sdk).toContainText("No HTTP request"));
 });
 
-test("a valid cursor continues after Bob and a missing cursor starts the first page", ({
+test("both clients follow the same cursor through Bob and Alice's posts", ({
   page,
 }) => {
   const experiment = page.getByRole("region", { name: "Request validation" });
   const result = experiment.getByRole("status");
+  const replies = result.locator(".request-outcome samp");
 
   const choose = (name: string) =>
     experiment.getByRole("radio", { name, exact: true }).check();
 
   return page
     .goto("/docs/tutorials/serve-query")
-    .then(() => choose("SDK"))
-    .then(() => expect(result).toContainText("XrpcRemoteError"))
+    .then(() => choose("1"))
     .then(() => choose("None"))
-    .then(() => expect(result).toContainText("HTTP 200 · Bob"))
+    .then(() => expect(replies).toHaveText(["Bob", "Bob"]))
     .then(() => expect(result).not.toContainText("cursor="))
     .then(() => choose("after-bob"))
     .then(() => expect(result).toContainText("limit=1&cursor=after-bob"))
-    .then(() => expect(result).toContainText("HTTP 200 · Alice"))
+    .then(() => expect(replies).toHaveText(["Alice", "Alice"]))
     .then(() => choose("2"))
-    .then(() => expect(result).toContainText("HTTP 200 · Alice"))
+    .then(() => expect(replies).toHaveText(["Alice", "Alice"]))
     .then(() => choose("None"))
-    .then(() => expect(result).toContainText("HTTP 200 · Bob and Alice"));
+    .then(() => expect(replies).toHaveText(["Bob and Alice", "Bob and Alice"]));
 });
 
 test("the signed repository tutorial starts independently and covers pagination and deletion", ({
