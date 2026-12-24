@@ -1,3 +1,4 @@
+import { RequestValidation } from "../../components/request-validation";
 import { Terminal } from "../../components/example";
 
 # Serve a typed query of your own
@@ -154,6 +155,8 @@ Alice Coffee at noon?`}</Terminal>
 The client requested both posts in one call, so the reply has no cursor.
 
 ## Find out which requests reach the handler
+
+<RequestValidation />
 
 In the second terminal, send a cursor the server never issued.
 
