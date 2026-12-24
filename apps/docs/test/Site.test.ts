@@ -869,6 +869,53 @@ test("the feed hands a live post address to the record guide", ({ page }) => {
     .then(() => expect(article).toContainText("record.cid"));
 });
 
+test("an edit changes the record CID before the AppView indexes it", ({
+  page,
+}) => {
+  const widget = page.getByRole("region", { name: "Record versions" });
+  const button = (name: string) => widget.getByRole("button", { name });
+  const pds = widget.getByRole("group", { name: "PDS" });
+  const feed = widget.getByRole("group", { name: "AppView" });
+
+  const original =
+    "bafyreiaserklyfp4z3vdrwqajl5yxgj6aorgkqj5jqkabup2goprjijbjm";
+
+  const edited = "bafyreicmm6j67ufxxegxrei3l45b2nqqxppwfnb3d7cxyd2h2kd6x5zfsm";
+  const uri = "at://did:web:bob.example.com/app.bsky.feed.post/3ki5l7q2tr22b";
+
+  return page
+    .setViewportSize({ width: 320, height: 800 })
+    .then(() => page.goto("/docs/how-to/read-record#compare-the-versions"))
+    .then(() => expect(widget).toContainText(uri))
+    .then(() => expect(button("Update index")).toBeDisabled())
+    .then(() => expect(pds.getByTitle(original)).toBeVisible())
+    .then(() => button("Edit post").press("Enter"))
+    .then(() => expect(pds.getByTitle(edited)).toBeVisible())
+    .then(() => expect(feed.getByTitle(original)).toBeVisible())
+    .then(() =>
+      expect(widget.getByRole("status")).toContainText("different CIDs"),
+    )
+    .then(() => button("Update index").press("Space"))
+    .then(() => expect(button("Update index")).toBeFocused())
+    .then(() => expect(feed.getByTitle(edited)).toBeVisible())
+    .then(() => button("Undo edit").click())
+    .then(() => expect(pds.getByTitle(original)).toBeVisible())
+    .then(() => expect(feed.getByTitle(edited)).toBeVisible())
+    .then(() => expect(widget).toContainText(uri))
+    .then(() => button("Delete post").click())
+    .then(() => expect(pds).toContainText("RecordNotFound"))
+    .then(() => expect(feed).toContainText("See you at one"))
+    .then(() => expect(button("Edit post")).toBeDisabled())
+    .then(() => button("Update index").click())
+    .then(() => expect(feed).toContainText("Post removed"))
+    .then(() => expect(widget).toContainText(uri))
+    .then(() => widget.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then((fits) => expect(fits).toBe(true))
+    .then(() => button("Reset post").click())
+    .then(() => expect(pds.getByTitle(original)).toBeVisible())
+    .then(() => expect(feed.getByTitle(original)).toBeVisible());
+});
+
 test("the optional network example includes four files and its own troubleshooting steps", ({
   page,
 }) => {
