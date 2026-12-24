@@ -38,10 +38,8 @@
 .diagram-caption button:focus-visible {
   outline-offset: -5px;
 }
-.diagram-figure:not(:has(.diagram svg)) button {
-  display: none;
-}
 .diagram {
+  container-type: inline-size;
   overflow: auto;
   border: var(--edge);
   padding: 1.375rem 1rem;
@@ -49,19 +47,37 @@
   background-size: 16px 16px;
   color: var(--color-foreground);
 }
-/* Keep the text fallback visible until Mermaid replaces its source with an SVG. */
-.diagram-figure:not([data-text]) .diagram:has(svg) > :is(p, pre),
-.diagram .mermaid:not(:has(svg)) {
+.diagram-wide {
   display: none;
 }
-/* Keep SVG text measurable if Mermaid lays out new lanes in text view. */
-.diagram-figure[data-text] .mermaid {
-  visibility: hidden;
-  height: 0;
-  overflow: hidden;
+@container (width >= 30rem) {
+  .diagram-wide {
+    display: block;
+  }
+  .diagram-compact {
+    display: none;
+  }
 }
-.diagram-figure[data-text] .diagram,
-.diagram:not(:has(svg)) {
+.diagram-figure[data-text] .diagram > div {
+  display: none;
+}
+@media (scripting: enabled) {
+  .diagram-figure:not([data-text]) .diagram > p {
+    display: none;
+  }
+}
+@media (scripting: none) {
+  .diagram-caption button {
+    display: none;
+  }
+  .diagram {
+    background-image: none;
+  }
+  .diagram > p {
+    margin-bottom: 1.25rem;
+  }
+}
+.diagram-figure[data-text] .diagram {
   background-image: none;
   padding: min(1.25rem, 5cqi);
 }

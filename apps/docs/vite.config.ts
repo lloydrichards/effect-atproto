@@ -1,6 +1,5 @@
 import { Array as Arr, String as Text } from "effect";
 import { fileURLToPath } from "node:url";
-import mdxMermaid from "mdx-mermaid";
 import mdx from "@mdx-js/rollup";
 import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -16,53 +15,48 @@ import { docsPages, pagePath } from "./app/docs-pages.ts";
 import { siteUrl } from "./app/site-url.ts";
 import { rehypeReference } from "./app/lib/rehype-reference.ts";
 import { rehypeToc } from "./app/lib/rehype-toc.ts";
+import { rehypeMermaid } from "./app/lib/rehype-mermaid.ts";
 
-const configureMdx = (
-  ...remarkPlugins: NonNullable<
-    NonNullable<Parameters<typeof mdx>[0]>["remarkPlugins"]
-  >
-) =>
-  mdx({
-    providerImportSource: "@mdx-js/react",
-    remarkPlugins,
-    rehypePlugins: [
-      rehypeSlug,
-      [
-        rehypePrettyCode,
-        {
-          // Keep parameter names and comments legible on the shared card surfaces.
-          theme: {
-            light: {
-              ...githubLight,
-              colorReplacements: { "#e36209": "#ad4607" },
-            },
-            dark: {
-              ...githubDark,
-              colorReplacements: { "#6a737d": "#a2aabd" },
-            },
+const docsMdx = mdx({
+  providerImportSource: "@mdx-js/react",
+  remarkPlugins: [remarkGfm],
+  rehypePlugins: [
+    rehypeSlug,
+    rehypeMermaid,
+    [
+      rehypePrettyCode,
+      {
+        // Keep parameter names and comments legible on the shared card surfaces.
+        theme: {
+          light: {
+            ...githubLight,
+            colorReplacements: { "#e36209": "#ad4607" },
           },
-          // Preserve empty lines without inserting spaces into copied examples.
-          grid: false,
-          defaultColor: false,
-          keepBackground: false,
-          transformers: [
-            {
-              pre(node) {
-                const { __raw: meta = "" } = this.options.meta ?? {};
-                const file = /^file="([\w-]+\.m?ts)"/u.exec(meta)?.[1];
-
-                if (file) node.properties["data-title"] = file;
-              },
-            } satisfies ShikiTransformer,
-          ],
+          dark: {
+            ...githubDark,
+            colorReplacements: { "#6a737d": "#a2aabd" },
+          },
         },
-      ],
-      rehypeReference,
-      rehypeToc,
-    ],
-  });
+        // Preserve empty lines without inserting spaces into copied examples.
+        grid: false,
+        defaultColor: false,
+        keepBackground: false,
+        transformers: [
+          {
+            pre(node) {
+              const { __raw: meta = "" } = this.options.meta ?? {};
+              const file = /^file="([\w-]+\.m?ts)"/u.exec(meta)?.[1];
 
-const docsMdx = configureMdx(remarkGfm, mdxMermaid);
+              if (file) node.properties["data-title"] = file;
+            },
+          } satisfies ShikiTransformer,
+        ],
+      },
+    ],
+    rehypeReference,
+    rehypeToc,
+  ],
+});
 
 export default defineConfig({
   plugins: [
