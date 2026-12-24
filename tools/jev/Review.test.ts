@@ -236,11 +236,13 @@ it("batches the file once and includes exact cutoff hits with the correct severi
           rule: "anti-slop-effect-jev/single-use-abstraction",
           severity: "error",
           scope: "file",
+          line: 2,
         },
         {
           rule: "anti-slop-martinfowler-jev/primitive-obsession",
           severity: "warning",
           scope: "2:1-2:30",
+          line: 2,
         },
       ]);
     }).pipe(Effect.provide(provider(answers))),
@@ -486,8 +488,8 @@ it("selects multiline operations when just the binding or wrapper changes", () =
     );
 
   expect(select(4)).toHaveLength(1);
-  expect(select(2)).toEqual(select(4));
-  expect(select(3)).toEqual(select(4));
+  expect(select(2)).toEqual([{ ...select(4)[0], line: 2 }]);
+  expect(select(3)).toEqual([{ ...select(4)[0], line: 3 }]);
   expect(select(5)).toEqual([]);
   expect(select(1)).toEqual([]);
 });
@@ -588,3 +590,46 @@ it("checks the measured spend before starting another batch", () =>
       ),
     ),
   ));
+
+it("anchors a function to a changed body line while keeping file findings distinct", () => {
+  const code = "const label = 1\nfunction read() {\n  return label\n}";
+  const selected = questions(path, code, new Set([1, 3]));
+  expect(selected).toContainEqual(
+    expect.objectContaining({ scope: "file", line: 1 }),
+  );
+  expect(selected).toContainEqual(
+    expect.objectContaining({ scope: "2:1-4:1", line: 3 }),
+  );
+});
+
+it("excludes nested bodies from the outer function's inline anchors", () => {
+  const source = [
+    "function outer() {",
+    "  const x = 1",
+    "  list.map((value = () => {",
+    "    return 42",
+    "  }) => {",
+    "    return x",
+    "  })",
+    "  return x",
+    "}",
+  ];
+
+  const selected = questions(
+    path,
+    Arr.join(source, "\n"),
+    new Set([2, 4, 6, 8]),
+    Option.some("anti-slop-martinfowler-jev/mysterious-name"),
+  );
+
+  expect(selected).toMatchObject([
+    {
+      scope: "1:1-9:1",
+      line: 2,
+      nested: [
+        [3, 5, 26, 3],
+        [5, 7, 8, 3],
+      ],
+    },
+  ]);
+});
