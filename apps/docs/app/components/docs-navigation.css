@@ -107,11 +107,6 @@ html:has([data-slot="sidebar-wrapper"]) {
     display: none;
   }
 }
-@media (scripting: none) {
-  .docs-toolbar .theme {
-    display: none;
-  }
-}
 @container docs-shell (width < 60rem) {
   [data-slot="sidebar-breakpoint"] {
     width: 1px;

@@ -60,7 +60,8 @@
   height: 0;
   overflow: hidden;
 }
-.diagram-figure[data-text] .diagram {
+.diagram-figure[data-text] .diagram,
+.diagram:not(:has(svg)) {
   background-image: none;
   padding: min(1.25rem, 5cqi);
 }

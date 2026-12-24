@@ -123,6 +123,11 @@ export function ApiIndex() {
 
   return (
     <div className="api-index">
+      <noscript>
+        <p className="mb-5">
+          Use your browser’s Find command to search this index.
+        </p>
+      </noscript>
       <InputGroup
         role="search"
         aria-label="API reference"

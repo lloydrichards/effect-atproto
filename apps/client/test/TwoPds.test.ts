@@ -518,6 +518,32 @@ describe("read-only viewer", () => {
     );
   });
 
+  it("keeps the trace toggle in view when collapsing during replay", () => {
+    const toggle = page.getByRole("button", { name: "Inspect spans" });
+
+    return replayToRelay(568, 320)
+      .then(() => page.keyboard.press("Tab"))
+      .then(() => page.keyboard.press("Enter"))
+      .then(() => expect.poll(() => toggle.evaluate(inViewport)).toBe(true))
+      .then(() => toggle.evaluate((button) => button.matches(":focus")))
+      .then((focused) => expect(focused).toBe(true));
+  });
+
+  it("keeps the focused span visible when replay finishes", () => {
+    const span = page.getByRole("button", { name: /Sign and save/u });
+
+    return replayToRelay(390, 360)
+      .then(() => page.keyboard.press("Tab"))
+      .then(() => page.keyboard.press("Tab"))
+      .then(() => page.keyboard.press("Tab"))
+      .then(() => expect.poll(() => span.evaluate(inViewport)).toBe(true))
+      .then(() => page.clock.runFor(8000))
+      .then(() => page.getByRole("button", { name: "Replay" }).waitFor())
+      .then(() => expect.poll(() => span.evaluate(inViewport)).toBe(true))
+      .then(() => span.evaluate((button) => button.matches(":focus")))
+      .then((focused) => expect(focused).toBe(true));
+  });
+
   it("keeps the focused replay button visible after stopping in landscape", () => {
     const replay = page.getByRole("button", { name: "Replay" });
 

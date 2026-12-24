@@ -99,7 +99,7 @@ const source = <M>(h: Html.H<M>, label: string, url: string) =>
 class RevealRecording extends Command.Service<RevealRecording>()(
   "client/RevealRecording",
   {
-    args: { target: Schema.Literals(["trace", "step", "controls"]) },
+    args: { target: Schema.Literals(["trace", "step", "focus"]) },
     success: Schema.Void,
   },
 ) {
@@ -112,9 +112,13 @@ class RevealRecording extends Command.Service<RevealRecording>()(
             frame((document, innerHeight) => {
               const focus = document.activeElement;
 
-              // When the controls unpin, follow focus only if it stayed there.
-              if (target === "controls") {
-                if (focus?.matches(".recording-bar button"))
+              // Unpinning the controls can also move a focused span offscreen.
+              if (target === "focus") {
+                if (
+                  focus?.matches(
+                    ".recording-bar button, #recorded-trace button",
+                  )
+                )
                   focus.scrollIntoView({ block: "nearest" });
 
                 return;
@@ -452,14 +456,16 @@ export const PostFlow = PostFlowComponent.make({
       }),
     ToggleTrace: ($) =>
       $.model.recording
-        ? $.evolve({ recording: false, inspected: null, replay: null })
+        ? $.evolve({ recording: false, inspected: null, replay: null }).run(
+            RevealRecording.make({ target: "focus" }).pipe(Command.asNoop),
+          )
         : $.evolve({ recording: true }).run(
             RevealRecording.make({ target: "trace" }).pipe(Command.asNoop),
           ),
     ToggleReplay: ($) =>
       $.model.replay !== null
         ? $.evolve({ replay: null }).run(
-            RevealRecording.make({ target: "controls" }).pipe(Command.asNoop),
+            RevealRecording.make({ target: "focus" }).pipe(Command.asNoop),
           )
         : $.evolve({
             recording: true,
@@ -473,7 +479,7 @@ export const PostFlow = PostFlowComponent.make({
 
       return index === null || !next
         ? $.evolve({ replay: null }).run(
-            RevealRecording.make({ target: "controls" }).pipe(Command.asNoop),
+            RevealRecording.make({ target: "focus" }).pipe(Command.asNoop),
           )
         : $.evolve({
             replay: index + 1,

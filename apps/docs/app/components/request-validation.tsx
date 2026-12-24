@@ -70,7 +70,7 @@ function inspect({ limit, cursor }: Query): Comparison {
       ? "The first page has one post"
       : "One page holds both posts",
     reason: firstPage
-      ? "The handler returns Bob’s post. Select “after-bob” to request the next page."
+      ? "The handler returns Bob’s post and the cursor “after-bob”. Select that cursor to request the next page."
       : "With a limit of 2, the handler returns Bob’s and Alice’s posts together and omits the cursor.",
     curl: { stop: "none", value: authors },
     sdk: { stop: "none", value: authors },
