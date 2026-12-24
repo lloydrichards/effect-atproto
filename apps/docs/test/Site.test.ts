@@ -1251,6 +1251,62 @@ test("operator order changes which commits count toward the limit", ({
     .then(() => expect(result).toContainText("Printed event 2"));
 });
 
+test("a missing second block leaves both original posts in the staged map", ({
+  page,
+}) => {
+  const widget = page.getByRole("region", { name: "Apply two post edits" });
+  const result = widget.getByRole("status");
+  const values = widget.getByRole("cell");
+  const missing = widget.getByRole("radio", { name: "Missing" });
+  const partial = ["1 pm", "Park", "Noon", "Park", "—", "—"];
+  const complete = ["1 pm", "Pier", "1 pm", "Pier", "—", "—"];
+
+  const step = (name: string) =>
+    widget.getByRole("button", { name, exact: true }).press("Enter");
+
+  return page
+    .setViewportSize({ width: 320, height: 850 })
+    .then(() =>
+      page.goto(
+        "/docs/how-to/apply-posts#check-the-records-before-updating-the-map",
+      ),
+    )
+    .then(() => expect(values).toHaveText(partial))
+    .then(() => step("Step through"))
+    .then(() =>
+      expect(values).toHaveText(["Noon", "Park", "Noon", "Park", "—", "—"]),
+    )
+    .then(() => step("Decode A"))
+    .then(() =>
+      expect(values).toHaveText(["1 pm", "Park", "Noon", "Park", "1 pm", "—"]),
+    )
+    .then(() => step("Decode B"))
+    .then(() => expect(result).toContainText("Missing block for B"))
+    .then(() => expect(values).toHaveText(partial))
+    .then(() => missing.press("ArrowRight"))
+    .then(() => expect(values).toHaveText(complete))
+    .then(() => step("Step through"))
+    .then(() => step("Decode A"))
+    .then(() => step("Decode B"))
+    .then(() =>
+      expect(values).toHaveText([
+        "1 pm",
+        "Pier",
+        "Noon",
+        "Park",
+        "1 pm",
+        "Pier",
+      ]),
+    )
+    .then(() => step("Apply both"))
+    .then(() => expect(values).toHaveText(complete))
+    .then(() => step("Reset commit"))
+    .then(() => expect(missing).toBeChecked())
+    .then(() => expect(values).toHaveText(partial))
+    .then(() => widget.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then((fits) => expect(fits).toBe(true));
+});
+
 test("the replay guide links to the checkpoint exercise and its downloadable server", ({
   page,
 }) => {
