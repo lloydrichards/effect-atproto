@@ -1,5 +1,11 @@
 # effect-atproto
 
+## 0.2.1
+
+### Patch Changes
+
+- 053862d: Link the npm package homepage to the [effect-atproto documentation](https://effect-atproto.lloydrichards.dev/).
+
 ## 0.2.0
 
 ### Minor Changes

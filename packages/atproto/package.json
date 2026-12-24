@@ -17,7 +17,7 @@
       "optional": true
     }
   },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "sideEffects": false,
   "homepage": "https://effect-atproto.lloydrichards.dev/",
