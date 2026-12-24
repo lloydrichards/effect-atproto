@@ -1,5 +1,5 @@
 .marble-lane {
-  --size: 42px;
+  --size: 2.625rem;
   --track-color: var(--color-border);
   display: grid;
   grid-auto-flow: column;
@@ -75,7 +75,7 @@
 }
 @container (width < 36rem) {
   .marble-lane {
-    --size: 37px;
+    --size: 2.3125rem;
   }
   .marble-slot span {
     font-size: 0.78rem;
@@ -83,7 +83,7 @@
 }
 @container (width < 29rem) {
   .marble-lane {
-    --size: 33px;
+    --size: 2.0625rem;
   }
   .marble-slot span {
     font-size: 0.75rem;
@@ -96,15 +96,37 @@
   }
 }
 @container (width < 17rem) {
+  .ds-experiment-board:has(.marble-lane) {
+    padding-inline: 12px;
+  }
   .marble-lane {
-    --size: 28px;
+    /* Leave space around each of the five events for the selection ring. */
+    --size: min(2.0625rem, 20cqi - 14px);
   }
-  .marble-slot span {
-    font-size: 12px;
+  .marble-rule {
+    flex-wrap: wrap;
+    gap: 0.2rem;
+    padding-inline: 2px;
+  }
+  .marble-rule svg {
+    display: none;
+  }
+}
+@container (width < 14rem) {
+  .marble-lane .marble-slot span {
     white-space: nowrap;
+    writing-mode: vertical-rl;
+    text-orientation: sideways;
+    rotate: 180deg;
   }
-  .marble-slot b {
-    font-size: 16px;
+  .marble-lane .marble-slot b {
+    font-size: 0.875rem;
+  }
+}
+@container (width < 9rem) {
+  .marble-rule samp {
+    font-size: 0.75rem;
+    letter-spacing: -0.02em;
   }
 }
 @media (forced-colors: active) {

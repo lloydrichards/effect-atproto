@@ -14,6 +14,27 @@
     padding: 0.9rem var(--experiment-pad) 1.05rem;
     border-bottom: var(--edge);
   }
+  .ds-experiment-controls fieldset {
+    min-width: 0;
+  }
+  .ds-experiment-controls legend {
+    font-size: 0.875rem;
+    font-weight: 750;
+  }
+  .ds-experiment-controls fieldset:only-of-type {
+    display: flex;
+    align-items: center;
+    flex: 1 1 15rem;
+    max-width: 21rem;
+    gap: 0.75rem;
+  }
+  .ds-experiment-controls fieldset:only-of-type legend {
+    float: left;
+    white-space: nowrap;
+  }
+  .ds-experiment-controls fieldset:only-of-type .ds-options {
+    flex: 1;
+  }
   .ds-options {
     display: flex;
     flex-wrap: wrap;
@@ -115,6 +136,11 @@
     text-wrap: pretty;
   }
   @container (width < 36rem) {
+    .ds-experiment-controls fieldset:only-of-type {
+      order: 3;
+      flex-basis: 100%;
+      max-width: none;
+    }
     .ds-experiment-compare {
       grid-template-columns: 1fr;
       gap: 0.45rem;
@@ -157,6 +183,12 @@
       min-height: 6em;
     }
   }
+  @container (width < 20rem) {
+    .ds-experiment-controls fieldset:only-of-type legend {
+      float: none;
+      margin-bottom: 0.3rem;
+    }
+  }
   @container (width < 17rem) {
     .ds-experiment-controls {
       padding-inline: 12px;
@@ -164,8 +196,6 @@
     }
     .ds-experiment-controls .ds-button {
       max-width: calc(100% - 50px);
-      gap: 4px;
-      padding-inline: 2px;
     }
     .ds-experiment-controls .ds-optional {
       display: none;
@@ -176,7 +206,7 @@
     .ds-options label,
     .ds-options label + label {
       border: var(--edge);
-      flex-basis: 5rem;
+      flex-basis: auto;
     }
     .ds-experiment-compare > div {
       grid-template-columns: 1fr;
@@ -187,6 +217,16 @@
     .ds-options label:has(:checked) {
       text-decoration: underline;
       border-color: Highlight;
+    }
+  }
+}
+
+/* Override the button atom’s utility spacing when the label needs the room. */
+@layer utilities {
+  @container (width < 17rem) {
+    .ds-experiment-controls .ds-button {
+      gap: 4px;
+      padding-inline: 8px;
     }
   }
 }

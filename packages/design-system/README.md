@@ -37,15 +37,21 @@ Use the [experiment styles](src/experiment.css) when a reader can change an inpu
 | Class                    | Purpose                                                                                                                                                                                                  |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ds-experiment`          | Add to a named `ds-panel` or a `Card` with `gap-0 py-0`. The panel width controls the layout.                                                                                                            |
-| `ds-experiment-controls` | Place the primary action first and a quiet Reset action last. Keep Pause and Resume on the same button.                                                                                                  |
+| `ds-experiment-controls` | Place the primary action first and a quiet Reset action last. Keep Pause and Resume on the same button. A single options fieldset moves below the actions on narrow panels.                              |
 | `ds-options`             | Group related choices between the actions. Use a named radio group with each native input inside its label.                                                                                              |
 | `ds-experiment-board`    | Draw the diagram on dotted paper. Keep positions stable as the reader switches scenarios.                                                                                                                |
 | `ds-experiment-compare`  | Put the initial and current values in two `div` elements. Pair each `strong` label with a `samp` value. The current value uses mint. An optional arrow between the two disappears when the values stack. |
-| `ds-experiment-result`   | Give the result a short title and a sentence explaining the cause. Use an atomic `role="status"` so a screen reader announces the change.                                                                |
+| `ds-experiment-result`   | Give the result a short title and a sentence explaining the cause. Keep an atomic `role="status"` mounted around the outcome alone so readers can explore the diagram separately.                        |
 
 Use `ds-optional` for words that can disappear in a narrow column. Keep an accessible name on any button that becomes icon-only. Provide a text explanation for readers without JavaScript.
 
 For a stream, put incoming events above the rule and align each output below its event. A ring marks the chosen starting point. A dashed arrow follows the active step. Keep a missing event’s position empty on the output line. Stop the line where the consumer detects the problem and label that point **Stop**.
+
+In the docs, reuse [ExperimentOptions, ExperimentReset and ExperimentResult](../../apps/docs/app/components/experiment-options.tsx). Before shipping an example, check these cases.
+
+- Activate the same action twice by keyboard. Check focus during loading and after success, failure and reset.
+- Inspect the live status after a change. It should explain the result without repeating the request or diagram.
+- Try a 320px viewport with 200% text and a short landscape viewport. Check that labels grow, stay with their events and leave every control reachable.
 
 ## Theme reference
 

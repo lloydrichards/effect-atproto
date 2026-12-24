@@ -1,21 +1,5 @@
-.merge-controls fieldset {
-  display: flex;
-  align-items: center;
-  flex: 0 1 21rem;
-  gap: 0.75rem;
-  min-width: 0;
-}
-.merge-controls legend {
-  float: left;
-  font-weight: 750;
-  font-size: 0.875rem;
-  white-space: nowrap;
-}
-.merge-controls .ds-options {
-  flex: 1;
-}
 .merge-controls .ds-button {
-  min-width: 7rem;
+  width: 7rem;
 }
 .merge-board {
   --guide: 1.45rem;
@@ -134,56 +118,25 @@
   }
 }
 @container (width < 35rem) {
-  .merge-controls fieldset {
-    order: 3;
-    flex-basis: 100%;
-  }
   .merge-alice legend,
   .merge-bob strong {
     font-size: 0.84rem;
+    text-wrap: balance;
   }
   .merge-board {
     --guide: 1.2rem;
   }
 }
-@container (width < 20rem) {
-  .merge-controls legend {
-    float: none;
-    margin-bottom: 0.3rem;
-  }
-  .merge-controls .ds-options label {
-    flex-basis: 0;
-  }
-}
-@container (width < 17rem) {
-  .merge-board {
-    padding-inline: 12px;
-    --guide: 20px;
-  }
-  .merge-controls button.ds-button {
-    min-width: 0;
-    width: 60%;
-    padding-inline: 4px;
-    white-space: nowrap;
-  }
-  .merge-controls .ds-button,
-  .merge-controls legend,
-  .merge-controls .ds-options label,
-  .merge-alice legend,
-  .merge-bob strong,
-  .merge-board .marble-rule {
-    font-size: clamp(14px, 7cqi, 0.9rem);
-  }
-  .merge-alice legend,
-  .merge-bob strong {
-    text-wrap: balance;
-  }
-  .merge-board .marble-rule {
-    gap: 4px;
-    padding-inline: 2px;
-  }
+@container (width < 14rem) {
   .merge-board .marble-slot {
-    grid-template-rows: var(--size) 18px;
-    gap: 6px;
+    grid-template-rows: var(--size) 1.9rem;
+  }
+  .merge-board .marble-slot span {
+    align-self: start;
+  }
+  .merge-board .marble-slot[data-id^="B"] b {
+    font-size: 0.75rem;
+    width: max(1.3rem, var(--size));
+    border-radius: var(--size);
   }
 }

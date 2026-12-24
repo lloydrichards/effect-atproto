@@ -3,19 +3,15 @@ import { Effect, Layer, Result } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Identity } from "effect-atproto";
-import {
-  ArrowDownUp,
-  ArrowRight,
-  Check,
-  FileText,
-  RotateCcw,
-  X,
-} from "lucide-react";
+import { ArrowDownUp, ArrowRight, Check, FileText, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
-import { Tooltip } from "./atoms/tooltip";
-import { ExperimentOptions } from "./experiment-options";
+import {
+  ExperimentOptions,
+  ExperimentReset,
+  ExperimentResult,
+} from "./experiment-options";
 import "./handle-resolution.css";
 
 const names = ["Alice", "Bob"] as const;
@@ -171,19 +167,13 @@ export function HandleResolution() {
             value={lookup}
             onSelect={setLookup}
           />
-          <Tooltip label="Reset lookup">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Reset lookup"
-              onClick={() => {
-                setLookup("Alice");
-                setFirst("Alice");
-              }}
-            >
-              <RotateCcw size={18} aria-hidden="true" />
-            </Button>
-          </Tooltip>
+          <ExperimentReset
+            label="Reset lookup"
+            onClick={() => {
+              setLookup("Alice");
+              setFirst("Alice");
+            }}
+          />
         </div>
         <div className="ds-experiment-board claim-board">
           <div className="claim-lookup">
@@ -199,13 +189,9 @@ export function HandleResolution() {
           </div>
           <Aliases first={first} />
         </div>
-        <div
-          className="ds-experiment-result claim-result"
-          role="status"
-          aria-atomic="true"
-        >
+        <ExperimentResult className="claim-result">
           <Verdict lookup={lookup} first={first} />
-        </div>
+        </ExperimentResult>
       </Card>
     </>
   );

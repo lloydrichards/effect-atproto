@@ -1,15 +1,17 @@
 import { Array as Arr, Number as Num, Option } from "effect";
 import {
+  ArrowLeft,
   ArrowRight,
   ListChecks,
   Pause,
   Play,
-  RotateCcw,
+  Search,
   X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
+import { ExperimentReset, ExperimentResult } from "./experiment-options";
 import {
   available,
   events,
@@ -186,12 +188,35 @@ export function CheckpointReplay() {
   return (
     <>
       <p>
-        Drag the ring to choose a checkpoint. Select <strong>Replay</strong> to
-        follow each write to <code>bob.json</code>.
+        Move the ring to choose a checkpoint. <strong>Replay</strong> follows
+        each write to <code>bob.json</code>. For a single event, use{" "}
+        <strong>Inspect</strong> to see why the file stays unchanged.
       </p>
       <ReplayExperiment />
     </>
   );
+}
+
+function inspectEvent(mode: Mode) {
+  if (mode === "Change 3")
+    return {
+      title: "Changed event 3",
+      detail:
+        "The sequence number matches, but “two” changes the hash. The consumer stops and keeps “one”.",
+    };
+
+  if (mode === "Drop 4")
+    return {
+      title: "Expected event 4",
+      detail:
+        "Event 5 arrived first. The consumer can’t verify checkpoint 4, so it stops before deleting Bob’s post.",
+    };
+
+  return {
+    title: "Skipped event 5",
+    detail:
+      "The sequence number and hash both match. The consumer already saved the deletion, so it skips the repeat.",
+  };
 }
 
 function useReplay() {
@@ -203,6 +228,8 @@ function useReplay() {
   const [paused, setPaused] = useState(false);
   const steps = replay(start, mode);
   const tracking = index >= 0;
+  const single = steps.length === 1;
+  const inspecting = single && tracking;
   const current = steps[tracking ? index : steps.length - 1] ?? steps[0];
   const playing = tracking && index < steps.length - 1;
   const active = tracking ? current.seq : 0;
@@ -246,11 +273,21 @@ function useReplay() {
 
   function toggle() {
     if (playing) setPaused(!paused);
-    else setIndex(0);
+    else setIndex(inspecting ? -1 : 0);
   }
 
   return {
-    controls: { start, mode, playing, paused, configure, control, toggle },
+    controls: {
+      start,
+      mode,
+      playing,
+      paused,
+      single,
+      inspecting,
+      configure,
+      control,
+      toggle,
+    },
     board: {
       start,
       mode,
@@ -260,13 +297,12 @@ function useReplay() {
       count,
       onSelect: (next: Checkpoint) => configure(next, mode),
     },
-    title,
-    detail,
+    result: inspecting ? inspectEvent(mode) : { title, detail },
   };
 }
 
 function ReplayExperiment() {
-  const { controls, board, title, detail } = useReplay();
+  const { controls, board, result } = useReplay();
   const { start, mode, playing, paused } = controls;
   const { current, count } = board;
 
@@ -294,13 +330,13 @@ function ReplayExperiment() {
             <samp>{snapshot(current.saved)}</samp>
           </div>
         </div>
-        <div className="ds-experiment-result" role="status" aria-atomic="true">
-          <strong>{title}</strong>
-          <p>{detail}</p>
+        <ExperimentResult>
+          <strong>{result.title}</strong>
+          <p>{result.detail}</p>
           <span className="sr-only">
             {paused && "Paused. "}Saved now {snapshot(current.saved)}. {count}.
           </span>
-        </div>
+        </ExperimentResult>
       </Card>
       <p className="mt-4 text-[0.94rem] text-muted-foreground">
         {playing
@@ -373,25 +409,35 @@ function ReplayBoard({
   );
 }
 
-function ReplayControls({
-  start,
-  mode,
+function replayAction({
   playing,
   paused,
-  configure,
-  control,
-  toggle,
+  single,
+  inspecting,
 }: ReturnType<typeof useReplay>["controls"]) {
+  if (inspecting) return { Icon: ArrowLeft, label: "Back" };
+
+  if (single) return { Icon: Search, label: "Inspect" };
+
+  if (playing && !paused) return { Icon: Pause, label: "Pause" };
+
+  return { Icon: Play, label: paused ? "Resume" : "Replay" };
+}
+
+function ReplayControls(controls: ReturnType<typeof useReplay>["controls"]) {
+  const { start, mode, single, configure, control, toggle } = controls;
   const group = useId();
-  const running = playing && !paused;
-  const Icon = running ? Pause : Play;
-  const playLabel = paused ? "Resume" : "Replay";
+  const { Icon, label } = replayAction(controls);
 
   return (
     <div className="ds-experiment-controls">
       <Button ref={control} className="w-28 px-1" onClick={toggle}>
-        <Icon aria-hidden="true" size={16} fill="currentColor" />
-        {running ? "Pause" : playLabel}
+        <Icon
+          aria-hidden="true"
+          size={16}
+          fill={single ? "none" : "currentColor"}
+        />
+        {label}
       </Button>
       <div className="ds-options" role="radiogroup" aria-label="Server replay">
         {Arr.map(modes, (choice) => (
@@ -407,15 +453,10 @@ function ReplayControls({
           </label>
         ))}
       </div>
-      <Button
-        variant="ghost"
-        className="min-w-[44px] px-0 forced-colors:border-2 forced-colors:enabled:hover:bg-transparent"
-        aria-label="Reset replay"
+      <ExperimentReset
+        label="Reset replay"
         onClick={() => configure(events[2], "Normal")}
-      >
-        <RotateCcw size={16} aria-hidden="true" />
-        <span className="ds-optional">Reset</span>
-      </Button>
+      />
     </div>
   );
 }
