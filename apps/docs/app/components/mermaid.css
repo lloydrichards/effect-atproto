@@ -70,6 +70,8 @@
 }
 .diagram svg {
   margin-inline: auto;
+  /* At larger text sizes, pan the figure instead of shrinking its labels. */
+  min-width: 16.5rem;
 }
 /* Sequence participant IDs carry the same roles as flowchart node classes. */
 .diagram .node.consumer,

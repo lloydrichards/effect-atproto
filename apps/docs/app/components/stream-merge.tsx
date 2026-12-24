@@ -195,7 +195,10 @@ function Outcome({
           {sent
             ? `The Relay forwarded ${sent}.`
             : "The Relay forwarded no posts."}{" "}
-          Alice’s stream failed, so the Relay stopped both subscriptions.
+          Alice’s failure ended the merged stream.{" "}
+          {last.at > edit.at
+            ? "Bob’s stream had already finished."
+            : "The Relay stopped listening to Bob."}
         </p>
       </>
     );

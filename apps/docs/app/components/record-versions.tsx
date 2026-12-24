@@ -87,13 +87,16 @@ function Copy({
           <div>
             See you at <mark>{version}</mark>
           </div>
-          <div className="record-cid">
-            CID{" "}
-            <samp title={cids[version]}>
-              <span>{Text.slice(cids[version], 0, 9)}</span>…
-              {Text.slice(cids[version], -5)}
-            </samp>
-          </div>
+          <details className="record-cid">
+            <summary>
+              CID{" "}
+              <samp title={cids[version]}>
+                <span>{Text.slice(cids[version], 0, 9)}</span>…
+                {Text.slice(cids[version], -5)}
+              </samp>
+            </summary>
+            <samp>{cids[version]}</samp>
+          </details>
         </div>
       )}
     </div>

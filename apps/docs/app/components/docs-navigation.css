@@ -23,10 +23,19 @@ html:has([data-slot="sidebar-wrapper"]) {
 }
 [data-slot="sidebar"]:popover-open {
   position: fixed;
+  /* The native popover leaves focus on its toolbar trigger. */
+  top: var(--toolbar);
+  height: calc(100dvh - var(--toolbar));
   width: min(20rem, 90vw);
 }
 [data-slot="sidebar"]::backdrop {
+  top: var(--toolbar);
   background: var(--color-overlay);
+}
+/* The native popover is non-modal. Skip the covered article when tabbing
+   past the last link, while keeping its scroll position and the toolbar. */
+[data-slot="sidebar"]:popover-open + [data-slot="sidebar-inset"] main {
+  visibility: hidden;
 }
 /* Let the header and footer scroll with the links on short screens. */
 @container docs-sidebar (height < 18rem) {

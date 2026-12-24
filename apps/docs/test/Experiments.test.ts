@@ -64,6 +64,8 @@ test("an edit changes the record CID before the AppView indexes it", ({
     .then(() => expect(widget).toContainText(uri))
     .then(() => expect(button("Update index")).toBeDisabled())
     .then(() => expect(pds.getByTitle(original)).toBeVisible())
+    .then(() => pds.locator("summary").press("Enter"))
+    .then(() => expect(pds.getByText(original, { exact: true })).toBeVisible())
     .then(() => button("Edit post").press("Enter"))
     .then(() => expect(pds.getByTitle(edited)).toBeVisible())
     .then(() => expect(feed.getByTitle(original)).toBeVisible())
@@ -118,6 +120,9 @@ test("the Relay forwards both of Bob’s messages while Alice is delayed", ({
     .then(() => expect(output).toHaveText(["B1", "B2", "A"]))
     .then(() => expect(button("Replay")).toBeFocused())
     .then(() => widget.getByRole("radio", { name: "Failure" }).check())
+    .then(() =>
+      expect(result).toContainText("Bob’s stream had already finished"),
+    )
     .then(() => arrival.check())
     .then(() => expect(output).toHaveText(["B1"]))
     .then(() => expect(result).toContainText("SourceUnavailable at 3 s"))
@@ -143,13 +148,17 @@ test("operator order changes which commits count toward the limit", ({
   const swap = experiment.getByRole("button", { name: "Swap order" });
   const one = experiment.getByRole("radio", { name: "1", exact: true });
   const printed = experiment.locator(".stream-output").last().locator("b");
+  const ended = experiment.locator('.stream-output[data-ended="true"]');
 
   return page
     .setViewportSize({ width: 320, height: 800 })
     .then(() => page.goto("/docs/tutorials/subscribe#follow-bobs-changes"))
     .then(() => expect(one).toBeChecked())
+    .then(() => expect(ended).toHaveCount(1))
+    .then(() => expect(ended).toContainText("Print"))
     .then(() => expect(printed).toHaveText(["2"]))
     .then(() => swap.press("Enter"))
+    .then(() => expect(ended).toHaveCount(2))
     .then(() => expect(result).toContainText("Nothing printed"))
     .then(() => expect(printed).toHaveCount(0))
     .then(() => one.press("ArrowRight"))
@@ -159,6 +168,7 @@ test("operator order changes which commits count toward the limit", ({
     .then(() => experiment.getByRole("radio", { name: "5" }).check())
     .then(() => expect(printed).toHaveText(["2", "3", "4", "5"]))
     .then(() => expect(result).toContainText("times out after 10 seconds"))
+    .then(() => expect(ended).toHaveCount(0))
     .then(() => swap.click())
     .then(() => expect(printed).toHaveText(["2", "3", "4", "5"]))
     .then(() => expect(result).not.toContainText("times out"))
@@ -205,6 +215,8 @@ test("a missing second block leaves both original posts in the staged map", ({
     .then(() => expect(values).toHaveText(partial))
     .then(() => missing.press("ArrowRight"))
     .then(() => expect(values).toHaveText(complete))
+    .then(() => expect(result).toContainText("Preview"))
+    .then(() => expect(result).not.toContainText("applied"))
     .then(() =>
       expect(widget.getByRole("radio", { name: "Present" })).toBeFocused(),
     )
@@ -227,6 +239,7 @@ test("a missing second block leaves both original posts in the staged map", ({
       ]),
     )
     .then(() => step("Apply both"))
+    .then(() => expect(result).toContainText("applied"))
     .then(() => expect(values).toHaveText(complete))
     .then(() => step("Reset commit"))
     .then(() => expect(missing).toBeChecked())

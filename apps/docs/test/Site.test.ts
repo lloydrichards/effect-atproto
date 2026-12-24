@@ -633,22 +633,29 @@ test("the menu stays open during startup and Escape returns focus to its trigger
     exact: true,
   });
 
-  return page
-    .setViewportSize({ width: 375, height: 760 })
-    .then(() =>
-      page.route("**/*.js", (route) =>
-        menu.waitFor().then(() => route.continue()),
-      ),
-    )
-    .then(() => page.goto("/docs/reference", { waitUntil: "commit" }))
-    .then(() => trigger.press("Enter"))
-    .then(() => expect(page.getByRole("searchbox")).toBeEnabled())
-    .then(() => expect(menu).toBeVisible())
-    .then(() => page.keyboard.press("Escape"))
-    .then(() => expect(trigger).toHaveAttribute("aria-haspopup", "dialog"))
-    .then(() => expect(trigger).toBeFocused())
-    .then(() => page.keyboard.press("Enter"))
-    .then(() => expect(page.getByRole("dialog")).toBeVisible());
+  return (
+    page
+      .setViewportSize({ width: 375, height: 760 })
+      .then(() =>
+        page.route("**/*.js", (route) =>
+          menu.waitFor().then(() => route.continue()),
+        ),
+      )
+      .then(() => page.goto("/docs/reference", { waitUntil: "commit" }))
+      .then(() => trigger.press("Enter"))
+      // The search input becomes enabled on hydration, behind the open menu.
+      .then(() =>
+        expect(
+          page.getByRole("searchbox", { includeHidden: true }),
+        ).toBeEnabled(),
+      )
+      .then(() => expect(menu).toBeVisible())
+      .then(() => page.keyboard.press("Escape"))
+      .then(() => expect(trigger).toHaveAttribute("aria-haspopup", "dialog"))
+      .then(() => expect(trigger).toBeFocused())
+      .then(() => page.keyboard.press("Enter"))
+      .then(() => expect(page.getByRole("dialog")).toBeVisible())
+  );
 });
 
 test.describe("touch heading links", () => {
