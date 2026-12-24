@@ -4,65 +4,117 @@
 }
 .checkpoint-track {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr 4rem 1fr;
+  align-items: center;
+  padding: 1.5rem;
   background: var(--dot-grid) var(--color-paper);
   background-size: 16px 16px;
   border-bottom: var(--edge);
 }
-.checkpoint-track > div {
-  padding: 1rem 1.5rem 1.25rem;
+.checkpoint-source,
+.checkpoint-file {
+  background: var(--color-card);
+  border: var(--edge);
+  box-shadow: var(--shadow);
   font-size: var(--text-sm);
-  font-weight: 750;
-  text-align: center;
 }
-.checkpoint-track > div + div {
-  border-left: 2px dashed var(--color-muted-foreground);
-}
-.checkpoint-events {
+.checkpoint-track strong {
   display: flex;
-  justify-content: space-between;
-  margin-top: 0.625rem;
-  background: linear-gradient(var(--color-border), var(--color-border)) center /
-    100% 2px no-repeat;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: var(--edge);
+  padding: 0.5rem 0.75rem;
+  background: var(--color-lavender);
+  color: var(--color-ink);
 }
-.checkpoint-events button {
-  font-size: 1rem;
+.checkpoint-file strong {
+  background: var(--color-mint);
 }
-.checkpoint-events [aria-current] {
-  text-decoration: underline 2px;
-  text-underline-offset: 3px;
+.checkpoint-track span {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem;
+}
+.checkpoint-track b {
+  font-family: var(--font-mono);
+}
+.checkpoint-signal {
+  display: flex;
+  align-items: center;
+  color: var(--color-primary);
+}
+.checkpoint-signal::before,
+.checkpoint-signal::after {
+  content: "";
+  height: 2px;
+  background: currentColor;
+  flex: 1;
+}
+.checkpoint-signal[data-outcome="waiting"] {
+  rotate: 180deg;
 }
 .checkpoint-event {
-  padding: 1rem;
-  min-height: 8.5rem;
+  padding: 1.25rem 1.25rem 0;
+  min-height: 6.5rem;
 }
 .checkpoint-event p {
   margin-top: 0.25rem;
+  text-wrap: pretty;
 }
-.checkpoint-file {
-  margin-inline: 1rem;
+.checkpoint-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  align-items: center;
-  border: var(--edge);
-  background: var(--color-mint);
-  color: var(--color-ink);
-  padding: 0.75rem;
-  font-size: var(--text-sm);
+  gap: 0.875rem;
+  padding: 1rem 1.25rem 1.5rem;
 }
-@container (width < 28rem) {
+@container (width < 31rem) {
+  .checkpoint-event {
+    min-height: 8rem;
+  }
   .checkpoint-track {
     grid-template-columns: 1fr;
+    justify-items: stretch;
+    padding: 1rem;
   }
-  .checkpoint-track > div {
-    padding: 0.625rem 1rem 1rem;
+  .checkpoint-track span {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    padding-block: 0.5rem;
   }
-  .checkpoint-track > div + div {
-    border-left: 0;
-    border-top: 2px dashed var(--color-muted-foreground);
+  .checkpoint-signal {
+    height: 2.75rem;
+    width: 2.75rem;
+    justify-self: center;
+    transform: rotate(90deg);
   }
-  .checkpoint-file {
+  .checkpoint-controls,
+  .checkpoint-event {
+    padding-inline: 1rem;
+  }
+}
+
+@container (width < 25rem) {
+  .checkpoint-controls {
+    gap: 0.625rem;
+    padding-inline: 0.75rem;
+  }
+  .checkpoint-controls button {
+    padding-inline: 0.5rem;
+  }
+  .checkpoint-reset {
+    width: 44px;
+  }
+  .checkpoint-reset span {
+    display: none;
+  }
+}
+@container (width < 21rem) {
+  .checkpoint-track span {
     display: grid;
+  }
+  .checkpoint-event {
+    min-height: 9.5rem;
   }
 }
