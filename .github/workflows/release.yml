@@ -17,7 +17,9 @@ jobs:
   version:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    concurrency: changesets-main
+    concurrency:
+      group: changesets-main
+      queue: max
     permissions:
       contents: write
       pull-requests: write
@@ -135,7 +137,9 @@ jobs:
     if: >-
       !cancelled() && needs.pack.result == 'success' && needs.pack.outputs.artifact != ''
     runs-on: ubuntu-latest
-    concurrency: npm-effect-atproto
+    concurrency:
+      group: npm-effect-atproto
+      queue: max
     permissions:
       contents: write
       id-token: write
@@ -143,17 +147,24 @@ jobs:
       - *checkout
       - *node
       - *bun
-      - name: Require an unused release tag
+      - *install
+      - name: Require a newer version than npm latest and existing release tags
         env:
           VERSION: ${{ needs.pack.outputs.version }}
         run: |
-          tag="effect-atproto@$VERSION"
-          existing=$(git tag --list "$tag")
-          if [[ -n "$existing" ]]; then
-            echo "::error::Git tag $tag already exists. Resolve it before publishing."
-            exit 1
-          fi
-      - *install
+          latest=$(npm view effect-atproto dist-tags.latest --prefer-online)
+          # A previous publish may already have a Git tag while npm caches still show the old version.
+          tags=$(git tag --list 'effect-atproto@*')
+          LATEST="$latest" TAGS="$tags" bun -e '
+            const { VERSION, LATEST, TAGS } = process.env;
+            const releases = TAGS.split("\n").filter(Boolean).map(tag => tag.split("@")[1]);
+            for (const published of [LATEST, ...releases]) {
+              if (Bun.semver.order(VERSION, published) <= 0) {
+                console.error(`::error::Release ${VERSION} must be newer than effect-atproto@${published}.`);
+                process.exit(1);
+              }
+            }
+          '
       - uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           pack-dir-artifact-id: ${{ needs.pack.outputs.artifact }}

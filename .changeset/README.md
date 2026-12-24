@@ -16,7 +16,7 @@ Review those files. If GitHub displays **Approve workflows to run**, approve the
 
 The workflow waits up to 30 minutes for **CI** to pass on that exact push to `main`. A read-only job checks that no version bumps remain and packs the SDK. The publish plan must contain only the new public `effect-atproto` version tagged `latest`. Empty changesets do not block publishing.
 
-A separate job checks that the Git tag is unused, publishes the packed artifact to npm with provenance and creates the `effect-atproto@<version>` tag and GitHub Release.
+The version and publish jobs each queue runs so a later push can’t replace a waiting release. Just before publishing, the workflow checks that the version is newer than both npm’s `latest` and all existing `effect-atproto@<version>` Git tags. It publishes the packed artifact with provenance and creates the Git tag and GitHub Release.
 
 ## Verify a release
 
@@ -32,7 +32,12 @@ gh release view "effect-atproto@$version"
 
 Check npm first. If npm already accepted the version, restore any missing Git tag or GitHub Release at the original commit. Published versions cannot be reused.
 
-If the version is unpublished, fix the failure and rerun the release on the original commit. For `ENEEDAUTH`, check the trusted publisher below, especially after a repository rename.
+If the version is unpublished and still newer than `latest`, fix the failure. For `ENEEDAUTH`, check the trusted publisher below, especially after a repository rename.
+
+Retry from the original workflow run so the commit stays the same.
+
+- If `publish` failed and the packed artifact is still available, choose **Re-run failed jobs**.
+- The artifact expires after one day. If it expired or was deleted, rerun `pack` and its dependent jobs or choose **Re-run all jobs** to rebuild it. Retrying `publish` alone would reuse the missing artifact ID.
 
 To publish manually from the current `main`, review its changes and confirm the publish plan from a matching checkout. Supply the exact version without a leading `v`. The same CI, package and tag checks apply.
 
