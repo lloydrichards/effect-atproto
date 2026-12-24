@@ -16,6 +16,8 @@ import interLatin from "virtual:inter-latin?url";
 import "@fontsource-variable/inter/index.css";
 import "./app.css";
 
+const umamiWebsiteId = import.meta.env.VITE_UMAMI_WEBSITE_ID;
+
 const themeScript = {
   __html: `
   try {
@@ -38,6 +40,13 @@ export const Layout = ({ children }: { children: React.ReactNode }) => (
         crossOrigin="anonymous"
       />
       <script dangerouslySetInnerHTML={themeScript} />
+      {umamiWebsiteId ? (
+        <script
+          defer
+          src="https://umami.lloydrichards.dev/script.js"
+          data-website-id={umamiWebsiteId}
+        />
+      ) : null}
       <link rel="icon" href="/mark.svg" />
       <Links />
     </head>

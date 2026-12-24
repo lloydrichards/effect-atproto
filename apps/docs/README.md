@@ -68,3 +68,13 @@ Review the generated changes before you commit. CI fails when the checked-in ref
 ## Publish a build
 
 Serve `apps/docs/dist/client` at the root of a static site. Map each directory URL to its `index.html`. Keep the filenames under `assets/` intact. The browser needs permission to connect to `https://public.api.bsky.app` for the live tutorial. The two-PDS viewer has its own image and hostname.
+
+### Umami analytics
+
+For `effect-atproto.lloydrichards.dev`, set this variable in the Vercel project's Production environment and redeploy.
+
+```sh
+VITE_UMAMI_WEBSITE_ID=1a7ca7e5-41cb-4449-bb3d-08a535ac44ed
+```
+
+Vite reads the ID at build time. Leave it unset locally and in preview deployments to skip loading the Umami script.
