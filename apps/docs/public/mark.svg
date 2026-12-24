@@ -1,4 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34">
- <path fill="#e1fc57" stroke="#16141c" stroke-width="2" d="M1 1h32v32H1z"/>
- <path fill="#16141c" fill-rule="evenodd" d="M7 7h4v4h12V7h4v16h-4v4H11v-4H7zM11 15v4h4v-4zm8 0v4h4v-4z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+  stroke="#16141c" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+  <title>effect-atproto</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      :root { stroke: #f9f7ee; }
+    }
+    @media (prefers-color-scheme: light) and (min-width: 24px) {
+      rect { fill: #e1fc57; }
+    }
+  </style>
+  <path d="M17 21.5H6a4 4 0 0 1-4-4v-11a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v6.75A2.75 2.75 0 0 1 19.25 16h-.5A2.75 2.75 0 0 1 16 13.25V9.5"/>
+  <rect x="8" y="8" width="8" height="8" rx="1.5"/>
 </svg>

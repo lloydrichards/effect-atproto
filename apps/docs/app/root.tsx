@@ -47,7 +47,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => (
           data-website-id={umamiWebsiteId}
         />
       ) : null}
-      <link rel="icon" href="/mark.svg" />
+      <link rel="icon" href="/mark.svg" type="image/svg+xml" sizes="any" />
       <Links />
     </head>
     <body className="ds-focus">

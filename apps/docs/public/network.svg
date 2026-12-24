@@ -1,5 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 350" fill="none">
   <defs>
+    <g id="handle" fill="none" stroke="#16141c" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M17 21.5H6a4 4 0 0 1-4-4v-11a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v6.75A2.75 2.75 0 0 1 19.25 16h-.5A2.75 2.75 0 0 1 16 13.25V9.5"/>
+      <rect x="8" y="8" width="8" height="8" rx="1.5"/>
+    </g>
     <g id="layer" stroke="#16141c" stroke-width="4" stroke-linejoin="round">
       <path d="M-113 0 0 61 113 0v21L0 82l-113-61Z" fill="#16141c"/>
       <path d="M-113 0 0 61v16l-113-61Z"/>
@@ -43,10 +47,7 @@
     <use href="#layer" y="93" fill="#65edc4"/>
     <use href="#layer" y="47" fill="#c6a6ff"/>
     <use href="#layer" fill="#e1fc57"/>
-    <g transform="scale(1 .64) skewX(-15)" stroke="#16141c" stroke-width="12">
-      <circle r="20"/>
-      <path d="M20-22V9c0 21 28 11 28-12a48 46 0 1 0-21 39"/>
-    </g>
+    <use href="#handle" transform="scale(4.1 2.55) skewX(-12) translate(-12 -12)"/>
   </g>
 
   <g transform="translate(361 137) rotate(5 61 56)" stroke="#16141c" stroke-width="4" stroke-linejoin="round">
@@ -55,6 +56,6 @@
     <path d="M0 0h119v23H0z" fill="#c6a6ff"/>
     <path d="M10 12h6m6 0h6m6 0h6M56 46h48M56 59h30M13 81h72M13 94h51" stroke-width="6"/>
     <path d="M13 35h32v32H13z" fill="#e1fc57" stroke-width="3"/>
-    <path fill="#16141c" fill-rule="evenodd" stroke="none" d="M19 42h4v4h12v-4h4v16h-4v4H23v-4h-4zm4 8v4h4v-4zm8 0v4h4v-4z"/>
+    <use href="#handle" x="17" y="39"/>
   </g>
 </svg>

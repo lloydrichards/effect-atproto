@@ -48,6 +48,7 @@ html:has([data-slot="sidebar-wrapper"]) {
 }
 [data-slot="sidebar-header"] {
   --color-focus: var(--color-ink);
+  color-scheme: light;
   background: var(--color-lavender);
 }
 [data-slot="sidebar-group-label"] svg {
