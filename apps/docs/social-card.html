@@ -5,7 +5,7 @@
     <title>Effect × AT Protocol social card</title>
     <style>
       @font-face {
-        font-family: Inter;
+        font-family: "Inter Variable";
         src: url("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2");
         font-weight: 100 900;
       }
@@ -17,10 +17,11 @@
         justify-content: center;
         align-items: center;
         gap: 34px;
-        background: #f7f5ed;
+        background: radial-gradient(circle, #4528aa29 1.25px, transparent 1.5px)
+          center / 15px 15px #f7f5ed;
         color: #16141c;
         font:
-          550 34px/1.28 Inter,
+          550 34px/1.28 "Inter Variable",
           sans-serif;
         letter-spacing: -0.03em;
       }
@@ -41,10 +42,6 @@
         rotate: -7deg;
         background: #e1fc57;
         border: 4px solid;
-      }
-      img {
-        background: radial-gradient(circle, #4528aa33 1.5px, transparent 1.75px)
-          center / 15px 15px;
       }
     </style>
   </head>
