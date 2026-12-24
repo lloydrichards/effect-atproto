@@ -188,6 +188,7 @@ test("Tab continues at the chosen API symbol after a keyboard search", ({
     .then(() => page.goto("/docs/reference"))
     .then(() => page.getByRole("searchbox").fill("Repo.endpoints"))
     .then(() => result.press("Enter"))
+    .then(() => expect(page.locator("#endpoints")).toBeFocused())
     .then(() => expect(page.locator("#endpoints")).toBeInViewport())
     .then(() => page.keyboard.press("Tab"))
     .then(() =>
@@ -848,6 +849,32 @@ test("guide diagrams align with prose and API signatures have extra room", ({
     );
 });
 
+test("a failed Mermaid download leaves the guide and diagram description usable", ({
+  page,
+}) => {
+  const diagram = page.getByRole("region", { name: "Flowchart" });
+
+  return page
+    .setViewportSize({ width: 390, height: 800 })
+    .then(() => page.route("**/Mermaid-*.js", (route) => route.abort()))
+    .then(() => page.goto("/docs"))
+    .then(() => diagram.scrollIntoViewIfNeeded())
+    .then(() => expect(diagram).not.toHaveAttribute("tabindex"))
+    .then(() =>
+      expect(diagram.getByText("Two authors", { exact: false })).toBeVisible(),
+    )
+    .then(() =>
+      expect(page.getByRole("button", { name: "Read as text" })).toBeHidden(),
+    )
+    .then(() =>
+      page
+        .getByRole("article")
+        .getByRole("link", { name: "Read a public Bluesky profile" })
+        .click(),
+    )
+    .then(() => expect(page).toHaveURL(/\/docs\/tutorials\/profile\/?$/u));
+});
+
 test("the flowchart fits a phone and follows the theme", ({ page }) => {
   const diagram = page.getByRole("region", { name: "Flowchart" });
   const signal = diagram.locator(".flowchart-link").first();
@@ -1070,6 +1097,34 @@ test("the mobile outline reaches a grouped service operation and its related gui
         .click(),
     )
     .then(() => expect(page).toHaveURL(/\/docs\/how-to\/xrpc-errors\/?$/u));
+});
+
+test("following a previous guide by keyboard starts at the new article", ({
+  page,
+}) => {
+  const title = "Read a public Bluesky profile";
+
+  const previous = page
+    .getByRole("navigation", { name: "Adjacent pages" })
+    .getByRole("link", { name: title });
+
+  const heading = page.getByRole("heading", { level: 1, name: title });
+
+  return page
+    .route(appView, (route) => route.fulfill({ json: { feed: [] } }))
+    .then(() => page.goto(feedUrl))
+    .then(() =>
+      expect(page.getByRole("button", { name: "Refresh" })).toBeEnabled(),
+    )
+    .then(() => previous.press("Enter"))
+    .then(() => expect(heading).toBeFocused())
+    .then(() => expect(heading).toBeInViewport())
+    .then(() => page.keyboard.press("Tab"))
+    .then(() =>
+      expect(
+        page.getByRole("link", { name: `Link to ${title}` }),
+      ).toBeFocused(),
+    );
 });
 
 test("readers can continue from a public profile to a feed and its stored records", ({

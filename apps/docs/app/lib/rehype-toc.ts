@@ -38,6 +38,7 @@ export const rehypeToc = () => (tree: Root) => {
     }
 
     sectionId = Option.some(id);
+    heading.properties["tabIndex"] = -1;
 
     const title = toString(heading);
     const href = `#${encodeURIComponent(id)}`;
