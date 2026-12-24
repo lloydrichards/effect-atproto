@@ -13,6 +13,42 @@ export interface Page {
 
 export const pagePath = (slug: string) => (slug ? `/docs/${slug}` : "/docs");
 
+// Keep the full generated summaries in the articles and API search index.
+const apiPreviews = new Map([
+  [
+    "reference/lexcbor",
+    "Encode and decode AT Protocol DRISL-CBOR blocks with Effect Schema and convert between CID strings and native links.",
+  ],
+  [
+    "reference/lexicon",
+    "Build typed AT Protocol records and unions with Effect Schema, define record keys and validate JSON against a Lexicon.",
+  ],
+  [
+    "reference/repo",
+    "Read, write and stream AT Protocol records on a personal data server (PDS). Decode each record with your own schema.",
+  ],
+  [
+    "reference/signedrepo",
+    "Read repository snapshots, stage signed writes on a personal data server and verify repository events on a Relay.",
+  ],
+  [
+    "reference/syntax",
+    "Validate AT Protocol handles, DIDs, record URIs and timestamps locally with Effect Schema.",
+  ],
+  [
+    "reference/tid",
+    "Generate sortable AT Protocol record keys and repository revisions. Validate a timestamp identifier (TID) and inspect its parts.",
+  ],
+  [
+    "reference/xrpc",
+    "Define XRPC queries, procedures and WebSocket subscriptions once and share them between a TypeScript client and server.",
+  ],
+  [
+    "reference/xrpcclient",
+    "Call XRPC queries, procedures and subscriptions with Effect. Choose a server per request or use an authenticated session.",
+  ],
+]);
+
 export const docsPages: ReadonlyArray<Page> = [
   {
     slug: "",
@@ -151,7 +187,7 @@ export const docsPages: ReadonlyArray<Page> = [
   ...Arr.map(apiModules, ({ slug, title, description }) => ({
     slug,
     title,
-    description,
+    description: apiPreviews.get(slug) ?? description,
     section: "API reference",
     file: "content/reference/generated/" + Text.toLowerCase(title) + ".mdx",
   })),

@@ -43,6 +43,7 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@vercel/routing-utils": "6.6.6",
     "hast-util-to-string": "^3.0.1",
     "hastscript": "^9.0.3",
     "multiformats": "13.4.2",
