@@ -1012,59 +1012,79 @@ test("the replay guide links to the checkpoint exercise and its downloadable ser
     .then(() => expect(article).toContainText("node replay.mjs resume"));
 });
 
-test("a repeated event preserves the file and a reconnect uses the new checkpoint", ({
+test("replay skips the duplicate and writes the clear and deletion in order", ({
   page,
 }) => {
   const replay = page.getByRole("region", { name: "Checkpoint replay" });
   const status = replay.getByRole("status");
-  const file = replay.locator(".checkpoint-file");
-  const send = (name: string) => replay.getByRole("button", { name }).click();
+
+  const control = (name: string) =>
+    replay.getByRole("button", { name, exact: true });
+
+  const after = replay.locator("samp").last();
 
   return page
     .setViewportSize({ width: 320, height: 800 })
+    .then(() => page.clock.install())
     .then(() => page.goto("/docs/how-to/resume-consumer"))
-    .then(() => expect(status).toContainText("cursor=3"))
-    .then(() => send("Resend 3"))
-    .then(() => expect(status).toContainText("Skipped duplicate 3"))
-    .then(() => expect(file).toContainText("Checkpoint 3"))
-    .then(() => expect(file).toContainText('"See you at one"'))
-    .then(() => send("Send 4"))
-    .then(() => expect(file).toContainText("Checkpoint 4"))
-    .then(() => expect(file).toContainText('""'))
-    .then(() => send("Reconnect"))
-    .then(() => expect(status).toContainText("cursor=4"))
-    .then(() => send("Resend 4"))
-    .then(() => expect(status).toContainText("Skipped duplicate 4"))
-    .then(() => send("Send 5"))
-    .then(() => expect(file).toContainText("Checkpoint 5"))
-    .then(() => expect(file).toContainText("null"))
-    .then(() => send("Start again"))
-    .then(() => expect(status).toContainText("cursor=3"))
+    .then(() =>
+      expect(replay.locator("samp").first()).toHaveText(
+        'seq 3 · "See you at one"',
+      ),
+    )
+    .then(() => expect(after).toHaveText("seq 5 · null"))
+    .then(() => control("Replay").click())
+    .then(() => expect(status).toContainText("Skipped event 3"))
+    .then(() => control("Pause").click())
+    .then(() => page.clock.fastForward(5000))
+    .then(() => expect(after).toHaveText('seq 3 · "See you at one"'))
+    .then(() => control("Resume").click())
+    .then(() => page.clock.fastForward(2400))
+    .then(() => expect(after).toHaveText('seq 4 · ""'))
+    .then(() => expect(status).toContainText("1 write"))
+    .then(() => page.clock.fastForward(2400))
+    .then(() => expect(after).toHaveText("seq 5 · null"))
+    .then(() => expect(status).toContainText("2 writes"))
+    .then(() => expect(control("Replay")).toBeFocused())
     .then(() => replay.evaluate((el) => el.scrollWidth <= el.clientWidth))
     .then((fits) => expect(fits).toBe(true));
 });
 
-test("a changed event or gap stops the replay before a write", ({ page }) => {
+test("a changed repeat or a gap stops before the unsafe write", ({ page }) => {
   const replay = page.getByRole("region", { name: "Checkpoint replay" });
-  const file = replay.locator(".checkpoint-file");
-  const button = (name: string) => replay.getByRole("button", { name });
+  const cursor = replay.getByRole("slider", { name: "Last saved event" });
+  const status = replay.getByRole("status");
+  const after = replay.locator("samp").last();
+  const change = replay.getByRole("radio", { name: "Change 3" });
 
-  return page
-    .goto("/docs/how-to/resume-consumer")
-    .then(() => button("Change 3").press("Enter"))
-    .then(() => expect(replay).toContainText("Changed event at 3"))
-    .then(() => expect(replay).toContainText('"See you at two"'))
-    .then(() => expect(file).toContainText('"See you at one"'))
-    .then(() => expect(button("Retry from 3")).toBeFocused())
-    .then(() => button("Retry from 3").press("Space"))
-    .then(() => button("Resend 3").press("Enter"))
-    .then(() => button("Skip to 5").press("Enter"))
-    .then(() => expect(replay).toContainText("Missing event 4"))
-    .then(() => expect(file).toContainText("Checkpoint 3"))
-    .then(() => expect(file).toContainText('"See you at one"'))
-    .then(() => button("Reset replay").click())
-    .then(() => expect(button("Resend 3")).toBeFocused())
-    .then(() => expect(replay).toContainText("cursor=3"));
+  return page.clock
+    .install()
+    .then(() => page.goto("/docs/how-to/resume-consumer"))
+    .then(() => change.check())
+    .then(() => expect(status).toContainText("The hash differs"))
+    .then(() => expect(after).toHaveText('seq 3 · "See you at one"'))
+    .then(() => replay.getByRole("radio", { name: "Drop 4" }).check())
+    .then(() =>
+      replay.getByRole("button", { name: "Replay", exact: true }).click(),
+    )
+    .then(() => expect(status).toContainText("Skipped event 3"))
+    .then(() => page.clock.fastForward(2400))
+    .then(() => expect(status).toContainText("Stopped at event 5"))
+    .then(() => expect(status).toContainText("0 writes"))
+    .then(() => expect(after).toHaveText('seq 3 · "See you at one"'))
+    .then(() => cursor.press("ArrowRight"))
+    .then(() => expect(status).toContainText("without repeating 4"))
+    .then(() => expect(change).toBeDisabled())
+    .then(() => expect(after).toHaveText('seq 4 · ""'))
+    .then(() => cursor.press("End"))
+    .then(() =>
+      expect(replay.getByRole("radio", { name: "Normal" })).toBeChecked(),
+    )
+    .then(() => expect(status).toContainText("Already up to date"))
+    .then(() => cursor.press("Home"))
+    .then(() => expect(status).toContainText("4 writes"))
+    .then(() => replay.getByRole("button", { name: "Reset replay" }).click())
+    .then(() => expect(cursor).toHaveValue("3"));
 });
 
 test.describe("checkpoint replay without JavaScript", () => {

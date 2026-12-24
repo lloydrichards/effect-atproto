@@ -1,181 +1,165 @@
+import { Array as Arr, Number as Num, Option } from "effect";
 import {
   ArrowRight,
-  Ban,
-  FileJson,
-  RadioTower,
+  ListChecks,
+  Pause,
+  Play,
   RotateCcw,
-  SkipForward,
+  X,
 } from "lucide-react";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
+import {
+  available,
+  events,
+  hint,
+  modes,
+  replay,
+  type Checkpoint,
+  type Mode,
+} from "./replay-model";
 import "./checkpoint-replay.css";
 
-// These fixtures represent the complete events in replay.mjs, including the
-// alternate third event in conflict mode. Only display the fields we need.
-const edit = { seq: 3, text: '"See you at one"' } as const;
-const conflict = { seq: 3, text: '"See you at two"' } as const;
-const clear = { seq: 4, text: '""' } as const;
-const remove = { seq: 5, text: "null" } as const;
-
-type Delivery = typeof edit | typeof conflict | typeof clear | typeof remove;
-
-type Action = Delivery | "reconnect" | "reset";
-
-type Consumer = {
-  saved: Delivery;
-  received?: Delivery;
-  outcome: "waiting" | "duplicate" | "conflict" | "gap" | "written";
-};
-
-const initial: Consumer = { saved: edit, outcome: "waiting" };
-
-function transition(state: Consumer, action: Action): Consumer {
-  const { saved, outcome } = state;
-
-  if (action === "reset") return initial;
-
-  if (action === "reconnect") return { saved, outcome: "waiting" };
-
-  if (outcome === "gap" || outcome === "conflict" || saved.seq === 5) {
-    return state;
-  }
-
-  if (action.seq === saved.seq) {
-    // In the simulation, resending the same fixture stands for a matching hash.
-    return {
-      saved,
-      received: action,
-      outcome: action === saved ? "duplicate" : "conflict",
-    };
-  }
-
-  if (outcome === "waiting" || action.seq !== saved.seq + 1) {
-    return { saved, received: action, outcome: "gap" };
-  }
-
-  return { saved: action, received: action, outcome: "written" };
+function snapshot(event: Checkpoint) {
+  return `seq ${event.seq} · ${event.text}`;
 }
 
-type Choice = [label: string, action: Action];
+type Gesture = { id: number; x: number; y: number; dragging: boolean };
 
-type View = {
-  title: string;
-  detail: string;
-  choices: [Choice, Choice?];
-};
+function ServerEvents({
+  start,
+  mode,
+  active,
+  onSelect,
+}: {
+  start: Checkpoint;
+  mode: Mode;
+  active: number;
+  onSelect: (event: Checkpoint) => void;
+}) {
+  const slider = useRef<HTMLInputElement>(null);
+  const gesture = useRef<Gesture>(null);
+  const hintId = useId();
 
-function describe({ saved, outcome }: Consumer): View {
-  switch (outcome) {
-    case "waiting":
-      return {
-        title: `Waiting for event ${saved.seq}`,
-        detail:
-          "The cursor comes from bob.json. The server repeats the saved event first.",
-        choices:
-          saved.seq === 3
-            ? [
-                ["Resend 3", saved],
-                ["Change 3", conflict],
-              ]
-            : [["Resend 4", saved]],
-      };
-    case "conflict":
-      return {
-        title: "Changed event at 3",
-        detail:
-          "The hash differs. The consumer stops before the new text can overwrite Bob’s post.",
-        choices: [["Retry from 3", "reconnect"]],
-      };
-    case "gap":
-      return {
-        title: "Missing event 4",
-        detail:
-          "The consumer expected 4 and got 5. It stops before applying the deletion.",
-        choices: [["Retry from 3", "reconnect"]],
-      };
-    case "duplicate":
-      return {
-        title: `Skipped duplicate ${saved.seq}`,
-        detail: `The hash matches. The consumer skips the write and waits for event ${saved.seq + 1}.`,
-        choices:
-          saved.seq === 3
-            ? [
-                ["Send 4", clear],
-                ["Skip to 5", remove],
-              ]
-            : [["Send 5", remove]],
-      };
-    default:
-      if (saved.seq === 4) {
-        return {
-          title: "Saved event 4",
-          detail:
-            "Bob cleared the text. The post still exists. Reconnect to check the new cursor.",
-          choices: [
-            ["Send 5", remove],
-            ["Reconnect", "reconnect"],
-          ],
-        };
+  function selectAt(event: PointerEvent<HTMLDivElement>) {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const index = Math.floor(((event.clientX - left) * events.length) / width);
+
+    const next =
+      events[Num.clamp(index, { minimum: 0, maximum: events.length - 1 })];
+
+    if (next && next !== start) onSelect(next);
+  }
+
+  // The native range handles keys and assistive technology. For touch,
+  // wait for a tap or horizontal drag so scrolling never moves the ring.
+  function begin(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const dragging = event.pointerType === "mouse";
+    gesture.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      dragging,
+    };
+
+    if (dragging) {
+      slider.current?.focus({ preventScroll: true });
+      selectAt(event);
+    }
+  }
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const drag = gesture.current;
+
+    if (!drag || drag.id !== event.pointerId) return;
+
+    if (!drag.dragging) {
+      const dx = Math.abs(event.clientX - drag.x);
+      const dy = Math.abs(event.clientY - drag.y);
+
+      if (Math.max(dx, dy) < 8) return;
+
+      if (dy >= dx) {
+        gesture.current = null;
+
+        return;
       }
 
-      return {
-        title: "Replay complete",
-        detail:
-          "Bob deleted the post. The consumer saved null and checkpoint 5 together.",
-        choices: [["Start again", "reset"]],
-      };
-  }
-}
+      drag.dragging = true;
+    }
 
-function ReplayDiagram({ saved, received, outcome }: Consumer) {
-  const stopped = outcome === "gap" || outcome === "conflict";
-  const Signal = stopped ? Ban : ArrowRight;
+    selectAt(event);
+  }
 
   return (
-    <div className="checkpoint-track">
-      <div className="checkpoint-source">
-        <strong>
-          <RadioTower aria-hidden="true" size={18} />
-          Replay server
-        </strong>
-        {received ? (
-          <span>
-            Event {received.seq}
-            <b>{received.text}</b>
-          </span>
-        ) : (
-          <span>
-            Resume request<b>cursor={saved.seq}</b>
-          </span>
-        )}
+    <div
+      className="checkpoint-track"
+      onPointerDown={begin}
+      onPointerMove={move}
+      onPointerUp={(event) => {
+        const drag = gesture.current;
+
+        if (
+          drag?.id === event.pointerId &&
+          (drag.dragging || Math.abs(event.clientY - drag.y) < 8)
+        )
+          selectAt(event);
+      }}
+      onLostPointerCapture={() => {
+        gesture.current = null;
+      }}
+    >
+      <div className="checkpoint-lane checkpoint-input" aria-hidden="true">
+        {Arr.map(events, ({ seq, label }) => {
+          const missing = mode === "Drop 4" && seq === 4;
+          const changed = mode === "Change 3" && seq === 3;
+          const edit = changed ? "“two”" : label;
+
+          return (
+            <div
+              className="checkpoint-slot"
+              key={seq}
+              data-past={seq < start.seq}
+              data-selected={seq === start.seq}
+              data-active={seq === active}
+              data-missing={missing}
+              data-changed={changed}
+            >
+              <b>{seq}</b>
+              <span>{missing ? "Gap" : edit}</span>
+            </div>
+          );
+        })}
       </div>
-      <div
-        className="checkpoint-signal"
-        aria-hidden="true"
-        data-outcome={outcome}
-      >
-        {outcome === "duplicate" ? <SkipForward /> : <Signal />}
-      </div>
-      <div className="checkpoint-file">
-        <strong>
-          <FileJson aria-hidden="true" size={18} />
-          bob.json
-        </strong>
-        <span>
-          Checkpoint {saved.seq}
-          <b>{saved.text}</b>
-        </span>
-      </div>
+      <input
+        type="range"
+        ref={slider}
+        min={1}
+        max={events.length}
+        value={start.seq}
+        aria-label="Last saved event"
+        aria-valuetext={`Event ${start.seq}, saved text ${start.text}`}
+        aria-describedby={hintId}
+        onChange={(event) => {
+          const next = events[event.currentTarget.valueAsNumber - 1];
+
+          if (next) onSelect(next);
+        }}
+      />
+      <span id={hintId} className="sr-only">
+        Use the arrow keys to choose a checkpoint. The server repeats that event
+        first.
+      </span>
     </div>
   );
 }
 
 export function CheckpointReplay() {
-  const [state, dispatch] = useReducer(transition, initial);
-  const primaryButton = useRef<HTMLButtonElement>(null);
   const [ready, setReady] = useState(false);
-
   useEffect(() => setReady(true), []);
 
   if (!ready) {
@@ -198,51 +182,239 @@ export function CheckpointReplay() {
     );
   }
 
-  const {
-    title,
-    detail,
-    choices: [primary, alternate],
-  } = describe(state);
+  return (
+    <>
+      <p>
+        Drag the ring to choose a checkpoint. Select <strong>Replay</strong> to
+        follow each write to <code>bob.json</code>.
+      </p>
+      <ReplayExperiment />
+    </>
+  );
+}
 
-  function send(action: Action) {
-    // The alternate button disappears on a stop or a reconnect.
-    primaryButton.current?.focus({ preventScroll: true });
-    dispatch(action);
+function useReplay() {
+  const control = useRef<HTMLButtonElement>(null);
+  const [start, setStart] = useState<Checkpoint>(events[2]);
+  const [mode, setMode] = useState<Mode>("Normal");
+  // Show the complete result until the reader starts playback.
+  const [index, setIndex] = useState(-1);
+  const [paused, setPaused] = useState(false);
+  const steps = replay(start, mode);
+  const tracking = index >= 0;
+  const current = steps[tracking ? index : steps.length - 1] ?? steps[0];
+  const playing = tracking && index < steps.length - 1;
+  const active = tracking ? current.seq : 0;
+  const delivered = tracking ? steps.slice(0, index + 1) : steps;
+
+  const writes = Arr.filter(
+    delivered,
+    (step) => step.outcome === "Write",
+  ).length;
+
+  const count = `${writes} ${writes === 1 ? "write" : "writes"}`;
+  const running = playing && !paused;
+
+  useEffect(() => {
+    const host = control.current?.ownerDocument.defaultView;
+
+    if (!running || !host) return undefined;
+    const timer = host.setTimeout(() => setIndex(index + 1), 2300);
+
+    return () => host.clearTimeout(timer);
+  }, [running, index]);
+
+  function configure(next: Checkpoint, choice: Mode) {
+    setStart(next);
+    setMode(available(choice, next.seq) ? choice : "Normal");
+    setIndex(-1);
+    setPaused(false);
   }
 
+  let title = `Saved through event ${current.saved.seq}`;
+
+  if (current.outcome === "Stop") title = `Stopped at event ${current.seq}`;
+
+  if (current.outcome === "Skip")
+    title = tracking ? `Skipped event ${start.seq}` : "Already up to date";
+
+  const detail =
+    !tracking && current.outcome === "Write"
+      ? `The consumer skips the matching event ${start.seq}. ${start.seq < 4 ? "Event 4 clears the text. " : ""}Event 5 deletes the post.`
+      : current.detail;
+
+  function toggle() {
+    if (playing) setPaused(!paused);
+    else setIndex(0);
+  }
+
+  return {
+    controls: { start, mode, playing, paused, configure, control, toggle },
+    board: {
+      start,
+      mode,
+      active,
+      current,
+      delivered,
+      count,
+      onSelect: (next: Checkpoint) => configure(next, mode),
+    },
+    title,
+    detail,
+  };
+}
+
+function ReplayExperiment() {
+  const { controls, board, title, detail } = useReplay();
+  const { start, mode, playing, paused } = controls;
+  const { current, count } = board;
+
   return (
-    <Card
-      render={<section />}
-      aria-label="Checkpoint replay"
-      className="checkpoint gap-0 py-0 text-base"
-    >
-      <div role="status" aria-atomic="true">
-        <ReplayDiagram {...state} />
-        <div className="checkpoint-event">
-          <strong className="text-xl">{title}</strong>
-          <p>{detail}</p>
+    <div className="text-base">
+      <Card
+        render={<section />}
+        aria-label="Checkpoint replay"
+        className="ds-experiment gap-0 py-0"
+      >
+        <ReplayControls {...controls} />
+        <ReplayBoard {...board} />
+        <div className="ds-experiment-compare">
+          <div>
+            <strong>
+              Before<span className="ds-optional"> replay</span>
+            </strong>
+            <samp>{snapshot(start)}</samp>
+          </div>
+          <ArrowRight aria-hidden="true" size={22} />
+          <div>
+            <strong>
+              Saved<span className="ds-optional"> now</span>
+            </strong>
+            <samp>{snapshot(current.saved)}</samp>
+          </div>
         </div>
+        <div className="ds-experiment-result" role="status" aria-atomic="true">
+          <strong>{title}</strong>
+          <p>{detail}</p>
+          <span className="sr-only">
+            {paused && "Paused. "}Saved now {snapshot(current.saved)}. {count}.
+          </span>
+        </div>
+      </Card>
+      <p className="mt-4 text-[0.94rem] text-muted-foreground">
+        {playing
+          ? "Pause to inspect the saved post. Move the ring to try another checkpoint."
+          : hint(start.seq, mode)}
+      </p>
+    </div>
+  );
+}
+
+function ReplayBoard({
+  start,
+  mode,
+  active,
+  current,
+  delivered,
+  count,
+  onSelect,
+}: ReturnType<typeof useReplay>["board"]) {
+  const line: React.CSSProperties & { "--end": string } = {
+    "--end": `${((current.seq - 0.5) * 100) / events.length}%`,
+  };
+
+  return (
+    <div className="ds-experiment-board checkpoint-board">
+      <div className="checkpoint-caption">
+        <strong>Server events</strong>
+        <span className="font-mono text-focus">cursor={start.seq}</span>
       </div>
-      <div className="checkpoint-controls">
-        <Button ref={primaryButton} onClick={() => dispatch(primary[1])}>
-          {primary[0]}
-        </Button>
-        {alternate && (
-          <Button variant="neutral" onClick={() => send(alternate[1])}>
-            {alternate[0]}
-          </Button>
-        )}
-        {primary[1] !== "reset" && (
-          <Button
-            variant="ghost"
-            className="checkpoint-reset ml-auto"
-            aria-label="Reset replay"
-            onClick={() => send("reset")}
-          >
-            <RotateCcw size={16} aria-hidden="true" /> <span>Reset</span>
-          </Button>
-        )}
+      <ServerEvents
+        start={start}
+        mode={mode}
+        active={active}
+        onSelect={onSelect}
+      />
+      <div className="checkpoint-rule">
+        <ListChecks aria-hidden="true" size={18} className="text-focus" />
+        {active ? current.rule : "Check hash, then sequence"}
       </div>
-    </Card>
+      <div
+        className="checkpoint-lane checkpoint-output"
+        aria-hidden="true"
+        data-stopped={current.outcome === "Stop"}
+        style={line}
+      >
+        {Arr.map(events, ({ seq, value }) => {
+          const outcome = Option.getOrUndefined(
+            Arr.findFirst(delivered, (step) => step.seq === seq),
+          )?.outcome;
+
+          return (
+            <div
+              className="checkpoint-slot"
+              data-outcome={outcome}
+              data-active={seq === active}
+              key={seq}
+            >
+              {outcome === "Write" && <b>{seq}</b>}
+              {outcome === "Stop" && <X strokeWidth={4} />}
+              <span>{outcome === "Write" ? value : outcome}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="checkpoint-caption mt-3">
+        <strong>Writes to bob.json</strong>
+        <span>{count}</span>
+      </div>
+    </div>
+  );
+}
+
+function ReplayControls({
+  start,
+  mode,
+  playing,
+  paused,
+  configure,
+  control,
+  toggle,
+}: ReturnType<typeof useReplay>["controls"]) {
+  const group = useId();
+  const running = playing && !paused;
+  const Icon = running ? Pause : Play;
+  const playLabel = paused ? "Resume" : "Replay";
+
+  return (
+    <div className="ds-experiment-controls">
+      <Button ref={control} className="w-28 px-1" onClick={toggle}>
+        <Icon aria-hidden="true" size={16} fill="currentColor" />
+        {running ? "Pause" : playLabel}
+      </Button>
+      <div className="ds-options" role="radiogroup" aria-label="Server replay">
+        {Arr.map(modes, (choice) => (
+          <label key={choice}>
+            <input
+              type="radio"
+              name={group}
+              checked={mode === choice}
+              disabled={!available(choice, start.seq)}
+              onChange={() => configure(start, choice)}
+            />
+            {choice}
+          </label>
+        ))}
+      </div>
+      <Button
+        variant="ghost"
+        className="min-w-[44px] px-0 forced-colors:border-2 forced-colors:enabled:hover:bg-transparent"
+        aria-label="Reset replay"
+        onClick={() => configure(events[2], "Normal")}
+      >
+        <RotateCcw size={16} aria-hidden="true" />
+        <span className="ds-optional">Reset</span>
+      </Button>
+    </div>
   );
 }

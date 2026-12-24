@@ -5,7 +5,9 @@ import { Terminal } from "../../components/example";
 
 Save your data and the last processed sequence number together. This checkpoint tells your consumer where to resume the [repository stream](/docs/tutorials/subscribe) after a disconnect.
 
-Bob edits his post from "See you at noon" to "See you at one". The consumer saves event 3 and disconnects. In this simulation, you control the replay server. Try changing event 3 or skipping event 4. What stays in `bob.json`?
+## Which events reach disk?
+
+Bob edits “See you at noon” to “See you at one”. The consumer saves that edit at event 3 and disconnects. On reconnect, this server repeats the saved event first.
 
 <CheckpointReplay />
 
