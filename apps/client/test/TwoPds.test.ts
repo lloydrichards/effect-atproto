@@ -41,10 +41,16 @@ import { pageWidth, viewportFits } from "./support/page";
 import { buildViewer, startHttpsPreview, startStack } from "./support/stack";
 
 const inViewport = (element: Element) => {
-  const { top, bottom } = element.getBoundingClientRect();
+  const { top, bottom, left, width } = element.getBoundingClientRect();
+  const center = left + width / 2;
+  const doc = element.ownerDocument;
 
+  // A sticky toolbar can cover the service name while leaving the track visible.
   return (
-    top >= 0 && bottom <= element.ownerDocument.documentElement.clientHeight
+    top >= 0 &&
+    bottom <= doc.documentElement.clientHeight &&
+    element.contains(doc.elementFromPoint(center, top + 2)) &&
+    element.contains(doc.elementFromPoint(center, bottom - 2))
   );
 };
 
@@ -393,64 +399,133 @@ describe("read-only viewer", () => {
     expect(requests).toEqual([]);
   });
 
-  it("replays the six steps in the diagram and waterfall with reduced motion", async () => {
-    await page.clock.install();
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.route(timeline, (route) =>
-      route.fulfill({ json: { posts: [post] } }),
-    );
-    await page.goto(origin);
-    await page.getByText(post.text).waitFor();
+  const openReplay = (width: number, height: number, fontSize: number) =>
+    page.clock
+      .install()
+      .then(() => page.emulateMedia({ reducedMotion: "reduce" }))
+      .then(() => page.setViewportSize({ width, height }))
+      .then(() => page.context().newCDPSession(page))
+      .then((session) =>
+        session.send("Page.setFontSizes", {
+          fontSizes: { standard: fontSize },
+        }),
+      )
+      .then(() =>
+        page.route(timeline, (route) =>
+          route.fulfill({ json: { posts: [post] } }),
+        ),
+      )
+      .then(() => page.goto(origin))
+      .then(() => page.getByText(post.text).waitFor())
+      .then(() => page.getByRole("button", { name: "Replay" }).press("Enter"));
 
-    const replay = page.getByRole("button", { name: "Replay" });
-    const stop = page.getByRole("button", { name: "Stop", exact: true });
-    const diagram = page.getByRole("group", { name: "Explore the post flow" });
-    const current = page.locator('[aria-current="step"]');
-    await replay.press("Enter");
+  describe.each([
+    { width: 375, height: 720, fontSize: 16 },
+    { width: 320, height: 720, fontSize: 32 },
+    { width: 568, height: 320, fontSize: 32 },
+  ])("$width × $height with $fontSize px text", (view) => {
+    it("replays the six steps in the diagram and waterfall with reduced motion", async () => {
+      await openReplay(view.width, view.height, view.fontSize);
+      const replay = page.getByRole("button", { name: "Replay" });
+      const stop = page.getByRole("button", { name: "Stop", exact: true });
 
-    for (const [service, action] of [
-      ["Browser", "Publish post"],
-      ["Alice", "Sign and save"],
-      ["Relay", "Verify and store"],
-      ["AppView", "Index post"],
-      ["Browser", "Wait for next poll"],
-      ["Browser", "Read timeline"],
-    ] as const) {
-      await current.getByText(action, { exact: true }).waitFor();
-      await expect.poll(() => current.evaluate(inViewport)).toBe(true);
-      expect(await stop.evaluate(inViewport)).toBe(true);
+      const diagram = page.getByRole("group", {
+        name: "Explore the post flow",
+      });
+
+      const current = page.locator('[aria-current="step"]');
+
+      for (const [service, action] of [
+        ["Browser", "Publish post"],
+        ["Alice", "Sign and save"],
+        ["Relay", "Verify and store"],
+        ["AppView", "Index post"],
+        ["Browser", "Wait for next poll"],
+        ["Browser", "Read timeline"],
+      ] as const) {
+        await current.getByText(action, { exact: true }).waitFor();
+        await expect.poll(() => current.evaluate(inViewport)).toBe(true);
+        expect(await stop.evaluate(inViewport)).toBe(true);
+        expect(
+          await stop.evaluate(
+            (button) => button === button.ownerDocument.activeElement,
+          ),
+        ).toBe(true);
+
+        if (action === "Wait for next poll")
+          await page.getByText(/Waiting for the next poll took 81%/u).waitFor();
+
+        await diagram
+          .getByRole("button", { name: service, pressed: true })
+          .waitFor();
+        expect(
+          await page.locator('.recording-row[data-highlight="true"]').count(),
+        ).toBe(1);
+        expect(
+          await diagram.evaluate(
+            (group) => group.getAnimations({ subtree: true }).length,
+          ),
+        ).toBe(0);
+        await page.clock.fastForward(
+          action === "Wait for next poll" ? 2400 : 1500,
+        );
+      }
+
+      await replay.waitFor();
+      expect(await current.count()).toBe(0);
+      await expect.poll(() => replay.evaluate(inViewport)).toBe(true);
       expect(
-        await stop.evaluate(
+        await replay.evaluate(
           (button) => button === button.ownerDocument.activeElement,
         ),
       ).toBe(true);
+    });
+  });
 
-      if (action === "Wait for next poll")
-        await page.getByText(/Waiting for the next poll took 81%/u).waitFor();
+  const replayToRelay = (width: number, height: number) => {
+    const current = page.locator('[aria-current="step"]');
 
-      await diagram
-        .getByRole("button", { name: service, pressed: true })
-        .waitFor();
-      expect(
-        await page.locator('.recording-row[data-highlight="true"]').count(),
-      ).toBe(1);
-      expect(
-        await diagram.evaluate(
-          (group) => group.getAnimations({ subtree: true }).length,
-        ),
-      ).toBe(0);
-      await page.clock.fastForward(
-        action === "Wait for next poll" ? 2400 : 1500,
-      );
-    }
+    return openReplay(width, height, 32)
+      .then(() => current.getByText("Publish post").waitFor())
+      .then(() => page.clock.fastForward(1500))
+      .then(() => current.getByText("Sign and save").waitFor())
+      .then(() => page.clock.fastForward(1500))
+      .then(() => current.getByText("Verify and store").waitFor())
+      .then(() => expect.poll(() => current.evaluate(inViewport)).toBe(true));
+  };
 
-    await replay.waitFor();
-    expect(await current.count()).toBe(0);
-    expect(
-      await replay.evaluate(
-        (button) => button === button.ownerDocument.activeElement,
-      ),
-    ).toBe(true);
+  it("keeps a focused span visible as playback advances past it", () => {
+    const first = page.getByRole("button", { name: /Publish post/u });
+
+    return (
+      replayToRelay(667, 375)
+        .then(() => page.keyboard.press("Tab"))
+        .then(() => page.keyboard.press("Tab"))
+        .then(() => expect.poll(() => first.evaluate(inViewport)).toBe(true))
+        .then(() => page.clock.fastForward(1500))
+        .then(() =>
+          page
+            .locator('[aria-current="step"]')
+            .getByText("Index post")
+            .waitFor(),
+        )
+        // Run the scheduled scroll before checking the focused row.
+        .then(() => page.clock.runFor(32))
+        .then(() => first.evaluate((button) => button.matches(":focus")))
+        .then((focused) => expect(focused).toBe(true))
+        .then(() => first.evaluate(inViewport))
+        .then((visible) => expect(visible).toBe(true))
+    );
+  });
+
+  it("keeps the focused replay button visible after stopping in landscape", () => {
+    const replay = page.getByRole("button", { name: "Replay" });
+
+    return replayToRelay(568, 320)
+      .then(() => page.keyboard.press("Enter"))
+      .then(() => expect.poll(() => replay.evaluate(inViewport)).toBe(true))
+      .then(() => replay.evaluate((button) => button.matches(":focus")))
+      .then((focused) => expect(focused).toBe(true));
   });
 
   it("stops replay on demand or when exploring a service or span", async () => {
