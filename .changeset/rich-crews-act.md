@@ -2,4 +2,4 @@
 effect-atproto: minor
 ---
 
-Use `Sync.getLatestCommit` to read a repository’s commit CID and revision, `Sync.getRepoStatus` to check its hosting status, and `Sync.listRepos` to page through repositories on a PDS or Relay.
+Read a repository’s commit CID and revision with `Sync.getLatestCommit`, check its hosting status with `Sync.getRepoStatus`, or page through repositories on a PDS or Relay with `Sync.listRepos`.

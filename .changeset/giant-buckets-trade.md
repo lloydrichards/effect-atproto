@@ -2,4 +2,4 @@
 effect-atproto: patch
 ---
 
-The SDK now includes module quickstarts, usage examples and error guidance in its TypeScript declarations.
+Editor tooltips now show SDK quickstarts, usage examples and guidance on handling errors.
