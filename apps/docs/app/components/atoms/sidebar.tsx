@@ -49,25 +49,25 @@ export function SidebarProvider({
   className,
   ...props
 }: Omit<ComponentProps<"div">, "ref"> & { defaultOpen?: boolean }) {
-  const wrapper = useRef<HTMLDivElement>(null);
+  const breakpoint = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(defaultOpen);
   const [isMobile, setMobile] = useState(false);
   const [sheet] = useState(createSheetHandle);
 
   useEffect(() => {
-    const media =
-      wrapper.current?.ownerDocument.defaultView?.matchMedia("(width < 60rem)");
+    const marker = breakpoint.current;
+    const Resize = marker?.ownerDocument.defaultView?.ResizeObserver;
 
-    if (!media) return undefined;
+    if (!marker || !Resize) return undefined;
 
-    function syncLayout() {
-      setMobile(media?.matches ?? false);
-    }
+    // Follow the same container query as the toolbar, including text-only zoom.
+    const observer = new Resize(([entry]) => {
+      if (entry) setMobile(entry.contentRect.width > 0);
+    });
 
-    syncLayout();
-    media.addEventListener("change", syncLayout);
+    observer.observe(marker);
 
-    return () => media.removeEventListener("change", syncLayout);
+    return () => observer.disconnect();
   }, []);
 
   function toggleSidebar() {
@@ -77,7 +77,6 @@ export function SidebarProvider({
   return (
     <SidebarContext.Provider value={{ open, isMobile, toggleSidebar, sheet }}>
       <div
-        ref={wrapper}
         data-slot="sidebar-wrapper"
         data-state={open ? "expanded" : "collapsed"}
         className={cn(
@@ -86,6 +85,11 @@ export function SidebarProvider({
         )}
         {...props}
       >
+        <span
+          ref={breakpoint}
+          data-slot="sidebar-breakpoint"
+          aria-hidden="true"
+        />
         {children}
       </div>
     </SidebarContext.Provider>
@@ -96,12 +100,14 @@ export function Sidebar({
   children,
   label,
   description,
+  initialFocus,
   className,
 }: {
   children: ReactNode;
   className?: string;
   label: string;
   description: string;
+  initialFocus?: ComponentProps<typeof SheetContent>["initialFocus"];
 }) {
   const { isMobile, open, sheet } = useSidebar();
 
@@ -109,6 +115,7 @@ export function Sidebar({
     return (
       <Sheet handle={sheet}>
         <SheetContent
+          initialFocus={initialFocus}
           data-sidebar="sidebar"
           data-mobile="true"
           side="left"
@@ -133,7 +140,7 @@ export function Sidebar({
       data-state={open ? "expanded" : "collapsed"}
       hidden={!open}
       className={cn(
-        "sticky top-0 flex h-dvh w-[17.5rem] shrink-0 flex-col border-r-2 border-border bg-secondary-background text-foreground max-[60rem]:hidden",
+        "sticky top-0 flex h-dvh w-[17.5rem] shrink-0 flex-col border-r-2 border-border bg-secondary-background text-foreground",
         className,
       )}
     >

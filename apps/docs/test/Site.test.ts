@@ -126,6 +126,28 @@ test("the API index finds a service operation and opens its signature", ({
     );
 });
 
+test("Tab continues at the chosen API symbol after a keyboard search", ({
+  page,
+}) => {
+  const result = page.getByRole("article").getByRole("link", {
+    name: "endpoints",
+    exact: true,
+  });
+
+  return page
+    .setViewportSize({ width: 1440, height: 810 })
+    .then(() => page.goto("/docs/reference"))
+    .then(() => page.getByRole("searchbox").fill("Repo.endpoints"))
+    .then(() => result.press("Enter"))
+    .then(() => expect(page.locator("#endpoints")).toBeInViewport())
+    .then(() => page.keyboard.press("Tab"))
+    .then(() =>
+      expect(
+        page.getByRole("link", { name: "Link to endpoints", exact: true }),
+      ).toBeFocused(),
+    );
+});
+
 test("Back and reload restore the API search without a history entry per keystroke", ({
   page,
 }) => {
@@ -522,6 +544,26 @@ test("the mobile drawer restores focus on Escape and closes on navigation", ({
     .then(() => expect(page).toHaveURL(/\/docs\/?$/u));
 });
 
+test("the short landscape menu scrolls past its header to the guide links", ({
+  page,
+}) => {
+  const trigger = page.getByRole("button", { name: "Browse documentation" });
+  const menu = page.getByRole("dialog");
+  const current = menu.getByRole("link", { name: "Repo", exact: true });
+
+  return page
+    .setViewportSize({ width: 667, height: 240 })
+    .then(() => page.goto("/docs/reference/repo"))
+    .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+    .then(() => trigger.click())
+    .then(() => expect(current).toBeInViewport())
+    .then(() => page.keyboard.press("Escape"))
+    .then(() => expect(trigger).toBeFocused())
+    .then(() => trigger.click())
+    .then(() => menu.getByRole("link", { name: "Get started" }).click())
+    .then(() => expect(page).toHaveURL(/\/docs\/?$/u));
+});
+
 test("mobile controls have room to tap and clear returns focus to search", ({
   page,
 }) => {
@@ -578,6 +620,32 @@ test("the navigation sheet closes when switching to the desktop sidebar", ({
     .then(() => page.setViewportSize({ width: 375, height: 680 }))
     .then(() => expect(trigger).toBeVisible())
     .then(() => expect(sheet).toBeHidden());
+});
+
+test("the article keeps room to read when text grows at desktop width", ({
+  page,
+}) => {
+  const outline = page.getByRole("navigation", { name: "On this page" });
+  const disclosure = page.locator("summary", { hasText: "On this page" });
+  const article = page.getByRole("article");
+  const menu = page.getByRole("button", { name: "Browse documentation" });
+
+  return page
+    .setViewportSize({ width: 1280, height: 800 })
+    .then(() => page.goto("/docs/reference/repo"))
+    .then(() => expect(outline).toBeVisible())
+    .then(() => page.addStyleTag({ content: "html { font-size: 200% }" }))
+    .then(() => expect(menu).toBeVisible())
+    .then(() => expect(outline).toBeHidden())
+    .then(() => expect(disclosure).toBeVisible())
+    .then(() => article.evaluate((el) => el.clientWidth))
+    .then((width) => expect(width).toBeGreaterThan(1000))
+    .then(() => disclosure.click())
+    .then(() => expect(outline).toBeVisible())
+    .then(() =>
+      outline.getByRole("link", { name: "endpoints", exact: true }).click(),
+    )
+    .then(() => expect(page.locator("#endpoints")).toBeInViewport());
 });
 
 test("guide diagrams align with prose and API signatures have extra room", ({
@@ -1285,6 +1353,14 @@ test("a missing second block leaves both original posts in the staged map", ({
     .then(() => expect(values).toHaveText(partial))
     .then(() => missing.press("ArrowRight"))
     .then(() => expect(values).toHaveText(complete))
+    .then(() =>
+      expect(widget.getByRole("radio", { name: "Present" })).toBeFocused(),
+    )
+    .then(() => page.keyboard.press("ArrowLeft"))
+    .then(() => expect(values).toHaveText(partial))
+    .then(() => expect(missing).toBeFocused())
+    .then(() => page.keyboard.press("ArrowRight"))
+    .then(() => expect(values).toHaveText(complete))
     .then(() => step("Step through"))
     .then(() => step("Decode A"))
     .then(() => step("Decode B"))
@@ -1303,6 +1379,11 @@ test("a missing second block leaves both original posts in the staged map", ({
     .then(() => step("Reset commit"))
     .then(() => expect(missing).toBeChecked())
     .then(() => expect(values).toHaveText(partial))
+    .then(() =>
+      expect(
+        widget.getByRole("button", { name: "Reset commit" }),
+      ).toBeFocused(),
+    )
     .then(() => widget.evaluate((el) => el.scrollWidth <= el.clientWidth))
     .then((fits) => expect(fits).toBe(true));
 });

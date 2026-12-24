@@ -11,6 +11,7 @@ import {
 import { useEffect, useState } from "react";
 import { Button } from "./atoms/button";
 import { Card } from "./atoms/card";
+import { Skeleton } from "./atoms/skeleton";
 import { Tooltip } from "./atoms/tooltip";
 import { ExperimentOptions } from "./experiment-options";
 import "./marbles.css";
@@ -215,17 +216,9 @@ function Comparison() {
   const [step, setStep] = useState<Step>("Done");
   const result = useAtomValue(replay(availability));
 
-  if (!AsyncResult.isSuccess(result)) {
-    return (
-      <p role="status">
-        {AsyncResult.isFailure(result)
-          ? "Couldn’t read the sample archive."
-          : "Reading the sample archive…"}
-      </p>
-    );
-  }
-
-  const frame = compare(step, result.value);
+  const loading = AsyncResult.isInitial(result);
+  const edits = AsyncResult.isSuccess(result) ? result.value : undefined;
+  const frame = edits && compare(step, edits);
 
   return (
     <Card
@@ -234,9 +227,15 @@ function Comparison() {
       className="ds-experiment gap-0 py-0 text-base"
     >
       <div className="ds-experiment-controls commit-controls">
-        <Button onClick={() => setStep(frame.next)}>
+        <Button
+          disabled={!frame}
+          focusableWhenDisabled
+          onClick={() => {
+            if (frame) setStep(frame.next);
+          }}
+        >
           <StepForward size={17} aria-hidden="true" />
-          {frame.action}
+          {frame?.action ?? "Step through"}
         </Button>
         <ExperimentOptions
           label="Block B"
@@ -262,10 +261,20 @@ function Comparison() {
           </Button>
         </Tooltip>
       </div>
-      <Board edits={result.value} step={step} frame={frame} />
+      {loading && (
+        <div className="ds-experiment-board commit-board" aria-busy="true">
+          <Skeleton className="h-60" />
+        </div>
+      )}
+      {edits && frame && <Board edits={edits} step={step} frame={frame} />}
       <div className="ds-experiment-result" role="status" aria-atomic="true">
-        <strong>{frame.title}</strong>
-        <p>{frame.reason}</p>
+        <strong>
+          {frame?.title ??
+            (loading
+              ? "Reading the sample archive…"
+              : "Couldn’t read the sample archive.")}
+        </strong>
+        {frame && <p>{frame.reason}</p>}
       </div>
     </Card>
   );
