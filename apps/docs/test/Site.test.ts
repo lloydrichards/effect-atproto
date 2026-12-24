@@ -869,6 +869,50 @@ test("the feed hands a live post address to the record guide", ({ page }) => {
     .then(() => expect(article).toContainText("record.cid"));
 });
 
+test("only the first valid handle verifies against the local DID document", ({
+  page,
+}) => {
+  const widget = page.getByRole("region", { name: "Handle verification" });
+  const aliases = widget.getByRole("listitem");
+  const verdict = widget.getByRole("status");
+  const swap = widget.getByRole("button", { name: "Swap handles" });
+  const alice = widget.getByRole("radio", { name: "Alice" });
+  const requests: Array<string> = [];
+
+  return page
+    .setViewportSize({ width: 320, height: 850 })
+    .then(() =>
+      page.route("https://**.example.com/**", (route) => {
+        requests.push(route.request().url());
+
+        return route.abort();
+      }),
+    )
+    .then(() =>
+      page.goto("/docs/how-to/resolve-handle#test-a-conflicting-claim"),
+    )
+    .then(() => expect(verdict).toContainText("Verified alice.example.com"))
+    .then(() =>
+      expect(aliases.first()).toContainText("https://alice.example.com"),
+    )
+    .then(() => expect(aliases.nth(1)).toContainText("at://alice.example.com"))
+    .then(() => swap.press("Enter"))
+    .then(() => expect(aliases.nth(1)).toContainText("at://bob.example.com"))
+    .then(() => expect(aliases.last()).toContainText("at://alice.example.com"))
+    .then(() => expect(verdict).toContainText("handle-mismatch"))
+    .then(() => alice.press("ArrowRight"))
+    .then(() => expect(verdict).toContainText("Verified bob.example.com"))
+    .then(() => expect(widget).toContainText("did:web:id.example.com"))
+    .then(() => swap.click())
+    .then(() => expect(verdict).toContainText("handle-mismatch"))
+    .then(() => widget.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .then((fits) => expect(fits).toBe(true))
+    .then(() => widget.getByRole("button", { name: "Reset lookup" }).click())
+    .then(() => expect(alice).toBeChecked())
+    .then(() => expect(verdict).toContainText("Verified alice.example.com"))
+    .then(() => expect(requests).toEqual([]));
+});
+
 test("an edit changes the record CID before the AppView indexes it", ({
   page,
 }) => {

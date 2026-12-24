@@ -31,7 +31,10 @@
           "effect/reactivity/AsyncResult",
           "effect/http/FetchHttpClient#layer",
           "effect/http/FetchHttpClient#RequestInit",
-          "effect/http/HttpClient#TracerPropagationEnabled"
+          "effect/http/HttpClient#HttpClient",
+          "effect/http/HttpClient#make",
+          "effect/http/HttpClient#TracerPropagationEnabled",
+          "effect/http/HttpClientResponse#fromWeb"
         ]
       }
     ]
