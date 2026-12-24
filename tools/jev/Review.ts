@@ -18,10 +18,7 @@ import { Decision, DecisionModel } from "effect/ai";
 import { CliError } from "effect/cli";
 import { metered } from "./Usage.ts";
 import ts from "typescript-ast";
-import {
-  overlaps,
-  type ChangedLines,
-} from "../oxlint/anti-slop/modes/changed.ts";
+import type { ChangedLines } from "../oxlint/anti-slop/modes/changed.ts";
 import { fowler, source, tests, type Rule } from "./Rules.ts";
 
 export class ReviewFailure extends Data.TaggedError("ReviewFailure")<{
@@ -67,9 +64,19 @@ export function eligible(path: string) {
   );
 }
 
+// GitHub lines are one-based. TypeScript columns are zero-based, end exclusive.
+type BodySpan = readonly [
+  first: number,
+  last: number,
+  from: number,
+  to: number,
+];
+
 export interface Question {
   readonly rule: Rule;
   readonly scope: string;
+  readonly line?: number;
+  readonly nested?: ReadonlyArray<BodySpan>;
   readonly kind: string;
 }
 
@@ -125,6 +132,51 @@ function hasOwnComment(node: ts.Node, file: ts.SourceFile) {
   return Arr.some(node.getChildren(file), visit);
 }
 
+// GitHub accepts RIGHT-side comments only on lines present in the PR diff.
+function firstChange(lines: ChangedLines, first = 1, last = Infinity) {
+  if (lines === "all") return first;
+
+  for (const line of lines) {
+    if (Num.between(line, { minimum: first, maximum: last })) return line;
+  }
+
+  return undefined;
+}
+
+// Nested callbacks may have no questions of their own. Their body lines still
+// fall outside the enclosing function's prompt, even for inline fallbacks.
+function nestedBodies(node: ts.Node, file: ts.SourceFile) {
+  const spans: Array<BodySpan> = [];
+
+  function visit(child: ts.Node) {
+    if (ts.isFunctionLike(child) && "body" in child && child.body) {
+      const start = file.getLineAndCharacterOfPosition(
+        child.body.getStart(file),
+      );
+
+      const end = file.getLineAndCharacterOfPosition(child.body.end - 1);
+      // Default parameters can contain callbacks outside this body.
+      ts.forEachChild(child, (part) => {
+        if (part !== child.body) visit(part);
+      });
+      spans.push([
+        start.line + 1,
+        end.line + 1,
+        start.character,
+        end.character + 1,
+      ]);
+
+      return;
+    }
+
+    ts.forEachChild(child, visit);
+  }
+
+  ts.forEachChild(node, visit);
+
+  return spans;
+}
+
 function functions(
   path: string,
   text: string,
@@ -147,7 +199,9 @@ function functions(
         ? file.getLineAndCharacterOfPosition(binding.getStart(file))
         : start;
 
-      if (overlaps(lines, first.line + 1, end.line + 1)) {
+      const line = firstChange(lines, first.line + 1, end.line + 1);
+
+      if (line !== undefined) {
         const scope = `${start.line + 1}:${start.character + 1}-${end.line + 1}:${end.character + 1}`;
         const named = binding !== undefined;
 
@@ -172,7 +226,10 @@ function functions(
             ? ts.SyntaxKind[node.kind]
             : "function";
 
-        batch.push(...Arr.map(local, (rule) => ({ rule, scope, kind })));
+        const nested = nestedBodies(node, file);
+        batch.push(
+          ...Arr.map(local, (rule) => ({ rule, scope, kind, line, nested })),
+        );
       }
     }
 
@@ -204,10 +261,19 @@ export function questions(
   const files = Arr.filter(rules, (rule) => rule.target === "file");
   const methods = Arr.filter(rules, (rule) => rule.target === "function");
 
+  const line = firstChange(lines);
+
+  if (line === undefined) return [];
+
   const scoped = methods.length ? functions(path, text, lines, methods) : [];
 
   return [
-    ...Arr.map(files, (rule) => ({ rule, scope: "file", kind: "file" })),
+    ...Arr.map(files, (rule) => ({
+      rule,
+      scope: "file",
+      kind: "file",
+      line,
+    })),
     ...scoped,
   ];
 }
@@ -286,7 +352,12 @@ export const review = Effect.fn("Jev.review")(function* (file: Review) {
       : "warning";
 
     return [
-      { ...item, severity, message: file.questions[index]?.rule.message },
+      {
+        ...item,
+        severity,
+        line: file.questions[index]?.line,
+        message: file.questions[index]?.rule.message,
+      },
     ];
   });
 
@@ -296,6 +367,11 @@ export const review = Effect.fn("Jev.review")(function* (file: Review) {
     inputTokens: response.usage.inputTokens,
     outputTokens: response.usage.outputTokens,
     scores,
+    nested: Rec.fromEntries(
+      Arr.flatMap(file.questions, ({ scope, nested }) =>
+        nested?.length ? [[scope, nested] as const] : [],
+      ),
+    ),
     findings,
     unanswered: Arr.filter(scores, (item) => "reason" in item),
   };
