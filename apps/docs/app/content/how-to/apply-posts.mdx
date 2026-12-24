@@ -1,3 +1,4 @@
+import { CommitReplay } from "../../components/commit-replay";
 import { Terminal } from "../../components/example";
 
 # Decode post records from repository events
@@ -24,9 +25,13 @@ Each connection gets five commits. Alice creates a post first. Bob creates a pos
 
 ## Check the records before updating the map
 
-Save this program as `apply-posts.mts`. Key the map by the full AT URI. Two accounts can use the same record key, but their decentralized identifiers (DIDs) give them distinct URIs.
+A single commit can change several posts. If you write each edit as you decode it, a missing block can leave your map with only part of the commit.
 
-A single commit can change several posts. The first loop collects changes in `pending`. The second loop updates the map only after every matching operation has passed its checks.
+<CommitReplay />
+
+Save this program as `apply-posts.mts`. The first loop collects changes in `pending`. The second updates the map only after every matching operation passes its checks.
+
+Key the map by the full AT URI. Two accounts can use the same record key, but their decentralized identifiers (DIDs) give them distinct URIs.
 
 ```ts file="apply-posts.mts"
 import { Console, Effect, Layer, Option, Schema, Stream } from "effect";
