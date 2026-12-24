@@ -15,7 +15,9 @@ The [shared theme](../../packages/design-system/README.md) defines the colors an
 
 ## Search and link previews
 
-Write a distinct description for each page. The build uses it for search snippets and social previews. API modules use their generated summaries. The build also lists the homepage and all registered pages in `sitemap.xml` and links to it from `robots.txt`. [Canonical URLs](app/site-url.ts) always use the production host.
+Write a distinct description for each page. The build uses it for search snippets and social previews. API modules use their generated summaries. For summaries longer than 160 characters, add a shorter description to `apiPreviews` in [docs-pages.ts](app/docs-pages.ts). The article and API search keep the full summary.
+
+The build lists the homepage and all registered pages in `sitemap.xml` and links to it from `robots.txt`. [Canonical URLs](app/site-url.ts) always use the production host. On other static hosts, match the [Vercel redirects](vercel.json) so requests for `/index.html` and `/docs/…/index.html` reach the directory URL before React Router starts.
 
 To update the shared preview image, edit [the card layout](social-card.html) and render it from the workspace root with Chromium installed.
 

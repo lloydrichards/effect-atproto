@@ -1,6 +1,8 @@
-import { Array as Arr, Order } from "effect";
+import { getTransformedRoutes, isHandler } from "@vercel/routing-utils";
+import { Array as Arr, Order, String as Text } from "effect";
 import { expect, test } from "playwright/test";
 import { docsPages, pagePath } from "../app/docs-pages";
+import vercel from "../vercel.json" with { type: "json" };
 
 const origin = "https://effect-atproto.lloydrichards.dev";
 
@@ -55,6 +57,7 @@ test.describe("prerendered previews", () => {
           expect(canonical).toEqual([origin + path]);
           expect(description).toEqual([route.description]);
           expect(description[0]).toMatch(/\S/u);
+
           expect(tags).toEqual(
             expect.arrayContaining([
               ["og:title", title],
@@ -73,6 +76,51 @@ test.describe("prerendered previews", () => {
           );
         }),
     );
+  }
+});
+
+test("API module previews stay within 160 characters", () => {
+  const modules = Arr.filter(docsPages, ({ slug }) =>
+    Text.startsWith(slug, "reference/"),
+  );
+
+  expect(modules.length).toBeGreaterThan(0);
+
+  for (const { slug, description } of modules) {
+    expect(description.length, slug).toBeLessThanOrEqual(160);
+  }
+});
+
+test("Vercel permanently redirects each index.html to its canonical path in one hop", () => {
+  const config = getTransformedRoutes(vercel);
+
+  expect(config.error).toBeNull();
+
+  function redirect(path: string) {
+    for (const rule of config.routes ?? []) {
+      if (isHandler(rule) || !rule.headers?.["Location"]) continue;
+
+      const pattern = new RegExp(rule.src, "u");
+
+      if (pattern.test(path)) {
+        return {
+          status: rule.status,
+          location: Text.replace(path, pattern, rule.headers["Location"]),
+        };
+      }
+    }
+
+    return undefined;
+  }
+
+  for (const { path } of routes) {
+    const filename = path === "/" ? "/index.html" : path + "/index.html";
+
+    expect(redirect(filename), filename).toEqual({
+      status: 308,
+      location: path,
+    });
+    expect(redirect(path), path).toBeUndefined();
   }
 });
 
