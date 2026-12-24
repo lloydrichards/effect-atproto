@@ -10,6 +10,7 @@ import remarkGfm from "remark-gfm";
 import githubDark from "shiki/themes/github-dark.mjs";
 import githubLight from "shiki/themes/github-light.mjs";
 import type { ShikiTransformer } from "shiki";
+import { createUnifont, providers } from "unifont";
 import { defineConfig } from "vite";
 import { rehypeReference } from "./app/lib/rehype-reference.ts";
 import { rehypeToc } from "./app/lib/rehype-toc.ts";
@@ -63,6 +64,46 @@ const docsMdx = configureMdx(remarkGfm, mdxMermaid);
 
 export default defineConfig({
   plugins: [
+    {
+      name: "docs-inter-preload",
+      enforce: "pre",
+      resolveId(id) {
+        if (id !== "virtual:inter-latin?url") return null;
+
+        // Read the same installed stylesheet as the app. Vite fingerprints
+        // the selected file for both the preload and the CSS declaration.
+        const local = providers.npm({
+          remote: false,
+          readFile: (path) => this.fs.readFile(path, { encoding: "utf8" }),
+          exists: (path) => this.fs.stat(path).then((stat) => stat.isFile()),
+        });
+
+        return createUnifont([local])
+          .then((resolver) =>
+            resolver.resolveFont("Inter Variable", {
+              subsets: ["latin"],
+              formats: ["woff2"],
+              options: {
+                npm: {
+                  package: "@fontsource-variable/inter",
+                  file: "index.css",
+                },
+              },
+            }),
+          )
+          .then(({ fonts }) => {
+            const source = fonts[0]?.src[0];
+
+            if (!source || !("url" in source)) {
+              return this.error(
+                "Missing local Inter Latin font for the docs preload.",
+              );
+            }
+
+            return fileURLToPath(source.url) + "?url";
+          });
+      },
+    },
     {
       name: "docs-example-source",
       enforce: "pre",
