@@ -657,8 +657,8 @@ test("the flowchart fits a phone and follows the theme", ({ page }) => {
 for (const [path, title] of [
   ["explanation/xrpc", "When getProfile runs"],
   ["how-to/resolve-handle", "Verifying bsky.app"],
-  ["how-to/read-record", "From AT URI to getRecord"],
-  ["tutorials/verify-update", "Verifying a staged update"],
+  ["how-to/read-record", "AT URI to getRecord"],
+  ["tutorials/verify-update", "Verify an update"],
 ] as const) {
   test(`the diagram in ${path} fits a narrow phone`, ({ page }) => {
     const diagram = page.getByRole("region", {
@@ -675,6 +675,9 @@ for (const [path, title] of [
         }),
       )
       .then(() => expect(diagram.locator("svg desc")).not.toBeEmpty())
+      .then(() =>
+        expect(diagram.locator("text > tspan.row ~ tspan.row")).toHaveCount(0),
+      )
       .then(() =>
         diagram.evaluate(
           (element) => element.scrollWidth <= element.clientWidth,

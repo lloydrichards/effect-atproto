@@ -53,9 +53,9 @@ sequenceDiagram
     participant ServicePLC as plc.directory
     App->>ServiceView: bsky.app
     ServiceView-->>App: did:plc:…
-    App->>ServicePLC: Look up did:plc:…
+    App->>ServicePLC: Resolve DID
     ServicePLC-->>App: DID document
-    Note over App,ServicePLC: Check for at://bsky.app
+    Note over App,ServicePLC: Check at://bsky.app
 ```
 
 Save this as `verify.mts`. [`Identity.Resolver.resolveHandle`](/docs/reference/identity#resolvehandle) lowercases the handle before it calls [`lookupHandle`](/docs/reference/identity#resolveroptions-interface). The callback supplies the DID you copied. The resolver skips the default HTTPS lookup at `/.well-known/atproto-did` and makes no second request to the AppView.
