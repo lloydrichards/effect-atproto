@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact effect-atproto version to publish from main (e.g. 0.1.1)
+        description: Exact effect-atproto version to retry from main (e.g. 0.2.0)
         required: true
         type: string
 
@@ -21,12 +21,39 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      version: ${{ steps.release.outputs.version }}
     steps:
       - &checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Identify a merged Changesets release PR
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          manifest=packages/atproto/package.json
+          previous=$(git show "$BEFORE:$manifest" | jq -er .version)
+          version=$(jq -er .version "$manifest")
+          if [[ "$version" == "$previous" ]]; then
+            exit 0
+          fi
+
+          pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
+          release=$(jq --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            any(.[]; .merged_at != null and .merge_commit_sha == $sha and
+              .base.ref == "main" and .head.repo.full_name == $repo and
+              .head.ref == "changeset-release/main" and .user.login == "github-actions[bot]")
+          ' <<< "$pulls")
+          if [[ "$release" != true ]]; then
+            echo "::notice::Skipping automatic publication outside the Changesets release PR."
+            exit 0
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - &node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -45,31 +72,40 @@ jobs:
           commit-message: "chore: release effect-atproto"
 
   pack:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: version
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (needs.version.result == 'success' && needs.version.outputs.version != ''))
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ inputs.version || needs.version.outputs.version }}
     steps:
       - *checkout
-      - name: Require successful CI for this main commit
+      - name: Wait for successful CI on this main commit
+        timeout-minutes: 30
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          result=$(gh run list --workflow ci.yml --branch main --event push \
-            --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')
-          if [[ "$result" != success ]]; then
-            echo "::error::Wait for CI on $GITHUB_SHA to pass before publishing."
-            exit 1
-          fi
+          while true; do
+            result=$(gh run list --workflow ci.yml --branch main --event push \
+              --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion // ""')
+            case "$result" in
+              success) break ;;
+              "") sleep 15 ;;
+              *) echo "::error::CI on $GITHUB_SHA ended with $result."; exit 1 ;;
+            esac
+          done
       - *node
       - *bun
       - run: bun install --frozen-lockfile
       - name: Pack only the approved, unpublished SDK version
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || needs.version.outputs.version }}
         run: |
           bun run changeset status --output "$RUNNER_TEMP/status.json"
           jq -e '.releases == []' "$RUNNER_TEMP/status.json" || {
@@ -83,7 +119,7 @@ jobs:
             ($packages[0] | .kind == "publish" and .name == "effect-atproto" and
               .version == $version and .access == "public" and .tag == "latest")
           ' "$RUNNER_TEMP/release/publish-plan.json" || {
-            echo "::error::Expected exactly one unpublished version matching your input."
+            echo "::error::Expected only effect-atproto@$VERSION with public access and the latest tag."
             exit 1
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,7 +132,8 @@ jobs:
 
   publish:
     needs: pack
-    if: needs.pack.outputs.artifact != ''
+    if: >-
+      !cancelled() && needs.pack.result == 'success' && needs.pack.outputs.artifact != ''
     runs-on: ubuntu-latest
     concurrency: npm-effect-atproto
     permissions:
@@ -108,7 +145,7 @@ jobs:
       - *bun
       - name: Require an unused release tag
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.pack.outputs.version }}
         run: |
           tag="effect-atproto@$VERSION"
           existing=$(git tag --list "$tag")
