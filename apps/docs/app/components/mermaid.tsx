@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ArrowRightLeft, BookOpenText, Network } from "lucide-react";
 import type { MermaidProps } from "mdx-mermaid/lib/Mermaid";
 import { Button } from "./atoms/button";
@@ -14,11 +22,34 @@ const Chart = lazy(() =>
   })),
 );
 
+// The static description stays in the figure if the optional SVG fails.
+class ChartBoundary extends Component<{
+  children: ReactNode;
+  onError: () => void;
+}> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override componentDidCatch() {
+    this.props.onError();
+  }
+
+  override render() {
+    if (this.state.failed) return null;
+
+    return <Suspense fallback={null}>{this.props.children}</Suspense>;
+  }
+}
+
 const config = {
   // The SVG inherits the page palette, so switching themes keeps the scroll position.
   mermaid: {
     theme: "base",
     securityLevel: "strict",
+    suppressErrorRendering: true,
     fontFamily,
     htmlLabels: false,
     look: "classic",
@@ -153,13 +184,13 @@ export function Mermaid({ chart }: MermaidProps) {
         data-flowchart={flowchart || undefined}
         role="region"
         aria-label={flowchart ? "Flowchart" : "Sequence diagram"}
-        tabIndex={textOnly ? undefined : 0}
+        tabIndex={textOnly && description ? undefined : 0}
       >
         {description ? <p>{description}</p> : <pre>{chart}</pre>}
         {ready && (
-          <Suspense fallback={null}>
+          <ChartBoundary key={chart} onError={() => setTextOnly(true)}>
             <Chart chart={chart} config={wide ? wideConfig : config} />
-          </Suspense>
+          </ChartBoundary>
         )}
       </div>
     </figure>
