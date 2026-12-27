@@ -64,6 +64,8 @@ function key(name: string) {
 interface Context {
   readonly documents: ReadonlyMap<string, Document>;
   readonly imports: Set<string>;
+  readonly recursive: Map<string, string>;
+  readonly declarations: Array<string>;
 }
 
 interface Position {
@@ -194,7 +196,9 @@ const reference = Effect.fnUntraced(function* (
   )
     return yield* failure(at, `Unresolved reference ${literal(ref)}.`);
 
-  if (Arr.contains(at.active, canonical))
+  const marker = kind === "union" ? `union:${canonical}` : canonical;
+
+  if (kind === "union" && Arr.contains(at.active, marker))
     return yield* failure(
       at,
       `Recursive reference ${literal(canonical)} is unsupported.`,
@@ -205,7 +209,7 @@ const reference = Effect.fnUntraced(function* (
   const position = {
     document,
     path: [name],
-    active: [...at.active, canonical],
+    active: [...at.active, marker],
   };
 
   if (
@@ -245,8 +249,33 @@ const resolveReference = Effect.fnUntraced(function* (
   mode: ObjectMode,
 ): Effect.fn.Return<string, GenerationError> {
   const target = yield* reference(ctx, at, ref, kind);
+  const id = location(target.position);
+  const cacheKey = `${mode}:${id}`;
+  const existing = ctx.recursive.get(cacheKey);
 
-  return yield* emitNode(ctx, target.position, target.definition, mode);
+  if (Arr.contains(at.active, id)) {
+    const name = existing ?? `Recursive${ctx.recursive.size + 1}`;
+
+    ctx.recursive.set(cacheKey, name);
+    ctx.imports.add("Schema");
+
+    return `Schema.suspend((): Schema.Codec<${name}, ${name}Encoded> => ${name})`;
+  }
+
+  if (existing !== undefined) return existing;
+
+  const schema = yield* emitNode(ctx, target.position, target.definition, mode);
+  const name = ctx.recursive.get(cacheKey);
+
+  if (name === undefined) return schema;
+
+  ctx.declarations.push(
+    `interface ${name} extends Schema.Schema.Type<typeof ${name}> {}`,
+    `interface ${name}Encoded extends Schema.Codec.Encoded<typeof ${name}> {}`,
+    `const ${name} = ${schema};`,
+  );
+
+  return name;
 });
 
 const emitUnion = Effect.fnUntraced(function* (
@@ -759,7 +788,7 @@ type Target = "package" | "internal";
 
 function moduleSource(
   target: Target,
-  imports: ReadonlySet<string>,
+  { imports, declarations }: Context,
   operations: ReadonlyArray<string>,
   collections: ReadonlyArray<string>,
 ) {
@@ -803,6 +832,8 @@ function moduleSource(
     lines.push(
       'const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });',
     );
+
+  lines.push(...declarations);
 
   if (collections.length > 0)
     lines.push(
@@ -865,6 +896,14 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
 
   const sorted = Arr.sort(Arr.fromIterable(documents.keys()), Text.Order);
   const imports = new Set<string>();
+
+  const ctx: Context = {
+    documents,
+    imports,
+    recursive: new Map(),
+    declarations: [],
+  };
+
   const operations: Array<string> = [];
   const collections: Array<string> = [];
 
@@ -884,11 +923,8 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
           return;
 
         if (main["type"] === "record")
-          collections.push(yield* emitRecord({ documents, imports }, document));
-        else
-          operations.push(
-            yield* emitOperation({ documents, imports }, document),
-          );
+          collections.push(yield* emitRecord(ctx, document));
+        else operations.push(yield* emitOperation(ctx, document));
       }),
     { discard: true },
   );
@@ -901,5 +937,5 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
 
   if (operations.length > 0) imports.add("Xrpc");
 
-  return moduleSource(target, imports, operations, collections);
+  return moduleSource(target, ctx, operations, collections);
 });

@@ -81,26 +81,6 @@ it.each([
     ),
 );
 
-it("diagnoses a recursive object reference", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        generate([
-          source(
-            "com.example.query",
-            `{
-          "main":{"type":"query","output":{"encoding":"application/json","schema":{"type":"ref","ref":"#cycle"}}},
-          "cycle":{"type":"object","properties":{"next":{"type":"ref","ref":"#cycle"}}}
-        }`,
-          ),
-        ]),
-      );
-
-      expect(error.location).toBe("com.example.query#cycle.next");
-      expect(error.message).toContain("Recursive reference");
-    }),
-  ));
-
 it("rejects a query default that violates the generated bounds", () =>
   Effect.runPromise(
     Effect.gen(function* () {
