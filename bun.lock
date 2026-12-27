@@ -161,6 +161,18 @@
         "vitest": "^5.1.2",
       },
     },
+    "examples/repo-explorer": {
+      "name": "@repo/repo-explorer",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect-atproto/core": "workspace:*",
+        "@effect/platform-bun": "4.2.1",
+        "effect": "4.2.1",
+      },
+      "devDependencies": {
+        "@types/bun": "1.5.0",
+      },
+    },
     "packages/config-typescript": {
       "name": "@repo/config-typescript",
       "version": "0.0.0",
@@ -668,6 +680,8 @@
     "@repo/pds": ["@repo/pds@workspace:apps/pds"],
 
     "@repo/relay": ["@repo/relay@workspace:apps/relay"],
+
+    "@repo/repo-explorer": ["@repo/repo-explorer@workspace:examples/repo-explorer"],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.2.16", "", { "os": "android", "cpu": "arm" }, "sha512-ia3DwAs0OsMGS7+IConptSiyk9pEXkOx/AbJ2n/lAGxH3QkWQus1t8d7gnAT38FCU2sQu8lUbeR6AiZFv4JxaA=="],
 

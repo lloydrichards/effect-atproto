@@ -8,7 +8,6 @@ After [installing the workspace](../../README.md#run-locally), install the refer
 
 ```sh
 npm ci --prefix test/reference-pds --ignore-scripts
-bun install --cwd examples/repo-explorer --frozen-lockfile --ignore-scripts
 bun run --cwd apps/client playwright install chromium
 bun run check
 bun run format:check

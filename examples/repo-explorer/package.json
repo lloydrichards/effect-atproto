@@ -1,15 +1,16 @@
 {
-  "name": "repo-explorer",
+  "name": "@repo/repo-explorer",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.5.0",
   "scripts": {
+    "type-check": "tsc --noEmit",
     "start": "bun main.ts"
   },
   "dependencies": {
+    "@effect-atproto/core": "workspace:*",
     "@effect/platform-bun": "4.2.1",
-    "effect": "4.2.1",
-    "effect-atproto": "0.2.0"
+    "effect": "4.2.1"
   },
   "devDependencies": {
     "@types/bun": "1.5.0"

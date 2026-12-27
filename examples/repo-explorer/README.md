@@ -1,10 +1,11 @@
 # Read a public repository
 
-From the repository root, use Bun to run the explorer without an account or token.
+Start at the repository root with Bun. Build [core](../../packages/core/README.md) and run the explorer without an account or token.
 
 ```sh
-cd examples/repo-explorer
 bun install --frozen-lockfile
+bun run --cwd packages/core build
+cd examples/repo-explorer
 bun start jay.bsky.social
 bun start jay.bsky.social app.bsky.feed.like --limit 3
 ```

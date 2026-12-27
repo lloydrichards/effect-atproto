@@ -4,6 +4,9 @@
     "types": ["bun"],
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "noEmit": true,
+    "paths": {
+      "@effect-atproto/core": ["../packages/core/src/index.ts"]
+    },
     "skipLibCheck": false,
     "plugins": [
       {

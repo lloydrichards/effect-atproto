@@ -57,38 +57,12 @@ const added = git(
   ...paths,
 );
 
-// Compare the same checks and permissions across the 0.3 package move.
-const movedCore =
-  previous.has("packages/atproto/package.json") &&
-  !previous.has("packages/core/package.json") &&
-  !ts.sys.fileExists("packages/atproto/package.json") &&
-  ts.sys.fileExists("packages/core/package.json");
-
-const originalPath = (path) =>
-  movedCore
-    ? Text.replace(path, /^packages\/core\//u, "packages/atproto/")
-    : path;
-
 const files = new Set(
-  Arr.map(
-    Arr.filter(Text.split(changed + added, "\0"), Text.isNonEmpty),
-    (path) =>
-      movedCore
-        ? Text.replace(path, /^packages\/atproto\//u, "packages/core/")
-        : path,
-  ),
+  Arr.filter(Text.split(changed + added, "\0"), Text.isNonEmpty),
 );
 
 for (const file of files) {
-  const path = originalPath(file);
-  const source = previous.has(path) ? git("show", base + ":" + path) : "";
-
-  const before = movedCore
-    ? source
-        .replaceAll("packages/atproto/", "packages/core/")
-        .replaceAll("../atproto/src/", "../core/src/")
-    : source;
-
+  const before = previous.has(file) ? git("show", base + ":" + file) : "";
   const after = ts.sys.readFile(file) ?? "";
 
   for (const issue of regressions(file, before, after)) {
@@ -111,9 +85,7 @@ const current = Arr.flatMap([...sources], (path) =>
 const original = Arr.flatMap(
   Arr.dedupe(Arr.map(current, (item) => item.path)),
   (path) =>
-    previous.has(originalPath(path))
-      ? serviceKeys(path, git("show", base + ":" + originalPath(path)))
-      : [],
+    previous.has(path) ? serviceKeys(path, git("show", base + ":" + path)) : [],
 );
 
 for (const issue of checkServiceKeys(current, original)) {

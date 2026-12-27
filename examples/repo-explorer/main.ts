@@ -1,4 +1,4 @@
-import { Identity, Repo, Syntax, XrpcClient } from "effect-atproto";
+import { Identity, Repo, Syntax, XrpcClient } from "@effect-atproto/core";
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Array, Effect, Match, Option, Schema, Stdio, Stream } from "effect";
 import {
