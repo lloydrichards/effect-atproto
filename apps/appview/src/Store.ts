@@ -107,13 +107,6 @@ export class AppViewStore extends Context.Service<
           boundary BLOB
         ) STRICT`;
 
-    const [boundary] =
-      yield* sql`SELECT 1 FROM pragma_table_info('appview_checkpoint')
-          WHERE name = 'boundary'`;
-
-    if (!boundary)
-      yield* sql`ALTER TABLE appview_checkpoint ADD COLUMN boundary BLOB`;
-
     yield* sql`CREATE TABLE IF NOT EXISTS appview_hidden (
           did TEXT PRIMARY KEY,
           pending INTEGER NOT NULL

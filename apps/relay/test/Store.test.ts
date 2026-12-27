@@ -1,5 +1,5 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Context, Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { expect, it } from "vitest";
 import { decodeSources } from "../src/Sources.js";
@@ -235,35 +235,6 @@ it("keeps a second endpoint's cursor independent and rejects stale writes", () =
     }).pipe(withDatabase),
   ));
 
-it("checks hosting status once for a snapshot recovery pending before the lifecycle upgrade", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`CREATE TABLE relay_expiry (did TEXT PRIMARY KEY, pending INTEGER NOT NULL) STRICT`;
-      yield* sql`INSERT INTO relay_expiry VALUES (${a.did}, 1), (${b.did}, 0)`;
-
-      const open = () =>
-        Layer.build(RelayStore.layer([a, b])).pipe(
-          Effect.map((services) => Context.get(services, RelayStore)),
-        );
-
-      const upgraded = yield* open();
-
-      expect((yield* upgraded.head(a.did)).statusPending).toBe(1);
-      expect((yield* upgraded.head(b.did)).detached).toBe(1);
-      yield* upgraded.account(
-        a,
-        { cursor: null, body: new Uint8Array() },
-        true,
-      );
-
-      const restarted = yield* open();
-
-      expect((yield* restarted.head(a.did)).statusPending).toBe(0);
-      expect(yield* restarted.expired(origin)).toEqual([a.did]);
-    }).pipe(Effect.scoped, withSqlite, Effect.timeout("3 seconds")),
-  ));
-
 it("preserves recovery across a stale append and rejects a move superseded by a live status", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -289,7 +260,7 @@ it("preserves recovery across a stale append and rejects a move superseded by a 
     }).pipe(withDatabase),
   ));
 
-it("reports migration SQL errors through the store error channel", () =>
+it("reports initialization SQL errors through the store error channel", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

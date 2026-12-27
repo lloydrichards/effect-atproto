@@ -116,11 +116,8 @@ const toStoreError = (cause: unknown) =>
     ? cause
     : new StoreError({ reason: "StorageFailure", cause });
 
-const migrateStore = Effect.gen(function* () {
+const createTables = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-
-  const [legacy] =
-    yield* sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'relay_source'`;
 
   yield* sql`CREATE TABLE IF NOT EXISTS relay_provider (
     origin TEXT NOT NULL,
@@ -136,9 +133,6 @@ const migrateStore = Effect.gen(function* () {
     needs_snapshot INTEGER NOT NULL DEFAULT 0
   ) STRICT`;
 
-  const [hasLifecycle] =
-    yield* sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'relay_inactive'`;
-
   yield* sql`CREATE TABLE IF NOT EXISTS relay_inactive (
     did TEXT PRIMARY KEY,
     activation INTEGER
@@ -151,19 +145,6 @@ const migrateStore = Effect.gen(function* () {
     pending INTEGER NOT NULL
   ) STRICT`;
 
-  // Before account events, pending snapshots had no preceding status check.
-  // Creating relay_inactive in this transaction marks the upgrade complete.
-  if (!hasLifecycle)
-    yield* sql`UPDATE relay_expiry SET pending = 2 WHERE pending = 1`;
-
-  // A snapshot recovered without a retained frame has no provider sequence.
-  // SQLite requires rebuilding the table to drop the old NOT NULL constraint.
-  const [required] = yield* sql`SELECT 1 FROM pragma_table_info('relay_event')
-    WHERE name = 'upstream_seq' AND "notnull" = 1`;
-
-  if (legacy || required)
-    yield* sql`ALTER TABLE relay_event RENAME TO relay_event_old`;
-
   yield* sql`CREATE TABLE IF NOT EXISTS relay_event (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     origin TEXT NOT NULL,
@@ -173,29 +154,6 @@ const migrateStore = Effect.gen(function* () {
     upstream_body BLOB,
     UNIQUE (origin, endpoint, upstream_seq)
   ) STRICT`;
-
-  if (legacy) {
-    yield* sql`INSERT INTO relay_provider (origin, endpoint, cursor)
-      SELECT origin, ${endpoint}, cursor FROM relay_source`;
-    yield* sql`INSERT INTO relay_account (did, origin, signing_key, snapshot)
-      SELECT did, origin, signing_key, snapshot FROM relay_source`;
-    yield* sql`INSERT INTO relay_event (seq, origin, endpoint, upstream_seq, body, upstream_body)
-      SELECT seq, origin, ${endpoint}, upstream_seq, body, upstream_body FROM relay_event_old`;
-    yield* sql`DROP TABLE relay_event_old`;
-    yield* sql`DROP TABLE relay_source`;
-  } else if (required) {
-    yield* sql`INSERT INTO relay_event (seq, origin, endpoint, upstream_seq, body, upstream_body)
-      SELECT seq, origin, endpoint, upstream_seq, body, upstream_body FROM relay_event_old`;
-    yield* sql`DROP TABLE relay_event_old`;
-  }
-});
-
-const initializeStore = Effect.fn("RelayStore.initialize")(function* (
-  sources: ReadonlyArray<RelaySource>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* migrateStore;
 
   // Keep the startup binding separate from the current DID-directed route.
   yield* sql`CREATE TABLE IF NOT EXISTS relay_authority (
@@ -220,6 +178,13 @@ const initializeStore = Effect.fn("RelayStore.initialize")(function* (
     body BLOB NOT NULL,
     PRIMARY KEY (origin, endpoint, seq)
   ) STRICT`;
+});
+
+const initializeStore = Effect.fn("RelayStore.initialize")(function* (
+  sources: ReadonlyArray<RelaySource>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* createTables;
 
   const saved = yield* sql`
     SELECT did, origin, signing_key FROM relay_account`.pipe(
@@ -253,9 +218,11 @@ const initializeStore = Effect.fn("RelayStore.initialize")(function* (
     (source) =>
       Effect.gen(function* () {
         yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
-      ON CONFLICT (origin, endpoint) DO NOTHING`;
+          ON CONFLICT (origin, endpoint) DO NOTHING`;
         yield* sql`INSERT INTO relay_account (did, origin, signing_key)
-      VALUES (${source.did}, ${source.origin}, ${source.signingKey ?? ""})`;
+          VALUES (${source.did}, ${source.origin}, ${source.signingKey ?? ""})`;
+        yield* sql`INSERT INTO relay_authority (did, origin)
+          VALUES (${source.did}, ${source.origin})`;
       }),
     { discard: true },
   );
@@ -329,8 +296,6 @@ export class RelayStore extends Context.Service<
   ) {
     const sql = yield* SqlClient.SqlClient;
     yield* initializeStore(sources).pipe(
-      Effect.andThen(sql`INSERT OR IGNORE INTO relay_authority (did, origin)
-              SELECT did, origin FROM relay_account`),
       sql.withTransaction,
       Effect.mapError(toStoreError),
     );
@@ -512,7 +477,7 @@ export class RelayStore extends Context.Service<
 
         if (source.origin !== origin) {
           yield* sql`INSERT INTO relay_provider (origin, endpoint) VALUES (${source.origin}, ${endpoint})
-                ON CONFLICT (origin, endpoint) DO NOTHING`;
+                    ON CONFLICT (origin, endpoint) DO NOTHING`;
 
           // A peer may have passed a write before the DID moved. Check
           // hosting status first if the previous host deactivated it.
@@ -694,7 +659,7 @@ export class RelayStore extends Context.Service<
     });
   });
 
-  /** Open or migrate the Relay database with the same account bindings. */
+  /** Open the Relay database with the same account bindings. */
   static readonly layer = (sources: ReadonlyArray<RelaySource>) =>
     Layer.effect(this, this.make(sources));
 }
