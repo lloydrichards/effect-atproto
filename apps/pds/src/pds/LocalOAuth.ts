@@ -7,7 +7,7 @@ import {
 } from "@atproto/oauth-provider/provider";
 import { atprotoLoopbackClientMetadata } from "@atproto/oauth-types";
 import { XrpcServer, Identity, type Syntax } from "@effect-atproto/core";
-import { CreatePostScope, PostWriteScope } from "@repo/domain/Post";
+import { PostWriteScope } from "@repo/domain/Post";
 import {
   Array as Arr,
   Data,
@@ -83,8 +83,7 @@ const loopbackMetadata = (clientOrigin: string) => (id: string) => {
   if (
     metadata.redirect_uris.length !== 1 ||
     metadata.redirect_uris[0] !== clientOrigin + "/" ||
-    (metadata.scope !== "atproto " + PostWriteScope &&
-      metadata.scope !== "atproto " + CreatePostScope)
+    metadata.scope !== "atproto " + PostWriteScope
   )
     throw new OAuthError(
       "invalid_client",
@@ -219,7 +218,7 @@ function identityRoutes(config: OAuthConfig, issuer: string) {
       HttpServerResponse.jsonUnsafe({
         resource: origin,
         authorization_servers: [issuer],
-        scopes_supported: ["atproto", CreatePostScope, PostWriteScope],
+        scopes_supported: ["atproto", PostWriteScope],
         bearer_methods_supported: ["header"],
       }),
     ),

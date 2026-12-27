@@ -1,9 +1,8 @@
 /**
  * Defines the local AppView's public {@link getTimeline} query.
  */
-import { Xrpc } from "@effect-atproto/core";
+import { Syntax, Xrpc } from "@effect-atproto/core";
 import { Effect, Schema } from "effect";
-import { RepoTimestamp } from "./RepoStream.js";
 
 /**
  * Validates a timeline entry with the record's AT URI, CID, and author DID.
@@ -13,7 +12,7 @@ export const TimelinePost = Schema.Struct({
   cid: Schema.String,
   author: Schema.String,
   text: Schema.String,
-  createdAt: RepoTimestamp,
+  createdAt: Syntax.Datetime,
 });
 
 /**

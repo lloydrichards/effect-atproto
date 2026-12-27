@@ -16,7 +16,6 @@ import {
 import { traceCommitFrame } from "../../../../infra/PostTraceContext.js";
 import {
   applyWrites,
-  CreatePostScope,
   createRecord,
   deleteRecord,
   getRecord,
@@ -53,7 +52,6 @@ const readableRepository = Effect.fnUntraced(function* (repo: string) {
 
 const writableRepository = Effect.fnUntraced(function* (
   repo: string,
-  operation: "create" | "put" | "delete",
   writes: ReadonlyArray<{ readonly collection: string }>,
 ) {
   const account = yield* XrpcServer.CurrentAccount;
@@ -63,10 +61,7 @@ const writableRepository = Effect.fnUntraced(function* (
     (repo !== repository.did &&
       !Option.contains(repository.handle, Text.toLowerCase(repo))) ||
     account.did !== repository.did ||
-    !(
-      account.scopes.includes(PostWriteScope) ||
-      (operation === "create" && account.scopes.includes(CreatePostScope))
-    )
+    !account.scopes.includes(PostWriteScope)
   )
     return yield* Effect.fail(XrpcServer.error("Forbidden"));
 
@@ -138,16 +133,7 @@ const decodeBatch = Schema.decodeUnknownEffect(PostBatch, {
 const batch = Effect.fnUntraced(function* (
   input: typeof applyWrites.input.schema.Type,
 ) {
-  const onlyCreates = Arr.every(
-    input.writes,
-    (item) => item.$type === "com.atproto.repo.applyWrites#create",
-  );
-
-  const repository = yield* writableRepository(
-    input.repo,
-    onlyCreates ? "create" : "put",
-    input.writes,
-  );
+  const repository = yield* writableRepository(input.repo, input.writes);
 
   const { writes } = yield* decodeBatch(input).pipe(
     Effect.mapError(() => XrpcServer.error("InvalidRequest")),
@@ -168,9 +154,7 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
       createRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input.repo, "create", [
-            input,
-          ]);
+          const repository = yield* writableRepository(input.repo, [input]);
 
           const post = yield* validatedPost(input);
 
@@ -190,9 +174,7 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
       putRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input.repo, "put", [
-            input,
-          ]);
+          const repository = yield* writableRepository(input.repo, [input]);
 
           const post = yield* validatedPost(input);
 
@@ -206,9 +188,7 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
       deleteRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input.repo, "delete", [
-            input,
-          ]);
+          const repository = yield* writableRepository(input.repo, [input]);
 
           return yield* repository
             .remove(input)

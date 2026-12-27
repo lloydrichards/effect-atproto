@@ -222,9 +222,7 @@ const alignServerClock = (
     if (
       (!pds && !timeline) ||
       server.parentSpanId === undefined ||
-      (server.kind !== "server" &&
-        server.name !== "PDS createRecord" &&
-        !timeline)
+      (pds && server.kind !== "server")
     )
       return Result.failVoid;
 
@@ -375,7 +373,7 @@ const linkedReads = Effect.fnUntraced(function* (
   tempo: string,
   traceId: string,
   action: Spans,
-  legacy: Spans,
+  recovered: Spans,
 ) {
   const observed = Option.getOrUndefined(
     Arr.findFirst(
@@ -409,7 +407,7 @@ const linkedReads = Effect.fnUntraced(function* (
         hexId(span.spanId, 8) === hexId(link.spanId, 8),
     );
 
-  const related = timelineRoot ? Arr.appendAll(legacy, timeline) : legacy;
+  const related = timelineRoot ? Arr.appendAll(recovered, timeline) : recovered;
 
   const timelineReads = Arr.filterMap(
     links,
@@ -491,13 +489,13 @@ const readPostTrace = Effect.fnUntraced(function* (
   if (!root) return { spans: [] } satisfies PostTrace;
 
   const start = BigInt(root.startTimeUnixNano);
-  const legacy = yield* missingHandoffs(tempo, traceId, action, root);
+  const recovered = yield* missingHandoffs(tempo, traceId, action, root);
 
   const { related, timelineTraceId, timelineReads } = yield* linkedReads(
     tempo,
     traceId,
     action,
-    legacy,
+    recovered,
   );
 
   const spans = Arr.map(Arr.appendAll(action, related), (span) => {

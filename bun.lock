@@ -259,7 +259,6 @@
       },
       "devDependencies": {
         "@repo/config-typescript": "workspace:*",
-        "vitest": "^5.1.2",
       },
     },
     "tools/api-docs": {

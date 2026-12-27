@@ -3,17 +3,11 @@
  */
 import { Lexicon, Repo, Syntax, Xrpc } from "@effect-atproto/core";
 import { Array as Arr, Schema } from "effect";
-import { RepoTimestamp } from "./RepoStream.js";
 
 /**
  * The Bluesky post collection stored in each account's repository.
  */
 export const PostCollection = "app.bsky.feed.post";
-
-/**
- * The OAuth permission to create records in {@link PostCollection}.
- */
-export const CreatePostScope = "repo:app.bsky.feed.post?action=create";
 
 /**
  * The OAuth permission to create, update, or delete text posts.
@@ -38,7 +32,7 @@ const Text = Schema.String.check(
  */
 export const FeedPost = Lexicon.collection(PostCollection, {
   key: "tid",
-  fields: { text: Text, createdAt: RepoTimestamp },
+  fields: { text: Text, createdAt: Syntax.Datetime },
 });
 
 /**
@@ -88,8 +82,8 @@ export type PostCreated = typeof PostCreated.Type;
 
 /**
  * Create a text post on the selected test account's PDS. Supply the account
- * DID as `repo`. Browser OAuth accepts DPoP with {@link CreatePostScope} or
- * {@link PostWriteScope}. Direct test mode uses the PDS's disposable bearer token.
+ * DID as `repo`. Browser OAuth requires DPoP with {@link PostWriteScope}.
+ * Direct test mode uses the PDS's disposable bearer token.
  * The demo PDS requires validation and rejects `validate: false`.
  */
 export const createRecord = Xrpc.procedure(CoreCreateRecord.nsid, {

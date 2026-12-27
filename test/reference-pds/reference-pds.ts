@@ -49,7 +49,7 @@ async function readOperation(request: IncomingMessage) {
     Schema.decodeResult(json)(Buffer.concat(chunks).toString()),
   );
 
-  return def.compatibleOpOrTombstone.parse(decoded);
+  return def.operation.parse(decoded);
 }
 
 export async function startReferencePds() {
