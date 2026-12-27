@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Statusphere</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="bg-background text-foreground antialiased">
+    <main class="ds-panel ds-focus mx-auto max-w-[30.5rem]">
+      <header class="flex items-center justify-between bg-lavender text-ink">
+        <h1 class="ds-heading">Statusphere</h1>
+        <img
+          class="w-[32%] min-w-0"
+          src="./planet.svg"
+          alt=""
+          width="180"
+          height="120"
+        />
+      </header>
+      <div id="app"></div>
+    </main>
+    <script type="module">
+      import { Effect } from "effect";
+      import { launch } from "./main.ts";
+
+      Effect.runFork(launch(document.getElementById("app")));
+    </script>
+  </body>
+</html>

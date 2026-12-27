@@ -1,0 +1,88 @@
+@import "tailwindcss";
+@import "@repo/design-system/theme.css";
+@import "@fontsource-variable/inter/index.css";
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  font-family: "Inter Variable", sans-serif;
+  padding: min(10vh, 12vw) min(5vw, 1.25rem);
+}
+
+header {
+  border-bottom: var(--edge);
+  padding: 0.625rem min(4vw, 1.5rem);
+}
+
+h1 {
+  font-size: min(0.6rem + 5vw, 2.5rem);
+  line-height: 0.99;
+  font-weight: 850;
+}
+
+form,
+section,
+aside:not(:empty) {
+  padding: min(4vw, 1.5rem);
+}
+
+h2 {
+  font-size: clamp(1.35rem, 6vw, 1.65rem);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+
+h3,
+label {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+p {
+  margin: 0.5rem 0 1.5rem;
+  text-wrap: pretty;
+}
+
+p,
+small,
+time {
+  color: var(--color-muted-foreground);
+}
+
+small,
+time {
+  font-size: var(--text-sm);
+}
+
+output {
+  display: block;
+  margin: 1.5rem 0;
+  text-align: center;
+}
+
+fieldset + h3 {
+  margin-top: 1.75rem;
+}
+
+li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 0.625rem;
+  font-size: var(--text-2xl);
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--color-border) 20%, transparent);
+}
+
+time {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+aside:not(:empty) {
+  background: var(--color-paper);
+  border-top: var(--edge);
+}
