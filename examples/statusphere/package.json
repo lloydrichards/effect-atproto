@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "bun run --cwd ../../packages/core build && vite --host 127.0.0.1 --port 5174 --strictPort",
     "build": "vite build",
-    "type-check": "tsc --noEmit"
+    "lexicon:generate": "bun ../../packages/core/scripts/lexicon.mjs lexicons Lexicons.ts",
+    "type-check": "bun run lexicon:generate --check && tsc --noEmit"
   },
   "dependencies": {
     "@atproto/oauth-client-browser": "0.6.2",

@@ -1,10 +1,11 @@
 // https://atproto.com/specs/lexicon — exercise the generated contracts in a clean installation.
-import { Predicate, Result, Schema } from "effect";
+import { Predicate, Result, Schema, String as Text } from "effect";
 import { LexCbor, Repo } from "@effect-atproto/core";
 import { endpoints } from "./Operations.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections } from "./Collections.js";
 import { collections as follows } from "./Follow.js";
+import { collections as statusphere } from "./Statusphere.js";
 
 function check(ok: boolean, contract: string): asserts ok {
   Schema.asserts(Schema.Literal(true).annotate({ message: contract }), ok);
@@ -183,3 +184,29 @@ check(
     !subject({ $type: follow.nsid, subject: "alice" }),
   "Standalone DID format",
 );
+
+const status = statusphere["dev.lloydrichards.statusphere.status"];
+
+const acceptsStatus = Schema.is(
+  Repo.endpoints(status).createRecord.input.schema,
+);
+
+const canPost = (emoji: string) =>
+  acceptsStatus({
+    repo: "alice.example.com",
+    collection: status.nsid,
+    record: {
+      $type: status.nsid,
+      status: emoji,
+      createdAt: "2026-01-01T00:00:00Z",
+    },
+  });
+
+check(
+  canPost("👩🏽‍💻") && !canPost("") && !canPost("😊😊"),
+  "Exactly one grapheme",
+);
+
+const atLimit = "😊" + Text.repeat("\u0301", 14);
+
+check(canPost(atLimit) && !canPost(atLimit + "\u0301"), "32 UTF-8 bytes");

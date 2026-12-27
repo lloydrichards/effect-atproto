@@ -1,5 +1,5 @@
 import { isSpaceSeparatedValue } from "@atproto/oauth-client-browser";
-import { Lexicon, Repo, Syntax, Xrpc, XrpcClient } from "@effect-atproto/core";
+import { Repo, Xrpc, XrpcClient } from "@effect-atproto/core";
 import {
   Array as Arr,
   Context,
@@ -10,28 +10,9 @@ import {
   Schema,
   String as Text,
 } from "effect";
+import { collections } from "./Lexicons";
 
-const utf8 = new TextEncoder();
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-export const Status = Lexicon.collection(
-  "dev.lloydrichards.statusphere.status",
-  {
-    key: "tid",
-    fields: {
-      status: Schema.String.check(
-        Schema.makeFilter(
-          (text) =>
-            text.isWellFormed() &&
-            utf8.encode(text).length <= 32 &&
-            Arr.fromIterable(graphemes.segment(text)).length === 1,
-          { description: "one grapheme of at most 32 UTF-8 bytes" },
-        ),
-      ),
-      createdAt: Syntax.Datetime,
-    },
-  },
-);
+export const Status = collections["dev.lloydrichards.statusphere.status"];
 
 const createScope = "repo:" + Status.nsid + "?action=create";
 export const scope = "atproto " + createScope;

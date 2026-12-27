@@ -507,6 +507,9 @@ check_downstream node "$package_dir/../../node_modules/typescript-ast/bin/tsc"
 fixtures="$package_dir/test/fixtures/lexicons"
 mkdir generated
 bun "$package_dir/scripts/lexicon-fixtures.mjs"
+statusphere="$package_dir/../../examples/statusphere"
+bun "$package_dir/scripts/lexicon.mjs" "$statusphere/lexicons" generated/Statusphere.ts
+cmp "$statusphere/Lexicons.ts" generated/Statusphere.ts
 cp "$fixtures/check.mts" generated/
 "$tsc" --strict --noUnusedLocals --module NodeNext --target es2022 --lib esnext,dom,dom.iterable generated/*.ts generated/check.mts
 node generated/check.mjs
