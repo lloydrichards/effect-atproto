@@ -78,6 +78,7 @@ export const coverage = {
   "anti-slop/no-instanceof": "all",
   "anti-slop/no-reprovide-ambient-service": "all",
   "anti-slop-effect/no-input-sized-concurrency": "all",
+  "anti-slop-effect/prefer-byte-size": "all",
   "anti-slop-effect/no-manual-tagged-type": "all",
   "anti-slop-effect/no-ordie-in-service-construction": "all",
   "anti-slop-effect/no-service-parameters": "all",
@@ -136,4 +137,9 @@ export const candidates = {
   "anti-slop-effect/review-retry-filter": "warn",
 } as const;
 
-export const auditCoverage = { ...coverage, ...candidates };
+export const auditCoverage = {
+  ...coverage,
+  ...candidates,
+  "anti-slop-effect/prefer-effect-match": "all",
+  "anti-slop-effect/no-manual-tagged-union": "all",
+};

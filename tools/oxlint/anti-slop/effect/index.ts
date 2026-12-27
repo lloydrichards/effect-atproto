@@ -13,6 +13,7 @@ import { noStaticEffectServiceForwardersRule } from "./rules/no-static-effect-se
 import { noTestCodeInSrcRule } from "./rules/no-test-code-in-src.ts";
 import { noInputSizedConcurrency, reviewRetryFilter } from "./rules/review-options.ts";
 import { noUnboundedRetryRule } from "./rules/no-unbounded-retry.ts";
+import { preferByteSize } from "./rules/prefer-byte-size.ts";
 import { preferEffectMatchRule } from "./rules/prefer-effect-match.ts";
 import { preferTaggedErrorHandlingRule } from "./rules/prefer-tagged-error-handling.ts";
 import { preferYieldServiceRule } from "./rules/prefer-yield-service.ts";
@@ -46,6 +47,7 @@ const antiSlopEffectPlugin = eslintCompatPlugin({
 		"review-retry-filter": reviewRetryFilter,
 		"no-unbounded-retry": noUnboundedRetryRule,
 		"prefer-effect-match": preferEffectMatchRule,
+		"prefer-byte-size": preferByteSize,
 		"prefer-tagged-error-handling": preferTaggedErrorHandlingRule,
 		"prefer-yield-service": preferYieldServiceRule,
 		"require-cause-when-narrowing": requireCauseWhenNarrowingRule,
