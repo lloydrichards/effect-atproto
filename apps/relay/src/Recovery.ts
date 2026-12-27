@@ -13,6 +13,7 @@ import {
 import { type Commit, getRepo, SyncEvent } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
+  ByteSize,
   DateTime,
   Effect,
   Equal,
@@ -92,7 +93,7 @@ export const verifySync = Effect.fn("Relay.verifySync")(function* (
   return { commit: root, current: false };
 });
 
-const maxSnapshotBytes = 16 * 1024 * 1024;
+const maxSnapshotBytes = ByteSize.toNumberUnsafe(ByteSize.mebibytes(16));
 
 const tooLarge = () =>
   new RejectedCommit({

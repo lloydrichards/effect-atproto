@@ -5,6 +5,7 @@ import {
   Array as Arr,
   ByteSize,
   Effect,
+  Match,
   Option,
   Schema,
   String as Text,
@@ -604,13 +605,16 @@ const describeWrite = (
 ): RecordOperation => {
   const path = `${write.collection}/${write.rkey}`;
 
-  if (write.action === WriteOpAction.Create)
-    return { action: "create", path, cid: write.cid };
-
-  if (write.action === WriteOpAction.Update)
-    return { action: "update", path, cid: write.cid, prev: write.prev };
-
-  return { action: "delete", path, cid: null, prev: write.cid };
+  return Match.value(write).pipe(
+    Match.discriminatorsExhaustive("action")({
+      [WriteOpAction.Create]: ({ cid }) =>
+        ({ action: "create", path, cid }) as const,
+      [WriteOpAction.Update]: ({ cid, prev }) =>
+        ({ action: "update", path, cid, prev }) as const,
+      [WriteOpAction.Delete]: ({ cid }) =>
+        ({ action: "delete", path, cid: null, prev: cid }) as const,
+    }),
+  );
 };
 
 function matchesCid(actual: LexCbor.CidLink, expected: LexCbor.CidLink) {

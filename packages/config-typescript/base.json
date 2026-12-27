@@ -42,6 +42,9 @@
         "allowedUnstableApis": [
           "@effect/platform-bun/BunPath#layer",
           "effect/Path#Path",
+          "effect/ByteSize#kibibytes",
+          "effect/ByteSize#mebibytes",
+          "effect/ByteSize#toNumberUnsafe",
           "@effect/atom-react/Hooks",
           "@effect/platform-bun/BunFileSystem#layer",
           "@effect/platform-bun/BunHttpServer",

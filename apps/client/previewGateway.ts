@@ -1,5 +1,6 @@
 import {
   Array as Arr,
+  ByteSize,
   Cause,
   Result,
   Data,
@@ -21,7 +22,7 @@ const apiPrefix = "/@atproto/oauth-provider/~api";
 const authorizePath = "/oauth/authorize";
 const redirectPath = authorizePath + "/redirect";
 const site = "http://localhost";
-const maxBodyBytes = 64 * 1024;
+const maxBodyBytes = ByteSize.toNumberUnsafe(ByteSize.kibibytes(64));
 
 const pdsRoutes = new Map([
   ["/xrpc/com.atproto.identity.resolveHandle", "GET"],

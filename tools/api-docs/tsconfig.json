@@ -9,6 +9,8 @@
         "diagnostics": false,
         "barrelImportPackages": ["effect"],
         "allowedUnstableApis": [
+          "@effect/platform-bun/BunPath#layer",
+          "effect/Path#Path",
           "@effect/platform-bun/BunRuntime#runMain",
           "@effect/platform-bun/BunFileSystem#layer",
           "effect/FileSystem#FileSystem"
