@@ -88,6 +88,11 @@ type StreamBody<R> = {
   readonly contentLength?: number;
 };
 
+type BufferedBody = {
+  readonly body: Uint8Array;
+  readonly contentLength?: never;
+};
+
 // Intersect the argument objects so each endpoint accepts the same call.
 // This preserves unions inside the individual parameter schemas.
 type ParamsFor<P extends Schema.Top> = WhenDefined<
@@ -116,11 +121,11 @@ type InputFor<B> = [Extract<B, Xrpc.Bytes<string>>] extends [never]
 
 // Keep the stream outside the intersection so TypeScript can infer the
 // services needed by the upload directly from its body.
-type ProcedureArguments<D extends Xrpc.Procedure, R> = CallParams<D> &
+type ProcedureArguments<D extends Xrpc.Procedure, Body> = CallParams<D> &
   Types.UnionToIntersection<D extends unknown ? InputFor<D["input"]> : never> &
   ([ByteDescriptor<D, "input">] extends [never]
     ? object
-    : { readonly input: StreamBody<R> });
+    : { readonly input: Body });
 
 /**
  * A frame span's name, causal parent, and tracing attributes. The transport
@@ -273,9 +278,9 @@ export interface Procedure<
 > {
   readonly options: { readonly origin: string } & ProcedureArguments<
     D,
-    UploadR
+    StreamBody<UploadR> | BufferedBody
   >;
-  readonly sessionOptions: ProcedureArguments<D, never>;
+  readonly sessionOptions: ProcedureArguments<D, BufferedBody>;
   readonly result: Effect.Effect<
     ClientOutput<D>,
     UnaryError<DeclaredCode<D>> | E,
@@ -298,6 +303,10 @@ export interface Subscription<D extends Xrpc.Subscription, R = never> {
 }
 
 export type OutgoingBytes<R> = ByteStream<string, R>;
+
+export type UploadBytes<R> =
+  | OutgoingBytes<R>
+  | (BufferedBody & ContentType<string>);
 
 export type SubscriptionFrameSpan = FrameSpan;
 

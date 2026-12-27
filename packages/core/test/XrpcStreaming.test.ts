@@ -190,6 +190,33 @@ const withBlobs = <A, E, R>(
     }),
   );
 
+it("lets the session resend the same bytes after consuming the first request", () =>
+  Effect.runPromise(
+    withBlobs(({ send }) =>
+      Effect.gen(function* () {
+        const client = yield* XrpcClient.fromSession({
+          origin,
+          send: Effect.fnUntraced(function* (url: string, init: RequestInit) {
+            const first = new Request(url, init);
+            const buffer = yield* web(first.arrayBuffer.bind(first));
+            expect(new Uint8Array(buffer)).toEqual(data);
+
+            const response = yield* send(new Request(url, init));
+            response.headers.set("DPoP-Nonce", "next-nonce");
+
+            return response;
+          }),
+        });
+
+        const result = yield* client.procedure(upload, {
+          input: { body: data, contentType: png },
+        });
+
+        expect(result).toEqual({ contentType: png, size: data.length });
+      }),
+    ),
+  ));
+
 it("streams fixed and wildcard uploads through shared descriptors", () =>
   Effect.runPromise(
     withBlobs(({ sent }) =>

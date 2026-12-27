@@ -60,7 +60,7 @@ import type * as Xrpc from "./Xrpc.js";
 import type * as Call from "./XrpcTypes.js";
 import {
   matchContentType,
-  outgoingBytes,
+  uploadBytes,
   reportedContentLength,
 } from "./internal/bytes.js";
 import {
@@ -306,7 +306,7 @@ export type Query = <D extends Xrpc.Query>(
  * request and response bodies. For a streaming upload, the returned effect
  * also requires the services used by the stream.
  */
-export type Procedure = <D extends Xrpc.Procedure, R>(
+export type Procedure = <D extends Xrpc.Procedure, R = never>(
   endpoint: D,
   options: Call.Procedure<D, R>["options"],
 ) => Call.Procedure<D, R>["result"];
@@ -333,8 +333,8 @@ export type SessionQuery = <D extends BufferedQuery>(
 
 /**
  * The type of {@link SessionClient.procedure}. The session supplies
- * the PDS origin and buffers JSON or empty bodies. Use {@link Procedure}
- * for streaming uploads or downloads.
+ * the PDS origin. Upload bytes with a `Uint8Array` so the session can
+ * replay the request. Use {@link Procedure} for streams.
  */
 export type SessionProcedure = <D extends BufferedProcedure>(
   endpoint: D,
@@ -419,9 +419,9 @@ export interface Client {
    * **Details**
    *
    * For {@link Xrpc.json}, the client encodes the value with the input
-   * schema. For {@link Xrpc.bytes}, pass a stream of byte chunks in
+   * schema. For {@link Xrpc.bytes}, pass a `Uint8Array` or stream of chunks in
    * `input.body`. A wildcard media type requires a concrete `input.contentType`.
-   * The optional `input.contentLength` gives the byte count.
+   * For streams, the optional `input.contentLength` gives the byte count.
    *
    * **Gotchas**
    *
@@ -545,7 +545,7 @@ export function query<D extends Xrpc.Query>(
  * `input` and `params` the descriptor declares. Provide the services
  * needed by an upload stream at the call site.
  */
-export function procedure<D extends Xrpc.Procedure, R>(
+export function procedure<D extends Xrpc.Procedure, R = never>(
   endpoint: D,
   options: Call.Procedure<D, R>["options"],
 ): Call.Procedure<D, R, never, Client>["result"] {
@@ -575,7 +575,6 @@ type BufferedQuery = Xrpc.Query<
 type BufferedProcedure = Xrpc.Procedure<
   string,
   Xrpc.ProcedureOptions & {
-    readonly input?: Xrpc.Json<Schema.Top>;
     readonly output?: Xrpc.Json<Schema.Top>;
   }
 >;
@@ -605,8 +604,8 @@ export interface Session<E> {
 }
 
 /**
- * An authenticated client for queries and procedures with JSON or empty
- * bodies. Each call uses the session's origin. The descriptor determines
+ * An authenticated client for buffered queries and procedures.
+ * Each call uses the session's origin. The descriptor determines
  * the parameters, input, result and any schema dependencies.
  * Catch `XrpcSessionTransportError` to handle adapter failures separately
  * from {@link UnaryError}.
@@ -638,7 +637,8 @@ export interface SessionClient {
   /**
    * Send a POST to the session's PDS. Pass the decoded value as `input`
    * when the descriptor declares a JSON body. The schema encodes it before
-   * the transport receives the request.
+   * the transport receives the request. For byte uploads, use a
+   * `Uint8Array` in `input.body`. A session rejects streams before sending.
    */
   readonly procedure: SessionProcedure;
 }
@@ -854,7 +854,7 @@ type Upload<
   R,
 > = [
   endpoint: UnaryEndpoint<P, I, O> & { readonly input: Xrpc.Bytes<string> },
-  options: RequestOptions<P> & { readonly input: Call.OutgoingBytes<R> },
+  options: RequestOptions<P> & { readonly input: Call.UploadBytes<R> },
 ];
 
 type UnaryCall<
@@ -1256,7 +1256,7 @@ function withInput<
     return Effect.gen(function* () {
       const context = yield* Effect.context<Exclude<R, Scope.Scope>>();
 
-      const { body, ...metadata } = yield* outgoingBytes(
+      const { body, ...metadata } = yield* uploadBytes(
         endpoint.input.mediaType,
         options.input,
       ).pipe(
@@ -1266,11 +1266,18 @@ function withInput<
               nsid,
               reason: "input",
               message:
-                "Expected a byte stream with a matching concrete media type and valid length.",
+                "Expected bytes with a matching concrete media type and valid length.",
               cause,
             }),
         ),
       );
+
+      if (Predicate.isUint8Array(body))
+        return HttpClientRequest.bodyUint8Array(
+          request,
+          body,
+          metadata.contentType,
+        );
 
       return HttpClientRequest.bodyStream(
         request,
