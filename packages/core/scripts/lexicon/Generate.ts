@@ -316,6 +316,34 @@ const emitArray = Effect.fnUntraced(function* (
   );
 });
 
+function bytesSchema(
+  ctx: Context,
+  node: Extract<Node, { readonly type: "bytes" }>,
+  mode: ObjectMode,
+) {
+  ctx.imports.add("Schema");
+
+  if (mode === "cbor")
+    return checked(
+      "Schema.Uint8Array",
+      lengthBounds(node.minLength, node.maxLength),
+    );
+
+  ctx.imports.add("Lexicon");
+  ctx.imports.add("jsonBytes");
+
+  if (node.minLength === undefined && node.maxLength === undefined)
+    return "jsonBytes";
+
+  ctx.imports.add("Number as Num");
+  ctx.imports.add("String as Text");
+
+  return `jsonBytes.check(Schema.makeFilter(({ $bytes }) =>
+    Num.between(Math.floor(Text.replace($bytes, /={1,2}$/, "").length * 3 / 4), {
+      minimum: ${node.minLength ?? 0}, maximum: ${node.maxLength ?? Infinity}
+    }), { description: "byte length within Lexicon bounds" }))`;
+}
+
 function emitObject(
   ctx: Context,
   at: Position,
@@ -371,11 +399,8 @@ const emit = Effect.fnUntraced(function* (
         return yield* emitObject(ctx, at, node, mode);
       break;
     case "bytes":
-      if (mode === "cbor")
-        return checked(
-          "Schema.Uint8Array",
-          lengthBounds(node.minLength, node.maxLength),
-        );
+      if (mode === "json" || mode === "cbor")
+        return bytesSchema(ctx, node, mode);
       break;
     case "cid-link":
       if (mode === "cbor") {
@@ -743,7 +768,7 @@ function moduleSource(
   ];
 
   const effect = Arr.filter(
-    ["Effect", "Iterable", "Number as Num", "Schema"],
+    ["Effect", "Iterable", "Number as Num", "Schema", "String as Text"],
     (name) => imports.has(name),
   );
 
@@ -767,6 +792,12 @@ function moduleSource(
   );
 
   if (imports.has("utf8")) lines.push("", "const utf8 = new TextEncoder();");
+
+  if (imports.has("jsonBytes"))
+    lines.push(
+      "",
+      "const jsonBytes = Lexicon.JsonValue.pipe(Schema.refine(Schema.is(Schema.Struct({ $bytes: Schema.String }))));",
+    );
 
   if (imports.has("Iterable"))
     lines.push(
