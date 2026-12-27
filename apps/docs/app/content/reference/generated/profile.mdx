@@ -12,11 +12,11 @@ import { Profile } from "@effect-atproto/bsky";
 
 ```ts
 import { Profile } from "@effect-atproto/bsky"
-import { XrpcClient } from "@effect-atproto/core"
 
-const profile = XrpcClient.Client.use((client) =>
-  Profile.get(client, { origin: "https://public.api.bsky.app", actor: "bsky.app" })
-)
+const profile = Profile.get({
+  origin: "https://public.api.bsky.app",
+  actor: "bsky.app"
+})
 ```
 
 ## View
@@ -56,16 +56,16 @@ type View = {
 
 ## get
 
-Query an AppView by handle or DID. The caller supplies the HTTP client
-and AppView origin. Public reads require no session.
+Query an AppView by handle or DID using `XrpcClient.Client`.
+Public reads require no session.
 
 **Signature**
 
 ```ts
-declare const get: (
-  client: Pick<XrpcClient.Client, "query">,
-  options: { readonly origin: string; readonly actor: Syntax.AtIdentifier }
-) => Effect.Effect<View, XrpcClient.UnaryError<never>>
+declare const get: (options: {
+  readonly origin: string
+  readonly actor: Syntax.AtIdentifier
+}) => Effect.Effect<View, XrpcClient.UnaryError<never>, XrpcClient.Client>
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Profile.ts#L47)

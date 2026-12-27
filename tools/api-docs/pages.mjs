@@ -41,9 +41,20 @@ const program = ts.createProgram(
     target: ts.ScriptTarget.ESNext,
     module: ts.ModuleKind.NodeNext,
     strict: true,
+    skipLibCheck: true,
     types: [],
   },
 );
+
+const diagnostics = ts.getPreEmitDiagnostics(program);
+
+if (diagnostics.length)
+  throw new Error(
+    ts.formatDiagnostics(
+      diagnostics,
+      ts.createCompilerHost(program.getCompilerOptions()),
+    ),
+  );
 
 const checker = program.getTypeChecker();
 

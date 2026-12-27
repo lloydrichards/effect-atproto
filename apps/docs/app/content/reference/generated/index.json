@@ -857,7 +857,7 @@
         "title": "Query (type alias)",
         "id": "query-type-alias",
         "category": "Services",
-        "description": "The type of Client.query. Pass the method to a helper that reads from an origin. The descriptor determines the parameters, response type and required services."
+        "description": "The type of Client.query. Use query in an Effect operation to require the client and the endpoint's schema services."
       },
       {
         "title": "Procedure (type alias)",
@@ -1107,7 +1107,7 @@
         "title": "create",
         "id": "create",
         "category": "",
-        "description": "Create one post on the author's PDS. Supply a client authenticated for that origin and the account DID. The Effect clock supplies an ISO timestamp unless the caller provides one. The PDS assigns the record key."
+        "description": "Create one post on the author's PDS. Provide an XrpcClient.Client authenticated for the supplied origin and account DID. The Effect clock supplies an ISO timestamp unless the caller provides one. The PDS assigns the record key."
       }
     ]
   },
@@ -1133,7 +1133,7 @@
         "title": "get",
         "id": "get",
         "category": "",
-        "description": "Query an AppView by handle or DID. The caller supplies the HTTP client and AppView origin. Public reads require no session."
+        "description": "Query an AppView by handle or DID using XrpcClient.Client. Public reads require no session."
       }
     ]
   }

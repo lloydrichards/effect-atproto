@@ -283,18 +283,8 @@ function endpointParams<P extends Schema.Top>(
 }
 
 /**
- * The type of {@link Client.query}. Pass the method to a helper that reads
- * from an origin. The descriptor determines the parameters, response type
- * and required services.
- *
- * **Example** (Accept just the query method)
- *
- * ```ts
- * import { Identity, type Syntax, type XrpcClient } from "@effect-atproto/core";
- *
- * const resolve = (query: XrpcClient.Query, origin: string, handle: Syntax.Handle) =>
- *   query(Identity.resolveHandle, { origin, params: { handle } });
- * ```
+ * The type of {@link Client.query}. Use {@link query} in an Effect
+ * operation to require the client and the endpoint's schema services.
  */
 export type Query = <D extends Xrpc.Query>(
   endpoint: D,
@@ -369,8 +359,9 @@ export class SessionTransportError extends Data.TaggedError(
  * A client bound to the HTTP transport supplied by {@link layer}.
  * Each request also requires the services used by its endpoint schemas.
  *
- * Helpers that need a single method can accept a {@link Query},
- * {@link Procedure} or {@link Subscribe} function.
+ * The {@link Query}, {@link Procedure} and {@link Subscribe} methods
+ * are available through {@link query}, {@link procedure} and {@link subscribe}
+ * using the client supplied by the enclosing layer.
  */
 export interface Client {
   /**
@@ -610,21 +601,23 @@ export interface Session<E> {
  * Catch `XrpcSessionTransportError` to handle adapter failures separately
  * from {@link UnaryError}.
  *
- * Pass `client.query` as a {@link SessionQuery} or `client.procedure` as a
- * {@link SessionProcedure} to a helper that only needs one operation.
+ * Provide the session client for the duration of the signed-in action.
+ * Its {@link SessionQuery} and {@link SessionProcedure} methods always
+ * use the verified PDS origin.
  *
  * **Example** (Send a preference to a custom endpoint)
  *
  * ```ts
- * import { Schema } from "effect";
+ * import { Context, Schema } from "effect";
  * import { Xrpc, type XrpcClient } from "@effect-atproto/core";
  *
+ * class Account extends Context.Service<Account, XrpcClient.SessionClient>()("settings/Account") {}
  * const setTheme = Xrpc.procedure("com.example.settings.setTheme", {
  *   input: Xrpc.json(Schema.Struct({ dark: Schema.Boolean })),
  * });
  *
- * const saveTheme = (account: XrpcClient.SessionClient, dark: boolean) =>
- *   account.procedure(setTheme, { input: { dark } });
+ * const saveTheme = (dark: boolean) =>
+ *   Account.use((account) => account.procedure(setTheme, { input: { dark } }));
  * ```
  */
 export interface SessionClient {

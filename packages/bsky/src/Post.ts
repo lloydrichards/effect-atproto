@@ -7,20 +7,14 @@
  *
  * ```ts
  * import { Post } from "@effect-atproto/bsky";
- * import type { Syntax, XrpcClient } from "@effect-atproto/core";
+ * import type { Syntax } from "@effect-atproto/core";
  *
- * const publish = (client: XrpcClient.Client, origin: string, repo: Syntax.Did) =>
- *   Post.create(client, { origin, repo, text: "Hello from Effect!" });
+ * const publish = (origin: string, repo: Syntax.Did) =>
+ *   Post.create({ origin, repo, text: "Hello from Effect!" });
  * ```
  */
 
-import {
-  Lexicon,
-  Repo,
-  Syntax,
-  Xrpc,
-  type XrpcClient,
-} from "@effect-atproto/core";
+import { Lexicon, Repo, Syntax, Xrpc, XrpcClient } from "@effect-atproto/core";
 import { DateTime, Effect, Schema, String as Str } from "effect";
 import { boundedString } from "./internal/text.js";
 
@@ -51,22 +45,20 @@ const input = Xrpc.json(
 );
 
 /**
- * Create one post on the author's PDS. Supply a client authenticated for
- * that origin and the account DID. The Effect clock supplies an ISO timestamp
+ * Create one post on the author's PDS. Provide an `XrpcClient.Client`
+ * authenticated for the supplied origin and account DID.
+ * The Effect clock supplies an ISO timestamp
  * unless the caller provides one. The PDS assigns the record key.
  *
  * Check the repository before retrying a failed write. A lost or invalid
  * response can follow a successful commit.
  */
-export const create = Effect.fn("Post.create")(function* (
-  client: Pick<XrpcClient.Client, "procedure">,
-  options: {
-    readonly origin: string;
-    readonly repo: Syntax.Did;
-    readonly text: string;
-    readonly createdAt?: Syntax.Datetime;
-  },
-) {
+export const create = Effect.fn("Post.create")(function* (options: {
+  readonly origin: string;
+  readonly repo: Syntax.Did;
+  readonly text: string;
+  readonly createdAt?: Syntax.Datetime;
+}) {
   const { origin, repo, text } = options;
 
   const createdAt =
@@ -80,7 +72,7 @@ export const create = Effect.fn("Post.create")(function* (
     }),
   );
 
-  const { uri, cid } = yield* client.procedure(
+  const { uri, cid } = yield* XrpcClient.procedure(
     { ...createRecord, input, output: Xrpc.json(output) },
     {
       origin,

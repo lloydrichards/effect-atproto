@@ -93,6 +93,9 @@ const run = Effect.fnUntraced(function* (scenario: string) {
         }
 
         case read: {
+          if (request.headers["authorization"] !== undefined)
+            return Response.empty({ status: 401 });
+
           const query = HttpServerRequest.searchParamsFromURL(url);
 
           if (

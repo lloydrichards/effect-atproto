@@ -31,12 +31,13 @@ const publish = Effect.fn("Bot.publish")(
     const { origin, repo, client } = yield* login;
     const createdAt = DateTime.formatIso(yield* DateTime.now);
 
-    const { uri, cid } = yield* Post.create(client, {
+    const { uri, cid } = yield* Post.create({
       origin,
       repo,
       text,
       createdAt,
     }).pipe(
+      Effect.provideService(XrpcClient.Client, client),
       Effect.mapError(() =>
         failure("Write unconfirmed. Check the test account before retrying."),
       ),
