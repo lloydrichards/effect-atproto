@@ -18,7 +18,7 @@ import {
 import { FetchHttpClient } from "effect/http";
 import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
-import { oauth, scope, Status, syncStatuses } from "./Status";
+import { CurrentAccount, oauth, scope, Status, syncStatuses } from "./Status";
 
 const port = new URL(import.meta.url).port;
 const presets = ["😊", "🥹", "😴", "🫠", "🤩", "😎", "❤️‍🔥", "👩🏽‍💻"];
@@ -77,7 +77,12 @@ class Account extends Command.Service<Account>()("statusphere/Account", {
       const reader = yield* XrpcClient.Client.make;
 
       const load = (session: OAuthSession, status?: string) =>
-        syncStatuses(reader, session, status).pipe(
+        syncStatuses(status).pipe(
+          Effect.provideServiceEffect(
+            CurrentAccount,
+            XrpcClient.fromOAuthSession(session),
+          ),
+          Effect.provideService(XrpcClient.Client, reader),
           Effect.tapError((error) =>
             Effect.logWarning("Status sync failed", error._tag),
           ),

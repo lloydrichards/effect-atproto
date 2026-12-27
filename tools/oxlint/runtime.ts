@@ -44,8 +44,6 @@ export const runtimeAdapters = [
       "make.restore.session: tryPromise(client.restore())",
       "make.select.session: tryPromise(client.restore())",
       "make.begin.url: tryPromise(client.authorize())",
-      "make.boundClient: tryPromise(session.getTokenInfo())",
-      "make.boundClient.send: tryPromise(resource.fetchHandler())",
     ],
     operations: ["runPromise(attempt)", "runPromise(lookup, cancellation)"],
   },

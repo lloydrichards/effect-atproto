@@ -856,6 +856,42 @@ describe.each(["direct", "forwarded", "https"] as const)(
       await signIn(page, stack, stack.b);
     });
 
+    it.runIf(mode === "forwarded")(
+      "leaves an accepted write unconfirmed when its receipt lacks a DPoP nonce",
+      (context) =>
+        runFixture(context)(
+          Effect.gen(function* () {
+            const { pds } = accountUrls(stack, stack.b);
+            const writePath = pds + "/xrpc/com.atproto.repo.createRecord";
+            let accepted = 0;
+
+            const omitNonce = (route: Route) =>
+              route.fetch().then((response) => {
+                if (!response.ok()) return route.fulfill({ response });
+
+                accepted++;
+
+                return route.fulfill({
+                  response,
+                  headers: { ...response.headers(), "dpop-nonce": "" },
+                });
+              });
+
+            yield* fixture(() => page.route(writePath, omitNonce));
+            yield* fixture(() => page.getByLabel("Post text").fill(bobPost));
+            yield* fixture(() =>
+              page.getByRole("button", { name: "Publish post" }).click(),
+            );
+            yield* fixture(() =>
+              page.getByText(/write could not be confirmed/).waitFor(),
+            );
+            const post = timeline.getByText(bobPost, { exact: true });
+            yield* fixture(() => refreshUntil(page, post, true));
+            expect(accepted).toBe(1);
+          }),
+        ),
+    );
+
     it("uses both PDSes and restores the author to edit and delete on the combined timeline", async () => {
       await publish(page, stack, stack.b, bobPost);
       await refreshUntil(
