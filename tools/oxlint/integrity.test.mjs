@@ -2,7 +2,11 @@ import ts from "typescript-ast";
 import { publicApiIssues } from "./public-api.mjs";
 import { String as Text } from "effect";
 import { expect, it } from "vitest";
-import { checkServiceKeys, serviceKeys } from "./service-keys.mjs";
+import {
+  checkServiceKeys,
+  serviceKeys,
+  serviceParameters,
+} from "./service-keys.mjs";
 import { regressions } from "./integrity.mjs";
 
 const before = `export default defineConfig({
@@ -206,6 +210,56 @@ it("checks direct service values and leaves unapplied class factories alone", ()
   );
 
   expect(keys).toMatchObject([{ owner: "a.ts#item", key: "app/Items" }]);
+});
+
+it("checks imported service implementations on Effect operations, leaving bindings and callbacks alone", () => {
+  const path = "operations.ts";
+
+  const options = {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    types: [],
+    strict: true,
+  };
+
+  const host = ts.createCompilerHost(options);
+  const read = host.readFile.bind(host);
+
+  host.readFile = (file) =>
+    file === path
+      ? `
+    import { Context, Effect as E, Layer } from "effect"
+    import { SqlClient as DB } from "effect/sql"
+    class Store extends Context.Service<Store, { read: () => E.Effect<string> }>()("Store") {}
+    const migrate = E.fnUntraced(function* (s: DB.SqlClient) { yield* s.unsafe("select 1") })
+    function run(s: Pick<DB.SqlClient, "unsafe">) { return E.asVoid(s.unsafe("select 1")) }
+    const get = E.fn("get")(function* (s: Store["Service"]) { return yield* s.read() })
+    const read = (s: typeof Store.Service) => s.read()
+    const scoped = DB.SqlClient.use((s: DB.SqlClient) => E.succeed(s))
+    const layer = (s: DB.SqlClient) => Layer.succeed(DB.SqlClient, s)
+    const tag = (key: typeof DB.SqlClient) => E.succeed(key)
+    const program = (op: E.Effect<number>) => E.asVoid(op)
+    const Format = Context.Reference("Format", { defaultValue: () => "json" })
+    const format = (mode: typeof Format.Service) => E.succeed(mode)
+  `
+      : read(file);
+
+  const program = ts.createProgram([path], options, host);
+
+  expect(serviceParameters(program, [path])).toEqual([
+    expect.stringContaining(
+      "operations.ts:5: no-service-parameters: Resolve SqlClient",
+    ),
+    expect.stringContaining(
+      "operations.ts:6: no-service-parameters: Resolve SqlClient",
+    ),
+    expect.stringContaining(
+      "operations.ts:7: no-service-parameters: Resolve Store",
+    ),
+    expect.stringContaining(
+      "operations.ts:8: no-service-parameters: Resolve Store",
+    ),
+  ]);
 });
 
 function publicIssues(body, entry = 'export * from "./models"') {

@@ -14,6 +14,8 @@ Run `bun run check` before considering a change complete. It runs the adapter fi
 
 `bun install` patches the native TypeScript and Oxlint integrations for editors and tools that launch stock commands. The explicit Effect wrapper also protects the lint command from relying solely on an earlier patch. VS Code settings select the native TypeScript SDK; use Effect TS-Go as the sole TypeScript language server, not alongside another TS server.
 
+`bun run lint:integrity` checks typed parameters of named Effect operations in apps, packages and examples. Yield the service or use its accessors. Provide the chosen instance at the layer, command or request boundary. The check has no autofix because moving a lookup across a local override can select a different account or transport.
+
 ## JEV review
 
 `bun run lint:jev` previews a semantic review of tracked TypeScript changes against `HEAD`, including staged and unstaged edits. It prints the selected paths, request count and question count. The preview runs locally without a key. The edit hook and `bun run check` run only the JEV type check and offline tests.

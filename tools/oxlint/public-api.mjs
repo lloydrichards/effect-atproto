@@ -121,7 +121,7 @@ function declarationIssues(symbol, runtime) {
 
 // The module's value type omits type-only exports, including export type *.
 // A later runtime export of the same symbol must still check the schema.
-export function publicApiIssues(program) {
+export function publicApiIssues(program, entries = program.getRootFileNames()) {
   const checker = program.getTypeChecker();
   const symbols = new Map();
 
@@ -143,7 +143,7 @@ export function publicApiIssues(program) {
     }
   }
 
-  const missing = Arr.flatMap(program.getRootFileNames(), (path) => {
+  const missing = Arr.flatMap(entries, (path) => {
     const source = program.getSourceFile(path);
     const root = source && checker.getSymbolAtLocation(source);
 

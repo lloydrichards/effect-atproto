@@ -3,7 +3,11 @@ import { publicApiIssues } from "./public-api.mjs";
 import { Array as Arr, Record as Rec, String as Text } from "effect";
 import ts from "typescript-ast";
 import { regressions } from "./integrity.mjs";
-import { serviceKeys, checkServiceKeys } from "./service-keys.mjs";
+import {
+  serviceKeys,
+  checkServiceKeys,
+  serviceParameters,
+} from "./service-keys.mjs";
 import { fail } from "./scan.mjs";
 
 function git(...args) {
@@ -101,19 +105,33 @@ const entries = Arr.map(
   (path) => "packages/domain/" + Text.replace(path, /^\.\//u, ""),
 );
 
-const program = ts.createProgram(
-  [sdk, "packages/bsky/src/index.ts", ...entries],
-  {
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    target: ts.ScriptTarget.ESNext,
-    types: [],
-    strict: true,
-    paths: { "@effect-atproto/core": ["./" + sdk] },
-  },
+const api = [sdk, "packages/bsky/src/index.ts", ...entries];
+
+const operations = Arr.filter(
+  [...sources],
+  (path) =>
+    /^(?:(?:apps|packages)\/[^/]+\/src|examples\/[^/]+)\/.+\.[cm]?tsx?$/u.test(
+      path,
+    ) &&
+    !/(?:\/(?:tests?|__tests__)\/|\.(?:test|spec|d)\.[cm]?tsx?$)/u.test(path),
 );
 
-for (const issue of publicApiIssues(program)) {
+const program = ts.createProgram([...new Set([...api, ...operations])], {
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  target: ts.ScriptTarget.ESNext,
+  types: [],
+  strict: true,
+  paths: {
+    "@effect-atproto/core": ["./" + sdk],
+    "@effect-atproto/bsky": ["./packages/bsky/src/index.ts"],
+  },
+});
+
+for (const issue of [
+  ...publicApiIssues(program, api),
+  ...serviceParameters(program, operations),
+]) {
   process.stderr.write(issue + "\n");
   process.exitCode = 1;
 }
