@@ -16,7 +16,7 @@ Open [Statusphere](http://127.0.0.1:5174/) or the local URL for your forwarded p
 ## How it works
 
 - [Effect UI](main.ts) runs account actions through a command service. The official browser OAuth client handles redirects, DPoP proofs, token refresh and revocation. Enter credentials only on your provider’s page. The client stores sessions in IndexedDB and the selected DID in local storage. The app keeps no separate session or token copy.
-- [The collection](Status.ts) limits a status to one grapheme and 32 UTF-8 bytes. Both 😊 and 👩🏽‍💻 fit. Two adjacent emoji do not. The app reads public records from the session’s PDS and skips individual entries that fail validation. Only writes use `XrpcClient.fromSession`.
+- [The collection](Status.ts) limits a status to one grapheme and 32 UTF-8 bytes. Both 😊 and 👩🏽‍💻 fit. Two adjacent emoji do not. The app reads public records from the session’s PDS and skips individual entries that fail validation. `XrpcClient.fromOAuthSession` binds writes to the verified PDS and returns the granted scopes so the picker can check posting permission.
 
 ## A shared timeline
 

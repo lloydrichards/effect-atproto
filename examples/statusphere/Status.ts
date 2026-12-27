@@ -1,10 +1,8 @@
-import {
-  isSpaceSeparatedValue,
-  type OAuthSession,
-} from "@atproto/oauth-client-browser";
+import { isSpaceSeparatedValue } from "@atproto/oauth-client-browser";
 import { Lexicon, Repo, Syntax, Xrpc, XrpcClient } from "@effect-atproto/core";
 import {
   Array as Arr,
+  Context,
   Data,
   DateTime,
   Effect,
@@ -63,30 +61,20 @@ export const oauth = <A>(request: (signal: AbortSignal) => PromiseLike<A>) => {
   }).pipe(Effect.catchDefect(failed));
 };
 
+export class CurrentAccount extends Context.Service<
+  CurrentAccount,
+  Effect.Success<ReturnType<typeof XrpcClient.fromOAuthSession>>
+>()("statusphere/CurrentAccount") {}
+
 export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (
-  reader: XrpcClient.Client,
-  session: OAuthSession,
   status?: string,
 ) {
-  const { aud, scope: granted } = yield* oauth(() => session.getTokenInfo());
+  const { client, did: repo, origin, scope: granted } = yield* CurrentAccount;
+
   const canPost = isSpaceSeparatedValue(createScope, granted);
-  const repo = session.did;
   const collection = Status.nsid;
 
   if (canPost && status !== undefined) {
-    // Keep the absolute URL pinned to the original PDS across token refresh.
-    const resource: {
-      fetchHandler(
-        url: string,
-        init: RequestInit,
-      ): ReturnType<OAuthSession["fetchHandler"]>;
-    } = session;
-
-    const client = yield* XrpcClient.fromSession({
-      origin: aud,
-      send: (url, init) => oauth(() => resource.fetchHandler(url, init)),
-    });
-
     yield* client.procedure(createRecord, {
       input: {
         repo,
@@ -100,8 +88,8 @@ export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (
     });
   }
 
-  const { records } = yield* reader.query(history, {
-    origin: aud,
+  const { records } = yield* XrpcClient.query(history, {
+    origin,
     params: { repo, collection, limit: 10 },
   });
 

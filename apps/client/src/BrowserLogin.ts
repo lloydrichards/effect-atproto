@@ -472,33 +472,18 @@ export class BrowserLogin extends Context.Service<
       yield* browser.authorize(url);
     });
 
-    const boundClient = Effect.fn("BrowserLogin.boundClient")(function* (
-      session: OAuthSession,
-    ) {
-      const { aud } = yield* Effect.tryPromise({
-        try: () => session.getTokenInfo(),
-        catch: failed("Your session has expired. Sign in again."),
-      });
-
-      // Use the absolute target so a retry stays bound to the original PDS after refresh.
-      const resource: {
-        fetchHandler(
-          url: string,
-          init?: RequestInit,
-        ): ReturnType<OAuthSession["fetchHandler"]>;
-      } = session;
-
-      return yield* XrpcClient.fromSession({
-        origin: aud,
-        send: (url, init) =>
-          Effect.tryPromise({
-            try: () => resource.fetchHandler(url, init),
-            catch: (cause) => new AuthenticatedRequestFailed({ cause }),
-          }),
-      }).pipe(
-        Effect.mapError(failed("Couldn’t verify the signed-in account.")),
+    const boundClient = (session: OAuthSession) =>
+      XrpcClient.fromOAuthSession(session).pipe(
+        Effect.map(({ client }) => client),
+        Effect.mapError((cause) =>
+          failed(
+            Predicate.isTagged(cause, "XrpcOAuthSessionError") &&
+              cause.reason === "token-info"
+              ? "Your session has expired. Sign in again."
+              : "Couldn’t verify the signed-in account.",
+          )(cause),
+        ),
       );
-    });
 
     const textPost = (text: string, createdAt: string) =>
       decodePost({ $type: PostCollection, text, createdAt }).pipe(

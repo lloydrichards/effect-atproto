@@ -90,6 +90,8 @@ const groups = {
     Operations: ["query", "procedure", "subscribe"],
     Services: ["layer", "Client", "Query", "Procedure", "Subscribe"],
     Sessions: [
+      "fromOAuthSession",
+      "OAuthSession",
       "fromSession",
       "SessionClient",
       "SessionQuery",
@@ -103,6 +105,7 @@ const groups = {
       "RemoteError",
       "ResponseError",
       "SubscriptionError",
+      "OAuthSessionError",
       "SessionOriginError",
       "SessionTransportError",
     ],

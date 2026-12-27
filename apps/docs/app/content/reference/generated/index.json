@@ -749,7 +749,7 @@
     "title": "XrpcClient",
     "packageName": "@effect-atproto/core",
     "slug": "reference/xrpcclient",
-    "description": "Call XRPC endpoints with query, procedure and subscribe. Provide layer once and select a server by origin on each call. Use fromSession for an authenticated client bound to a single PDS.",
+    "description": "Call XRPC endpoints with query, procedure and subscribe. Provide layer once and select a server by origin on each call. Bind an existing OAuth session to its PDS with fromOAuthSession.",
     "symbols": [
       {
         "title": "query",
@@ -822,6 +822,18 @@
         "id": "subscribe-type-alias",
         "category": "Services",
         "description": "The type of Client.subscribe. Running the stream requires a WebSocket constructor and the services used by the endpoint schemas. Each run opens its own connection."
+      },
+      {
+        "title": "fromOAuthSession",
+        "id": "fromoauthsession",
+        "category": "Sessions",
+        "description": "Bind an official OAuth session to its verified PDS. Returns the SessionClient, account DID, PDS origin and granted scope string. Check the grant before offering an operation that needs permission."
+      },
+      {
+        "title": "OAuthSession (interface)",
+        "id": "oauthsession-interface",
+        "category": "Sessions",
+        "description": "The part of an established @atproto/oauth-client session used by fromOAuthSession. The OAuth client owns discovery, storage, refresh, DPoP proofs and sign-out."
       },
       {
         "title": "fromSession",
@@ -900,6 +912,12 @@
         "id": "subscriptionerror-class",
         "category": "Errors",
         "description": "A WebSocket subscription failed. The reason._tag field distinguishes connection failures (Open, Read, Closed) from invalid frames (Frame), invalid payloads (Message), and XRPC error frames (Remote)."
+      },
+      {
+        "title": "OAuthSessionError (class)",
+        "id": "oauthsessionerror-class",
+        "category": "Errors",
+        "description": "The OAuth client could not supply token information, the account changed, or the grant lacks the atproto scope. Restore the account or sign in again. A rejected fetch appears as the send cause of SessionTransportError. OAuth responses stay with the adapter."
       },
       {
         "title": "SessionOriginError (class)",
