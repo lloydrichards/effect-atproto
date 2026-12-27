@@ -1,5 +1,5 @@
-import { Effect, Schema, Stream, String as Text } from "effect";
-import type { OutgoingBytes } from "../XrpcTypes.js";
+import { Effect, Predicate, Schema, Stream, String as Text } from "effect";
+import type { OutgoingBytes, UploadBytes } from "../XrpcTypes.js";
 
 // HTTP token and quoted-string syntax. An actual media type cannot contain a wildcard.
 const concreteType =
@@ -52,10 +52,9 @@ const validateStream = Schema.decodeUnknownEffect(
   Schema.declare(Stream.isStream, { expected: "a byte stream" }),
 );
 
-/** @internal */
-export const outgoingBytes = Effect.fnUntraced(function* <R>(
+const outgoingMetadata = Effect.fnUntraced(function* <R>(
   pattern: string,
-  value: OutgoingBytes<R>,
+  value: UploadBytes<R>,
 ) {
   const wildcard = pattern === "*/*" || typeWildcard.test(pattern);
 
@@ -76,13 +75,40 @@ export const outgoingBytes = Effect.fnUntraced(function* <R>(
   const { contentType, contentLength } =
     yield* Schema.decodeUnknownEffect(metadata)(value);
 
-  // Read the source once and preserve its service requirements through validation.
-  const body = value.body;
-  yield* Effect.asVoid(validateStream(body));
-
   return {
-    body: Stream.mapEffect(body, (chunk) => decodeChunk(chunk)),
     contentType: contentType ?? pattern,
     contentLength,
+  };
+});
+
+const checkedStream = Effect.fnUntraced(function* <R>(
+  body: Stream.Stream<Uint8Array, unknown, R>,
+) {
+  yield* Effect.asVoid(validateStream(body));
+
+  return Stream.mapEffect(body, (chunk) => decodeChunk(chunk));
+});
+
+/** @internal */
+export const outgoingBytes = Effect.fnUntraced(function* <R>(
+  pattern: string,
+  value: OutgoingBytes<R>,
+) {
+  const metadata = yield* outgoingMetadata(pattern, value);
+
+  return { ...metadata, body: yield* checkedStream(value.body) };
+});
+
+/** @internal */
+export const uploadBytes = Effect.fnUntraced(function* <R>(
+  pattern: string,
+  value: UploadBytes<R>,
+) {
+  const metadata = yield* outgoingMetadata(pattern, value);
+  const body = value.body;
+
+  return {
+    ...metadata,
+    body: Predicate.isUint8Array(body) ? body : yield* checkedStream(body),
   };
 });

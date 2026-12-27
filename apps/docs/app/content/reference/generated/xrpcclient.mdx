@@ -66,7 +66,7 @@ needed by an upload stream at the call site.
 **Signature**
 
 ```ts
-declare const procedure: <D extends Xrpc.Procedure, R>(
+declare const procedure: <D extends Xrpc.Procedure, R = never>(
   endpoint: D,
   options: Call.Procedure<D, R>["options"]
 ) => Call.Procedure<D, R, never, Client>["result"]
@@ -228,9 +228,9 @@ parameters as `params`. Omit each field if the descriptor omits its schema.
 **Details**
 
 For [`Xrpc.json`](/docs/reference/xrpc#json), the client encodes the value with the input
-schema. For [`Xrpc.bytes`](/docs/reference/xrpc#bytes), pass a stream of byte chunks in
+schema. For [`Xrpc.bytes`](/docs/reference/xrpc#bytes), pass a `Uint8Array` or stream of chunks in
 `input.body`. A wildcard media type requires a concrete `input.contentType`.
-The optional `input.contentLength` gives the byte count.
+For streams, the optional `input.contentLength` gives the byte count.
 
 **Gotchas**
 
@@ -341,7 +341,7 @@ also requires the services used by the stream.
 **Signature**
 
 ```ts
-type Procedure = <D extends Xrpc.Procedure, R>(
+type Procedure = <D extends Xrpc.Procedure, R = never>(
   endpoint: D,
   options: Call.Procedure<D, R>["options"]
 ) => Call.Procedure<D, R>["result"]
@@ -495,8 +495,8 @@ declare const fromSession: <E>(session: Session<E>) => Effect.Effect<SessionClie
 
 ### SessionClient (interface)
 
-An authenticated client for queries and procedures with JSON or empty
-bodies. Each call uses the session's origin. The descriptor determines
+An authenticated client for buffered queries and procedures.
+Each call uses the session's origin. The descriptor determines
 the parameters, input, result and any schema dependencies.
 Catch `XrpcSessionTransportError` to handle adapter failures separately
 from [`UnaryError`](#unaryerror-type-alias).
@@ -526,7 +526,7 @@ export interface SessionClient {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L631)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L630)
 
 #### query
 
@@ -539,13 +539,14 @@ parameter schema, or an empty options object for a parameterless query.
 readonly query: SessionQuery;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L636)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L635)
 
 #### procedure
 
 Send a POST to the session's PDS. Pass the decoded value as `input`
 when the descriptor declares a JSON body. The schema encodes it before
-the transport receives the request.
+the transport receives the request. For byte uploads, use a
+`Uint8Array` in `input.body`. A session rejects streams before sending.
 
 **Signature**
 
@@ -579,8 +580,8 @@ type SessionQuery = <D extends BufferedQuery>(
 ### SessionProcedure (type alias)
 
 The type of [`SessionClient.procedure`](#procedure-2). The session supplies
-the PDS origin and buffers JSON or empty bodies. Use [`Procedure`](#procedure-type-alias)
-for streaming uploads or downloads.
+the PDS origin. Upload bytes with a `Uint8Array` so the session can
+replay the request. Use [`Procedure`](#procedure-type-alias) for streams.
 
 **Signature**
 
@@ -626,7 +627,7 @@ export interface Session<E> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L602)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L601)
 
 ## Errors
 

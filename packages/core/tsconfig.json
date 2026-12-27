@@ -35,6 +35,7 @@
           "effect/http/HttpClientRequest#HttpClientRequest",
           "effect/http/HttpClientRequest#bodyJson",
           "effect/http/HttpClientRequest#bodyStream",
+          "effect/http/HttpClientRequest#bodyUint8Array",
           "effect/http/HttpClientRequest#get",
           "effect/http/HttpClientRequest#post",
           "effect/http/HttpClientResponse#HttpClientResponse",

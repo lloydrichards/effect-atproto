@@ -359,9 +359,30 @@ To serve a public subscription, register the shared descriptor with `.handle(end
 
 ## Send authenticated requests
 
-Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. Use the bound client for JSON or bodyless XRPC calls. The client requires a `DPoP-Nonce` response header. Catch `XrpcSessionTransportError` on the call and inspect `error.reason` to distinguish a missing nonce (`"missing-nonce"`) from a failed send (`"send"`). Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
+Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. The client requires a `DPoP-Nonce` response header. Catch `XrpcSessionTransportError` on the call and inspect `error.reason` to distinguish a missing nonce (`"missing-nonce"`) from a failed send (`"send"`). Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
 
 Use `XrpcClient.SessionQuery` or `XrpcClient.SessionProcedure` for a helper that accepts a session client's method. Omit `origin` when calling it. The session selects the PDS.
+
+### Upload a file
+
+Pass a `Uint8Array` and a concrete MIME type to `Repo.uploadBlob`. The session can resend the bytes after a nonce challenge. It rejects one-shot streams before sending. For streaming uploads, use an authenticated `XrpcClient.Client` and open a fresh stream for each attempt.
+
+```ts
+import { Effect } from "effect";
+import { Repo, type XrpcClient } from "@effect-atproto/core";
+
+export const uploadImage = (
+  client: XrpcClient.SessionClient,
+  png: Uint8Array,
+) =>
+  client
+    .procedure(Repo.uploadBlob, {
+      input: { body: png, contentType: "image/png" },
+    })
+    .pipe(Effect.map(({ blob }) => blob));
+```
+
+Store the returned reference in a record before the PDS expires the temporary upload. A field such as `Lexicon.blob({ accept: ["image/*"], maxSize: 2_000_000 })` checks the reference metadata. The PDS checks the stored file and controls when it becomes public and when it is removed.
 
 ## Protect a server endpoint
 

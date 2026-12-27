@@ -312,7 +312,7 @@ export const readBlob = (origin: string, did: Syntax.Did, cid: string) =>
   XrpcClient.query(Sync.getBlob, { origin, params: { did, cid } });
 EOF
 cat > downstream.mts <<'EOF'
-import { type Effect, type Layer, Schema, type Scope, type Stream } from "effect";
+import { type Effect, type Layer, Schema, type Scope, Stream } from "effect";
 import type { HttpRouter } from "effect/http";
 import type { Socket } from "effect/socket";
 import type { Car, Identity, LexCbor, SignedRepo, Sync, XrpcClient } from "@effect-atproto/core";
@@ -429,8 +429,11 @@ sent satisfies Effect.Effect<void, XrpcClient.UnaryError, Disk>;
 ({ _tag: "Disk" } as const) satisfies Effect.Services<typeof sent>;
 // @ts-expect-error A wildcard upload needs a concrete media type.
 send(upload, { origin, input: { body } });
-// @ts-expect-error Session calls cannot upload streams.
-getSessionProcedure(session)(upload, { input: { body, contentType: "image/png" } });
+getSessionProcedure(session)(Repo.uploadBlob, {
+  input: { body: new Uint8Array(3), contentType: "image/png" },
+}) satisfies Effect.Effect<{ readonly blob: Lexicon.BlobRef }, XrpcClient.UnaryError | XrpcClient.SessionTransportError>;
+// @ts-expect-error A session cannot replay a stream, even one with no service requirements.
+getSessionProcedure(session)(upload, { input: { body: Stream.empty, contentType: "image/png" } });
 
 runQuery(getQuery(client), lookup, { origin, ...request }) satisfies Effect.Effect<
   { readonly did: string }, XrpcClient.UnaryError<"HandleNotFound">

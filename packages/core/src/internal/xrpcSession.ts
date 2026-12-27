@@ -27,7 +27,7 @@ export function client<E>(
       if (url.origin !== origin) return yield* failure("destination");
 
       const body = Predicate.isTagged(request.body, "Uint8Array")
-        ? request.body.text
+        ? (request.body.text ?? new Uint8Array(request.body.body))
         : undefined;
 
       if (body === undefined && !Predicate.isTagged(request.body, "Empty"))

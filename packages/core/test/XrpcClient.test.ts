@@ -563,14 +563,7 @@ it("restricts session clients to buffered queries and procedures", () => {
     output: Xrpc.bytes("image/png"),
   });
 
-  const upload = Xrpc.procedure("com.example.avatar.upload", {
-    input: Xrpc.bytes("image/png"),
-  });
-
   expectTypeOf(download).not.toExtend<Parameters<XrpcClient.SessionQuery>[0]>();
-  expectTypeOf(upload).not.toExtend<
-    Parameters<XrpcClient.SessionProcedure>[0]
-  >();
   expectTypeOf<XrpcClient.SessionClient>().not.toHaveProperty("subscribe");
 });
 
