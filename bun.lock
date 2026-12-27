@@ -161,6 +161,20 @@
         "vitest": "^5.1.2",
       },
     },
+    "examples/bluesky-bot": {
+      "name": "@repo/bluesky-bot",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect-atproto/bsky": "workspace:*",
+        "@effect-atproto/core": "workspace:*",
+        "@effect/platform-bun": "4.2.1",
+        "effect": "4.2.1",
+      },
+      "devDependencies": {
+        "@types/bun": "1.5.0",
+        "vitest": "^5.1.2",
+      },
+    },
     "examples/repo-explorer": {
       "name": "@repo/repo-explorer",
       "version": "0.0.0",
@@ -682,6 +696,8 @@
     "@repo/api-docs": ["@repo/api-docs@workspace:tools/api-docs"],
 
     "@repo/appview": ["@repo/appview@workspace:apps/appview"],
+
+    "@repo/bluesky-bot": ["@repo/bluesky-bot@workspace:examples/bluesky-bot"],
 
     "@repo/client": ["@repo/client@workspace:apps/client"],
 

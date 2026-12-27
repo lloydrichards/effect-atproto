@@ -26,6 +26,9 @@ sources:
   - id: explorer
     resource: ../../../../examples/repo-explorer/main.ts
     title: Read public collections and records
+  - id: bot
+    resource: ../../../../examples/bluesky-bot/main.ts
+    title: Publish and verify one post
   - id: adapter
     resource: ../../../../packages/core/src/internal/signedRepo.ts
     title: Optional backend loading and private CID and CBOR imports
@@ -188,7 +191,7 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 
 ## Assessment revisions and current checks
 
-A public read with the repository explorer resolved a handle, listed its collections and returned a like record. `Profile.get` returned the Bluesky profile from the public AppView.[^explorer]
+A public read with the repository explorer resolved a handle, listed its collections and returned a like record. `Profile.get` returned the Bluesky profile from the public AppView. In a temporary project, the bot used packed core and Bluesky packages to log in, post, verify the receipt and log out against a simulated PDS. No live post was made.[^explorer][^bot]
 
 Use the reference instructions in the root contributor guide. The checkouts used here were [atproto c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff), [bsky 54361bc](https://github.com/bluesky-social/bsky/tree/54361bce6296160fee0f836b992013e9cdf40b75), [indigo 1d18feb](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92) and [interop fixtures 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b). The assessment used [repo 0.12.2](https://github.com/bluesky-social/atproto/tree/5f7d2bfb9a7e1eb7f48f13e11867163a8d627498/packages/repo). The checkout now pins the optional peer to 0.13.0, matching the scanned branch.[^package]
 
@@ -207,6 +210,8 @@ The original workspace run and reference probes passed with the two telemetry ch
 [^package]: Explicit module subpaths and required and optional peer versions.
 
 [^explorer]: A clean npm consumer with only packed core and Effect resolved a public handle and described its repository. The Bun CLI also used `@effect/platform-bun`. Against controlled responses it stopped at the requested record limit, rejected a repeated cursor and preserved earlier output after an HTTP failure. Closing stdout before the first record stopped pagination after one request.
+
+[^bot]: Bot command and record verification.
 
 [^adapter]: Dynamic reference package import and relative imports from private modules.
 

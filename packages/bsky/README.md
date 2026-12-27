@@ -44,3 +44,5 @@ export const publish = (
 ```
 
 `Post.Text` accepts nonempty text up to 300 graphemes and 3,000 UTF-8 bytes. The Effect clock supplies `createdAt` by default. The PDS assigns the record key. On success you get the post's `uri` and `cid`. If the response is lost or invalid, check the repository before retrying to avoid duplicate posts.
+
+See the [Bluesky bot](../../examples/bluesky-bot/README.md) for a complete example with app-password login and record verification.

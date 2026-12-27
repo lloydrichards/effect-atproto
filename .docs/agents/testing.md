@@ -15,7 +15,7 @@ bun run test
 bun run build
 ```
 
-Run the [repository explorer](../../examples/repo-explorer/README.md) to check public reads.
+Run the [repository explorer](../../examples/repo-explorer/README.md) to check public reads. The [Bluesky bot](../../examples/bluesky-bot/README.md) previews a post locally by default. Publishing requires a dedicated test account.
 
 For the [two-way SDK interoperability check](../../test/reference-pds/README.md#verify-discovery-and-sync), run `npm ci --prefix test/reference-pds` with install scripts enabled to build native SQLite bindings. Then run `bun run test:interop`.
 

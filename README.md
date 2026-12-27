@@ -36,6 +36,6 @@ Open the [local app](http://127.0.0.1:13000). Sign in as `alice.test` with `PDS_
 ## SDKs
 
 - [`@effect-atproto/core`](packages/core/README.md) provides AT Protocol clients and servers. [Explore a public repository](examples/repo-explorer/README.md).
-- [`@effect-atproto/bsky`](packages/bsky/README.md) reads profiles and publishes text posts.
+- [`@effect-atproto/bsky`](packages/bsky/README.md) reads profiles and publishes text posts. [Run the Bluesky bot](examples/bluesky-bot/README.md).
 
 [Release checklist](.changeset/README.md)

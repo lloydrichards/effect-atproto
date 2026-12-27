@@ -1,0 +1,21 @@
+{
+  "name": "@repo/bluesky-bot",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test:integration": "bun --bun vitest run --pool=threads",
+    "start": "bun main.ts"
+  },
+  "dependencies": {
+    "@effect-atproto/bsky": "workspace:*",
+    "@effect-atproto/core": "workspace:*",
+    "@effect/platform-bun": "4.2.1",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "vitest": "^5.1.2"
+  }
+}
