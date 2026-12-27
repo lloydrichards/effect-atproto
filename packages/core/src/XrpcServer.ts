@@ -379,34 +379,6 @@ function renderChallenge(challenge: AccountChallenge) {
   );
 }
 
-const makeProtection = (verifier: AccountVerifier["Service"]) =>
-  Effect.fn("RequireAccount.protect")(
-    (request: Request, serve: Serve<CurrentAccount>) =>
-      Effect.suspend(() =>
-        verifier.verify({
-          method: request.method,
-          target: request.url,
-          headers: request.headers,
-        }),
-      ).pipe(
-        Effect.matchEffect({
-          onFailure: (failure) =>
-            Effect.succeed(
-              Predicate.isTagged(failure, "XrpcAccountChallenge")
-                ? renderChallenge(failure)
-                : unavailable(failure.nonce),
-            ),
-          onSuccess: ({ account, nonce }) =>
-            Effect.suspend(() => serve(request)).pipe(
-              Effect.provideService(CurrentAccount, account),
-              Effect.map(HttpServerResponse.setHeaders(authHeaders(nonce))),
-              Effect.catchDefect(() => Effect.succeed(unavailable(nonce))),
-            ),
-        }),
-        Effect.catchDefect(() => Effect.succeed(unavailable())),
-      ),
-  );
-
 /**
  * A handler failure created by {@link error}. The `code` identifies an
  * error declared by the endpoint. The optional `message` is visible to
@@ -514,9 +486,13 @@ type UnprotectedAccount<D extends Operation, Guarded, R> = [D] extends [Guarded]
     ? D["nsid"]
     : never;
 
-type Serve<R> = (
-  request: Request,
-) => Effect.Effect<Response, never, R | SearchParams | Scope.Scope>;
+type RequestServices = Scope.Scope | CurrentAccount | Request | SearchParams;
+
+type Serve<R> = Effect.Effect<
+  Response,
+  never,
+  R | Request | SearchParams | Scope.Scope
+>;
 
 type Route<R> = {
   readonly endpoint: Operation;
@@ -563,7 +539,7 @@ class HandlerBuilder<
   ): HandlerBuilder<
     Exclude<Remaining, D>,
     Guarded,
-    R | Exclude<RouteServices<D, HR | BodyR>, Scope.Scope | CurrentAccount>,
+    R | Exclude<RouteServices<D, HR | BodyR>, RequestServices>,
     MissingAccountMiddleware | UnprotectedAccount<D, Guarded, HR | BodyR>
   >;
   // The overload tracks the remaining endpoints and services across the full chain.
@@ -590,7 +566,7 @@ class HandlerBuilder<
     return new HandlerBuilder<
       Remaining,
       Guarded,
-      R | Effect.Services<ReturnType<typeof binding.serve>>,
+      R | Effect.Services<typeof binding.serve>,
       string
     >(this.protectedEndpoints, [...this[routes], route]);
   }
@@ -702,7 +678,35 @@ const protectionFor = Effect.fnUntraced(function* (api: GroupPolicy) {
       }),
     );
 
-  return makeProtection(verifier.value);
+  return Effect.fn("RequireAccount.protect")(
+    function* (serve: Serve<CurrentAccount>) {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+
+      return yield* verifier.value
+        .verify({
+          method: request.method,
+          target: request.url,
+          headers: request.headers,
+        })
+        .pipe(
+          Effect.matchEffect({
+            onFailure: (failure) =>
+              Effect.succeed(
+                Predicate.isTagged(failure, "XrpcAccountChallenge")
+                  ? renderChallenge(failure)
+                  : unavailable(failure.nonce),
+              ),
+            onSuccess: ({ account, nonce }) =>
+              serve.pipe(
+                Effect.provideService(CurrentAccount, account),
+                Effect.map(HttpServerResponse.setHeaders(authHeaders(nonce))),
+                Effect.catchDefect(() => Effect.succeed(unavailable(nonce))),
+              ),
+          }),
+        );
+    },
+    Effect.catchDefect(() => Effect.succeed(unavailable())),
+  );
 });
 
 const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
@@ -719,8 +723,9 @@ const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
  * {@link error} for declared failures. A subscription can also take a
  * `traceFrame` callback to select tracing metadata for each event.
  *
- * Supply the handler and schema dependencies to this Layer. Each request
- * gets its own scope. Call `.requireAccount(endpoint)` for every handler or
+ * The router supplies the request, parsed search parameters and request
+ * scope. Supply other handler and schema dependencies to this layer.
+ * Call `.requireAccount(endpoint)` for every handler or
  * codec that uses {@link CurrentAccount}. Only groups with protected routes
  * require an {@link AccountVerifier}. The Layer captures it once and checks
  * each protected request before decoding its body.
@@ -782,11 +787,7 @@ export function layer<G extends GroupPolicy, R>(
       ProtectedEndpoint<G>,
       never
     >,
-  ) => HandlerBuilder<
-    never,
-    ProtectedEndpoint<G>,
-    Exclude<R, Scope.Scope | CurrentAccount>
-  >,
+  ) => HandlerBuilder<never, ProtectedEndpoint<G>, Exclude<R, RequestServices>>,
 ): Layer.Layer<
   never,
   never,
@@ -796,8 +797,13 @@ export function layer<G extends GroupPolicy, R>(
     Effect.gen(function* () {
       const dependencies = yield* Effect.context<R>();
 
-      // Keep the request scope and account local to each invocation.
-      const context = Context.omit(CurrentAccount, Scope.Scope)(dependencies);
+      // Never shadow the router's request services with the layer's context.
+      const context = Context.omit(
+        CurrentAccount,
+        Scope.Scope,
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.ParsedSearchParams,
+      )(dependencies);
 
       const protectedEndpoints = new Set<Operation>(api.protectedEndpoints);
 
@@ -830,24 +836,19 @@ export function layer<G extends GroupPolicy, R>(
       mounted.set(router, new Set([...names, ...mountedNames]));
 
       function mountRequest(
-        route: Route<Exclude<R, Scope.Scope | CurrentAccount>>,
+        route: Route<Exclude<R, RequestServices>>,
       ): Serve<never> {
         if ("serve" in route)
-          return (request) =>
-            Effect.provideContext(route.serve(request), context);
+          return Effect.provideContext(route.serve, context);
 
         if (!protect)
-          return () =>
-            Effect.die(
-              new BindingError({
-                message: `Missing AccountVerifier for ${route.endpoint.nsid}`,
-              }),
-            );
+          return Effect.die(
+            new BindingError({
+              message: `Missing AccountVerifier for ${route.endpoint.nsid}`,
+            }),
+          );
 
-        const serve: Serve<CurrentAccount> = (request) =>
-          Effect.provideContext(route.authenticated(request), context);
-
-        return (request) => protect(request, serve);
+        return protect(Effect.provideContext(route.authenticated, context));
       }
 
       return yield* router.addAll(
@@ -1020,84 +1021,82 @@ function bind<
     ? endpoint.input
     : undefined;
 
-  const serve = Effect.fnUntraced(
-    function* (request: Request) {
-      const fields: DecodedRequest = {};
+  const serve = Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const fields: DecodedRequest = {};
 
-      if (params) {
-        const query = yield* HttpServerRequest.ParsedSearchParams;
-        fields.params = yield* decodeParams(params, query).pipe(
+    if (params) {
+      const query = yield* HttpServerRequest.ParsedSearchParams;
+      fields.params = yield* decodeParams(params, query).pipe(
+        Effect.mapError((cause) => new InvalidRequest({ cause })),
+      );
+    }
+
+    if (input) {
+      const contentType = request.headers["content-type"];
+      const byteInput = Predicate.isTagged(input, "Bytes");
+
+      const accepted = byteInput
+        ? matchContentType(input.mediaType, contentType)
+        : responseMediaType(contentType) === jsonMediaType;
+
+      if (!accepted) {
+        return HttpServerResponse.jsonUnsafe(
+          { error: "UnsupportedMediaType" },
+          { status: 415 },
+        );
+      }
+
+      if (byteInput) {
+        const contentLength = reportedContentLength(
+          request.headers["content-length"],
+        );
+
+        const upload = { body: request.stream, contentType };
+        fields.input =
+          contentLength === undefined ? upload : { ...upload, contentLength };
+      } else {
+        fields.input = yield* request.json.pipe(
+          Effect.flatMap(Schema.decodeEffect(Schema.toCodecJson(input.schema))),
           Effect.mapError((cause) => new InvalidRequest({ cause })),
         );
       }
+    }
 
-      if (input) {
-        const contentType = request.headers["content-type"];
-        const byteInput = Predicate.isTagged(input, "Bytes");
+    if (isDownload(registration)) {
+      const [download, run] = registration;
+      const scope = yield* downloadScope(endpoint.nsid);
+      const result = yield* run(fields).pipe(Scope.provide(scope));
 
-        const accepted = byteInput
-          ? matchContentType(input.mediaType, contentType)
-          : responseMediaType(contentType) === jsonMediaType;
-
-        if (!accepted) {
-          return HttpServerResponse.jsonUnsafe(
-            { error: "UnsupportedMediaType" },
-            { status: 415 },
-          );
-        }
-
-        if (byteInput) {
-          const contentLength = reportedContentLength(
-            request.headers["content-length"],
-          );
-
-          const upload = { body: request.stream, contentType };
-          fields.input =
-            contentLength === undefined ? upload : { ...upload, contentLength };
-        } else {
-          fields.input = yield* request.json.pipe(
-            Effect.flatMap(
-              Schema.decodeEffect(Schema.toCodecJson(input.schema)),
-            ),
-            Effect.mapError((cause) => new InvalidRequest({ cause })),
-          );
-        }
-      }
-
-      if (isDownload(registration)) {
-        const [download, run] = registration;
-        const scope = yield* downloadScope(endpoint.nsid);
-        const result = yield* run(fields).pipe(Scope.provide(scope));
-
-        const decoded = yield* Effect.result(
-          outgoingBytes(download.output.mediaType, result),
-        );
-
-        if (Result.isFailure(decoded))
-          return yield* serverFailure(
-            endpoint.nsid,
-            "Invalid XRPC download metadata",
-          );
-        const { body, ...metadata } = decoded.success;
-
-        return HttpServerResponse.stream(
-          yield* loggedDownload(endpoint.nsid, body),
-          metadata,
-        );
-      }
-
-      const [buffered, run] = registration;
-      const result = yield* run(fields);
-
-      if (!buffered.output) return HttpServerResponse.empty({ status: 200 });
-
-      return yield* Schema.encodeUnknownEffect(
-        Schema.toCodecJson(buffered.output.schema),
-      )(result).pipe(
-        Effect.flatMap((body) => HttpServerResponse.json(body)),
-        Effect.orDie,
+      const decoded = yield* Effect.result(
+        outgoingBytes(download.output.mediaType, result),
       );
-    },
+
+      if (Result.isFailure(decoded))
+        return yield* serverFailure(
+          endpoint.nsid,
+          "Invalid XRPC download metadata",
+        );
+      const { body, ...metadata } = decoded.success;
+
+      return HttpServerResponse.stream(
+        yield* loggedDownload(endpoint.nsid, body),
+        metadata,
+      );
+    }
+
+    const [buffered, run] = registration;
+    const result = yield* run(fields);
+
+    if (!buffered.output) return HttpServerResponse.empty({ status: 200 });
+
+    return yield* Schema.encodeUnknownEffect(
+      Schema.toCodecJson(buffered.output.schema),
+    )(result).pipe(
+      Effect.flatMap((body) => HttpServerResponse.json(body)),
+      Effect.orDie,
+    );
+  }).pipe(
     Effect.catchTags({
       InvalidXrpcRequest: () =>
         Effect.succeed(
@@ -1137,9 +1136,7 @@ function bind<
   return {
     endpoint,
     issue,
-    serve: Predicate.isTagged(output, "Bytes")
-      ? serve
-      : (request: Request) => Effect.scoped(serve(request)),
+    serve: Predicate.isTagged(output, "Bytes") ? serve : Effect.scoped(serve),
   };
 }
 
@@ -1158,7 +1155,9 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
 ]: SubscriptionRegistration<P, M, R>) {
   const traceFrame = options?.traceFrame;
 
-  const serve = Effect.fnUntraced(function* (request: Request) {
+  const serve = Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+
     if (request.method !== "GET") {
       return HttpServerResponse.jsonUnsafe(
         { error: "MethodNotAllowed" },
