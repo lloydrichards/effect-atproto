@@ -12,6 +12,7 @@ import { createServer } from "vite";
 import { expect, it } from "vitest";
 import { telemetryGateway } from "../telemetryGateway";
 
+const attempt = "BrowserLogin.requestAttempt";
 const action = "ae3d09f05e3b04db424051ffca5aed4a";
 const relay = "000000000000000000000000000000ed";
 const appview = "00000000000000000000000000000abc";
@@ -28,6 +29,7 @@ type FixtureAttribute = {
 };
 
 type FixtureDetails = {
+  readonly kind?: "SPAN_KIND_SERVER";
   readonly attributes?: ReadonlyArray<FixtureAttribute>;
   readonly links?: ReadonlyArray<{
     readonly traceId: string;
@@ -82,8 +84,10 @@ const serveTempo = (scenario: Scenario) =>
           return Response.json({
             batches: [
               batch("browser", PostTraceSpan.browser, "1", 0, 205),
-              batch("browser", "POST", "2", 0, 200, "1"),
-              batch("pds-a", "PDS createRecord", "3", -100, 20, "2"),
+              batch("browser", attempt, "2", 0, 200, "1"),
+              batch("pds-a", "POST", "3", -100, 20, "2", {
+                kind: "SPAN_KIND_SERVER",
+              }),
               batch("pds-a", PostTraceSpan.pds, "4", -99, 18, "3"),
               batch("relay", PostTraceSpan.relay, "5", -20, 20, "4"),
               batch("appview", PostTraceSpan.appview, "6", 33, 15, "5"),
@@ -132,7 +136,9 @@ const serveTempo = (scenario: Scenario) =>
         if (scenario !== "missing")
           return Response.json({
             batches: [
-              batch("pds-a", "PDS createRecord", "3", 80 + scenario, 20, "2"),
+              batch("pds-a", "POST", "3", 80 + scenario, 20, "2", {
+                kind: "SPAN_KIND_SERVER",
+              }),
               batch("pds-a", PostTraceSpan.pds, "4", 82 + scenario, 16, "3"),
               batch("relay", PostTraceSpan.relay, "5", 115 + scenario, 10, "4"),
               batch(
@@ -144,7 +150,7 @@ const serveTempo = (scenario: Scenario) =>
                 "5",
               ),
               batch("browser", PostTraceSpan.browser, "1", 0, 180),
-              batch("browser", "POST", "2", 10, 160, "1"),
+              batch("browser", attempt, "2", 10, 160, "1"),
               batch("browser", PostTraceSpan.observed, "7", 1096, 1, "1"),
             ],
           });
@@ -278,8 +284,8 @@ it.each([-1000, 0, 1000])(
         ]),
       ).toEqual([
         [PostTraceSpan.browser, 0, 180],
-        ["POST", 10, 160],
-        ["PDS createRecord", 80, 20],
+        [attempt, 10, 160],
+        ["POST", 80, 20],
         [PostTraceSpan.pds, 82, 16],
         [PostTraceSpan.relay, 115, 10],
         [PostTraceSpan.appview, 210, 4],

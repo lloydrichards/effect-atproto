@@ -1,18 +1,8 @@
 /**
  * The shared repo-event contract used by the public PDS and Relay streams.
  */
-import { Sync, Syntax, type SignedRepo, type Xrpc } from "@effect-atproto/core";
+import { Sync, type SignedRepo, type Xrpc } from "@effect-atproto/core";
 import { Array as Arr, Schema } from "effect";
-
-/**
- * Validates the timezone-bearing datetime used in repo records and events.
- */
-export const RepoTimestamp = Syntax.Datetime;
-
-/**
- * A repository datetime validated by {@link RepoTimestamp}, including its time zone.
- */
-export type RepoTimestamp = typeof RepoTimestamp.Type;
 
 const CoreSubscribeRepos = Sync.subscribeRepos;
 const CoreCommit = CoreSubscribeRepos.message["#commit"];

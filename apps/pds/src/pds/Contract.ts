@@ -15,7 +15,6 @@ import {
 import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
 
 export {
-  CreatePostScope,
   createRecord,
   deleteRecord,
   getRecord,

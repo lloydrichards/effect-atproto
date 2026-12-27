@@ -12,11 +12,9 @@
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@repo/config-typescript": "workspace:*",
-    "vitest": "^5.1.2"
+    "@repo/config-typescript": "workspace:*"
   },
   "exports": {
-    "./Api": "./src/Api.ts",
     "./Post": "./src/Post.ts",
     "./PostTrace": "./src/PostTrace.ts",
     "./RepoStream": "./src/RepoStream.ts",
