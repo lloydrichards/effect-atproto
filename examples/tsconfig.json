@@ -5,6 +5,7 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "noEmit": true,
     "paths": {
+      "@effect-atproto/bsky": ["../packages/bsky/src/index.ts"],
       "@effect-atproto/core": ["../packages/core/src/index.ts"]
     },
     "skipLibCheck": false,
@@ -12,8 +13,10 @@
       {
         "name": "@effect/language-service",
         "allowedUnstableApis": [
+          "@effect/platform-bun/BunHttpServer#make",
           "@effect/platform-bun/BunRuntime",
           "@effect/platform-bun/BunServices",
+          "effect/FileSystem#FileSystem",
           "effect/Stdio",
           "effect/cli/Argument",
           "effect/cli/CliConfig",
@@ -23,7 +26,11 @@
           "effect/cli/GlobalFlag",
           "effect/http/FetchHttpClient",
           "effect/http/HttpClient",
-          "effect/http/HttpClientRequest"
+          "effect/http/HttpClientRequest",
+          "effect/http/HttpServerRequest",
+          "effect/http/HttpServerResponse",
+          "effect/net/NetAddress#formatUrlUnsafe",
+          "effect/process/ChildProcess#make"
         ]
       }
     ]
