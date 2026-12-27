@@ -1,7 +1,7 @@
 // https://atproto.com/specs/sync — resets and recovery at the provider cursor.
 import { withTestLog } from "./support/server.js";
-import { signingKeypair } from "./support/signing.js";
-import { SignedRepo, XrpcServer } from "@effect-atproto/core";
+import { signingKeypair, signingService } from "./support/signing.js";
+import { SignedRepo, type Syntax, XrpcServer } from "@effect-atproto/core";
 import { PostCollection } from "@repo/domain/Post";
 import {
   Array as Arr,
@@ -34,29 +34,35 @@ const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const peer = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const expired = messages["#info"]({ payload: { name: "OutdatedCursor" } });
 
-const writer = Effect.fnUntraced(function* (account: string = did) {
+const writer = Effect.fnUntraced(function* (account: Syntax.Did = did) {
   const repositories = yield* SignedRepo.Repository;
-  const key = yield* signingKeypair;
+  const key = yield* signingService(account, yield* signingKeypair);
 
   const create = Effect.fnUntraced(function* (
     text: string,
     previous?: SignedRepo.StagedWrite,
   ) {
-    const repo = yield* repositories.open(
-      account,
-      Option.fromNullishOr(previous?.snapshot),
-    );
-
-    return yield* repo.stageCreate(key, PostCollection, text, {
-      $type: PostCollection,
-      text,
-      createdAt: time,
+    const repo = yield* repositories.open({
+      did: account,
+      bytes: Option.fromNullishOr(previous?.snapshot),
     });
+
+    return yield* repo
+      .stageCreate({
+        collection: PostCollection,
+        rkey: text,
+        record: {
+          $type: PostCollection,
+          text,
+          createdAt: time,
+        },
+      })
+      .pipe(Effect.provideService(SignedRepo.Signer, key));
   });
 
   const first = yield* create("first");
 
-  return { first, create, signingKey: key.did() };
+  return { first, create, signingKey: key.keyDid };
 });
 
 const snapshot = (write: SignedRepo.StagedWrite) =>

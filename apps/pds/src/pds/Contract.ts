@@ -38,7 +38,7 @@ const collection = Schema.Literal(PostCollection);
 export const PostBatch = applyWrites.input.schema.mapFields((fields) => ({
   ...fields,
   validate: Schema.optionalKey(Schema.Literal(true)),
-  writes: Schema.Array(
+  writes: Schema.NonEmptyArray(
     Schema.Union([
       Lexicon.typedObject("com.atproto.repo.applyWrites#create", {
         collection,
@@ -55,7 +55,7 @@ export const PostBatch = applyWrites.input.schema.mapFields((fields) => ({
         rkey: Syntax.RecordKey,
       }),
     ]),
-  ).check(Schema.isBetweenLength(1, 200)),
+  ).check(Schema.isMaxLength(200)),
 }));
 
 /** Shared contract for protected writes, public reads, and subscriptions. */

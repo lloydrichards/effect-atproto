@@ -63,7 +63,11 @@ const readHead = Effect.fnUntraced(function* (
   bytes: Uint8Array,
 ) {
   const repositories = yield* SignedRepo.Repository;
-  const { head } = yield* repositories.open(source.did, Option.some(bytes));
+
+  const { head } = yield* repositories.open({
+    did: source.did,
+    bytes: Option.some(bytes),
+  });
 
   assert.ok(Option.isSome(head));
 
@@ -92,14 +96,10 @@ const firstSequence = Effect.fnUntraced(function* (
   origin: string,
   cursor: number,
 ) {
-  const client = yield* XrpcClient.Client;
-
-  const frame = yield* client
-    .subscribe(Sync.subscribeRepos, {
-      origin,
-      params: { cursor },
-    })
-    .pipe(Stream.runHead);
+  const frame = yield* XrpcClient.subscribe(Sync.subscribeRepos, {
+    origin,
+    params: { cursor },
+  }).pipe(Stream.runHead);
 
   assert.ok(Option.isSome(frame));
   assert.ok(!Predicate.isTagged(frame.value, "#info"));

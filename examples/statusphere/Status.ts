@@ -44,7 +44,7 @@ export const oauth = <A>(request: (signal: AbortSignal) => PromiseLike<A>) => {
 
 export class CurrentAccount extends Context.Service<
   CurrentAccount,
-  Effect.Success<ReturnType<typeof XrpcClient.fromOAuthSession>>
+  XrpcClient.OAuthAccount
 >()("statusphere/CurrentAccount") {}
 
 export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (

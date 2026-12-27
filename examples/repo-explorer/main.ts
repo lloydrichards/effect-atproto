@@ -97,7 +97,7 @@ const explorer = Command.make(
         : new CliError.UserError({
             cause,
             userMessage: Match.valueTags(cause, {
-              IdentityResolutionError: (e) => `Identity: ${e.reason}`,
+              IdentityResolutionError: (e) => `Identity: ${e.reason._tag}`,
               XrpcRemoteError: (e) => `PDS HTTP ${e.status}: ${e.reason.code}`,
               RepoRepeatedCursor: () =>
                 "The PDS repeated a cursor while listing records",
@@ -115,7 +115,7 @@ const explorer = Command.make(
     "List public collections or stream one collection as JSON lines.",
   ),
   Command.provide(Identity.Resolver.layer()),
-  Command.provide(XrpcClient.layer),
+  Command.provide(XrpcClient.Client.layer),
   Command.run({ version: "dev" }),
   // Shell completions would register globally for Bun itself.
   Effect.provideService(CliConfig.CliConfig, {

@@ -43,7 +43,7 @@ const fixtureCall = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
   });
 
 const collection = "app.bsky.feed.post";
-const rkey = "3lt72uct3d22a";
+const rkey = Syntax.Tid.make("3lt72uct3d22a");
 
 const Session = Schema.Struct({ accessJwt: Schema.String });
 
@@ -412,7 +412,7 @@ const program = Effect.gen(function* () {
     fixture.account.handle,
   );
 
-  const resolved = yield* xrpc.query(Identity.resolveHandle, {
+  const resolved = yield* xrpc.query(Identity.resolveHandleQuery, {
     origin,
     params: { handle },
   });
@@ -431,7 +431,7 @@ const program = Effect.gen(function* () {
   assert.ok(description.collections.includes(collection));
 
   const missingHandle = yield* Effect.flip(
-    xrpc.query(Identity.resolveHandle, {
+    xrpc.query(Identity.resolveHandleQuery, {
       origin,
       params: { handle: "missing.test" },
     }),
@@ -451,16 +451,17 @@ const program = Effect.gen(function* () {
   assert.equal(missingRepo.reason._tag, "Undeclared");
   assert.equal(missingRepo.reason.code, "RepoNotFound");
 
-  const events = yield* xrpc
-    .subscribe(Sync.subscribeRepos, { origin, params: { cursor: 0 } })
-    .pipe(
-      Stream.takeUntil(
-        (event) =>
-          Predicate.isTagged(event, "#commit") &&
-          event.payload.commit.toString() === created.commit.cid,
-      ),
-      Stream.runCollect,
-    );
+  const events = yield* XrpcClient.subscribe(Sync.subscribeRepos, {
+    origin,
+    params: { cursor: 0 },
+  }).pipe(
+    Stream.takeUntil(
+      (event) =>
+        Predicate.isTagged(event, "#commit") &&
+        event.payload.commit.toString() === created.commit.cid,
+    ),
+    Stream.runCollect,
+  );
 
   assert.ok(
     Arr.some(
@@ -515,13 +516,13 @@ const program = Effect.gen(function* () {
   const chunks = yield* Stream.runCollect(download.body);
   const repo = yield* SignedRepo.Repository;
 
-  const snapshot = yield* repo.open(
+  const snapshot = yield* repo.open({
     did,
-    Option.some(Buffer.concat(chunks)),
-    Option.some(created.commit.cid),
-  );
+    bytes: Option.some(Buffer.concat(chunks)),
+    expectedCid: Option.some(created.commit.cid),
+  });
 
-  const stored = yield* snapshot.getRecord(collection, rkey);
+  const stored = yield* snapshot.getRecord({ collection, rkey });
 
   assert.ok(Option.isSome(snapshot.head));
   assert.equal(snapshot.head.value.rev, commit.rev);
@@ -538,7 +539,7 @@ const program = Effect.gen(function* () {
   const read = yield* xrpc.query(getRecord, { origin, params: target });
   assert.deepEqual(read.value, record);
 
-  const next = "3lt72uct3d22b";
+  const next = Syntax.Tid.make("3lt72uct3d22b");
 
   const batch = xrpc
     .procedure(Repo.applyWrites, {
@@ -684,7 +685,7 @@ const program = Effect.gen(function* () {
 });
 
 const layer = Layer.mergeAll(
-  XrpcClient.layer.pipe(Layer.provideMerge(FetchHttpClient.layer)),
+  XrpcClient.Client.layer.pipe(Layer.provideMerge(FetchHttpClient.layer)),
   SignedRepo.Repository.layer,
   Socket.layerWebSocketConstructorGlobal,
 );

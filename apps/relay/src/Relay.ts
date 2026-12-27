@@ -133,9 +133,9 @@ type Routes = SubscriptionRef.SubscriptionRef<ReadonlyArray<RelaySource>>;
 // PLC distinguishes a tombstoned DID (410) from one it never served (404).
 // Neither response establishes account status. The saved PDS must confirm it.
 const missingDocument = (error: Identity.ResolutionError) =>
-  error.reason === "document-not-found" ||
-  (error.reason === "status" &&
-    error.status === 410 &&
+  Predicate.isTagged(error.reason, "DocumentNotFound") ||
+  (Predicate.isTagged(error.reason, "Status") &&
+    error.reason.status === 410 &&
     Text.startsWith(error.identifier, "did:plc:"));
 
 const warnMigration = (
@@ -216,7 +216,6 @@ const follow = Effect.fn("Relay.follow")(function* (
 ) {
   const { origin } = configured[0];
   const store = yield* RelayStore;
-  const client = yield* XrpcClient.Client;
 
   const attempt = Effect.gen(function* () {
     const bindings = new Map(
@@ -432,7 +431,11 @@ const follow = Effect.fn("Relay.follow")(function* (
       // catches up. Keep that request when skipping covered frames.
       if ((head.detached || head.needsSnapshot) && head.snapshot) {
         const repositories = yield* SignedRepo.Repository;
-        const saved = yield* repositories.open(did, Option.some(head.snapshot));
+
+        const saved = yield* repositories.open({
+          did,
+          bytes: Option.some(head.snapshot),
+        });
 
         if (
           Option.isSome(saved.head) &&
@@ -724,110 +727,108 @@ const follow = Effect.fn("Relay.follow")(function* (
       });
     });
 
-    yield* client
-      .subscribe(upstream, {
-        origin,
-        params: { cursor: checkpoint.cursor },
-        traceFrame: (message) =>
-          Predicate.isTagged(message, "#commit")
-            ? trace(message)
-            : Effect.succeedNone,
-      })
-      .pipe(
-        Stream.runForEach(
-          Effect.fnUntraced(
-            function* (message: Message) {
-              if (Predicate.isTagged(message, "#info")) {
-                if (message.payload.name === "OutdatedCursor") {
-                  // One DID can catch up before the others on a shared stream.
-                  yield* store.requireSnapshots(origin);
-                  expiry++;
-                  recoveries.clear();
-                }
-
-                return undefined;
+    yield* XrpcClient.subscribe(upstream, {
+      origin,
+      params: { cursor: checkpoint.cursor },
+      traceFrame: (message) =>
+        Predicate.isTagged(message, "#commit")
+          ? trace(message)
+          : Effect.succeedNone,
+    }).pipe(
+      Stream.runForEach(
+        Effect.fnUntraced(
+          function* (message: Message) {
+            if (Predicate.isTagged(message, "#info")) {
+              if (message.payload.name === "OutdatedCursor") {
+                // One DID can catch up before the others on a shared stream.
+                yield* store.requireSnapshots(origin);
+                expiry++;
+                recoveries.clear();
               }
 
-              const { seq } = message.payload;
-              const replayed = firstEvent && seq === checkpoint.cursor;
-              firstEvent = false;
+              return undefined;
+            }
 
-              const upstreamBody = yield* encodeUpstream(message);
+            const { seq } = message.payload;
+            const replayed = firstEvent && seq === checkpoint.cursor;
+            firstEvent = false;
 
-              // A reconnect can replay the original upstream event at the cursor,
-              // even when the Relay published a recovered transition there.
-              if (
-                replayed &&
-                checkpoint.body &&
-                Equal.equals(checkpoint.body, upstreamBody)
-              )
-                return undefined;
+            const upstreamBody = yield* encodeUpstream(message);
 
-              if (seq <= lastSeen)
-                return yield* new RejectedCommit({
-                  message: "The upstream sequence repeated or moved backwards.",
-                });
+            // A reconnect can replay the original upstream event at the cursor,
+            // even when the Relay published a recovered transition there.
+            if (
+              replayed &&
+              checkpoint.body &&
+              Equal.equals(checkpoint.body, upstreamBody)
+            )
+              return undefined;
 
-              lastSeen = seq;
+            if (seq <= lastSeen)
+              return yield* new RejectedCommit({
+                message: "The upstream sequence repeated or moved backwards.",
+              });
 
-              const did = Predicate.isTagged(message, "#commit")
-                ? message.payload.repo
-                : message.payload.did;
+            lastSeen = seq;
 
-              const binding = bindings.get(did);
+            const did = Predicate.isTagged(message, "#commit")
+              ? message.payload.repo
+              : message.payload.did;
 
-              if (!binding) return yield* handleUnbound(message, did);
+            const binding = bindings.get(did);
 
-              const boundary = {
-                expected: cursor,
-                cursor: seq,
-                body: upstreamBody,
-              };
+            if (!binding) return yield* handleUnbound(message, did);
 
-              return yield* applyFrame(message, binding, boundary).pipe(
-                Effect.catchTags({
-                  RelayRejectedCommit: (error) => {
-                    const control =
-                      Predicate.isTagged(message, "#identity") ||
-                      (Predicate.isTagged(message, "#account") &&
-                        !message.payload.active);
+            const boundary = {
+              expected: cursor,
+              cursor: seq,
+              body: upstreamBody,
+            };
 
-                    if (!control || error.missingKeyAt === undefined)
-                      return Effect.fail(error);
+            return yield* applyFrame(message, binding, boundary).pipe(
+              Effect.catchTags({
+                RelayRejectedCommit: (error) => {
+                  const control =
+                    Predicate.isTagged(message, "#identity") ||
+                    (Predicate.isTagged(message, "#account") &&
+                      !message.payload.active);
 
-                    // Never reuse a cached key after a failed refresh. A write
-                    // must resolve the account again before verification.
-                    accounts.delete(did);
-                    recoveries.delete(did);
+                  if (!control || error.missingKeyAt === undefined)
+                    return Effect.fail(error);
 
-                    return warnMigration(did, origin, error);
-                  },
-                  IdentityResolutionError: (error) =>
-                    missingDocument(error)
-                      ? confirmInactive(binding, boundary, error)
-                      : Effect.fail(error),
-                  XrpcRemoteError: (error) =>
-                    unavailableExport(error)
-                      ? confirmInactive(binding, boundary, error)
-                      : Effect.fail(error),
-                }),
-              );
-            },
-            (process, message) =>
-              publication.withPermit(
-                !Predicate.isTagged(message, "#commit")
-                  ? process
-                  : process.pipe(
-                      withCommitConsumer(
-                        message.payload.commit.toString(),
-                        "pds",
-                        PostTraceSpan.relay,
-                      ),
+                  // Never reuse a cached key after a failed refresh. A write
+                  // must resolve the account again before verification.
+                  accounts.delete(did);
+                  recoveries.delete(did);
+
+                  return warnMigration(did, origin, error);
+                },
+                IdentityResolutionError: (error) =>
+                  missingDocument(error)
+                    ? confirmInactive(binding, boundary, error)
+                    : Effect.fail(error),
+                XrpcRemoteError: (error) =>
+                  unavailableExport(error)
+                    ? confirmInactive(binding, boundary, error)
+                    : Effect.fail(error),
+              }),
+            );
+          },
+          (process, message) =>
+            publication.withPermit(
+              !Predicate.isTagged(message, "#commit")
+                ? process
+                : process.pipe(
+                    withCommitConsumer(
+                      message.payload.commit.toString(),
+                      "pds",
+                      PostTraceSpan.relay,
                     ),
-              ),
-          ),
+                  ),
+            ),
         ),
-      );
+      ),
+    );
   });
 
   // Keep following transient disconnects until the subscription scope closes.
@@ -836,9 +837,9 @@ const follow = Effect.fn("Relay.follow")(function* (
     Predicate.isTagged(failure, "XrpcTransportError") ||
     (Predicate.isTagged(failure, "XrpcRemoteError") && failure.status >= 500) ||
     (Predicate.isTagged(failure, "IdentityResolutionError") &&
-      (failure.reason === "transport" ||
-        (failure.reason === "status" &&
-          (failure.status === 429 || (failure.status ?? 0) >= 500)))) ||
+      (Predicate.isTagged(failure.reason, "Transport") ||
+        (Predicate.isTagged(failure.reason, "Status") &&
+          (failure.reason.status === 429 || failure.reason.status >= 500)))) ||
     Predicate.isTagged(failure, "TimeoutError") ||
     (Predicate.isTagged(failure, "XrpcSubscriptionError") &&
       (Predicate.isTagged(failure.reason, "Open") ||
@@ -933,7 +934,7 @@ export const ingestion = (
     Layer.provide([
       SignedRepo.Repository.layer,
       // An enclosing app may already have an XRPC client for a different transport.
-      Layer.fresh(XrpcClient.layer),
+      Layer.fresh(XrpcClient.Client.layer),
       Identity.Resolver.layer({ allowDevelopment: true }),
     ]),
   );

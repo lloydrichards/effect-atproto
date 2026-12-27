@@ -1,4 +1,4 @@
-import { Car, LexCbor } from "@effect-atproto/core";
+import { AtUri, Car, LexCbor } from "@effect-atproto/core";
 import { FeedPost, PostCollection } from "@repo/domain/Post";
 import type { Commit } from "@repo/domain/RepoStream";
 import type { TimelinePost } from "@repo/domain/Timeline";
@@ -53,7 +53,14 @@ export const projectPosts = Effect.fn("AppView.projectPosts")(function* (
     ops,
     (op) =>
       Effect.gen(function* () {
-        const uri = `at://${event.repo}/${op.path}`;
+        const uri = yield* Effect.fromResult(
+          AtUri.record({ repo: event.repo, path: op.path }),
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new InvalidCommit({ message: "Invalid record address.", cause }),
+          ),
+        );
 
         if (op.action === "delete") {
           deleted.push(uri);

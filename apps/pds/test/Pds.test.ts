@@ -8,6 +8,8 @@ import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import {
   Car,
+  SignedRepo,
+  Syntax,
   Repo,
   XrpcServer,
   XrpcClient,
@@ -54,8 +56,8 @@ const reference = <A>(operation: () => PromiseLike<A>) =>
 
 const signingKey = reference(() => Secp256k1Keypair.create());
 
-const aliceDid = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-const bobDid = "did:web:localhost%3a9002";
+const aliceDid = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as const;
+const bobDid = "did:web:localhost%3a9002" as const;
 const aliceToken = Text.repeat("a", 64);
 const bobToken = Text.repeat("b", 64);
 
@@ -66,11 +68,21 @@ const isCommit =
 
 interface TestPds {
   readonly database: string;
-  readonly did: string;
+  readonly did: Syntax.Did;
   readonly handle?: string;
   readonly key: Secp256k1Keypair;
   readonly token: string;
 }
+
+const repositoryLayer = (config: Pick<TestPds, "did" | "key" | "handle">) =>
+  PdsRepository.layer(config).pipe(
+    Layer.provide(
+      SignedRepo.Signer.layerFromKeypair({
+        accountDid: config.did,
+        keypair: config.key,
+      }),
+    ),
+  );
 
 const start = Effect.fnUntraced(function* (
   config: TestPds,
@@ -79,7 +91,7 @@ const start = Effect.fnUntraced(function* (
   const accountVerifier =
     verifier ?? localSession(config.did, Redacted.make(config.token));
 
-  const state = PdsRepository.layer(config).pipe(
+  const state = repositoryLayer(config).pipe(
     Layer.provide(SqliteClient.layer({ filename: config.database })),
   );
 
@@ -105,7 +117,7 @@ const start = Effect.fnUntraced(function* (
 });
 
 const Client = Layer.merge(
-  XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+  XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   Socket.layerWebSocketConstructorGlobal,
 );
 
@@ -113,16 +125,21 @@ function post(text: string) {
   return { $type: PostCollection, text, createdAt: "2026-12-17T00:00:00.000Z" };
 }
 
+interface WriteOptions {
+  rkey?: Syntax.Tid;
+  swapCommit?: string;
+}
+
 function create(
   origin: string,
-  { did, token }: { readonly did: string; readonly token?: string },
+  { did, token }: { readonly did: Syntax.Did; readonly token?: string },
   text: string,
   rkey?: string,
   swapCommit?: string,
 ) {
-  const writeOptions: Partial<Record<"rkey" | "swapCommit", string>> = {};
+  const writeOptions: WriteOptions = {};
 
-  if (rkey !== undefined) writeOptions.rkey = rkey;
+  if (rkey !== undefined) writeOptions.rkey = Syntax.Tid.make(rkey);
 
   if (swapCommit !== undefined) writeOptions.swapCommit = swapCommit;
 
@@ -304,7 +321,7 @@ it("accepts only the correct account and emits signed public commits on two inde
 
         const future = yield* Effect.flip(
           Stream.runDrain(
-            client.subscribe(subscribeRepos, {
+            XrpcClient.subscribe(subscribeRepos, {
               origin: aliceOrigin,
               params: { cursor: 1 },
             }),
@@ -336,29 +353,23 @@ it("accepts only the correct account and emits signed public commits on two inde
         const firstAlice = yield* Deferred.make<Commit>();
 
         const reader = yield* Effect.forkChild(
-          client
-            .subscribe(subscribeRepos, {
-              origin: aliceOrigin,
-              params: { cursor: 0 },
-            })
-            .pipe(
-              Stream.filter(isCommit),
-              Stream.tap(({ payload }) =>
-                Deferred.succeed(firstAlice, payload),
-              ),
-              Stream.take(2),
-              Stream.runCollect,
-            ),
+          XrpcClient.subscribe(subscribeRepos, {
+            origin: aliceOrigin,
+            params: { cursor: 0 },
+          }).pipe(
+            Stream.filter(isCommit),
+            Stream.tap(({ payload }) => Deferred.succeed(firstAlice, payload)),
+            Stream.take(2),
+            Stream.runCollect,
+          ),
         );
 
         const aliceCommit = yield* Deferred.await(firstAlice);
 
-        const bobMessages = yield* client
-          .subscribe(subscribeRepos, {
-            origin: bobOrigin,
-            params: { cursor: 0 },
-          })
-          .pipe(Stream.filter(isCommit), Stream.take(1), Stream.runCollect);
+        const bobMessages = yield* XrpcClient.subscribe(subscribeRepos, {
+          origin: bobOrigin,
+          params: { cursor: 0 },
+        }).pipe(Stream.filter(isCommit), Stream.take(1), Stream.runCollect);
 
         const bobCommit = bobMessages[0]?.payload;
 
@@ -481,14 +492,10 @@ it("keeps the head and replay intact across restart and checks the granted write
           "3jui7kd2z2y2f",
         );
 
-        const client = yield* XrpcClient.Client;
-
-        const replay = yield* client
-          .subscribe(subscribeRepos, {
-            origin: reopened,
-            params: { cursor: 1 },
-          })
-          .pipe(Stream.filter(isCommit), Stream.take(2), Stream.runCollect);
+        const replay = yield* XrpcClient.subscribe(subscribeRepos, {
+          origin: reopened,
+          params: { cursor: 1 },
+        }).pipe(Stream.filter(isCommit), Stream.take(2), Stream.runCollect);
 
         expect(
           Arr.map(replay, ({ payload }) => [
@@ -772,9 +779,10 @@ it("applies mixed writes in one signed event and rolls back the entire batch on 
           reason: { code: "InvalidSwap" },
         });
 
-        const events = yield* client
-          .subscribe(subscribeRepos, { origin, params: { cursor: 0 } })
-          .pipe(Stream.filter(isCommit), Stream.take(3), Stream.runCollect);
+        const events = yield* XrpcClient.subscribe(subscribeRepos, {
+          origin,
+          params: { cursor: 0 },
+        }).pipe(Stream.filter(isCommit), Stream.take(3), Stream.runCollect);
 
         expect(
           Arr.map(events, ({ payload }) => [
@@ -845,13 +853,23 @@ it("distinguishes a mismatched database, a missing head and a database failure",
         const sql = yield* SqlClient.SqlClient;
         const key = yield* signingKey;
 
-        const open = (did: string) =>
-          Layer.build(PdsRepository.layer({ did, key }));
+        const open = (did: Syntax.Did) =>
+          Layer.build(repositoryLayer({ did, key }));
 
         const state = yield* open(aliceDid);
         const repo = Context.get(state, PdsRepository);
         expect(Option.isNone(yield* repo.snapshot)).toBe(true);
         expect(yield* Effect.flip(open(bobDid))).toMatchObject({
+          _tag: "PdsRepositoryError",
+          reason: "BindingMismatch",
+        });
+        const rotated = yield* signingKey;
+
+        const reopen = Layer.build(
+          repositoryLayer({ did: aliceDid, key: rotated }),
+        );
+
+        expect(yield* Effect.flip(reopen)).toMatchObject({
           _tag: "PdsRepositoryError",
           reason: "BindingMismatch",
         });
@@ -904,7 +922,7 @@ it("refuses to initialize an empty head over retained repository events", () =>
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          const reopen = Layer.build(PdsRepository.layer(config));
+          const reopen = Layer.build(repositoryLayer(config));
           yield* sql`UPDATE pds_repo SET cid = NULL, car = NULL`;
           expect(yield* Effect.flip(reopen)).toMatchObject({
             reason: "MissingHead",

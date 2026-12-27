@@ -17,7 +17,6 @@ const encodeBoundary = Schema.encodeEffect(
 
 const follow = Effect.fn("AppView.follow")(function* (origin: string) {
   const store = yield* AppViewStore;
-  const client = yield* XrpcClient.Client;
 
   const attempt = Effect.gen(function* () {
     const checkpoint = yield* store.checkpoint;
@@ -30,89 +29,87 @@ const follow = Effect.fn("AppView.follow")(function* (origin: string) {
           "The saved Relay checkpoint has no replay boundary. Start with a fresh index database.",
       });
 
-    return yield* client
-      .subscribe(subscribeRepos, {
-        origin,
-        params: { cursor },
-        traceFrame: traceCommitFrame("relay", "AppView.receiveCommit"),
-      })
-      .pipe(
-        Stream.runForEach((message) => {
-          const process = Effect.gen(function* () {
-            if (Predicate.isTagged(message, "#info")) {
-              if (message.payload.name === "OutdatedCursor")
-                return yield* new InvalidCommit({
-                  message: "The Relay no longer retains the requested cursor.",
-                });
-
-              return undefined;
-            }
-
-            const { seq } = message.payload;
-
-            const next = Predicate.isTagged(message, "#commit")
-              ? { seq, commitCid: message.payload.commit.toString() }
-              : {
-                  seq,
-                  commitCid: null,
-                  boundary: yield* encodeBoundary(message.payload),
-                };
-
-            if (needsBoundary) {
-              const matches =
-                next.commitCid === null
-                  ? checkpoint.boundary &&
-                    Equal.equals(checkpoint.boundary, next.boundary)
-                  : next.commitCid === checkpoint.commitCid;
-
-              if (seq !== cursor || !matches)
-                return yield* new InvalidCommit({
-                  message:
-                    "The Relay no longer matches the saved event checkpoint.",
-                });
-
-              needsBoundary = false;
-
-              return undefined;
-            }
-
-            if (seq <= cursor)
+    return yield* XrpcClient.subscribe(subscribeRepos, {
+      origin,
+      params: { cursor },
+      traceFrame: traceCommitFrame("relay", "AppView.receiveCommit"),
+    }).pipe(
+      Stream.runForEach((message) => {
+        const process = Effect.gen(function* () {
+          if (Predicate.isTagged(message, "#info")) {
+            if (message.payload.name === "OutdatedCursor")
               return yield* new InvalidCommit({
-                message: "The Relay sequence repeated or moved backwards.",
+                message: "The Relay no longer retains the requested cursor.",
               });
-
-            if (Predicate.isTagged(message, "#commit")) {
-              const changes = yield* projectPosts(message.payload);
-              yield* store.apply(cursor, next, {
-                did: message.payload.repo,
-                ...changes,
-              });
-            } else if (Predicate.isTagged(message, "#account")) {
-              yield* store.apply(cursor, next, message.payload);
-            } else {
-              // The Relay only forwards a signed reset for a verified, unchanged head.
-              yield* store.apply(cursor, next, {
-                did: message.payload.did,
-                posts: [],
-              });
-            }
-
-            cursor = seq;
 
             return undefined;
-          });
+          }
 
-          return !Predicate.isTagged(message, "#commit")
-            ? process
-            : process.pipe(
-                withCommitConsumer(
-                  message.payload.commit.toString(),
-                  "relay",
-                  PostTraceSpan.appview,
-                ),
-              );
-        }),
-      );
+          const { seq } = message.payload;
+
+          const next = Predicate.isTagged(message, "#commit")
+            ? { seq, commitCid: message.payload.commit.toString() }
+            : {
+                seq,
+                commitCid: null,
+                boundary: yield* encodeBoundary(message.payload),
+              };
+
+          if (needsBoundary) {
+            const matches =
+              next.commitCid === null
+                ? checkpoint.boundary &&
+                  Equal.equals(checkpoint.boundary, next.boundary)
+                : next.commitCid === checkpoint.commitCid;
+
+            if (seq !== cursor || !matches)
+              return yield* new InvalidCommit({
+                message:
+                  "The Relay no longer matches the saved event checkpoint.",
+              });
+
+            needsBoundary = false;
+
+            return undefined;
+          }
+
+          if (seq <= cursor)
+            return yield* new InvalidCommit({
+              message: "The Relay sequence repeated or moved backwards.",
+            });
+
+          if (Predicate.isTagged(message, "#commit")) {
+            const changes = yield* projectPosts(message.payload);
+            yield* store.apply(cursor, next, {
+              did: message.payload.repo,
+              ...changes,
+            });
+          } else if (Predicate.isTagged(message, "#account")) {
+            yield* store.apply(cursor, next, message.payload);
+          } else {
+            // The Relay only forwards a signed reset for a verified, unchanged head.
+            yield* store.apply(cursor, next, {
+              did: message.payload.did,
+              posts: [],
+            });
+          }
+
+          cursor = seq;
+
+          return undefined;
+        });
+
+        return !Predicate.isTagged(message, "#commit")
+          ? process
+          : process.pipe(
+              withCommitConsumer(
+                message.payload.commit.toString(),
+                "relay",
+                PostTraceSpan.appview,
+              ),
+            );
+      }),
+    );
   });
 
   // Keep following transient disconnects until the subscription scope closes.

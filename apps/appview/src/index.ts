@@ -1,8 +1,7 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { XrpcClient } from "@effect-atproto/core";
 import { Config, Data, Effect, Layer, Option, Redacted, Schema } from "effect";
-import { FetchHttpClient, HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Socket } from "effect/socket";
 import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
 import { postTraceContext } from "../../../infra/PostTraceContext.js";
@@ -62,8 +61,7 @@ const main = Effect.gen(function* () {
   );
 
   const worker = ingestion(url.origin).pipe(
-    Layer.provide([XrpcClient.layer, Socket.layerWebSocketConstructorGlobal]),
-    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Socket.layerWebSocketConstructorGlobal),
   );
 
   const Cors = HttpRouter.cors({
