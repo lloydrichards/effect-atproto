@@ -16,7 +16,9 @@ The probe compares `Sync.getLatestCommit` with the snapshot head and checks the 
 
 The probe reads the same record with `Repo.endpoints`, moves it to a new key with a delete and create in one `Repo.applyWrites` batch, then checks the ordered result tags and retained fields.
 
-The probe streams three bytes through `Repo.uploadBlob` and checks the raw CID, MIME type and size. Anonymous `Sync.getBlob` reads return `BlobNotFound` before publication and after deleting the only record that references the file. While the record exists, the probe downloads and compares the bytes.
+The probe streams three bytes through `Repo.uploadBlob` and checks the raw CID, MIME type and size. A batch edits a post and publishes a file reference. Wrong MIME or size metadata rolls back the post edit and leaves the head unchanged. A valid batch returns ordered update and create results, clears the temporary file and makes the bytes downloadable. Reusing the old head fails with `InvalidSwap`.
+
+Anonymous `Sync.getBlob` reads return `BlobNotFound` before publication and after deleting the last reference. The probe checks cleanup on publication. Expiration of abandoned uploads depends on the PDS storage policy.
 
 ## Verify discovery and sync
 

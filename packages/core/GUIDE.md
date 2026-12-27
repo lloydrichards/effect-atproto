@@ -141,7 +141,7 @@ The inferred `Lexicon.TypedObject<Tag, Fields>` describes the image schema. Its 
 
 A future tag retains its fields. An image missing `alt` fails validation. Use `Schema.Union` with typed objects for closed variants. For an open union, validate with the member schema before relying on its fields because a future member's discriminator has type `string`.
 
-`Repo.applyWrites` describes a single batch request to a compatible PDS. Each element of `writes` uses the full tag such as `com.atproto.repo.applyWrites#create`. The corresponding record goes in `value`. Supply `swapCommit` to require a specific repository head. The descriptor validates the operation envelopes. The caller supplies collection-specific record validation.
+`Repo.applyWrites` describes a single batch request to a compatible PDS. Each element of `writes` uses the full tag such as `com.atproto.repo.applyWrites#create`. The corresponding record goes in `value`. Supply `swapCommit` to require a specific repository head. The descriptor checks the operation tags and JSON structure. Validate each record with its collection schema before sending. The PDS checks authorization, enforces the head condition and commits the batch atomically. When present, results follow request order.
 
 ## Inspect repository heads and hosting status
 
