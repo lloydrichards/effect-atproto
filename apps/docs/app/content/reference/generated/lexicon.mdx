@@ -76,7 +76,7 @@ declare const collection: <const Id extends string, Key extends KeyRule, const F
 ) => Collection<Id, Key, Fields>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L255)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L258)
 
 ### Collection (interface)
 
@@ -100,7 +100,7 @@ export interface Collection<
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L195)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L198)
 
 ### openUnion
 
@@ -142,7 +142,7 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L143)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L146)
 
 ### typedObject
 
@@ -182,7 +182,7 @@ declare const typedObject: <const Tag extends string, const Fields extends Schem
 ) => TypedObject<Tag, Fields>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L99)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L102)
 
 ### TypedObject (type alias)
 
@@ -199,7 +199,7 @@ type TypedObject<Tag extends string, Fields extends Schema.Struct.Fields> = Sche
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L63)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L66)
 
 ## JSON values
 
@@ -232,7 +232,7 @@ console.log(accepts(bytes)) // false
 declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L438)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L495)
 
 ### JsonObject (type alias)
 
@@ -245,7 +245,7 @@ need with a more specific schema before using them.
 type JsonObject = Schema.JsonObject
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L453)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L510)
 
 ### JsonValue
 
@@ -280,7 +280,7 @@ const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
 declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L403)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L460)
 
 ### JsonValue (type alias)
 
@@ -294,7 +294,54 @@ its `$link` field with [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cid
 type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L414)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L471)
+
+### blob
+
+Validate a [`BlobRef`](#blobref-type-alias) with a raw CID and optional Lexicon limits.
+`accept` matches MIME types such as `image/png` or `image/*`. `maxSize`
+is inclusive, in bytes. The PDS checks the file when a record references it.
+
+**Example** (Check an image before attaching it to a record)
+
+```ts
+import { ByteSize, Schema } from "effect"
+import { Lexicon } from "@effect-atproto/core"
+
+const accepts = Schema.is(Lexicon.blob({ accept: ["image/*"], maxSize: ByteSize.megabytes(2) }))
+```
+
+**Signature**
+
+```ts
+declare const blob: ({
+  accept,
+  maxSize
+}?: {
+  readonly accept?: ReadonlyArray<string>
+  readonly maxSize?: ByteSize.Input
+}) => Schema.refine<BlobRef, Schema.Codec<Schema.Json, Schema.Json, never, never>>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L354)
+
+### BlobRef (type alias)
+
+A JSON reference to a file stored by the PDS. Pass `ref.$link` to
+[`Sync.getBlob`](/docs/reference/sync#getblob) with the account DID to fetch the bytes.
+
+**Signature**
+
+```ts
+type BlobRef = {
+  readonly $type: "blob"
+  readonly ref: { readonly $link: string }
+  readonly mimeType: string
+  readonly size: number
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L318)
 
 ## Related guides
 

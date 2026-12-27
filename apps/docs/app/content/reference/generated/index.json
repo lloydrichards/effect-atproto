@@ -226,6 +226,18 @@
         "id": "jsonvalue-type-alias",
         "category": "JSON values",
         "description": "A wire value checked by JsonValue. Links and bytes are still JSON objects. To turn the CID in a link into a native value, decode its $link field with LexCbor.CidLinkFromString."
+      },
+      {
+        "title": "blob",
+        "id": "blob",
+        "category": "JSON values",
+        "description": "Validate a BlobRef with a raw CID and optional Lexicon limits. accept matches MIME types such as image/png or image/*. maxSize is inclusive, in bytes. The PDS checks the file when a record references it."
+      },
+      {
+        "title": "BlobRef (type alias)",
+        "id": "blobref-type-alias",
+        "category": "JSON values",
+        "description": "A JSON reference to a file stored by the PDS. Pass ref.$link to Sync.getBlob with the account DID to fetch the bytes."
       }
     ]
   },

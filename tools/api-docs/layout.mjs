@@ -26,7 +26,7 @@ const groups = {
       "typedObject",
       "TypedObject",
     ],
-    "JSON values": ["JsonObject", "JsonValue"],
+    "JSON values": ["JsonObject", "JsonValue", "blob", "BlobRef"],
   },
   SignedRepo: {
     Services: ["Repository"],

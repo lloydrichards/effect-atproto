@@ -155,14 +155,33 @@ const link = {
   language: "de-CH",
 };
 
+const file = {
+  $type: "blob",
+  ref: { $link: "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe" },
+  mimeType: "image/png",
+  size: 2_000_000,
+};
+
+const image = { $type: "com.example.entry#image", alt: "image", file };
+
 const items = [
-  { $type: "com.example.entry#image", alt: "image" },
+  image,
   link,
   { $type: "com.example.note", text: "post" },
   { $type: "com.example.future" },
 ];
 
 check(valid({ ...record, items }), "Open union with local and external tags");
+
+const withImage = (blob: typeof file) =>
+  valid({ ...record, items: [{ ...image, file: blob }] });
+
+check(
+  !withImage({ ...file, size: file.size + 1 }) &&
+    !withImage({ ...file, mimeType: "video/mp4" }) &&
+    !withImage({ ...file, ref: { $link: cid.toString() } }),
+  "An image requires a raw CID, an image MIME type and at most 2 MB",
+);
 
 check(
   !valid({ ...record, items: [{ ...link, url: "/relative" }] }) &&

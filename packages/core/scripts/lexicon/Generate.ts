@@ -436,6 +436,19 @@ function bytesSchema(
     }), { description: "byte length within Lexicon bounds" }))`;
 }
 
+function jsonField(
+  ctx: Context,
+  node: Extract<Node, { readonly type: "blob" | "unknown" }>,
+) {
+  ctx.imports.add("Lexicon");
+
+  if (node.type === "unknown") return "Lexicon.JsonObject";
+
+  const { accept, maxSize } = node;
+
+  return `Lexicon.blob(${Formatter.formatJson({ accept, maxSize })})`;
+}
+
 function emitObject(
   ctx: Context,
   at: Position,
@@ -502,13 +515,9 @@ const emit = Effect.fnUntraced(function* (
       }
 
       break;
+    case "blob":
     case "unknown":
-      if (mode === "json") {
-        ctx.imports.add("Lexicon");
-
-        return "Lexicon.JsonObject";
-      }
-
+      if (mode === "json") return jsonField(ctx, node);
       break;
   }
 

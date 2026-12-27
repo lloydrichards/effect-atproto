@@ -29,9 +29,12 @@
  */
 
 import { invalidDefinition } from "./internal/definition.js";
+import { matchContentType } from "./internal/bytes.js";
 import { isRawCidString } from "./internal/cid.js";
 import {
   Array as Arr,
+  ByteSize,
+  Option,
   Predicate,
   Record as Rec,
   Schema,
@@ -308,11 +311,23 @@ const isLink = (
   Rec.has<string, Schema.Json>(value, "$link") &&
   isCid(value["$link"]);
 
-const isBlob = (value: Schema.JsonObject) => {
+/**
+ * A JSON reference to a file stored by the PDS. Pass `ref.$link` to
+ * {@link Sync.getBlob} with the account DID to fetch the bytes.
+ */
+export type BlobRef = {
+  readonly $type: "blob";
+  readonly ref: { readonly $link: string };
+  readonly mimeType: string;
+  readonly size: number;
+};
+
+const isBlob = (value: Schema.JsonObject): value is BlobRef => {
   const ref = value["ref"];
 
   return (
     Rec.keys<string, Schema.Json>(value).length === 4 &&
+    value["$type"] === "blob" &&
     isTypedValue(value["mimeType"]) &&
     isNatural(value["size"]) &&
     ref !== undefined &&
@@ -321,6 +336,48 @@ const isBlob = (value: Schema.JsonObject) => {
     isRawCidString(ref.$link)
   );
 };
+
+/**
+ * Validate a {@link BlobRef} with a raw CID and optional Lexicon limits.
+ * `accept` matches MIME types such as `image/png` or `image/*`. `maxSize`
+ * is inclusive, in bytes. The PDS checks the file when a record references it.
+ *
+ * **Example** (Check an image before attaching it to a record)
+ *
+ * ```ts
+ * import { ByteSize, Schema } from "effect";
+ * import { Lexicon } from "@effect-atproto/core";
+ *
+ * const accepts = Schema.is(Lexicon.blob({ accept: ["image/*"], maxSize: ByteSize.megabytes(2) }));
+ * ```
+ */
+export function blob({
+  accept,
+  maxSize,
+}: {
+  readonly accept?: ReadonlyArray<string>;
+  readonly maxSize?: ByteSize.Input;
+} = {}) {
+  const limit =
+    maxSize === undefined
+      ? undefined
+      : ByteSize.fromInput(maxSize).pipe(
+          Option.getOrElse(() => invalidDefinition("Invalid blob byte limit.")),
+        );
+
+  return Schema.Json.pipe(
+    Schema.refine(
+      (value): value is BlobRef =>
+        isMap(value) &&
+        isBlob(value) &&
+        (limit === undefined ||
+          ByteSize.isLessThanOrEqualTo(ByteSize.bytes(value.size), limit)) &&
+        (accept === undefined ||
+          Arr.some(accept, (type) => matchContentType(type, value.mimeType))),
+      { expected: "a blob reference matching the Lexicon" },
+    ),
+  );
+}
 
 function isLexiconValue(value: Schema.Json) {
   const pending = [value];
