@@ -4,6 +4,7 @@
 import { XrpcServer, Sync, type Xrpc } from "@effect-atproto/core";
 import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
 import {
+  Array as Arr,
   Data,
   Effect,
   Option,
@@ -14,12 +15,14 @@ import {
 } from "effect";
 import { traceCommitFrame } from "../../../../infra/PostTraceContext.js";
 import {
+  applyWrites,
   CreatePostScope,
   createRecord,
   deleteRecord,
   getRecord,
   listRecords,
   PdsApi,
+  PostBatch,
   PostCollection,
   PostWriteScope,
   putRecord,
@@ -49,15 +52,16 @@ const readableRepository = Effect.fnUntraced(function* (repo: string) {
 });
 
 const writableRepository = Effect.fnUntraced(function* (
-  input: { readonly repo: string; readonly collection: string },
+  repo: string,
   operation: "create" | "put" | "delete",
+  writes: ReadonlyArray<{ readonly collection: string }>,
 ) {
   const account = yield* XrpcServer.CurrentAccount;
   const repository = yield* PdsRepository;
 
   if (
-    (input.repo !== repository.did &&
-      !Option.contains(repository.handle, Text.toLowerCase(input.repo))) ||
+    (repo !== repository.did &&
+      !Option.contains(repository.handle, Text.toLowerCase(repo))) ||
     account.did !== repository.did ||
     !(
       account.scopes.includes(PostWriteScope) ||
@@ -66,7 +70,7 @@ const writableRepository = Effect.fnUntraced(function* (
   )
     return yield* Effect.fail(XrpcServer.error("Forbidden"));
 
-  if (input.collection !== PostCollection)
+  if (Arr.some(writes, (write) => write.collection !== PostCollection))
     return yield* Effect.fail(
       XrpcServer.error("InvalidRequest", {
         message: "This PDS accepts text posts.",
@@ -107,11 +111,16 @@ const handleMutationFailure = (
   error: WriteError,
 ): Effect.Effect<
   never,
-  XrpcServer.DeclaredError<"InvalidSwap" | "RepoBusy" | "InternalServerError">
+  XrpcServer.DeclaredError<
+    "InvalidRequest" | "InvalidSwap" | "RepoBusy" | "InternalServerError"
+  >
 > =>
-  Predicate.isTagged(error, "PdsWriteRejected") &&
-  error.code !== "RecordAlreadyExists"
-    ? Effect.fail(XrpcServer.error(error.code))
+  Predicate.isTagged(error, "PdsWriteRejected")
+    ? Effect.fail(
+        XrpcServer.error(
+          error.code === "RecordAlreadyExists" ? "InvalidRequest" : error.code,
+        ),
+      )
     : logWriteFailure(error);
 
 const writeStatus = {
@@ -122,14 +131,47 @@ const writeStatus = {
   InternalServerError: 500,
 } as const;
 
+const decodeBatch = Schema.decodeUnknownEffect(PostBatch, {
+  onExcessProperty: "error",
+});
+
+const batch = Effect.fnUntraced(function* (
+  input: typeof applyWrites.input.schema.Type,
+) {
+  const onlyCreates = Arr.every(
+    input.writes,
+    (item) => item.$type === "com.atproto.repo.applyWrites#create",
+  );
+
+  const repository = yield* writableRepository(
+    input.repo,
+    onlyCreates ? "create" : "put",
+    input.writes,
+  );
+
+  const { writes } = yield* decodeBatch(input).pipe(
+    Effect.mapError(() => XrpcServer.error("InvalidRequest")),
+  );
+
+  return yield* repository
+    .applyWrites(writes, input.swapCommit)
+    .pipe(Effect.catch(handleMutationFailure));
+});
+
 /** Supply the PDS repository and an account verifier to mount the routes. */
 export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
   builder
+    .handle(applyWrites, ({ input }) => batch(input), {
+      errorStatus: writeStatus,
+    })
     .handle(
       createRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input, "create");
+          const repository = yield* writableRepository(input.repo, "create", [
+            input,
+          ]);
+
           const post = yield* validatedPost(input);
 
           return yield* repository
@@ -148,7 +190,10 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
       putRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input, "put");
+          const repository = yield* writableRepository(input.repo, "put", [
+            input,
+          ]);
+
           const post = yield* validatedPost(input);
 
           return yield* repository
@@ -161,7 +206,9 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
       deleteRecord,
       ({ input }) =>
         Effect.gen(function* () {
-          const repository = yield* writableRepository(input, "delete");
+          const repository = yield* writableRepository(input.repo, "delete", [
+            input,
+          ]);
 
           return yield* repository
             .remove(input)

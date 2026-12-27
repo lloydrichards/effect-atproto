@@ -53,6 +53,12 @@ An unauthenticated WebSocket to `/xrpc/com.atproto.sync.subscribeRepos?cursor=0`
 
 Browser writes are allowed from `http://127.0.0.1:3000` by default. Set `CLIENT_ORIGIN` to the frontend's exact origin if it runs on another host or port. See the [browser demo](../client/README.md).
 
+## Batch post writes
+
+`com.atproto.repo.applyWrites` accepts 1 to 200 text post writes with distinct paths. Creates can omit the TID. Updates and deletes need an existing post and full write access. Pass `swapCommit` to require a specific head.
+
+A successful batch returns results in request order and publishes one signed commit event. If any write fails, the repository head and event cursor stay unchanged.
+
 ## Edit and delete posts
 
 Send authenticated `com.atproto.repo.putRecord` and `com.atproto.repo.deleteRecord` requests to the owning PDS. Both take `repo`, `collection`, and `rkey`. A put also takes the complete post record. Pass the record's current CID in `swapRecord` to detect a stale write. An unmatched precondition returns `InvalidSwap`. Without a precondition, put inserts or replaces the post and delete succeeds even when the post is already absent.

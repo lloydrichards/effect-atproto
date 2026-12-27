@@ -1,8 +1,18 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
-import { Repo, MemoryBlockstore, verifyDiffCar } from "@atproto/repo";
+import {
+  Repo as ReferenceRepo,
+  MemoryBlockstore,
+  verifyDiffCar,
+} from "@atproto/repo";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { XrpcServer, XrpcClient, type Xrpc } from "@effect-atproto/core";
+import {
+  Car,
+  Repo,
+  XrpcServer,
+  XrpcClient,
+  type Xrpc,
+} from "@effect-atproto/core";
 import { getRecord, listRecords } from "@repo/domain/Post";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
@@ -140,7 +150,7 @@ const verify = Effect.fnUntraced(function* (
   config: TestPds,
   rkey: string,
   text: string,
-  previous?: Repo,
+  previous?: ReferenceRepo,
 ) {
   const diff = yield* reference(() =>
     verifyDiffCar(
@@ -152,7 +162,7 @@ const verify = Effect.fnUntraced(function* (
   );
 
   const repo = yield* reference(() =>
-    Repo.createFromCommit(
+    ReferenceRepo.createFromCommit(
       previous?.storage ?? new MemoryBlockstore(),
       diff.commit,
     ),
@@ -455,6 +465,40 @@ it("limits create-only authorization to creating posts", () =>
           client.procedure(deleteRecord, { origin, input: target }),
         );
 
+        const insert = {
+          $type: "com.atproto.repo.applyWrites#create",
+          collection: PostCollection,
+          value: post("New"),
+        } as const;
+
+        const createdPosts = yield* client.procedure(Repo.applyWrites, {
+          origin,
+          input: { repo: aliceDid, writes: [insert, insert] },
+        });
+
+        expect(createdPosts.results).toHaveLength(2);
+
+        const mixed = yield* Effect.flip(
+          client.procedure(Repo.applyWrites, {
+            origin,
+            input: {
+              repo: aliceDid,
+              writes: [
+                insert,
+                {
+                  $type: "com.atproto.repo.applyWrites#delete",
+                  collection: PostCollection,
+                  rkey: target.rkey,
+                },
+              ],
+            },
+          }),
+        );
+
+        expect(mixed).toMatchObject({
+          status: 403,
+          reason: { code: "Forbidden" },
+        });
         expect(put).toMatchObject({
           status: 403,
           reason: { code: "Forbidden" },
@@ -696,7 +740,7 @@ it("reads records without authentication and resumes a page after reopening the 
     ),
   ));
 
-it("leaves the old head and cursor intact if saving the event fails", () =>
+it("applies mixed writes in one signed event and rolls back the entire batch on failure", () =>
   run(
     Effect.scoped(
       Effect.gen(function* () {
@@ -713,12 +757,72 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
 
         const origin = yield* start(config);
 
-        const first = yield* create(
+        const client = yield* XrpcClient.Client;
+        const a = "old";
+        const b = "self";
+        const c = "3jui7kd2z2y2g";
+
+        const insert = (rkey: string, text: string) =>
+          ({
+            $type: "com.atproto.repo.applyWrites#create",
+            collection: PostCollection,
+            rkey,
+            value: post(text),
+          }) as const;
+
+        const put = (rkey: string, text: string) =>
+          client.procedure(putRecord, {
+            origin,
+            input: {
+              repo: aliceDid,
+              collection: PostCollection,
+              rkey,
+              record: post(text),
+            },
+          });
+
+        const seed = yield* put(a, "First");
+        const first = yield* put(b, "Second");
+
+        assert.isDefined(seed.commit);
+        assert.isDefined(first.commit);
+
+        const batch = client.procedure(Repo.applyWrites, {
           origin,
-          config,
-          "First post",
-          "3jui7kd2z2y2e",
+          input: {
+            repo: aliceDid,
+            swapCommit: first.commit.cid,
+            writes: [
+              {
+                $type: "com.atproto.repo.applyWrites#delete",
+                collection: PostCollection,
+                rkey: a,
+              },
+              {
+                $type: "com.atproto.repo.applyWrites#update",
+                collection: PostCollection,
+                rkey: b,
+                value: post("Edited"),
+              },
+              insert(c, "First"),
+            ],
+          },
+        });
+
+        const duplicate = yield* Effect.flip(
+          client.procedure(Repo.applyWrites, {
+            origin,
+            input: {
+              repo: aliceDid,
+              writes: [insert(c, "Third"), insert(c, "Duplicate")],
+            },
+          }),
         );
+
+        expect(duplicate).toMatchObject({
+          status: 400,
+          reason: { code: "InvalidRequest" },
+        });
 
         const sql = yield* Layer.build(
           SqliteClient.layer({ filename: config.database }),
@@ -729,51 +833,43 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
         yield* sql`CREATE TRIGGER fail_event BEFORE INSERT ON pds_repo_event
       BEGIN SELECT RAISE(ABORT, 'test event failure'); END`;
 
-        const rejected = yield* Effect.flip(
-          create(
-            origin,
-            config,
-            "Second post",
-            "3jui7kd2z2y2f",
-            first.commit.cid,
-          ),
-        );
-
-        expect(rejected).toMatchObject({
+        expect(yield* Effect.flip(batch)).toMatchObject({
           status: 500,
           reason: { code: "InternalServerError" },
         });
 
-        const client = yield* XrpcClient.Client;
-
-        const hidden = yield* Effect.flip(
-          client.query(getRecord, {
-            origin,
-            params: {
-              repo: aliceDid,
-              collection: PostCollection,
-              rkey: "3jui7kd2z2y2f",
-            },
-          }),
-        );
-
-        expect(hidden).toMatchObject({
-          status: 400,
-          reason: { code: "RecordNotFound" },
+        const before = yield* client.query(listRecords, {
+          origin,
+          params: { repo: aliceDid, collection: PostCollection },
         });
+
+        expect(Arr.map(before.records, (record) => record.value)).toEqual([
+          post("Second"),
+          post("First"),
+        ]);
         yield* sql`DROP TRIGGER fail_event`;
 
-        const second = yield* create(
-          origin,
-          config,
-          "Second post",
-          "3jui7kd2z2y2f",
-          first.commit.cid,
-        );
+        const second = yield* batch;
+        assert.isDefined(second.commit);
+        expect(second.results).toMatchObject([
+          { $type: "com.atproto.repo.applyWrites#deleteResult" },
+          {
+            $type: "com.atproto.repo.applyWrites#updateResult",
+            uri: `at://${aliceDid}/${PostCollection}/${b}`,
+          },
+          {
+            $type: "com.atproto.repo.applyWrites#createResult",
+            uri: `at://${aliceDid}/${PostCollection}/${c}`,
+          },
+        ]);
+        expect(yield* Effect.flip(batch)).toMatchObject({
+          status: 400,
+          reason: { code: "InvalidSwap" },
+        });
 
         const events = yield* client
           .subscribe(subscribeRepos, { origin, params: { cursor: 0 } })
-          .pipe(Stream.filter(isCommit), Stream.take(2), Stream.runCollect);
+          .pipe(Stream.filter(isCommit), Stream.take(3), Stream.runCollect);
 
         expect(
           Arr.map(events, ({ payload }) => [
@@ -781,10 +877,59 @@ it("leaves the old head and cursor intact if saving the event fails", () =>
             String(payload.commit),
           ]),
         ).toEqual([
-          [1, first.commit.cid],
-          [2, second.commit.cid],
+          [1, seed.commit.cid],
+          [2, first.commit.cid],
+          [3, second.commit.cid],
         ]);
-      }),
+
+        const [initial, fixed, mixed] = events;
+        assert.isDefined(initial);
+        assert.isDefined(fixed);
+        assert.isDefined(mixed);
+        const archive = yield* Car.read(mixed.payload.blocks);
+
+        expect(Arr.map(mixed.payload.ops, (op) => op.action)).toEqual([
+          "delete",
+          "update",
+          "create",
+        ]);
+
+        expect(
+          Arr.every(
+            mixed.payload.ops,
+            ({ cid }) => cid === null || Option.isSome(archive.get(cid)),
+          ),
+        ).toBe(true);
+
+        const original = yield* verify(initial.payload, config, a, "First");
+
+        const previous = yield* verify(
+          fixed.payload,
+          config,
+          b,
+          "Second",
+          original,
+        );
+
+        const repo = yield* verify(
+          mixed.payload,
+          config,
+          b,
+          "Edited",
+          previous,
+        );
+
+        expect(
+          yield* reference(() => repo.getRecord(PostCollection, a)),
+        ).toBeNull();
+        expect(
+          yield* reference(() => repo.getRecord(PostCollection, c)),
+        ).toEqual(post("First"));
+      }).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, {
+          headers: { authorization: `Bearer ${aliceToken}` },
+        }),
+      ),
     ),
   ));
 

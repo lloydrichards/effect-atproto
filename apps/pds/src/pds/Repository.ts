@@ -5,11 +5,13 @@ import { LexCbor, SignedRepo, Tid } from "@effect-atproto/core";
 import { PostTraceCommit, PostTraceSpan } from "@repo/domain/PostTrace";
 import { Commit } from "@repo/domain/RepoStream";
 import {
+  Array as Arr,
   Context,
   Data,
   DateTime,
   Effect,
   Layer,
+  Match,
   Option,
   Schema,
   Semaphore,
@@ -23,6 +25,8 @@ import {
 } from "../../../../infra/RepoEventRows.js";
 import { rememberCommitSpan } from "../../../../infra/PostTraceContext.js";
 import {
+  type applyWrites,
+  type PostBatch,
   PostCollection,
   type PostCreated,
   type putRecord,
@@ -30,8 +34,12 @@ import {
 } from "./Contract.js";
 
 class WriteRejected extends Data.TaggedError("PdsWriteRejected")<{
-  readonly cause?: SignedRepo.RecordAlreadyExists;
-  readonly code: "InvalidSwap" | "RecordAlreadyExists" | "RepoBusy";
+  readonly cause?: SignedRepo.RecordAlreadyExists | SignedRepo.RecordNotFound;
+  readonly code:
+    | "InvalidSwap"
+    | "RecordAlreadyExists"
+    | "RepoBusy"
+    | "InvalidRequest";
 }> {}
 
 class RepositoryError extends Data.TaggedError("PdsRepositoryError")<{
@@ -83,6 +91,8 @@ type WriteTarget = Pick<
   typeof putRecord.input.schema.Type,
   "rkey" | "swapCommit" | "swapRecord"
 >;
+
+type PostWrites = (typeof PostBatch.Type)["writes"];
 
 const CommitBody = LexCbor.from(Commit.mapFields(Struct.omit(["seq"])));
 const decodeCommitBody = Schema.decodeEffect(CommitBody);
@@ -143,6 +153,14 @@ export class PdsRepository extends Context.Service<
     readonly did: string;
     /** The configured handle, when this PDS provides handle lookup. */
     readonly handle: Option.Option<string>;
+    /** Sign and persist a validated batch under the same head check as individual writes. */
+    readonly applyWrites: (
+      writes: PostWrites,
+      swap?: string,
+    ) => Effect.Effect<
+      typeof applyWrites.output.schema.Type,
+      WriteRejected | RepositoryError
+    >;
     readonly create: (
       post: TextPost,
       rkey?: string,
@@ -290,9 +308,58 @@ export class PdsRepository extends Context.Service<
           Effect.fail(
             new WriteRejected({ code: "RecordAlreadyExists", cause }),
           ),
-        SignedRecordNotFound: (cause) => Effect.fail(operationFailed(cause)),
+        SignedRecordNotFound: (cause) =>
+          Effect.fail(new WriteRejected({ code: "InvalidRequest", cause })),
       }),
     );
+
+    const applyWrites = (writes: PostWrites, swap?: string) =>
+      write(
+        swap,
+        Effect.fnUntraced(function* (snapshot) {
+          const operations = yield* Effect.forEach(writes, (item) =>
+            Effect.gen(function* () {
+              const rkey =
+                item.rkey ??
+                (yield* tids.next(Option.getOrUndefined(snapshot.head)?.rev));
+
+              const target = { collection: item.collection, rkey };
+
+              return Match.value(item).pipe(
+                Match.discriminatorsExhaustive("$type")({
+                  "com.atproto.repo.applyWrites#create": ({ value }) =>
+                    ({ ...target, action: "create", record: value }) as const,
+                  "com.atproto.repo.applyWrites#update": ({ value }) =>
+                    ({ ...target, action: "update", record: value }) as const,
+                  "com.atproto.repo.applyWrites#delete": () =>
+                    ({ ...target, action: "delete" }) as const,
+                }),
+              );
+            }),
+          );
+
+          const staged = yield* snapshot.stageWrites(key, operations);
+
+          const results = Arr.map(staged.results, (op) => {
+            if (op.action === "delete")
+              return {
+                $type: "com.atproto.repo.applyWrites#deleteResult",
+              } as const;
+
+            return {
+              $type: `com.atproto.repo.applyWrites#${op.action}Result`,
+              uri: `at://${did}/${op.path}`,
+              cid: op.cid.toString(),
+              validationStatus: "valid",
+            } as const;
+          });
+
+          return {
+            staged,
+            result: { commit: commitMeta(staged.diff), results },
+          };
+        }),
+      );
 
     const postWritten = (
       rkey: string,
@@ -460,6 +527,7 @@ export class PdsRepository extends Context.Service<
     return PdsRepository.of({
       did,
       handle: Option.fromNullishOr(handle),
+      applyWrites,
       create,
       put,
       remove,
