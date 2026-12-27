@@ -4,29 +4,36 @@ import { equivalent, isCborCid, isDaslCid, type CborCid } from "./cid.js";
 import {
   Array as Arr,
   ByteSize,
+  Data,
   Effect,
-  Match,
+  Cause,
+  Exit,
+  FiberHandle,
   Option,
   Schema,
   String as Text,
 } from "effect";
 import * as Car from "../Car.js";
-import type * as LexCbor from "../LexCbor.js";
-import { Nsid, RecordKey, Tid } from "../Syntax.js";
+import * as LexCbor from "../LexCbor.js";
+import { Did, Nsid, RecordKey, Tid } from "../Syntax.js";
 
+import { Signer, SigningReason, SigningError } from "../SignedRepo.js";
 import type {
   RecordOperation,
+  RecordWrite,
   RecordInput,
   Repository,
   RecoveredSnapshot,
   RepoDiff,
-  SigningKey,
+  Head,
   Snapshot,
 } from "../SignedRepo.js";
 import {
+  DuplicatePath,
   RecordAlreadyExists,
   RecordNotFound,
   RepositoryError,
+  VerificationError,
 } from "../SignedRepoErrors.js";
 
 // Resolve the optional peer at runtime so clients can bundle the SDK without it.
@@ -37,6 +44,7 @@ const {
   BlockMap,
   MemoryBlockstore,
   Repo,
+  RepoVerificationError,
   verifyDiff,
   verifyRepo,
   WriteOpAction,
@@ -52,6 +60,40 @@ const isCollection = (
 
 const isRecordKey = Schema.is(RecordKey);
 const isTid = Schema.is(Tid);
+const isLink = Schema.is(LexCbor.CidLink);
+
+const invalidLink = (operation: RepositoryError["operation"]) =>
+  new RepositoryError({
+    operation,
+    message: "The repository contains an invalid CID.",
+  });
+
+const decodeHead = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    cid: LexCbor.CidLink,
+    rev: Tid,
+    data: LexCbor.CidLink,
+  }),
+);
+
+const readHead = (
+  repo: Reference.Repo,
+  operation: RepositoryError["operation"],
+) =>
+  decodeHead({
+    cid: repo.cid,
+    rev: repo.commit.rev,
+    data: repo.commit.data,
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new RepositoryError({
+          operation,
+          message: "Invalid repository head.",
+          cause,
+        }),
+    ),
+  );
 
 const attempt = <A>(
   operation: RepositoryError["operation"],
@@ -102,8 +144,8 @@ const readArchive = Effect.fnUntraced(function* (
 
 const exportCar = (
   operation: "stage" | "verify",
-  root: LexCbor.CidLink,
-  blocks: Iterable<Car.Block>,
+  root: LexCbor.CidLinkInput,
+  blocks: Reference.BlockMap,
 ) =>
   Car.write([root], blocks).pipe(
     Effect.mapError(
@@ -119,8 +161,10 @@ const exportCar = (
 const readRecord = Effect.fnUntraced(function* (
   storage: Reference.MemoryBlockstore,
   path: string,
-  cid: LexCbor.CidLink,
+  cid: LexCbor.CidLinkInput,
 ) {
+  if (!isLink(cid)) return yield* invalidLink("read");
+
   const bytes = yield* attempt("read", "Could not read the record block.", () =>
     storage.getBytes(cid),
   );
@@ -135,15 +179,21 @@ const readRecord = Effect.fnUntraced(function* (
 });
 
 type Opened = {
+  readonly head: Head;
   readonly repo: Reference.Repo;
   readonly storage: Reference.MemoryBlockstore;
 };
 
 type Operations = typeof Repository.Service;
 
-const load = Effect.fnUntraced(function* (
-  ...[did, bytes, expectedCid]: Parameters<Operations["open"]>
-): Effect.fn.Return<Option.Option<Opened>, RepositoryError> {
+const load = Effect.fnUntraced(function* ({
+  did,
+  bytes,
+  expectedCid,
+}: Parameters<Operations["open"]>[0]): Effect.fn.Return<
+  Option.Option<Opened>,
+  RepositoryError
+> {
   if (Option.isNone(bytes)) {
     if (expectedCid !== undefined && Option.isSome(expectedCid))
       return yield* new RepositoryError({
@@ -158,7 +208,7 @@ const load = Effect.fnUntraced(function* (
 
   if (
     expectedCid !== undefined &&
-    !Option.contains(expectedCid, root.toString())
+    !Option.exists(expectedCid, (cid) => cid === root.toString())
   )
     return yield* new RepositoryError({
       operation: "open",
@@ -177,30 +227,40 @@ const load = Effect.fnUntraced(function* (
       message: "The repository CAR belongs to a different account.",
     });
 
-  return Option.some({ storage, repo });
+  return Option.some({ storage, repo, head: yield* readHead(repo, "open") });
 });
 
 /** @internal */
 export const open = Effect.fn("SignedRepo.open")(function* (
-  ...[did, bytes, expectedCid]: Parameters<Operations["open"]>
+  options: Parameters<Operations["open"]>[0],
 ): Effect.fn.Return<Snapshot, RepositoryError> {
-  const snapshot = yield* load(did, bytes, expectedCid);
+  const { did, bytes, expectedCid } = options;
+
+  const snapshot = yield* load(
+    expectedCid === undefined ? { did, bytes } : { did, bytes, expectedCid },
+  );
 
   return repositoryView(did, snapshot);
 });
 
-function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
-  const head = Option.map(current, ({ repo }) => ({
-    cid: repo.cid,
-    rev: repo.commit.rev,
-    data: repo.commit.data,
-  }));
+const maxOperations = 200;
 
-  const getRecord = Effect.fn("SignedRepo.getRecord")(function* (
-    collection: string,
-    rkey: string,
-    pin?: string,
-  ) {
+function captureWrite(input: RecordWrite): RecordWrite {
+  const { action, collection, rkey } = input;
+
+  return action === "delete"
+    ? { action, collection, rkey }
+    : { action, collection, rkey, record: input.record };
+}
+
+function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
+  const head = Option.map(current, (opened) => opened.head);
+
+  const getRecord = Effect.fn("SignedRepo.getRecord")(function* ({
+    collection,
+    rkey,
+    cid: pin,
+  }: Parameters<Snapshot["getRecord"]>[0]) {
     if (Option.isNone(current)) return Option.none();
 
     const path = `${collection}/${rkey}`;
@@ -215,12 +275,12 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
     return Option.some(yield* readRecord(current.value.storage, path, cid));
   });
 
-  const listRecords = Effect.fn("SignedRepo.listRecords")(function* (
-    collection: string,
-    limit: number,
-    cursor?: string,
+  const listRecords = Effect.fn("SignedRepo.listRecords")(function* ({
+    collection,
+    limit,
+    cursor,
     reverse = false,
-  ) {
+  }: Parameters<Snapshot["listRecords"]>[0]) {
     if (Option.isNone(current)) return { records: [] };
 
     const prefix = `${collection}/`;
@@ -263,8 +323,12 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
     head,
     getRecord,
     listRecords,
-    stageWrites: Effect.fn("SignedRepo.stageWrites")(function* (key, writes) {
-      if (writes.length === 0 || writes.length > 200)
+    stageWrites: Effect.fn("SignedRepo.stageWrites")(function* ({
+      writes: requests,
+    }) {
+      const writes = Arr.map(requests, captureWrite);
+
+      if (writes.length === 0 || writes.length > maxOperations)
         return yield* new RepositoryError({
           operation: "stage",
           message: "Expected between 1 and 200 record writes.",
@@ -277,7 +341,9 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
           const target = yield* locate(current, input.collection, input.rkey);
           const { path, cid } = target;
 
-          if (paths.has(path) || (input.action === "create" && cid !== null))
+          if (paths.has(path)) return yield* new DuplicatePath({ path });
+
+          if (input.action === "create" && cid !== null)
             return yield* new RecordAlreadyExists({ path });
 
           if (input.action === "update" && cid === null)
@@ -295,61 +361,66 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
         }),
       );
 
-      return yield* stage(did, current, key, prepared);
+      return yield* stage(did, current, prepared);
     }),
-    stageCreate: Effect.fn("SignedRepo.stageCreate")(
-      function* (key, collection, rkey, record) {
-        const target = yield* locate(current, collection, rkey);
+    stageCreate: Effect.fn("SignedRepo.stageCreate")(function* ({
+      collection,
+      rkey,
+      record,
+    }) {
+      const target = yield* locate(current, collection, rkey);
 
-        if (target.cid !== null)
-          return yield* new RecordAlreadyExists({ path: target.path });
+      if (target.cid !== null)
+        return yield* new RecordAlreadyExists({ path: target.path });
 
-        const { snapshot, diff, results } = yield* stage(did, current, key, [
-          yield* put(target, record),
-        ]);
+      const { snapshot, diff, results } = yield* stage(did, current, [
+        yield* put(target, record),
+      ]);
 
-        const [created] = results;
+      const [created] = results;
 
-        if (created?.action !== "create") return yield* missingRecord();
+      if (created.action !== "create") return yield* missingRecord();
 
-        return {
-          snapshot,
-          diff: { ...diff, ops: [created] },
-          recordCid: created.cid,
-        };
-      },
-    ),
-    stageUpdate: Effect.fn("SignedRepo.stageUpdate")(
-      function* (key, collection, rkey, record) {
-        const target = yield* locate(current, collection, rkey);
+      return {
+        snapshot,
+        diff: { ...diff, ops: [created] },
+        recordCid: created.cid,
+      };
+    }),
+    stageUpdate: Effect.fn("SignedRepo.stageUpdate")(function* ({
+      collection,
+      rkey,
+      record,
+    }) {
+      const target = yield* locate(current, collection, rkey);
 
-        if (target.cid === null)
-          return yield* new RecordNotFound({ path: target.path });
+      if (target.cid === null)
+        return yield* new RecordNotFound({ path: target.path });
 
-        const { snapshot, diff, results } = yield* stage(did, current, key, [
-          yield* put(target, record),
-        ]);
+      const { snapshot, diff, results } = yield* stage(did, current, [
+        yield* put(target, record),
+      ]);
 
-        const [updated] = results;
+      const [updated] = results;
 
-        if (updated?.action !== "update") return yield* missingRecord();
+      if (updated.action !== "update") return yield* missingRecord();
 
-        return { snapshot, diff, recordCid: updated.cid };
-      },
-    ),
-    stageDelete: Effect.fn("SignedRepo.stageDelete")(
-      function* (key, collection, rkey) {
-        const target = yield* locate(current, collection, rkey);
+      return { snapshot, diff, recordCid: updated.cid };
+    }),
+    stageDelete: Effect.fn("SignedRepo.stageDelete")(function* ({
+      collection,
+      rkey,
+    }) {
+      const target = yield* locate(current, collection, rkey);
 
-        if (target.cid === null) return Option.none();
+      if (target.cid === null) return Option.none();
 
-        const { snapshot, diff } = yield* stage(did, current, key, [
-          deletion(target, target.cid),
-        ]);
+      const { snapshot, diff } = yield* stage(did, current, [
+        deletion(target, target.cid),
+      ]);
 
-        return Option.some({ snapshot, diff });
-      },
-    ),
+      return Option.some({ snapshot, diff });
+    }),
   };
 }
 
@@ -371,6 +442,8 @@ const locate = Effect.fnUntraced(function* (
     : yield* attempt("stage", "Could not check the record key.", () =>
         current.value.repo.data.get(path),
       );
+
+  if (cid !== null && !isLink(cid)) return yield* invalidLink("stage");
 
   return { path, cid, collection, rkey };
 });
@@ -410,7 +483,10 @@ const put = Effect.fnUntraced(function* (
   return { write, path, prev };
 });
 
-const deletion = ({ collection, rkey, path }: Target, prev: Reference.Cid) => ({
+const deletion = (
+  { collection, rkey, path }: Target,
+  prev: LexCbor.CidLink,
+) => ({
   write: { action: WriteOpAction.Delete, collection, rkey } as const,
   path,
   prev,
@@ -426,36 +502,99 @@ type Pending =
   | Effect.Success<ReturnType<typeof put>>
   | ReturnType<typeof deletion>;
 
+// The peer awaits a Promise. The scoped handle owns the callback fiber and
+// waits for its finalizers. Preserve the original Cause before Promise rejection
+// squashes it, including defects and interruption from a custom signer.
+const formatCommit = Effect.fnUntraced(function* (
+  did: string,
+  current: Option.Option<Opened>,
+  writes: ReadonlyArray<Reference.RecordWriteOp>,
+) {
+  const signer = yield* Signer;
+
+  if (signer.accountDid !== did)
+    return yield* new SigningError({
+      reason: SigningReason.AccountMismatch({
+        expected: did,
+        actual: signer.accountDid,
+      }),
+    });
+
+  let failure = Option.none<Cause.Cause<SigningError>>();
+  // Close the callback first. If the caller interrupted the wait, there is
+  // no peer rejection to handle, but a signer finalizer can still have died.
+  yield* Effect.addFinalizer((exit) => {
+    if (
+      Exit.isFailure(exit) &&
+      Cause.hasInterruptsOnly(exit.cause) &&
+      Option.isSome(failure) &&
+      Cause.hasDies(failure.value)
+    )
+      return Effect.failCause(
+        Cause.fromReasons(Arr.filter(failure.value.reasons, Cause.isDieReason)),
+      );
+
+    return Effect.void;
+  });
+  const run = yield* FiberHandle.makeRuntimePromise();
+
+  const key = {
+    did: () => signer.keyDid,
+    jwtAlg: signer.jwtAlg,
+    sign: (bytes: Uint8Array) =>
+      run(
+        Effect.suspend(() => signer.sign(bytes)).pipe(
+          Effect.onError((cause) =>
+            Effect.sync(() => {
+              failure = Option.some(cause);
+            }),
+          ),
+        ),
+      ),
+  };
+
+  const message = "Could not format the repository commit.";
+
+  const formatted = Option.match(current, {
+    onSome: ({ repo }) =>
+      attempt("stage", message, () => repo.formatCommit([...writes], key)),
+    onNone: () => {
+      const creates = Arr.filter(
+        writes,
+        (op) => op.action === WriteOpAction.Create,
+      );
+
+      if (creates.length !== writes.length)
+        return Effect.fail(
+          new RepositoryError({
+            operation: "stage",
+            message: "The repository has no head.",
+          }),
+        );
+
+      return attempt("stage", message, () =>
+        Repo.formatInitCommit(new MemoryBlockstore(), did, key, creates),
+      );
+    },
+  });
+
+  return yield* formatted.pipe(
+    Effect.catch(
+      (error): Effect.Effect<never, SigningError | RepositoryError> =>
+        Option.isNone(failure)
+          ? Effect.fail(error)
+          : Effect.failCause(failure.value),
+    ),
+  );
+}, Effect.scoped);
+
 const stage = Effect.fnUntraced(function* (
   did: string,
   current: Option.Option<Opened>,
-  key: SigningKey,
-  prepared: ReadonlyArray<Pending>,
+  prepared: Arr.NonEmptyReadonlyArray<Pending>,
 ) {
   const writes = Arr.map(prepared, (item) => item.write);
-  const message = "Could not sign the repository commit.";
-  let update: Reference.CommitData;
-
-  if (Option.isSome(current)) {
-    update = yield* attempt("stage", message, () =>
-      current.value.repo.formatCommit(writes, key),
-    );
-  } else {
-    const creates = Arr.filter(
-      writes,
-      (op) => op.action === WriteOpAction.Create,
-    );
-
-    if (creates.length !== writes.length)
-      return yield* new RepositoryError({
-        operation: "stage",
-        message: "The repository has no head.",
-      });
-
-    update = yield* attempt("stage", message, () =>
-      Repo.formatInitCommit(new MemoryBlockstore(), did, key, creates),
-    );
-  }
+  const update = yield* formatCommit(did, current, writes);
 
   const { repo, snapshot, blocks } = yield* applyCommit(
     "stage",
@@ -479,6 +618,8 @@ const stage = Effect.fnUntraced(function* (
 
       if (cid === null) return yield* missingRecord();
 
+      if (!isLink(cid)) return yield* invalidLink("stage");
+
       return prev === null
         ? { action: "create", path, cid }
         : { action: "update", path, cid, prev };
@@ -492,12 +633,13 @@ const stage = Effect.fnUntraced(function* (
 
   const car = yield* eventCar("stage", update, blocks, ops);
 
-  const head = Option.getOrUndefined(current)?.repo.commit;
+  const head = Option.getOrUndefined(current)?.head;
+  const next = yield* readHead(repo, "stage");
 
   const diff: RepoDiff = {
     repo: did,
-    commit: repo.cid,
-    rev: repo.commit.rev,
+    commit: next.cid,
+    rev: next.rev,
     since: head?.rev ?? null,
     blocks: car,
     ops,
@@ -602,22 +744,32 @@ const applyCommit = Effect.fnUntraced(function* (
 
 const describeWrite = (
   write: Reference.RecordWriteDescript,
-): RecordOperation => {
+): Effect.Effect<RecordOperation, RepositoryError> => {
   const path = `${write.collection}/${write.rkey}`;
+  const { cid } = write;
 
-  return Match.value(write).pipe(
-    Match.discriminatorsExhaustive("action")({
-      [WriteOpAction.Create]: ({ cid }) =>
-        ({ action: "create", path, cid }) as const,
-      [WriteOpAction.Update]: ({ cid, prev }) =>
-        ({ action: "update", path, cid, prev }) as const,
-      [WriteOpAction.Delete]: ({ cid }) =>
-        ({ action: "delete", path, cid: null, prev: cid }) as const,
-    }),
-  );
+  if (!isLink(cid)) return Effect.fail(invalidLink("verify"));
+
+  switch (write.action) {
+    case WriteOpAction.Create:
+      return Effect.succeed({ action: "create", path, cid });
+    case WriteOpAction.Update:
+      return isLink(write.prev)
+        ? Effect.succeed({ action: "update", path, cid, prev: write.prev })
+        : Effect.fail(invalidLink("verify"));
+    case WriteOpAction.Delete:
+      return Effect.succeed({ action: "delete", path, cid: null, prev: cid });
+    default:
+      return Effect.fail(
+        new RepositoryError({
+          operation: "verify",
+          message: "Unknown repository write action.",
+        }),
+      );
+  }
 };
 
-function matchesCid(actual: LexCbor.CidLink, expected: LexCbor.CidLink) {
+function matchesCid(actual: LexCbor.CidLink, expected: LexCbor.CidLinkInput) {
   return isDaslCid(actual) && equivalent(actual, expected);
 }
 
@@ -630,40 +782,103 @@ function matchesPrevious(
     : actual !== undefined && matchesCid(actual, expected);
 }
 
-/** @internal */
-export const verify = Effect.fn("SignedRepo.verify")(function* (
-  ...[did, signingKey, snapshot, event]: Parameters<Operations["verify"]>
+const reasons = Data.taggedEnum<VerificationError["reason"]>();
+const isVerificationError = Schema.is(Schema.instanceOf(RepoVerificationError));
+
+const decodeSigner = Schema.decodeOption(
+  LexCbor.from(Schema.Struct({ did: Did })),
+);
+
+const readUpdate = (bytes: Uint8Array) =>
+  readArchive(bytes, "verify").pipe(
+    Effect.mapError(
+      (cause) =>
+        new VerificationError({
+          reason: reasons.InvalidData(),
+          message: cause.message,
+          cause,
+        }),
+    ),
+  );
+
+function verifyWithPeer<A>(
+  did: string,
+  { root, blocks }: Effect.Success<ReturnType<typeof readUpdate>>,
+  message: string,
+  run: () => PromiseLike<A>,
 ) {
+  return attempt("verify", message, run).pipe(
+    Effect.mapError((failure) => {
+      if (!isVerificationError(failure.cause)) return failure;
+
+      // The peer uses one error for a wrong DID and a signature mismatch.
+      // Only the latter can justify refreshing the account's signing key.
+      const signer = Option.flatMap(
+        Option.fromNullishOr(blocks.get(root)),
+        decodeSigner,
+      );
+
+      return new VerificationError({
+        reason:
+          Option.isSome(signer) && signer.value.did === did
+            ? reasons.SignatureMismatch()
+            : reasons.InvalidData(),
+        message,
+        cause: failure.cause,
+      });
+    }),
+  );
+}
+
+/** @internal */
+export const verify = Effect.fn("SignedRepo.verify")(function* ({
+  did,
+  signingKey,
+  previous,
+  event,
+}: Parameters<Operations["verify"]>[0]) {
   if (event.repo !== did)
-    return yield* new RepositoryError({
-      operation: "verify",
+    return yield* new VerificationError({
+      reason: reasons.InvalidData(),
       message: "The update belongs to a different repository.",
     });
 
+  const { ops } = event;
+  const operationCount = ops.length;
+
+  if (operationCount > maxOperations)
+    return yield* new VerificationError({
+      reason: reasons.InvalidData(),
+      message: "The commit event exceeds the operation limit.",
+    });
+
+  const advertised = new Map(Arr.map(ops, (op) => [op.path, op] as const));
+
   if (event.blocks.byteLength > maxDiffBytes)
-    return yield* new RepositoryError({
-      operation: "verify",
+    return yield* new VerificationError({
+      reason: reasons.InvalidData(),
       message: "The commit event exceeds the CAR diff limit.",
     });
 
-  const current = yield* load(did, snapshot);
+  const current = yield* load({ did, bytes: previous });
   const previousRepo = Option.getOrUndefined(current)?.repo;
-  const head = previousRepo?.commit;
+  const head = Option.getOrUndefined(current)?.head;
 
   if (
     event.since !== (head?.rev ?? null) ||
     !matchesPrevious(event.prevData, head?.data)
   )
-    return yield* new RepositoryError({
-      operation: "verify",
-      reason: "continuity",
+    return yield* new VerificationError({
+      reason: reasons.Continuity(),
       message: "The update does not continue the verified repo head.",
     });
 
-  const { root, blocks } = yield* readArchive(event.blocks, "verify");
+  const archive = yield* readUpdate(event.blocks);
+  const { root, blocks } = archive;
 
-  const diff = yield* attempt(
-    "verify",
+  const diff = yield* verifyWithPeer(
+    did,
+    archive,
     "Could not verify the signed repo diff.",
     () => verifyDiff(previousRepo ?? null, blocks, root, did, signingKey),
   );
@@ -673,21 +888,18 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
     diff.commit.rev !== event.rev ||
     (head && event.rev <= head.rev)
   )
-    return yield* new RepositoryError({
-      operation: "verify",
+    return yield* new VerificationError({
+      reason: reasons.InvalidData(),
       message:
         "The event CID or revision does not match a newer verified commit.",
     });
 
-  const advertised = new Map(
-    Arr.map(event.ops, (op) => [op.path, op] as const),
-  );
+  const verifiedOps = yield* Effect.forEach(diff.writes, describeWrite);
 
   const matches =
-    advertised.size === event.ops.length &&
+    advertised.size === operationCount &&
     advertised.size === diff.writes.length &&
-    Arr.every(diff.writes, (write) => {
-      const verified = describeWrite(write);
+    Arr.every(verifiedOps, (verified) => {
       const operation = advertised.get(verified.path);
 
       const record =
@@ -709,8 +921,8 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
     });
 
   if (!matches)
-    return yield* new RepositoryError({
-      operation: "verify",
+    return yield* new VerificationError({
+      reason: reasons.InvalidData(),
       message: "The event operations do not match the verified repo diff.",
     });
 
@@ -720,46 +932,56 @@ export const verify = Effect.fn("SignedRepo.verify")(function* (
 });
 
 /** @internal */
-export const recover = Effect.fn("SignedRepo.recover")(function* (
-  ...[did, signingKey, previous, snapshot]: Parameters<Operations["recover"]>
-): Effect.fn.Return<RecoveredSnapshot, RepositoryError> {
-  const current = yield* load(did, previous);
+export const recover = Effect.fn("SignedRepo.recover")(function* ({
+  did,
+  signingKey,
+  previous,
+  snapshot,
+}: Parameters<Operations["recover"]>[0]): Effect.fn.Return<
+  RecoveredSnapshot,
+  RepositoryError | VerificationError
+> {
+  const current = yield* load({ did, bytes: previous });
   const previousRepo = Option.getOrUndefined(current)?.repo;
-  const head = previousRepo?.commit;
-  const { root, blocks } = yield* readArchive(snapshot, "verify");
+  const head = Option.getOrUndefined(current)?.head;
+  const archive = yield* readUpdate(snapshot);
+  const { root, blocks } = archive;
 
   // Verify complete tree reachability without borrowing blocks from the old snapshot.
-  yield* attempt(
-    "verify",
+  yield* verifyWithPeer(
+    did,
+    archive,
     "Could not verify the full repository snapshot.",
     () => verifyRepo(blocks, root, did, signingKey),
   );
 
-  const update = yield* attempt(
-    "verify",
+  const update = yield* verifyWithPeer(
+    did,
+    archive,
     "Could not derive the repository transition.",
     () => verifyDiff(previousRepo ?? null, blocks, root, did, signingKey),
   );
 
   if (!isTid(update.commit.rev))
-    return yield* new RepositoryError({
-      operation: "verify",
+    return yield* new VerificationError({
+      reason: reasons.InvalidData(),
       message: "The recovery snapshot revision is not a TID.",
     });
 
   if (head !== undefined && update.commit.rev <= head.rev)
-    return yield* new RepositoryError({
-      operation: "verify",
+    return yield* new VerificationError({
+      reason: reasons.InvalidData(),
       message: "The recovery snapshot does not advance the verified revision.",
     });
 
-  if (update.writes.length > 200)
-    return yield* new RepositoryError({
-      operation: "verify",
+  if (update.writes.length > maxOperations)
+    return yield* new VerificationError({
+      reason: reasons.InvalidData(),
       message: "The recovery transition exceeds the commit operation limit.",
     });
 
-  const ops = Arr.map(update.writes, describeWrite);
+  if (!isLink(update.commit.cid)) return yield* invalidLink("verify");
+  const ops = yield* Effect.forEach(update.writes, describeWrite);
 
   const car = yield* eventCar("verify", update.commit, blocks, ops);
 
