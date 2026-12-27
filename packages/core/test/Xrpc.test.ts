@@ -113,10 +113,14 @@ it("checks the encoded shape of subscription payloads", () => {
   const bind = (schema: Schema.Top) =>
     Xrpc.subscription(nsid, { message: { "#name": schema } });
 
+  expect(() => bind(Schema.Union([actor, actorName]))).not.toThrow();
+
   for (const schema of [
     Schema.String,
     Schema.Array(actor),
     Schema.flip(actorName),
+    Schema.Union([actor, Schema.String]),
+    Schema.Union([actor, Schema.Union([actorName, Schema.flip(actorName)])]),
   ]) {
     expect(() => bind(schema)).toThrow(
       "Expected a CBOR map for XRPC message #name.",

@@ -819,6 +819,16 @@ it("binds only complete collection definitions", () => {
     Lexicon.collection(id, { key: "any", fields: {} });
 
   expect(mixed(collection).nsid).toBe(collection);
+
+  const conditional = (flag: boolean) => {
+    const key = flag ? "any" : Schema.Literal("self");
+    const definition = Lexicon.collection(collection, { key, fields: {} });
+
+    // @ts-expect-error -- Choose one key rule before binding endpoints.
+    return Repo.endpoints(definition);
+  };
+
+  expectTypeOf(conditional).toBeFunction();
 });
 
 it("binds the collection, discriminator and key on reads and writes", () => {

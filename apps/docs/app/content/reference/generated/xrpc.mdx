@@ -221,8 +221,9 @@ a stream of [`SubscriptionMessage`](#subscriptionmessage-type-alias) values.
 
 A tag must start with `#` followed by at least one character. Whitespace
 and additional `#` characters are invalid. The constructor throws a
-`TypeError` for malformed tags or schemas that cannot encode a CBOR
-map. If the map varies at runtime, choose between complete subscriptions.
+`TypeError` for malformed tags or any schema branch known to encode
+a non-map CBOR value. The frame codec checks each encoded payload.
+If the tag map varies at runtime, choose between complete subscriptions.
 
 **Example** (Subscribe after a saved sequence number)
 
@@ -252,7 +253,7 @@ declare const subscription: <
 ) => Subscription<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L475)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L476)
 
 ### Subscription (type alias)
 
