@@ -204,7 +204,7 @@ The original workspace run and reference probes passed with the two telemetry ch
 
 [^package]: Explicit module subpaths and required and optional peer versions.
 
-[^explorer]: Public repository reads through the core SDK.
+[^explorer]: A clean npm consumer with only packed core and Effect resolved a public handle and described its repository. The Bun CLI also used `@effect/platform-bun`. Against controlled responses it stopped at the requested record limit, rejected a repeated cursor and preserved earlier output after an HTTP failure. Closing stdout before the first record stopped pagination after one request.
 
 [^adapter]: Dynamic reference package import and relative imports from private modules.
 

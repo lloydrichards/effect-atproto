@@ -27,7 +27,6 @@ jobs:
         run: bun install --frozen-lockfile
       - run: bun run changeset status --since=origin/main --allow-no-changes
       - run: npm ci --prefix test/reference-pds --ignore-scripts
-      - run: bun install --cwd examples/repo-explorer --frozen-lockfile --ignore-scripts
       - run: bash tools/demo/check-coolify.sh
       - name: Check policy independently of the package scripts it protects
         run: bun tools/oxlint/check-integrity.mjs

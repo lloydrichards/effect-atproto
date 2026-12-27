@@ -2,6 +2,9 @@
 !package.json
 !bun.lock
 !bunfig.toml
+!examples/
+!examples/*/
+!examples/*/package.json
 !packages/
 !packages/*/
 !packages/*/package.json
