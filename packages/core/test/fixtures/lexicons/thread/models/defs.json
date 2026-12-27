@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "com.example.thread",
+  "defs": {
+    "post": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "parent": { "type": "union", "refs": ["#post", "#blocked"] },
+        "replies": {
+          "type": "array",
+          "items": { "type": "union", "refs": ["#post", "#blocked"] }
+        }
+      }
+    },
+    "blocked": {
+      "type": "object",
+      "properties": {
+        "parent": { "type": "union", "closed": true, "refs": ["#post"] }
+      }
+    }
+  }
+}

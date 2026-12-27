@@ -61,17 +61,23 @@ function key(name: string) {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : literal(name);
 }
 
+interface ReferenceEntry {
+  readonly name: string;
+  pending: boolean;
+  suspended: boolean;
+}
+
 interface Context {
+  readonly target: Target;
   readonly documents: ReadonlyMap<string, Document>;
   readonly imports: Set<string>;
-  readonly recursive: Map<string, string>;
+  readonly references: Map<string, ReferenceEntry>;
   readonly declarations: Array<string>;
 }
 
 interface Position {
   readonly document: Document;
   readonly path: ReadonlyArray<string>;
-  readonly active: ReadonlyArray<string>;
 }
 
 const location = ({ document, path }: Position) =>
@@ -196,20 +202,11 @@ const reference = Effect.fnUntraced(function* (
   )
     return yield* failure(at, `Unresolved reference ${literal(ref)}.`);
 
-  const marker = kind === "union" ? `union:${canonical}` : canonical;
-
-  if (kind === "union" && Arr.contains(at.active, marker))
-    return yield* failure(
-      at,
-      `Recursive reference ${literal(canonical)} is unsupported.`,
-    );
-
   const definition = document.defs[name];
 
   const position = {
     document,
     path: [name],
-    active: [...at.active, marker],
   };
 
   if (
@@ -242,6 +239,101 @@ const reference = Effect.fnUntraced(function* (
   };
 });
 
+// A back edge defers the entire union. openUnion reads its members' tags
+// immediately, so suspending just the recursive member would lose its tag.
+function suspend(
+  ctx: Context,
+  expression: string,
+  members: ReadonlyArray<ReferenceEntry>,
+  open = false,
+) {
+  for (const member of members) {
+    if (member.suspended) continue;
+
+    member.suspended = true;
+    const { name } = member;
+
+    ctx.declarations.push(
+      `export interface Type_${name} extends Schema.Schema.Type<typeof ${name}> {}`,
+      `export interface Encoded_${name} extends Schema.Codec.Encoded<typeof ${name}> {}`,
+    );
+  }
+
+  const types = (side: "Type" | "Encoded") => {
+    const alternatives = Arr.map(members, ({ name }) => `${side}_${name}`);
+
+    if (open)
+      alternatives.push(`ReturnType<typeof Lexicon.openUnion<[]>>["${side}"]`);
+
+    return Arr.join(alternatives, " | ");
+  };
+
+  return `Schema.suspend((): Schema.Codec<${types("Type")}, ${types("Encoded")}> => ${expression})`;
+}
+
+const emitReference = Effect.fnUntraced(function* (
+  ctx: Context,
+  { position, tag, definition }: Effect.Success<ReturnType<typeof reference>>,
+  mode: ObjectMode,
+  tagged: boolean,
+) {
+  const prefix = tagged ? `tag_${mode}` : mode;
+  const cacheKey = `${prefix}:${tag}`;
+  const existing = ctx.references.get(cacheKey);
+
+  if (existing !== undefined) return existing;
+
+  const node = yield* readNode(position, definition);
+
+  if (node.type !== "object")
+    return {
+      name: yield* emit(ctx, position, node, mode),
+      pending: false,
+      suspended: false,
+    };
+
+  if (tagged && Rec.has(node.properties, "$type"))
+    return yield* failure(
+      position,
+      "Expected an object without an explicit $type.",
+    );
+
+  const nsid = Text.replace(
+    Text.replace(position.document.id, /\./g, "_"),
+    /-/g,
+    "$",
+  );
+
+  const name = `${prefix}_${nsid}__${position.path[0]}`;
+  const entry = { name, pending: true, suspended: false };
+
+  ctx.references.set(cacheKey, entry);
+  ctx.imports.add("Schema");
+
+  const fields = yield* emitFields(ctx, position, node, mode);
+  entry.pending = false;
+
+  const build = (value: string) =>
+    tagged
+      ? `Lexicon.typedObject(${literal(tag)}, ${value})`
+      : `Schema.Struct(${value})`;
+
+  // Export the schema type so downstream declarations can name it instead of expanding every reference.
+  if (ctx.target === "package") {
+    const schema = tagged
+      ? `Lexicon.TypedObject<${literal(tag)}, typeof fields_${name}>`
+      : `Schema.Struct<typeof fields_${name}>`;
+
+    ctx.declarations.push(
+      `const fields_${name} = ${fields} as const;`,
+      `export type ${name} = ${schema};`,
+      `const ${name}: ${name} = ${build("fields_" + name)};`,
+    );
+  } else ctx.declarations.push(`const ${name} = ${build(fields)};`);
+
+  return entry;
+});
+
 const resolveReference = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
@@ -249,33 +341,9 @@ const resolveReference = Effect.fnUntraced(function* (
   mode: ObjectMode,
 ): Effect.fn.Return<string, GenerationError> {
   const target = yield* reference(ctx, at, ref, kind);
-  const id = location(target.position);
-  const cacheKey = `${mode}:${id}`;
-  const existing = ctx.recursive.get(cacheKey);
+  const entry = yield* emitReference(ctx, target, mode, false);
 
-  if (Arr.contains(at.active, id)) {
-    const name = existing ?? `Recursive${ctx.recursive.size + 1}`;
-
-    ctx.recursive.set(cacheKey, name);
-    ctx.imports.add("Schema");
-
-    return `Schema.suspend((): Schema.Codec<${name}, ${name}Encoded> => ${name})`;
-  }
-
-  if (existing !== undefined) return existing;
-
-  const schema = yield* emitNode(ctx, target.position, target.definition, mode);
-  const name = ctx.recursive.get(cacheKey);
-
-  if (name === undefined) return schema;
-
-  ctx.declarations.push(
-    `interface ${name} extends Schema.Schema.Type<typeof ${name}> {}`,
-    `interface ${name}Encoded extends Schema.Codec.Encoded<typeof ${name}> {}`,
-    `const ${name} = ${schema};`,
-  );
-
-  return name;
+  return entry.pending ? suspend(ctx, entry.name, [entry]) : entry.name;
 });
 
 const emitUnion = Effect.fnUntraced(function* (
@@ -292,33 +360,28 @@ const emitUnion = Effect.fnUntraced(function* (
 
   const members = yield* Effect.forEach(node.refs, (ref) =>
     Effect.gen(function* () {
-      const { position, tag, definition } = yield* reference(
-        ctx,
-        at,
-        ref,
-        "union",
-      );
+      const target = yield* reference(ctx, at, ref, "union");
 
-      if (tags.has(tag))
-        return yield* failure(at, `Duplicate union tag ${literal(tag)}.`);
-      tags.add(tag);
-      const object = yield* readNode(position, definition);
-
-      if (object.type !== "object" || Rec.has(object.properties, "$type"))
+      if (tags.has(target.tag))
         return yield* failure(
-          position,
-          "Expected an object without an explicit $type.",
+          at,
+          `Duplicate union tag ${literal(target.tag)}.`,
         );
-      const fields = yield* emitFields(ctx, position, object, mode);
 
-      return `Lexicon.typedObject(${literal(tag)}, ${fields})`;
+      tags.add(target.tag);
+
+      return yield* emitReference(ctx, target, mode, true);
     }),
   );
 
-  const union = `${node.closed ? "Schema.Union" : "Lexicon.openUnion"}([${Arr.join(members, ", ")}])`;
+  const names = Arr.map(members, (entry) => entry.name);
+  const expression = `${node.closed ? "Schema.Union" : "Lexicon.openUnion"}([${Arr.join(names, ", ")}])`;
+
+  const union = Arr.some(members, (entry) => entry.pending)
+    ? suspend(ctx, expression, members, !node.closed)
+    : expression;
 
   if (mode === "cbor") return union;
-  ctx.imports.add("Lexicon");
   ctx.imports.add("Schema");
 
   return `Lexicon.JsonObject.pipe(Schema.decodeTo(${union}))`;
@@ -613,7 +676,7 @@ const emitRecord = Effect.fnUntraced(function* (
   ctx: Context,
   document: Document,
 ) {
-  const at = { document, path: ["main"], active: [`${document.id}#main`] };
+  const at = { document, path: ["main"] };
 
   const node = yield* readRecord(at);
   let rule: string;
@@ -707,7 +770,7 @@ const emitOperation = Effect.fnUntraced(function* (
   ctx: Context,
   document: Document,
 ) {
-  const at = { document, path: ["main"], active: [`${document.id}#main`] };
+  const at = { document, path: ["main"] };
 
   const operation = yield* parseOperation(document.defs["main"], strict).pipe(
     Effect.mapError((cause) =>
@@ -787,8 +850,7 @@ const emitOperation = Effect.fnUntraced(function* (
 type Target = "package" | "internal";
 
 function moduleSource(
-  target: Target,
-  { imports, declarations }: Context,
+  { target, imports, declarations }: Context,
   operations: ReadonlyArray<string>,
   collections: ReadonlyArray<string>,
 ) {
@@ -833,7 +895,7 @@ function moduleSource(
       'const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });',
     );
 
-  lines.push(...declarations);
+  lines.push("", Arr.join(declarations, "\n\n"));
 
   if (collections.length > 0)
     lines.push(
@@ -898,9 +960,10 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
   const imports = new Set<string>();
 
   const ctx: Context = {
+    target,
     documents,
     imports,
-    recursive: new Map(),
+    references: new Map(),
     declarations: [],
   };
 
@@ -937,5 +1000,5 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
 
   if (operations.length > 0) imports.add("Xrpc");
 
-  return moduleSource(target, ctx, operations, collections);
+  return moduleSource(ctx, operations, collections);
 });

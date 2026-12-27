@@ -2,6 +2,7 @@
 import { Predicate, Result, Schema, String as Text } from "effect";
 import { LexCbor, Repo } from "@effect-atproto/core";
 import { endpoints } from "./Operations.js";
+import { endpoints as threads } from "./Thread.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections } from "./Collections.js";
 import { collections as follows } from "./Follow.js";
@@ -11,7 +12,9 @@ function check(ok: boolean, contract: string): asserts ok {
   Schema.asserts(Schema.Literal(true).annotate({ message: contract }), ok);
 }
 
-const query = endpoints["com.example.query"];
+// A downstream package must be able to emit declarations for recursive endpoints.
+export const query = endpoints["com.example.query"];
+
 const accepts = Schema.is(query.output.schema);
 
 check(
@@ -49,6 +52,30 @@ check(
     tree.success.children?.[0]?.children?.[0]?.label === "leaf" &&
     !accepts({ label: null, children: [{ label: "child", children: [{}] }] }),
   "Recursive children require a label at every depth",
+);
+
+export const getThread = threads["com.example.getThread"];
+
+const thread = getThread.output.schema;
+const post = { $type: "com.example.thread#post", text: "Reply" };
+
+const reply = (leaf: Schema.JsonObject) => ({
+  ...post,
+  replies: [{ ...post, replies: [leaf] }],
+});
+
+const blocked = { $type: "com.example.thread#blocked" };
+const nested = reply({ ...blocked, parent: post });
+const decoded = Schema.decodeUnknownResult(thread)(nested);
+
+check(
+  Result.isSuccess(decoded) &&
+    decoded.success.replies?.[0]?.$type === post.$type &&
+    Schema.is(thread)(reply({ $type: "com.example.thread#future" })) &&
+    !Schema.is(thread)(reply({ ...blocked, parent: blocked })) &&
+    !Schema.is(thread)(reply({ $type: post.$type })) &&
+    !Schema.is(thread)(reply({ text: "Missing tag" })),
+  "Tagged replies require the discriminator and the known member fields at every depth",
 );
 
 const procedure = bodyless["com.example.nothing"];

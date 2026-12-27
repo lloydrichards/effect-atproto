@@ -7,6 +7,129 @@ import * as Syntax from "../Syntax.js";
 
 const utf8 = new TextEncoder();
 
+const tag_json_com_atproto_repo_applyWrites__create = Lexicon.typedObject(
+  "com.atproto.repo.applyWrites#create",
+  {
+    collection: Syntax.Nsid,
+    rkey: Schema.optionalKey(
+      Syntax.RecordKey.check(
+        Schema.makeFilter((value) => utf8.encode(value).byteLength <= 512, {
+          description: "at most 512 UTF-8 bytes",
+        }),
+      ),
+    ),
+    value: Lexicon.JsonObject,
+  },
+);
+
+const tag_json_com_atproto_repo_applyWrites__update = Lexicon.typedObject(
+  "com.atproto.repo.applyWrites#update",
+  {
+    collection: Syntax.Nsid,
+    rkey: Syntax.RecordKey,
+    value: Lexicon.JsonObject,
+  },
+);
+
+const tag_json_com_atproto_repo_applyWrites__delete = Lexicon.typedObject(
+  "com.atproto.repo.applyWrites#delete",
+  { collection: Syntax.Nsid, rkey: Syntax.RecordKey },
+);
+
+const json_com_atproto_repo_defs__commitMeta = Schema.Struct({
+  cid: Syntax.Cid,
+  rev: Syntax.Tid,
+});
+
+const tag_json_com_atproto_repo_applyWrites__createResult = Lexicon.typedObject(
+  "com.atproto.repo.applyWrites#createResult",
+  {
+    uri: Syntax.AtUri,
+    cid: Syntax.Cid,
+    validationStatus: Schema.optionalKey(Schema.String),
+  },
+);
+
+const tag_json_com_atproto_repo_applyWrites__updateResult = Lexicon.typedObject(
+  "com.atproto.repo.applyWrites#updateResult",
+  {
+    uri: Syntax.AtUri,
+    cid: Syntax.Cid,
+    validationStatus: Schema.optionalKey(Schema.String),
+  },
+);
+
+const tag_json_com_atproto_repo_applyWrites__deleteResult = Lexicon.typedObject(
+  "com.atproto.repo.applyWrites#deleteResult",
+  {},
+);
+
+const json_com_atproto_repo_listRecords__record = Schema.Struct({
+  uri: Syntax.AtUri,
+  cid: Syntax.Cid,
+  value: Lexicon.JsonObject,
+});
+
+const json_com_atproto_sync_listRepos__repo = Schema.Struct({
+  did: Syntax.Did,
+  head: Syntax.Cid,
+  rev: Syntax.Tid,
+  active: Schema.optionalKey(Schema.Boolean),
+  status: Schema.optionalKey(Schema.String),
+});
+
+const cbor_com_atproto_sync_subscribeRepos__repoOp = Schema.Struct({
+  action: Schema.String,
+  path: Schema.String,
+  cid: Schema.NullOr(LexCbor.CidLink),
+  prev: Schema.optionalKey(LexCbor.CidLink),
+});
+
+const cbor_com_atproto_sync_subscribeRepos__commit = Schema.Struct({
+  seq: Schema.Int,
+  rebase: Schema.Boolean,
+  tooBig: Schema.Boolean,
+  repo: Syntax.Did,
+  commit: LexCbor.CidLink,
+  rev: Syntax.Tid,
+  since: Schema.NullOr(Syntax.Tid),
+  blocks: Schema.Uint8Array.check(Schema.isMaxLength(2000000)),
+  ops: Schema.Array(cbor_com_atproto_sync_subscribeRepos__repoOp).check(
+    Schema.isMaxLength(200),
+  ),
+  blobs: Schema.Array(LexCbor.CidLink),
+  prevData: Schema.optionalKey(LexCbor.CidLink),
+  time: Syntax.Datetime,
+});
+
+const cbor_com_atproto_sync_subscribeRepos__sync = Schema.Struct({
+  seq: Schema.Int,
+  did: Syntax.Did,
+  blocks: Schema.Uint8Array.check(Schema.isMaxLength(10000)),
+  rev: Schema.String,
+  time: Syntax.Datetime,
+});
+
+const cbor_com_atproto_sync_subscribeRepos__identity = Schema.Struct({
+  seq: Schema.Int,
+  did: Syntax.Did,
+  time: Syntax.Datetime,
+  handle: Schema.optionalKey(Syntax.Handle),
+});
+
+const cbor_com_atproto_sync_subscribeRepos__account = Schema.Struct({
+  seq: Schema.Int,
+  did: Syntax.Did,
+  time: Syntax.Datetime,
+  active: Schema.Boolean,
+  status: Schema.optionalKey(Schema.String),
+});
+
+const cbor_com_atproto_sync_subscribeRepos__info = Schema.Struct({
+  name: Schema.String,
+  message: Schema.optionalKey(Schema.String),
+});
+
 /** @internal */
 export const endpoints = {
   "com.atproto.identity.resolveHandle": Xrpc.query(
@@ -28,27 +151,9 @@ export const endpoints = {
             Lexicon.JsonObject.pipe(
               Schema.decodeTo(
                 Schema.Union([
-                  Lexicon.typedObject("com.atproto.repo.applyWrites#create", {
-                    collection: Syntax.Nsid,
-                    rkey: Schema.optionalKey(
-                      Syntax.RecordKey.check(
-                        Schema.makeFilter(
-                          (value) => utf8.encode(value).byteLength <= 512,
-                          { description: "at most 512 UTF-8 bytes" },
-                        ),
-                      ),
-                    ),
-                    value: Lexicon.JsonObject,
-                  }),
-                  Lexicon.typedObject("com.atproto.repo.applyWrites#update", {
-                    collection: Syntax.Nsid,
-                    rkey: Syntax.RecordKey,
-                    value: Lexicon.JsonObject,
-                  }),
-                  Lexicon.typedObject("com.atproto.repo.applyWrites#delete", {
-                    collection: Syntax.Nsid,
-                    rkey: Syntax.RecordKey,
-                  }),
+                  tag_json_com_atproto_repo_applyWrites__create,
+                  tag_json_com_atproto_repo_applyWrites__update,
+                  tag_json_com_atproto_repo_applyWrites__delete,
                 ]),
               ),
             ),
@@ -58,34 +163,15 @@ export const endpoints = {
       ),
       output: Xrpc.json(
         Schema.Struct({
-          commit: Schema.optionalKey(
-            Schema.Struct({ cid: Syntax.Cid, rev: Syntax.Tid }),
-          ),
+          commit: Schema.optionalKey(json_com_atproto_repo_defs__commitMeta),
           results: Schema.optionalKey(
             Schema.Array(
               Lexicon.JsonObject.pipe(
                 Schema.decodeTo(
                   Schema.Union([
-                    Lexicon.typedObject(
-                      "com.atproto.repo.applyWrites#createResult",
-                      {
-                        uri: Syntax.AtUri,
-                        cid: Syntax.Cid,
-                        validationStatus: Schema.optionalKey(Schema.String),
-                      },
-                    ),
-                    Lexicon.typedObject(
-                      "com.atproto.repo.applyWrites#updateResult",
-                      {
-                        uri: Syntax.AtUri,
-                        cid: Syntax.Cid,
-                        validationStatus: Schema.optionalKey(Schema.String),
-                      },
-                    ),
-                    Lexicon.typedObject(
-                      "com.atproto.repo.applyWrites#deleteResult",
-                      {},
-                    ),
+                    tag_json_com_atproto_repo_applyWrites__createResult,
+                    tag_json_com_atproto_repo_applyWrites__updateResult,
+                    tag_json_com_atproto_repo_applyWrites__deleteResult,
                   ]),
                 ),
               ),
@@ -120,9 +206,7 @@ export const endpoints = {
         Schema.Struct({
           uri: Syntax.AtUri,
           cid: Syntax.Cid,
-          commit: Schema.optionalKey(
-            Schema.Struct({ cid: Syntax.Cid, rev: Syntax.Tid }),
-          ),
+          commit: Schema.optionalKey(json_com_atproto_repo_defs__commitMeta),
           validationStatus: Schema.optionalKey(Schema.String),
         }),
       ),
@@ -143,9 +227,7 @@ export const endpoints = {
       ),
       output: Xrpc.json(
         Schema.Struct({
-          commit: Schema.optionalKey(
-            Schema.Struct({ cid: Syntax.Cid, rev: Syntax.Tid }),
-          ),
+          commit: Schema.optionalKey(json_com_atproto_repo_defs__commitMeta),
         }),
       ),
       errors: ["InvalidSwap"],
@@ -196,13 +278,7 @@ export const endpoints = {
     output: Xrpc.json(
       Schema.Struct({
         cursor: Schema.optionalKey(Schema.String),
-        records: Schema.Array(
-          Schema.Struct({
-            uri: Syntax.AtUri,
-            cid: Syntax.Cid,
-            value: Lexicon.JsonObject,
-          }),
-        ),
+        records: Schema.Array(json_com_atproto_repo_listRecords__record),
       }),
     ),
   }),
@@ -226,9 +302,7 @@ export const endpoints = {
       Schema.Struct({
         uri: Syntax.AtUri,
         cid: Syntax.Cid,
-        commit: Schema.optionalKey(
-          Schema.Struct({ cid: Syntax.Cid, rev: Syntax.Tid }),
-        ),
+        commit: Schema.optionalKey(json_com_atproto_repo_defs__commitMeta),
         validationStatus: Schema.optionalKey(Schema.String),
       }),
     ),
@@ -300,15 +374,7 @@ export const endpoints = {
     output: Xrpc.json(
       Schema.Struct({
         cursor: Schema.optionalKey(Schema.String),
-        repos: Schema.Array(
-          Schema.Struct({
-            did: Syntax.Did,
-            head: Syntax.Cid,
-            rev: Syntax.Tid,
-            active: Schema.optionalKey(Schema.Boolean),
-            status: Schema.optionalKey(Schema.String),
-          }),
-        ),
+        repos: Schema.Array(json_com_atproto_sync_listRepos__repo),
       }),
     ),
   }),
@@ -317,51 +383,11 @@ export const endpoints = {
     {
       params: Schema.Struct({ cursor: Schema.optionalKey(Schema.Int) }),
       message: {
-        "#commit": Schema.Struct({
-          seq: Schema.Int,
-          rebase: Schema.Boolean,
-          tooBig: Schema.Boolean,
-          repo: Syntax.Did,
-          commit: LexCbor.CidLink,
-          rev: Syntax.Tid,
-          since: Schema.NullOr(Syntax.Tid),
-          blocks: Schema.Uint8Array.check(Schema.isMaxLength(2000000)),
-          ops: Schema.Array(
-            Schema.Struct({
-              action: Schema.String,
-              path: Schema.String,
-              cid: Schema.NullOr(LexCbor.CidLink),
-              prev: Schema.optionalKey(LexCbor.CidLink),
-            }),
-          ).check(Schema.isMaxLength(200)),
-          blobs: Schema.Array(LexCbor.CidLink),
-          prevData: Schema.optionalKey(LexCbor.CidLink),
-          time: Syntax.Datetime,
-        }),
-        "#sync": Schema.Struct({
-          seq: Schema.Int,
-          did: Syntax.Did,
-          blocks: Schema.Uint8Array.check(Schema.isMaxLength(10000)),
-          rev: Schema.String,
-          time: Syntax.Datetime,
-        }),
-        "#identity": Schema.Struct({
-          seq: Schema.Int,
-          did: Syntax.Did,
-          time: Syntax.Datetime,
-          handle: Schema.optionalKey(Syntax.Handle),
-        }),
-        "#account": Schema.Struct({
-          seq: Schema.Int,
-          did: Syntax.Did,
-          time: Syntax.Datetime,
-          active: Schema.Boolean,
-          status: Schema.optionalKey(Schema.String),
-        }),
-        "#info": Schema.Struct({
-          name: Schema.String,
-          message: Schema.optionalKey(Schema.String),
-        }),
+        "#commit": cbor_com_atproto_sync_subscribeRepos__commit,
+        "#sync": cbor_com_atproto_sync_subscribeRepos__sync,
+        "#identity": cbor_com_atproto_sync_subscribeRepos__identity,
+        "#account": cbor_com_atproto_sync_subscribeRepos__account,
+        "#info": cbor_com_atproto_sync_subscribeRepos__info,
       },
       errors: ["FutureCursor", "ConsumerTooSlow"],
     },
