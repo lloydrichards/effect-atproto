@@ -31,12 +31,12 @@ Identify the caller, the promise it relies on, and the regression a test should 
 ## Choose examples and properties
 
 - Use Effect `Arbitrary` when a law holds across a family of inputs. Derive inputs from a bounded schema with `Arbitrary.schema`. The SDK's [check helper](../../../packages/core/test/support/properties.ts) runs effectful properties and reports shrunk failures and replay information.
-- Generate data independently of the operation under test. Compare observable results with the original input, an independent model or a reference fixture. Include critical limits explicitly when random sampling could miss them. Keep named examples for distinct protocol errors, resource lifetimes and compatibility cases.
+- Generate data independently of the operation under test. Compare observable results with the original input, an independent model or a reference fixture. Include critical limits explicitly when random sampling could miss them. Keep named examples for distinct protocol errors, resource lifetimes and protocol interoperability.
 - Keep descriptor inference and negative TypeScript cases with the owning public contract. Run the type checker to verify them. A passing runtime assertion cannot establish a compile-time restriction.
 
 ## Move or consolidate coverage
 
-When moving a suite out of `src/`, carry over its inputs and observable assertions. Check that Vitest discovers the new path and that the TypeScript project checks `test/` without emitting it into the package build. When removing overlap, identify the retained case that catches the same defect. Keep distinct failure, compatibility, concurrency, and cleanup cases. Where practical, verify a regression case against the broken and fixed behavior.
+When moving a suite out of `src/`, carry over its inputs and observable assertions. Check that Vitest discovers the new path and that the TypeScript project checks `test/` without emitting it into the package build. When removing overlap, identify the retained case that catches the same defect. Keep distinct failure, interoperability, concurrency, and cleanup cases. Follow the [alpha policy](../../../AGENTS.md) when retiring superseded behavior. Where practical, verify a regression case against the broken and fixed behavior.
 
 Run `bun run check` and `bun run test` from the root for SDK changes. The root suite includes Bun integration tests and Node package tests. The SDK's own `test` task runs the Node suite. Use core’s `test:integration` for loopback HTTP tests. Run the root `bun run test:interop` for wire changes and core’s `pack:check` for generated or published artifacts. See [package design](../atproto-design/SKILL.md) for identifying public entry points and checking a compiled export.
 

@@ -29,6 +29,8 @@ Copy [.env.example](.env.example) to `.env` to change the listen address or `REL
 
 Browser timeline reads are allowed from `http://127.0.0.1:3000` by default. Set `CLIENT_ORIGIN` to the frontend's exact origin if it runs on another host or port.
 
-On restart the AppView checks the replayed sequence and commit CID. For an account or sync event it compares the complete encoded payload at the saved sequence instead. Existing commit checkpoints remain valid after the schema upgrade. An unsequenced `#info` message never moves the checkpoint. An `OutdatedCursor` signal stops indexing because the Relay can no longer replay the saved event. If the Relay log has been replaced, the AppView stops indexing and keeps serving the saved timeline. To follow the replacement log, start with a fresh `APPVIEW_DB`.
+On restart the AppView checks the replayed sequence and commit CID. For an account or sync event it compares the complete encoded payload at the saved sequence instead. An unsequenced `#info` message never moves the checkpoint. If the replayed event differs or the Relay reports `OutdatedCursor`, the AppView stops indexing and keeps serving the saved timeline.
+
+If the checkpoint schema changes or the Relay log is replaced, set `APPVIEW_DB` to a new file and restart the AppView to rebuild the timeline from the Relay log.
 
 Run `bun run --cwd apps/appview test` from the workspace root to exercise the two PDSes, Relay, and AppView together. See the [Relay replay instructions](../relay/README.md#enable-the-public-repo-stream) for the source of the cursor.
