@@ -79,7 +79,7 @@ const createPath = "/xrpc/com.example.notes.createNote";
 const note = { id: "note-1", text: "Hello", tags: ["effect"] };
 
 const readNotes = Effect.fnUntraced(function* (
-  params: typeof ListParams.Type,
+  params: XrpcServer.Request<typeof listNotes>["params"],
   queries: Array<typeof ListParams.Type>,
 ) {
   queries.push(params);
@@ -462,6 +462,47 @@ it("supplies parameter and input decoders and the output encoder from the routes
     ).pipe(withXrpcClient),
   ));
 
+it("rejects URL parameter schemas that cannot be decoded when mounting a route", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const dynamic = Xrpc.query("com.example.notes.dynamic", {
+        params: Schema.Record(Schema.String, Schema.String),
+      });
+
+      const nested = Xrpc.subscription("com.example.notes.nested", {
+        params: Schema.Struct({ filter: Schema.Struct({ id: Schema.String }) }),
+        message: { "#note": Note },
+      });
+
+      const query = XrpcServer.layer(
+        XrpcServer.group("query", dynamic),
+        (builder) => builder.handle(dynamic, () => Effect.void),
+      );
+
+      const subscription = XrpcServer.layer(
+        XrpcServer.group("events", nested),
+        (builder) => builder.handle(nested, () => Stream.empty),
+      );
+
+      const rejected = Effect.fnUntraced(function* (
+        endpoint: typeof dynamic | typeof nested,
+        routes: typeof query,
+      ) {
+        const exit = yield* Effect.exit(HttpRouter.toHttpEffect(routes));
+        expect(
+          Exit.isFailure(exit) &&
+            Result.getOrUndefined(Cause.findDefect(exit.cause)),
+        ).toMatchObject({
+          _tag: "XrpcBindingError",
+          message: `Expected flat XRPC URL parameters with fixed fields for ${endpoint.nsid}`,
+        });
+      });
+
+      yield* rejected(dynamic, query);
+      yield* rejected(nested, subscription);
+    }).pipe(Effect.scoped),
+  ));
+
 it("reports an omitted errorStatus from untyped callers at layer construction", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -730,13 +771,7 @@ function verify(request: XrpcServer.AccountRequest) {
   );
 }
 
-type WriteHandler = (request: {
-  readonly input: { readonly text: string };
-}) => Effect.Effect<
-  { readonly before: string; readonly after: string },
-  XrpcServer.DeclaredError<"NoteAlreadyExists">,
-  XrpcServer.CurrentAccount
->;
+type WriteHandler = XrpcServer.Handler<typeof write, XrpcServer.CurrentAccount>;
 
 const resolveAccount: WriteHandler = Effect.fnUntraced(function* ({ input }) {
   const account = yield* XrpcServer.CurrentAccount;
@@ -829,6 +864,87 @@ it("requires the verifier only for groups with protected routes", () => {
 
   expectTypeOf(invalid).toBeFunction();
 });
+
+it("reads each matched route from the request despite a conflicting outer context", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const path = Effect.map(
+        HttpRouter.RouteContext,
+        ({ route }) => route.path,
+      );
+
+      const plain = Xrpc.query("com.example.notes.publicPath", {
+        output: Xrpc.json(Schema.String),
+      });
+
+      const scoped = Xrpc.query("com.example.notes.accountPath", {
+        output: Xrpc.json(
+          Schema.String.pipe(
+            Schema.decode({
+              decode: SchemaGetter.passthrough(),
+              encode: SchemaGetter.transformEffect((value) =>
+                Effect.map(OutputPrefix, (prefix) => prefix + value),
+              ),
+            }),
+          ),
+        ),
+      });
+
+      const accountPath = Effect.zipWith(
+        XrpcServer.CurrentAccount,
+        path,
+        ({ did }, current) => did + current,
+      );
+
+      const routes = XrpcServer.layer(
+        XrpcServer.group("paths", plain, scoped).requireAccount(scoped),
+        (builder) =>
+          builder.handle(plain, () => path).handle(scoped, () => accountPath),
+      );
+
+      expectTypeOf<Layer.Services<typeof routes>>().toEqualTypeOf<
+        HttpRouter.HttpRouter | OutputPrefix | XrpcServer.AccountVerifier
+      >();
+
+      const mounted = routes.pipe(
+        Layer.provide([
+          HttpServer.layerServices,
+          Layer.succeed(XrpcServer.AccountVerifier, { verify }),
+          Layer.succeed(OutputPrefix, "owner:"),
+          Layer.succeed(HttpRouter.RouteContext, {
+            route: HttpRouter.route("GET", "/unexpected", Effect.die("unused")),
+            params: {},
+          }),
+        ]),
+      );
+
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(mounted)),
+        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
+      );
+
+      const checkPath = Effect.fnUntraced(function* (
+        endpoint: typeof plain | typeof scoped,
+        prefix: string,
+      ) {
+        const target = `/xrpc/${endpoint.nsid}`;
+
+        const response = yield* web(() =>
+          app.handler(
+            new Request(origin + target, {
+              headers: { authorization: "DPoP alice", dpop: "fixture-proof" },
+            }),
+          ),
+        );
+
+        expect(response.status).toBe(200);
+        expect(yield* web(() => response.json())).toBe(prefix + target);
+      });
+
+      yield* checkPath(plain, "");
+      yield* checkPath(scoped, "owner:did:plc:alice");
+    }).pipe(Effect.scoped),
+  ));
 
 it("rejects cached public bindings when a group requires authentication", () =>
   Effect.runPromise(

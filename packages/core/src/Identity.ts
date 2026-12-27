@@ -2,7 +2,7 @@
  * Look up account handles, verify their binding to a DID and find the
  * account's personal data server (PDS) in its DID document.
  *
- * Use {@link resolveHandle} for a single XRPC query. Use {@link Resolver}
+ * Use {@link resolveHandleQuery} for a single XRPC query. Use {@link Resolver}
  * when you need to check that the handle and the DID document point to
  * each other. If you already have a DID, {@link Resolver.resolveDidDocument}
  * fetches the document without requiring a handle.
@@ -40,6 +40,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Schema,
   String as Text,
 } from "effect";
@@ -69,13 +70,14 @@ import { Did, Handle } from "./Syntax.js";
  * import { Identity, type Syntax, XrpcClient } from "@effect-atproto/core";
  *
  * const lookup = (handle: Syntax.Handle) =>
- *   XrpcClient.query(Identity.resolveHandle, {
+ *   XrpcClient.query(Identity.resolveHandleQuery, {
  *     origin: "https://public.api.bsky.app",
  *     params: { handle },
  *   });
  * ```
  */
-export const resolveHandle = endpoints["com.atproto.identity.resolveHandle"];
+export const resolveHandleQuery =
+  endpoints["com.atproto.identity.resolveHandle"];
 
 /**
  * Decode the DID document fields used for account discovery. Only `id`
@@ -171,10 +173,35 @@ export const signingKeys = (document: DidDocument): ReadonlyArray<string> => {
 };
 
 /**
+ * The failing step in {@link ResolutionError}. A 404 becomes
+ * `HandleNotFound` or `DocumentNotFound` according to the request.
+ * `Status` carries any other rejected HTTP status. A custom lookup
+ * returning `None` produces `HandleNotFound` without a status.
+ */
+export type ResolutionReason = Data.TaggedEnum<{
+  InvalidHandle: object;
+  InvalidDid: object;
+  UnsupportedMethod: object;
+  HandleNotFound: { readonly status?: 404 };
+  DocumentNotFound: { readonly status: 404 };
+  Transport: object;
+  Status: { readonly status: number };
+  InvalidResponse: object;
+  DocumentMismatch: object;
+  HandleMismatch: object;
+}>;
+
+/**
+ * Construct a reason for a custom handle lookup or match a resolver failure.
+ * Use `ResolutionReason.Transport()` for an unavailable lookup service.
+ */
+export const ResolutionReason: Data.TaggedEnum.Constructor<ResolutionReason> =
+  Data.taggedEnum<ResolutionReason>();
+
+/**
  * A handle lookup, DID document request or binding check failed.
- * Inspect `identifier` and `reason` to distinguish a missing handle
- * from a conflicting claim. HTTP failures can include `status`, and
- * transport or decoding failures can include a `cause`.
+ * Inspect `identifier` and the {@link ResolutionReason} in `reason`.
+ * Transport and decoding failures can include a `cause`.
  *
  * **Example** (Treat only a missing handle as an empty result)
  *
@@ -185,10 +212,8 @@ export const signingKeys = (document: DidDocument): ReadonlyArray<string> => {
  * const findAccount = (handle: string) =>
  *   Identity.Resolver.use((resolver) => resolver.resolveHandle(handle)).pipe(
  *     Effect.asSome,
- *     Effect.catchTag("IdentityResolutionError", (error) =>
- *       error.reason === "handle-not-found"
- *         ? Effect.succeedNone
- *         : Effect.fail(error),
+ *     Effect.catchReason("IdentityResolutionError", "HandleNotFound", () =>
+ *       Effect.succeedNone,
  *     ),
  *   );
  * ```
@@ -197,18 +222,7 @@ export class ResolutionError extends Data.TaggedError(
   "IdentityResolutionError",
 )<{
   readonly identifier: string;
-  readonly reason:
-    | "invalid-handle"
-    | "invalid-did"
-    | "unsupported-method"
-    | "handle-not-found"
-    | "document-not-found"
-    | "transport"
-    | "status"
-    | "invalid-response"
-    | "document-mismatch"
-    | "handle-mismatch";
-  readonly status?: number;
+  readonly reason: ResolutionReason;
   readonly cause?: unknown;
 }> {}
 
@@ -414,7 +428,7 @@ export class Resolver extends Context.Service<
      * **Details**
      *
      * The resolver takes the first syntactically valid `at://` handle in
-     * `alsoKnownAs`. A missing or different claim fails with `handle-mismatch`,
+     * `alsoKnownAs`. A missing or different claim fails with `HandleMismatch`,
      * even if a later alias matches.
      *
      * **Example** (Find the PDS behind a verified handle)
@@ -437,7 +451,7 @@ export class Resolver extends Context.Service<
     /**
      * Verify that the first valid handle claimed by a DID document resolves
      * back to that DID. A missing claim or a lookup that returns a different
-     * DID fails with `handle-mismatch`.
+     * DID fails with `HandleMismatch`.
      *
      * **Example** (Read the verified handle for an account)
      *
@@ -470,7 +484,8 @@ export class Resolver extends Context.Service<
    * `did:web` documents from `/.well-known/did.json`. Supply a client
    * configured for the allowed network scope that surfaces redirects
    * as responses or errors. Fetch requests omit credentials and reject
-   * redirects.
+   * redirects. HTTP failures retain the same status classification with
+   * or without `HttpClient.filterStatusOk`.
    *
    * **Example** (Check a handle and DID pair from a provider)
    *
@@ -510,33 +525,40 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
         notFound,
         accept,
       }: {
-        readonly notFound: "handle-not-found" | "document-not-found";
+        readonly notFound: "HandleNotFound" | "DocumentNotFound";
         readonly accept: string;
       },
     ) {
-      const response = yield* client
-        .get(url, { headers: { accept } })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ResolutionError({ identifier, reason: "transport", cause }),
-          ),
-        );
-
-      if (response.status < 200 || response.status >= 300) {
-        return yield* new ResolutionError({
+      const statusError = (status: number) =>
+        new ResolutionError({
           identifier,
-          reason: response.status === 404 ? notFound : "status",
-          status: response.status,
+          reason:
+            status === 404
+              ? ResolutionReason[notFound]({ status })
+              : ResolutionReason.Status({ status }),
         });
-      }
+
+      const response = yield* client.get(url, { headers: { accept } }).pipe(
+        Effect.mapError((cause) =>
+          Predicate.isTagged(cause.reason, "StatusCodeError")
+            ? statusError(cause.reason.response.status)
+            : new ResolutionError({
+                identifier,
+                reason: ResolutionReason.Transport(),
+                cause,
+              }),
+        ),
+      );
+
+      if (response.status < 200 || response.status >= 300)
+        return yield* statusError(response.status);
 
       return yield* read(response).pipe(
         Effect.mapError(
           (cause) =>
             new ResolutionError({
               identifier,
-              reason: "invalid-response",
+              reason: ResolutionReason.InvalidResponse(),
               cause,
             }),
         ),
@@ -556,7 +578,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
     if (!isResolvableHandle(input, options.allowDevelopment ?? false)) {
       return yield* new ResolutionError({
         identifier: input,
-        reason: "invalid-handle",
+        reason: ResolutionReason.InvalidHandle(),
       });
     }
 
@@ -568,13 +590,13 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
           handle,
           `https://${handle}/.well-known/atproto-did`,
           (response) => response.text,
-          { notFound: "handle-not-found", accept: "text/plain" },
+          { notFound: "HandleNotFound", accept: "text/plain" },
         ).pipe(Effect.map(Text.trim), Effect.asSome);
 
     if (Option.isNone(did)) {
       return yield* new ResolutionError({
         identifier: handle,
-        reason: "handle-not-found",
+        reason: ResolutionReason.HandleNotFound({}),
       });
     }
 
@@ -588,7 +610,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
           (cause) =>
             new ResolutionError({
               identifier: input,
-              reason: "invalid-did",
+              reason: ResolutionReason.InvalidDid(),
               cause,
             }),
         ),
@@ -600,7 +622,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
         if (!isPlcDid(did))
           return yield* new ResolutionError({
             identifier: did,
-            reason: "invalid-did",
+            reason: ResolutionReason.InvalidDid(),
           });
         url = `https://plc.directory/${encodeURIComponent(did)}`;
       } else if (isWebDid(did)) {
@@ -609,18 +631,18 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
         if (Option.isNone(parsed))
           return yield* new ResolutionError({
             identifier: did,
-            reason: "invalid-did",
+            reason: ResolutionReason.InvalidDid(),
           });
         url = parsed.value.url;
       } else {
         return yield* new ResolutionError({
           identifier: did,
-          reason: "unsupported-method",
+          reason: ResolutionReason.UnsupportedMethod(),
         });
       }
 
       const payload = yield* request(did, url, (response) => response.json, {
-        notFound: "document-not-found",
+        notFound: "DocumentNotFound",
         accept: "application/did+ld+json, application/json",
       });
 
@@ -629,7 +651,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
           (cause) =>
             new ResolutionError({
               identifier: did,
-              reason: "invalid-response",
+              reason: ResolutionReason.InvalidResponse(),
               cause,
             }),
         ),
@@ -638,7 +660,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
       if (document.id !== did) {
         return yield* new ResolutionError({
           identifier: did,
-          reason: "document-mismatch",
+          reason: ResolutionReason.DocumentMismatch(),
         });
       }
 
@@ -655,7 +677,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
     if (claimedHandle(document) !== handle) {
       return yield* new ResolutionError({
         identifier: handle,
-        reason: "handle-mismatch",
+        reason: ResolutionReason.HandleMismatch(),
       });
     }
 
@@ -669,7 +691,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
     if (handle === undefined) {
       return yield* new ResolutionError({
         identifier: did,
-        reason: "handle-mismatch",
+        reason: ResolutionReason.HandleMismatch(),
       });
     }
 
@@ -678,7 +700,7 @@ const makeResolver = Effect.fnUntraced(function* (options: ResolverOptions) {
     if (binding.did !== did) {
       return yield* new ResolutionError({
         identifier: did,
-        reason: "handle-mismatch",
+        reason: ResolutionReason.HandleMismatch(),
       });
     }
 

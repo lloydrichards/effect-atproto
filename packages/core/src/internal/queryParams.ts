@@ -162,44 +162,47 @@ export const encodeParams = Effect.fnUntraced(function* <S extends Schema.Top>(
 });
 
 /** @internal */
-export const decodeParams = Effect.fnUntraced(function* <S extends Schema.Top>(
-  schema: S,
-  raw: Readonly<Record<string, string | ReadonlyArray<string>>>,
-) {
-  // Interpret the schema's encoded leaves before running its validation and transformations.
+export function compileParams<S extends Schema.Top>(schema: S) {
+  // Compile the URL fields when binding a route. Unsupported schema shapes
+  // are definition errors, while invalid field values are request errors.
   const encoded = SchemaAST.toEncoded(schema.ast);
 
-  if (!SchemaAST.isObjects(encoded) || encoded.indexSignatures.length > 0) {
-    return yield* new InvalidQueryParams({});
+  if (!SchemaAST.isObjects(encoded) || encoded.indexSignatures.length > 0)
+    return undefined;
+
+  const fields: Array<readonly [string, QueryField]> = [];
+
+  for (const property of encoded.propertySignatures) {
+    if (!Predicate.isString(property.name)) return undefined;
+    const descriptor = field(property.type);
+
+    if (Option.isNone(descriptor)) return undefined;
+    fields.push([property.name, descriptor.value]);
   }
 
-  const values: Array<readonly [string, unknown]> = [];
+  const decode = Schema.decodeEffect(schema);
 
-  yield* Effect.forEach(
-    encoded.propertySignatures,
-    (property) =>
-      Effect.gen(function* () {
-        if (!Predicate.isString(property.name))
-          return yield* new InvalidQueryParams({});
-        const queryField = field(property.type);
+  return (
+    raw: Readonly<Record<string, string | ReadonlyArray<string>>>,
+  ): Effect.Effect<
+    S["Type"],
+    InvalidQueryParams | Schema.SchemaError,
+    S["DecodingServices"]
+  > => {
+    const values: Array<readonly [string, unknown]> = [];
 
-        if (Option.isNone(queryField))
-          return yield* new InvalidQueryParams({ field: property.name });
+    for (const [name, descriptor] of fields) {
+      if (!Rec.has(raw, name)) continue;
+      const value = raw[name];
 
-        if (!Rec.has(raw, property.name)) return undefined;
-        const rawValue = raw[property.name];
+      if (value === undefined) continue;
+      const decoded = readField(descriptor, value);
 
-        if (rawValue === undefined) return undefined;
-        const decoded = readField(queryField.value, rawValue);
+      if (Option.isNone(decoded))
+        return Effect.fail(new InvalidQueryParams({ field: name }));
+      values.push([name, decoded.value]);
+    }
 
-        if (Option.isNone(decoded))
-          return yield* new InvalidQueryParams({ field: property.name });
-        values.push([property.name, decoded.value]);
-
-        return undefined;
-      }),
-    { discard: true },
-  );
-
-  return yield* Schema.decodeEffect(schema)(Rec.fromEntries(values));
-});
+    return decode(Rec.fromEntries(values));
+  };
+}

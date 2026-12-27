@@ -1,6 +1,6 @@
 import { Data, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { XrpcClient } from "../../src/index.js";
+import { Client as XrpcClient } from "../../src/XrpcClient.js";
 
 export const withXrpcClient = Effect.provide(
   XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),

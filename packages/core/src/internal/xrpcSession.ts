@@ -1,7 +1,7 @@
 /**
  * Adapt an authenticated session to the HTTP transport shared by unary calls.
  */
-import { Effect, Predicate, Stream } from "effect";
+import { Data, Effect, Predicate, Stream } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { Session, SessionTransportError } from "../XrpcClient.js";
 
@@ -9,29 +9,28 @@ import type { Session, SessionTransportError } from "../XrpcClient.js";
 export function client<E>(
   session: Session<E>,
   origin: string,
-  TransportError: typeof SessionTransportError,
+  TransportError: typeof SessionTransportError<E>,
 ): HttpClient.HttpClient {
+  const reasons = Data.taggedEnum<SessionTransportError<E>["reason"]>();
+
   return HttpClient.make((request, url, signal) => {
-    const failure = (
-      reason: SessionTransportError["reason"],
-      cause?: unknown,
-    ) =>
+    const failure = (reason: SessionTransportError<E>["reason"]) =>
       new HttpClientError.HttpClientError({
         reason: new HttpClientError.TransportError({
           request,
-          cause: new TransportError({ reason, cause }),
+          cause: new TransportError({ reason }),
         }),
       });
 
     return Effect.gen(function* () {
-      if (url.origin !== origin) return yield* failure("destination");
+      if (url.origin !== origin) return yield* failure(reasons.Destination());
 
       const body = Predicate.isTagged(request.body, "Uint8Array")
         ? (request.body.text ?? new Uint8Array(request.body.body))
         : undefined;
 
       if (body === undefined && !Predicate.isTagged(request.body, "Empty"))
-        return yield* failure("request-body");
+        return yield* failure(reasons.RequestBody());
 
       const headers = new Headers(request.headers);
 
@@ -49,7 +48,7 @@ export function client<E>(
 
       const response = yield* session
         .send(url.href, init)
-        .pipe(Effect.mapError((cause) => failure("send", cause)));
+        .pipe(Effect.mapError((cause) => failure(reasons.Send({ cause }))));
 
       const received = HttpClientResponse.fromWeb(request, response);
 
@@ -63,7 +62,7 @@ export function client<E>(
           );
 
         return yield* failure(
-          response.redirected ? "redirect" : "missing-nonce",
+          response.redirected ? reasons.Redirect() : reasons.MissingNonce(),
         );
       }
 

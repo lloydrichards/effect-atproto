@@ -3,6 +3,7 @@ import { frame, scriptedSocket } from "./support/socket.js";
 import { type Fetch, web, withXrpcClient } from "./support/http.js";
 import {
   Context,
+  Inspectable,
   Effect,
   Option,
   Record as Rec,
@@ -507,7 +508,7 @@ it("requires arguments accepted by every possible query", () => {
 });
 
 // https://atproto.com/specs/event-stream
-it("uses the provided client and scopes the socket when taking one event", () =>
+it("takes one event with only a WebSocket constructor and closes the socket", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const events = Xrpc.subscription("com.example.notes.events", {
@@ -526,7 +527,7 @@ it("uses the provided client and scopes the socket when taking one event", () =>
           Xrpc.SubscriptionMessage<typeof events>,
           | XrpcClient.RequestError
           | XrpcClient.SubscriptionError<"FutureCursor">,
-          XrpcClient.Client | Socket.WebSocketConstructor
+          Socket.WebSocketConstructor
         >
       >();
       expect(fixture.connections).toHaveLength(0);
@@ -540,7 +541,7 @@ it("uses the provided client and scopes the socket when taking one event", () =>
         payload: { seq: 5 },
       });
       expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
-    }).pipe(withXrpcClient),
+    }),
   ));
 
 // https://atproto.com/specs/oauth — resource server nonce and authorization failures.
@@ -588,7 +589,8 @@ it("sends schema-encoded writes and queries to the verified PDS", () =>
       expectTypeOf(operation).toEqualTypeOf<
         Effect.Effect<
           { readonly count: number },
-          XrpcClient.UnaryError<"Denied"> | XrpcClient.SessionTransportError
+          | XrpcClient.UnaryError<"Denied">
+          | XrpcClient.SessionTransportError<never>
         >
       >();
 
@@ -660,7 +662,7 @@ it.each(["succeeds", "fails"])(
         expect(failure).toBeInstanceOf(XrpcClient.SessionTransportError);
         expect(failure).toMatchObject({
           _tag: "XrpcSessionTransportError",
-          reason: "missing-nonce",
+          reason: { _tag: "MissingNonce" },
         });
         expect(cancel).toHaveBeenCalledOnce();
         expect(send).toHaveBeenCalledOnce();
@@ -681,9 +683,9 @@ it("lets session callers catch an adapter failure and inspect its original cause
       const result = yield* account
         .query(get, { params: { key: "self" } })
         .pipe(
-          Effect.catchTag("XrpcSessionTransportError", (error) => {
-            expect(error.reason).toBe("send");
-            expect(error.cause).toBe(cause);
+          Effect.catchReason("XrpcSessionTransportError", "Send", (reason) => {
+            expectTypeOf(reason.cause).toEqualTypeOf<typeof cause>();
+            expect(reason.cause).toBe(cause);
 
             return Effect.succeed("recovered");
           }),
@@ -713,5 +715,58 @@ it("leaves authorization failures visible and attempts the write once", () =>
       expect(failure).toHaveProperty("reason._tag", "Declared");
       expect(failure).toHaveProperty("reason.code", "Denied");
       expect(send).toHaveBeenCalledOnce();
+    }),
+  ));
+
+it("separates OAuth binding errors from sanitized send failures", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const rejection = { message: "private provider failure" };
+
+      const session = {
+        did,
+        getTokenInfo: vi
+          .fn<XrpcClient.OAuthSession["getTokenInfo"]>()
+          .mockResolvedValue({ aud: origin, sub: did, scope: "atproto" }),
+        fetchHandler: vi
+          .fn<XrpcClient.OAuthSession["fetchHandler"]>()
+          .mockRejectedValue(rejection),
+      };
+
+      const bind = XrpcClient.fromOAuthSession(session);
+      expectTypeOf<
+        Effect.Success<typeof bind>
+      >().toEqualTypeOf<XrpcClient.OAuthAccount>();
+      expectTypeOf<Effect.Error<typeof bind>>().toEqualTypeOf<
+        XrpcClient.OAuthSessionError | XrpcClient.SessionOriginError
+      >();
+      const account = yield* bind;
+      const attempt = account.client.query(get, { params: { key: "self" } });
+      expectTypeOf<Effect.Error<typeof attempt>>().toEqualTypeOf<
+        | XrpcClient.UnaryError<never>
+        | XrpcClient.SessionTransportError<XrpcClient.OAuthSendError>
+      >();
+      const failure = yield* Effect.flip(attempt);
+      expect(failure).toMatchObject({
+        _tag: "XrpcSessionTransportError",
+        reason: { _tag: "Send", cause: { _tag: "XrpcOAuthSendError" } },
+      });
+      expect(Inspectable.toStringUnknown(failure)).not.toContain(
+        rejection.message,
+      );
+
+      const invalid = yield* Effect.flip(
+        XrpcClient.fromOAuthSession({
+          ...session,
+          getTokenInfo: vi
+            .fn<XrpcClient.OAuthSession["getTokenInfo"]>()
+            .mockRejectedValue(rejection),
+        }),
+      );
+
+      expect(invalid).toMatchObject({
+        _tag: "XrpcOAuthSessionError",
+        reason: "token-info",
+      });
     }),
   ));

@@ -82,7 +82,7 @@ import {
 } from "./internal/bytes.js";
 import { invalidDefinition } from "./internal/definition.js";
 import { writeError, writeMessage } from "./internal/eventStream.js";
-import { decodeParams } from "./internal/queryParams.js";
+import { compileParams } from "./internal/queryParams.js";
 import {
   type UnaryEndpoint,
   type SubscriptionEndpoint,
@@ -438,14 +438,18 @@ export function error<const Code extends string>(
   return XrpcDeclaredError<Code>({ ...options, code });
 }
 
-type Request = HttpServerRequest.HttpServerRequest;
-
-type SearchParams = HttpServerRequest.ParsedSearchParams;
-
 type Response = HttpServerResponse.HttpServerResponse;
 
+/**
+ * The decoded URL parameters and input available to a handler for descriptor
+ * `D`. A byte upload exposes a single-use stream for the current request.
+ */
+export type Request<D extends Operation> = D extends Operation
+  ? Types.Simplify<HandlerRequest<D>>
+  : never;
+
 type UnaryHandler<D extends Endpoint, R, BodyR> = (
-  request: HandlerRequest<D>,
+  request: Request<D>,
 ) => Effect.Effect<
   HandlerOutput<D, BodyR>,
   DeclaredError<ErrorCode<D>> | UploadReadError<D>,
@@ -453,10 +457,36 @@ type UnaryHandler<D extends Endpoint, R, BodyR> = (
 >;
 
 type SubscriptionHandler<D extends Xrpc.Subscription, R> = (
-  request: HandlerRequest<D>,
+  request: Request<D>,
 ) => Stream.Stream<Xrpc.SubscriptionMessage<D>, DeclaredError<ErrorCode<D>>, R>;
 
-type Handler<D extends Operation, R, BodyR> = D extends Xrpc.Subscription
+/**
+ * A handler for one XRPC descriptor. A query or procedure returns an Effect,
+ * while a subscription returns a Stream. The descriptor determines the
+ * {@link Request}, success value and declared error codes.
+ *
+ * Use `R` for services the handler needs and `BodyR` for services used by
+ * a streamed byte response. Supply application services to {@link layer}.
+ *
+ * **Example** (Extract a handler from a group)
+ *
+ * ```ts
+ * import { Effect, Schema } from "effect";
+ * import { Xrpc, XrpcServer } from "@effect-atproto/core";
+ *
+ * const echo = Xrpc.query("com.example.demo.echo", {
+ *   params: Schema.Struct({ text: Schema.String }),
+ *   output: Xrpc.json(Schema.String),
+ * });
+ * const reply: XrpcServer.Handler<typeof echo> = ({ params }) =>
+ *   Effect.succeed(params.text);
+ * ```
+ */
+export type Handler<
+  D extends Operation,
+  R = never,
+  BodyR = never,
+> = D extends Xrpc.Subscription
   ? SubscriptionHandler<D, R>
   : D extends Endpoint
     ? UnaryHandler<D, R, BodyR>
@@ -486,13 +516,9 @@ type UnprotectedAccount<D extends Operation, Guarded, R> = [D] extends [Guarded]
     ? D["nsid"]
     : never;
 
-type RequestServices = Scope.Scope | CurrentAccount | Request | SearchParams;
+type RequestServices = HttpRouter.Provided | CurrentAccount;
 
-type Serve<R> = Effect.Effect<
-  Response,
-  never,
-  R | Request | SearchParams | Scope.Scope
->;
+type Serve<R> = Effect.Effect<Response, never, R | HttpRouter.Provided>;
 
 type Route<R> = {
   readonly endpoint: Operation;
@@ -588,6 +614,24 @@ type RequiredVerifier<G extends GroupPolicy> = [ProtectedEndpoint<G>] extends [
 class BindingError extends Data.TaggedError("XrpcBindingError")<{
   readonly message: string;
 }> {}
+
+function bindParams<P extends Schema.Top>(endpoint: {
+  readonly nsid: string;
+  readonly params?: P;
+}) {
+  const decode = endpoint.params ? compileParams(endpoint.params) : undefined;
+
+  const issue =
+    endpoint.params && !decode
+      ? Option.some(
+          new BindingError({
+            message: `Expected flat XRPC URL parameters with fixed fields for ${endpoint.nsid}`,
+          }),
+        )
+      : Option.none<BindingError>();
+
+  return { decode, issue };
+}
 
 function validateStatuses(
   endpoint: Endpoint,
@@ -723,8 +767,8 @@ const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
  * {@link error} for declared failures. A subscription can also take a
  * `traceFrame` callback to select tracing metadata for each event.
  *
- * The router supplies the request, parsed search parameters and request
- * scope. Supply other handler and schema dependencies to this layer.
+ * The router supplies the request, matched route, parsed search parameters
+ * and request scope. Supply other handler and schema dependencies to this layer.
  * Call `.requireAccount(endpoint)` for every handler or
  * codec that uses {@link CurrentAccount}. Only groups with protected routes
  * require an {@link AccountVerifier}. The Layer captures it once and checks
@@ -733,8 +777,10 @@ const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
  * **Gotchas**
  *
  * Choose a concrete group and its protection policy before registration.
- * Missing handlers, duplicate NSIDs on one router and invalid status
- * mappings cause defects when the Layer builds. Subscriptions require
+ * Missing handlers, duplicate NSIDs on one router, invalid status mappings
+ * and unsupported URL parameter schemas cause defects when the Layer builds.
+ * The encoded parameters must be a flat struct with fixed fields as
+ * described by {@link Xrpc.query}. Subscriptions require
  * an HTTP adapter that supports WebSocket upgrades.
  *
  * **Example** (Send a ready event when a subscriber connects)
@@ -803,6 +849,7 @@ export function layer<G extends GroupPolicy, R>(
         Scope.Scope,
         HttpServerRequest.HttpServerRequest,
         HttpServerRequest.ParsedSearchParams,
+        HttpRouter.RouteContext,
       )(dependencies);
 
       const protectedEndpoints = new Set<Operation>(api.protectedEndpoints);
@@ -895,7 +942,8 @@ type UnaryBinding<A, R> = (
   request: DecodedRequest,
 ) => Effect.Effect<
   A,
-  DeclaredError<string> | Stream.Error<Request["stream"]>,
+  | DeclaredError<string>
+  | Stream.Error<HttpServerRequest.HttpServerRequest["stream"]>,
   R
 >;
 
@@ -1013,9 +1061,13 @@ function bind<
     Rec.toEntries(options?.errorStatus ?? {}),
   );
 
-  const issue = validateStatuses(endpoint, statuses);
+  const params = bindParams(endpoint);
 
-  const { params, output } = endpoint;
+  const issue = Option.orElse(params.issue, () =>
+    validateStatuses(endpoint, statuses),
+  );
+
+  const { output } = endpoint;
 
   const input = Predicate.isTagged(endpoint, "Procedure")
     ? endpoint.input
@@ -1025,11 +1077,11 @@ function bind<
     const request = yield* HttpServerRequest.HttpServerRequest;
     const fields: DecodedRequest = {};
 
-    if (params) {
+    if (params.decode) {
       const query = yield* HttpServerRequest.ParsedSearchParams;
-      fields.params = yield* decodeParams(params, query).pipe(
-        Effect.mapError((cause) => new InvalidRequest({ cause })),
-      );
+      fields.params = yield* params
+        .decode(query)
+        .pipe(Effect.mapError((cause) => new InvalidRequest({ cause })));
     }
 
     if (input) {
@@ -1154,6 +1206,7 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
   options,
 ]: SubscriptionRegistration<P, M, R>) {
   const traceFrame = options?.traceFrame;
+  const params = bindParams(endpoint);
 
   const serve = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -1174,18 +1227,18 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
 
     const fields: DecodedRequest = {};
 
-    if (endpoint.params) {
+    if (params.decode) {
       const query = yield* HttpServerRequest.ParsedSearchParams;
-      const params = yield* Effect.result(decodeParams(endpoint.params, query));
+      const decoded = yield* Effect.result(params.decode(query));
 
-      if (Result.isFailure(params)) {
+      if (Result.isFailure(decoded)) {
         return HttpServerResponse.jsonUnsafe(
           { error: "InvalidRequest" },
           { status: 400 },
         );
       }
 
-      fields.params = params.success;
+      fields.params = decoded.success;
     }
 
     const upgraded = yield* Effect.result(request.upgrade);
@@ -1264,5 +1317,5 @@ function bindSubscription<P extends Schema.Top, M extends Schema.Top, R>([
     return HttpServerResponse.empty({ status: 200 });
   });
 
-  return { endpoint, serve, issue: Option.none<BindingError>() };
+  return { endpoint, serve, issue: params.issue };
 }

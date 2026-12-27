@@ -20,7 +20,6 @@ import {
   Stream,
   Tracer,
 } from "effect";
-import { withXrpcClient } from "./support/http.js";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 import { Socket } from "effect/socket";
 import { assert, expect, expectTypeOf, it } from "vitest";
@@ -93,12 +92,11 @@ const referenceCommit = fixtureValue(
 const commitFrame = (seq: number) =>
   frame({ op: 1, t: "#commit" }, { seq, blocks });
 
-function withClient<A, E, R>(
+function withSocket<A, E, R>(
   program: Effect.Effect<A, E, R>,
   construct: Socket.WebSocketConstructor["Service"],
 ) {
   return program.pipe(
-    withXrpcClient,
     Effect.provideService(Socket.WebSocketConstructor, construct),
   );
 }
@@ -113,8 +111,11 @@ it("opens a fresh socket per run and closes it after take while the caller stays
   });
 
   const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient.Client;
-    const stream = xrpc.subscribe(feed, { origin, params: { cursor: 0 } });
+    const stream = XrpcClient.subscribe(feed, {
+      origin,
+      params: { cursor: 0 },
+    });
+
     expectTypeOf(stream).toEqualTypeOf<FeedStream>();
     expectTypeOf<Message>().toEqualTypeOf<ExpectedMessage>();
     expect(fixture.connections).toHaveLength(0);
@@ -130,7 +131,7 @@ it("opens a fresh socket per run and closes it after take while the caller stays
   });
 
   return Effect.runPromise(
-    Effect.scoped(withClient(program, fixture.construct)),
+    Effect.scoped(withSocket(program, fixture.construct)),
   );
 });
 
@@ -160,9 +161,7 @@ it.each([true, false])(
     });
 
     const program = Effect.gen(function* () {
-      const xrpc = yield* XrpcClient.Client;
-
-      const stream = xrpc.subscribe(feed, {
+      const stream = XrpcClient.subscribe(feed, {
         origin,
         params: {},
         traceFrame: (message) =>
@@ -200,7 +199,7 @@ it.each([true, false])(
     });
 
     return Effect.runPromise(
-      withClient(program, fixture.construct).pipe(
+      withSocket(program, fixture.construct).pipe(
         Effect.withTracer(tracer),
         Effect.withTracerTiming(timing),
       ),
@@ -219,9 +218,8 @@ it.each(["handshake", "read", "paused processing"] as const)(
     });
 
     const program = Effect.gen(function* () {
-      const xrpc = yield* XrpcClient.Client;
       const readStarted = yield* Latch.make();
-      const stream = xrpc.subscribe(feed, { origin, params: {} });
+      const stream = XrpcClient.subscribe(feed, { origin, params: {} });
 
       const fiber = yield* Effect.forkChild(
         Stream.runForEach(stream, () =>
@@ -250,7 +248,7 @@ it.each(["handshake", "read", "paused processing"] as const)(
       expect(fixture.connections[0]?.url.search).toBe("");
     });
 
-    return Effect.runPromise(withClient(program, fixture.construct));
+    return Effect.runPromise(withSocket(program, fixture.construct));
   },
 );
 
@@ -275,30 +273,30 @@ it.each(["drain", "interrupt"] as const)(
     };
 
     const program = Effect.gen(function* () {
-      const client = yield* XrpcClient.Client;
       const started = yield* Latch.make();
       const release = yield* Latch.make();
       const received: Array<number> = [];
       const deliveryCalls: Array<Array<string>> = [];
 
-      const consumer = yield* client
-        .subscribe(feed, { origin, params: {} })
-        .pipe(
-          Stream.take(5),
-          Stream.runForEach((message) =>
-            Effect.gen(function* () {
-              if (!Predicate.isTagged(message, "#commit")) return;
+      const consumer = yield* XrpcClient.subscribe(feed, {
+        origin,
+        params: {},
+      }).pipe(
+        Stream.take(5),
+        Stream.runForEach((message) =>
+          Effect.gen(function* () {
+            if (!Predicate.isTagged(message, "#commit")) return;
 
-              received.push(message.payload.seq);
+            received.push(message.payload.seq);
 
-              if (message.payload.seq === 1) {
-                yield* started.open;
-                yield* release.await;
-              } else deliveryCalls.push([...calls]);
-            }),
-          ),
-          Effect.forkChild,
-        );
+            if (message.payload.seq === 1) {
+              yield* started.open;
+              yield* release.await;
+            } else deliveryCalls.push([...calls]);
+          }),
+        ),
+        Effect.forkChild,
+      );
 
       const socket = yield* wait(fixture.opened);
       yield* started.await.pipe(Effect.timeout("2 seconds"));
@@ -344,7 +342,7 @@ it.each(["drain", "interrupt"] as const)(
       expect(socket.clientCloses).toEqual([1000]);
     });
 
-    return Effect.runPromise(withClient(program, construct));
+    return Effect.runPromise(withSocket(program, construct));
   },
 );
 
@@ -355,12 +353,14 @@ it("bounds unread bytes while a consumer is paused and reports overflow after dr
   });
 
   const program = Effect.gen(function* () {
-    const client = yield* XrpcClient.Client;
     const paused = yield* Latch.make();
     const resume = yield* Latch.make();
     const received: Array<number> = [];
 
-    const consumer = yield* client.subscribe(feed, { origin, params: {} }).pipe(
+    const consumer = yield* XrpcClient.subscribe(feed, {
+      origin,
+      params: {},
+    }).pipe(
       Stream.runForEach((message) =>
         Effect.gen(function* () {
           if (!Predicate.isTagged(message, "#commit")) return;
@@ -404,7 +404,7 @@ it("bounds unread bytes while a consumer is paused and reports overflow after dr
     expect(received).toEqual([1, 2, 3, 4, 5]);
   });
 
-  return Effect.runPromise(withClient(program, fixture.construct));
+  return Effect.runPromise(withSocket(program, fixture.construct));
 });
 
 // https://atproto.com/specs/event-stream — a source can replay the saved sequence.
@@ -423,8 +423,11 @@ it.each([
     });
 
     const program = Effect.gen(function* () {
-      const xrpc = yield* XrpcClient.Client;
-      const events = xrpc.subscribe(feed, { origin, params: { cursor: 4 } });
+      const events = XrpcClient.subscribe(feed, {
+        origin,
+        params: { cursor: 4 },
+      });
+
       const received: Array<Message> = [];
 
       const failure = yield* Effect.flip(
@@ -447,7 +450,7 @@ it.each([
       ]);
     });
 
-    return Effect.runPromise(withClient(program, fixture.construct));
+    return Effect.runPromise(withSocket(program, fixture.construct));
   },
 );
 
@@ -461,12 +464,11 @@ it("emits informational messages and preserves a terminal remote code", () => {
   });
 
   const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient.Client;
     const output: Array<Message> = [];
 
     const error = yield* Effect.flip(
       Stream.runForEach(
-        xrpc.subscribe(feed, { origin, params: {} }),
+        XrpcClient.subscribe(feed, { origin, params: {} }),
         (message) =>
           Effect.sync(() => {
             output.push(message);
@@ -491,7 +493,7 @@ it("emits informational messages and preserves a terminal remote code", () => {
     expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
   });
 
-  return Effect.runPromise(withClient(program, fixture.construct));
+  return Effect.runPromise(withSocket(program, fixture.construct));
 });
 
 it.each([
@@ -517,10 +519,8 @@ it.each([
     });
 
     const program = Effect.gen(function* () {
-      const xrpc = yield* XrpcClient.Client;
-
       const error = yield* Effect.flip(
-        Stream.runDrain(xrpc.subscribe(feed, { origin, params: {} })),
+        Stream.runDrain(XrpcClient.subscribe(feed, { origin, params: {} })),
       );
 
       expect(error).toMatchObject({
@@ -530,7 +530,7 @@ it.each([
       expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
     });
 
-    return Effect.runPromise(withClient(program, fixture.construct));
+    return Effect.runPromise(withSocket(program, fixture.construct));
   },
 );
 
@@ -538,27 +538,25 @@ it("rejects an invalid cursor before opening the WebSocket", () => {
   const fixture = scriptedSocket((socket) => socket.open());
 
   const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient.Client;
-
     const error = yield* Effect.flip(
-      Stream.runDrain(xrpc.subscribe(feed, { origin, params: { cursor: -1 } })),
+      Stream.runDrain(
+        XrpcClient.subscribe(feed, { origin, params: { cursor: -1 } }),
+      ),
     );
 
     expect(error).toMatchObject({ _tag: "XrpcRequestError", reason: "params" });
     expect(fixture.connections).toHaveLength(0);
   });
 
-  return Effect.runPromise(withClient(program, fixture.construct));
+  return Effect.runPromise(withSocket(program, fixture.construct));
 });
 
 it("reports a constructor failure through the stream error channel", () => {
   const message = "Socket construction failed";
 
   const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient.Client;
-
     const error = yield* Effect.flip(
-      Stream.runDrain(xrpc.subscribe(feed, { origin, params: {} })),
+      Stream.runDrain(XrpcClient.subscribe(feed, { origin, params: {} })),
     );
 
     expect(error).toMatchObject({
@@ -567,7 +565,7 @@ it("reports a constructor failure through the stream error channel", () => {
     });
   });
 
-  return Effect.runPromise(withClient(program, () => assert.fail(message)));
+  return Effect.runPromise(withSocket(program, () => assert.fail(message)));
 });
 
 const FeedRoutes = XrpcServer.group("feed", feed);
@@ -667,8 +665,7 @@ it("round-trips signed 64-bit subscription integers beyond the safe number range
       request("", socket.socket),
     );
 
-    const client = yield* XrpcClient.Client;
-    const incoming = client.subscribe(events, { origin });
+    const incoming = XrpcClient.subscribe(events, { origin });
 
     const received = yield* Stream.runCollect(Stream.take(incoming, 1)).pipe(
       Effect.provideService(
@@ -680,10 +677,7 @@ it("round-trips signed 64-bit subscription integers beyond the safe number range
     return Equal.equals(received, [event]);
   }, Effect.scoped);
 
-  return check(magnitude, roundTrip, 30).pipe(
-    withXrpcClient,
-    Effect.runPromise,
-  );
+  return check(magnitude, roundTrip, 30).pipe(Effect.runPromise);
 });
 
 class Sender extends Context.Service<Sender, string>()("test/Sender") {}
@@ -736,14 +730,12 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
         request("", socket.socket),
       );
 
-      const client = yield* XrpcClient.Client;
-
       const other = Xrpc.subscription("com.example.repos.state", {
         message: { "#ready": Schema.Struct({}) },
       });
 
       const subscribe = (endpoint: typeof events | typeof other) =>
-        client.subscribe(endpoint, { origin });
+        XrpcClient.subscribe(endpoint, { origin });
 
       const incoming = subscribe(events);
 
@@ -766,7 +758,7 @@ it("uses the handler's encoder and the subscriber's decoder for the same message
       expect(received).toEqual([
         { _tag: "#info", payload: { name: "received:sent:hello" } },
       ]);
-    }).pipe(Effect.scoped, withXrpcClient),
+    }).pipe(Effect.scoped),
   ));
 
 it("omits undefined optional fields and preserves explicit null across a subscription", () =>
