@@ -57,9 +57,18 @@ export const openAi = (live: boolean) =>
     ),
   );
 
+export const reviewRoots = [
+  "apps",
+  "examples",
+  "packages",
+  "infra",
+  "test",
+] as const;
+
 export function eligible(path: string) {
   return (
-    /^(?:apps|packages|infra|test)\/.+\.[cm]?tsx?$/u.test(path) &&
+    Arr.some(reviewRoots, (root) => Text.startsWith(path, root + "/")) &&
+    /\/.+\.[cm]?tsx?$/u.test(path) &&
     !/(?:^|\/)(?:node_modules|dist|build|coverage|generated)\/|\.d\.[cm]?ts$/u.test(
       path,
     )

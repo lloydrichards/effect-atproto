@@ -5,6 +5,8 @@ import { defineConfig } from "oxlint";
 export const areas = {
   root: ["alchemy.run.ts", "oxlint*.ts", "vite.config.ts", "vitest.config.ts"],
   infra: ["infra/**"],
+  examples: ["examples/**"],
+  docs: ["apps/docs/**"],
   tools: ["tools/**"],
   interop: ["test/**"],
   domain: ["packages/domain/**"],

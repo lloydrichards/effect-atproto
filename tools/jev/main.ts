@@ -26,6 +26,7 @@ import {
   questions,
   reviewAll,
   ReviewFailure,
+  reviewRoots,
   type Review,
 } from "./Review.ts";
 import {
@@ -82,10 +83,7 @@ const changed = Effect.fn("Jev.changed")(function* (
     Text.trim(ref),
     ...Option.toArray(head),
     "--",
-    "apps",
-    "packages",
-    "infra",
-    "test",
+    ...reviewRoots,
   ]);
 
   return Arr.filter(

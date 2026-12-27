@@ -4,6 +4,7 @@ import { defineConfig, type OxlintOverride } from "oxlint";
 
 export const boundaryTargets = [
   "apps",
+  "examples",
   "packages",
   "infra",
   "alchemy.run.ts",

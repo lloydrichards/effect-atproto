@@ -26,7 +26,7 @@ bun run lint:jev --benchmark 1
 bun run lint:jev --file packages/atproto/src/XrpcClient.ts --rule anti-slop-effect-jev/error-as-value
 ```
 
-Use `--base` to compare the working tree with the merge base of that ref and `HEAD`. Repeat `--file` to inspect up to ten distinct whole files, including non-ignored untracked files. Duplicate paths are reviewed once. Both modes cover TypeScript under `apps/`, `packages/`, `infra/` and `test/`. File rules see the entire file. Function rules target functions that overlap changed lines, or all functions with `--file`. Tests get only the `test-cannot-fail` question. See [all 23 rules](../../tools/jev/Rules.ts) for their prompts and probability thresholds.
+Use `--base` to compare the working tree with the merge base of that ref and `HEAD`. Repeat `--file` to inspect up to ten distinct whole files, including non-ignored untracked files. Duplicate paths are reviewed once. Both modes cover TypeScript under `apps/`, `examples/`, `packages/`, `infra/` and `test/`. File rules see the entire file. Function rules target functions that overlap changed lines, or all functions with `--file`. Tests get only the `test-cannot-fail` question. See [all 23 rules](../../tools/jev/Rules.ts) for their prompts and probability thresholds.
 
 **Adding `--send` makes paid requests.** Check the preview and contents first. Each request sends the repository-relative path, **complete numbered source including comments**, and applicable questions to the [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions), even for a one-line change. Keep secrets out of reviewed files. Load `OPENAI_API_KEY` into the local environment through your secret manager, then repeat the preview command with `--send`. Never commit the key.
 
@@ -166,7 +166,7 @@ Fix the underlying finding. If a rule conflicts with a real boundary, document t
 
 Use `/** @internal */` on declarations exported from a `src/internal/` directory in an app or package. The `workspace/require-internal-jsdoc` rule checks this in `bun run check`. It covers functions declared as constants, type declarations, and local bindings exported under another name. File-private helpers already have a private module boundary.
 
-The `effect/no-unused-internal` rule fails lint when a tagged export has no production use, when a public module re-exports it, or when an explicit or inferred public signature exposes it. Test references alone do not count as production use. [Effect rule and local adaptations](../../tools/oxlint/effect/UPSTREAM.md)
+The `effect/no-unused-internal` rule fails lint when a tagged export has no production use, when a public module re-exports it, or when an explicit or inferred public signature exposes it. The analyzer scans `apps/*/src`, `packages/*/src` and `examples/`, including examples with no `src` directory. Test references alone do not count as production use. [Effect rule and local adaptations](../../tools/oxlint/effect/UPSTREAM.md)
 
 ## Anti-slop rules
 
@@ -250,7 +250,7 @@ Fix one cause at a time. At zero, add the area to the rule in [ratchet.ts](../..
 
 ### Scope of the native checks
 
-The [upstream recommendations](https://github.com/K-Mistele/anti-slop#configure) overlap with the workspace checks for non-null assertions, explicit `any`, unsafe assertions and preservation of caught errors. The five type-aware unsafe argument, assignment, call, member access and return checks cover `.ts`, `.tsx`, `.cts` and app or package source `.mts`. The standalone `check.mts` consumer imports generated modules that exist only during `pack:check`. JavaScript tooling still receives the main rules. The additional five checks need TypeScript project information to resolve their inputs.
+The [upstream recommendations](https://github.com/K-Mistele/anti-slop#configure) overlap with the workspace checks for non-null assertions, explicit `any`, unsafe assertions and preservation of caught errors. The five type-aware unsafe argument, assignment, call, member access and return checks cover `.ts`, `.tsx`, `.cts` and `.mts` in app, package and example sources. The standalone `check.mts` consumer imports generated modules that exist only during `pack:check`. JavaScript tooling still receives the main rules. The additional five checks need TypeScript project information to resolve their inputs.
 
 TypeScript checks `noImplicitReturns` and switch fallthrough. Oxlint's return check can miss exhaustive switches and flag generators that return a yielded failure but have no success value. Keep `return yield*` on paths that cannot succeed. Effect TS-Go checks those exits. Return the final operation where it already produces the intended result. For a mixed generator that only needs to signal success, return `undefined` explicitly. XRPC models an absent response body with a `void` generic default. The client tests check the bodyless result and use it in union assertions.
 

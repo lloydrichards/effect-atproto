@@ -1,0 +1,17 @@
+{
+  "name": "repo-explorer",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "scripts": {
+    "start": "bun main.ts"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "effect": "4.2.1",
+    "effect-atproto": "0.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0"
+  }
+}

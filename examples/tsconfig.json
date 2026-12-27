@@ -1,0 +1,29 @@
+{
+  "extends": "../packages/config-typescript/base.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "noEmit": true,
+    "skipLibCheck": false,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": [
+          "@effect/platform-bun/BunRuntime",
+          "@effect/platform-bun/BunServices",
+          "effect/Stdio",
+          "effect/cli/Argument",
+          "effect/cli/CliConfig",
+          "effect/cli/CliError",
+          "effect/cli/Command",
+          "effect/cli/Flag",
+          "effect/cli/GlobalFlag",
+          "effect/http/FetchHttpClient",
+          "effect/http/HttpClient",
+          "effect/http/HttpClientRequest"
+        ]
+      }
+    ]
+  },
+  "include": ["*/*.ts"]
+}
