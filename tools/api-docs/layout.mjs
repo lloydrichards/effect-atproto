@@ -123,6 +123,7 @@ const groups = {
       "putRecord",
       "deleteRecord",
       "applyWrites",
+      "uploadBlob",
     ],
     Errors: ["RepeatedCursor"],
   },

@@ -2,4 +2,8 @@
 "@effect-atproto/core": minor
 ---
 
-Validate blob references in records with `Lexicon.blob`. Use `accept` and `maxSize` to enforce a field’s MIME types and byte limit.
+Upload files with `Repo.uploadBlob` and save the returned blob reference in a record. Use `Lexicon.blob` to check the field’s MIME types and byte limit.
+
+```ts
+const image = Lexicon.blob({ accept: ["image/*"], maxSize: "2 MB" });
+```
