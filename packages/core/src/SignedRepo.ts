@@ -14,41 +14,192 @@
  *
  * ```ts
  * import { Effect, Option } from "effect";
- * import { SignedRepo } from "@effect-atproto/core";
+ * import { SignedRepo, type Syntax } from "@effect-atproto/core";
  *
- * const posts = (did: string, bytes: Uint8Array, head: string) =>
+ * const posts = (did: string, bytes: Uint8Array, head: Syntax.Cid) =>
  *   Effect.gen(function* () {
  *     const repository = yield* SignedRepo.Repository;
- *     const view = yield* repository.open(
- *       did,
- *       Option.some(bytes),
- *       Option.some(head),
- *     );
- *     return yield* view.listRecords("app.bsky.feed.post", 10);
+ *     const view = yield* repository.open({
+ *       did, bytes: Option.some(bytes), expectedCid: Option.some(head),
+ *     });
+ *     return yield* view.listRecords({ collection: "app.bsky.feed.post", limit: 10 });
  *   }).pipe(Effect.provide(SignedRepo.Repository.layer));
  * ```
  */
 
 import {
+  type Array as Arr,
   Context,
+  Data,
   Effect,
   Layer,
   type Option,
+  Predicate,
   Schema,
   SchemaIssue,
 } from "effect";
 import { isMap, prepareRecordValue } from "./internal/cbor.js";
 import type { SigningKey } from "./SigningKey.js";
 import type { subscribeRepos } from "./Sync.js";
+import * as Syntax from "./Syntax.js";
 import type * as Car from "./Car.js";
 import type * as LexCbor from "./LexCbor.js";
 import {
+  BackendUnavailable,
+  type DuplicatePath,
   type RecordAlreadyExists,
   type RecordNotFound,
-  RepositoryError,
+  type RepositoryError,
+  type VerificationError,
 } from "./SignedRepoErrors.js";
 
-export type { SigningKey } from "./SigningKey.js";
+/**
+ * Native keypair accepted by {@link Signer.layerFromKeypair}. Supply
+ * `did(): string` for the public key DID, `jwtAlg: string` for the
+ * algorithm and `sign(bytes: Uint8Array): Promise<Uint8Array>`.
+ */
+export interface Keypair {
+  readonly did: () => string;
+  readonly jwtAlg: string;
+  readonly sign: SigningKey["sign"];
+}
+
+/**
+ * Reasons a commit could not be signed. A mismatched account must select
+ * another signer. Retry an unavailable provider according to its policy.
+ */
+export type SigningReason = Data.TaggedEnum<{
+  AccountMismatch: { readonly expected: string; readonly actual: Syntax.Did };
+  Unavailable: object;
+  Rejected: object;
+}>;
+
+/**
+ * Construct and match a {@link SigningReason} for a custom provider.
+ */
+export const SigningReason = Data.taggedEnum<SigningReason>();
+
+/**
+ * The signing provider could not sign this commit. Inspect `reason._tag`
+ * to distinguish an account mismatch, an outage and a rejected request.
+ */
+export class SigningError extends Data.TaggedError("RepoSigningError")<{
+  readonly reason: SigningReason;
+}> {}
+
+type SignerSource = Data.TaggedEnum<{
+  Provider: { readonly provider: Signer["Service"] };
+  Keypair: { readonly accountDid: Syntax.Did; readonly keypair: Keypair };
+}>;
+
+const SignerSource = Data.taggedEnum<SignerSource>();
+
+/**
+ * Sign canonical commit bytes for one account. Only staging requires this
+ * service. Capture provider dependencies and configuration in its layer.
+ * Supply a different signer for a later write when rotating keys.
+ */
+export class Signer extends Context.Service<
+  Signer,
+  {
+    /** The repository account this signer may write. */
+    readonly accountDid: Syntax.Did;
+    /** The public key DID used to verify signatures. */
+    readonly keyDid: Syntax.Did;
+    /** The signing algorithm identifier required by the native keypair contract. */
+    readonly jwtAlg: string;
+    /** Sign one unsigned commit. Keep provider credentials out of errors. */
+    readonly sign: (
+      bytes: Uint8Array,
+    ) => Effect.Effect<Uint8Array, SigningError>;
+  }
+>()("effect-atproto/SignedRepo/Signer") {
+  private static readonly make = Effect.fnUntraced(function* (
+    options: SignerSource,
+  ) {
+    const isProvider = Predicate.isTagged(options, "Provider");
+
+    const accountDid = yield* Schema.decodeEffect(Syntax.Did)(
+      isProvider ? options.provider.accountDid : options.accountDid,
+    );
+
+    const keyDid = yield* Schema.decodeUnknownEffect(
+      Syntax.Did.check(Schema.isPattern(/^did:key:/)),
+    )(isProvider ? options.provider.keyDid : options.keypair.did());
+
+    if (isProvider) {
+      const { provider } = options;
+
+      return Signer.of({
+        accountDid,
+        keyDid,
+        jwtAlg: provider.jwtAlg,
+        sign: provider.sign.bind(provider),
+      });
+    }
+
+    const { keypair } = options;
+
+    return Signer.of({
+      accountDid,
+      keyDid,
+      jwtAlg: keypair.jwtAlg,
+      sign: Effect.fn("Signer.sign")((bytes: Uint8Array) =>
+        Effect.callback<Uint8Array, SigningError>((resume) => {
+          keypair.sign(bytes).then(
+            (signature) => resume(Effect.succeed(signature)),
+            () =>
+              resume(
+                Effect.fail(
+                  new SigningError({ reason: SigningReason.Rejected() }),
+                ),
+              ),
+          );
+        }),
+      ),
+    });
+  });
+
+  /**
+   * Validate an Effect signing provider's account DID and key DID syntax.
+   * Build the provider with its own dependencies before binding it here.
+   */
+  static readonly layer = (provider: Signer["Service"]) =>
+    Layer.effect(this, this.make(SignerSource.Provider({ provider })));
+
+  /**
+   * Bind a native AT Protocol keypair to one account. The adapter checks
+   * DID syntax and the `did:key` method during layer construction.
+   * A rejected signing request fails the write. Interrupting the write
+   * cannot cancel work already started by the native keypair.
+   *
+   * **Example** (Provide a native key for a staged write)
+   *
+   * ```ts
+   * import { Effect } from "effect";
+   * import { SignedRepo } from "@effect-atproto/core";
+   *
+   * const stage = (view: SignedRepo.Snapshot, keypair: SignedRepo.Keypair) =>
+   *   view.stageDelete({ collection: "app.bsky.actor.profile", rkey: "self" }).pipe(
+   *     Effect.provide(SignedRepo.Signer.layerFromKeypair({
+   *       accountDid: "did:web:alice.example",
+   *       keypair,
+   *     })),
+   *   );
+   * ```
+   */
+  static readonly layerFromKeypair = ({
+    accountDid,
+    keypair,
+  }: {
+    readonly accountDid: Syntax.Did;
+    readonly keypair: Keypair;
+  }) =>
+    Layer.effect(
+      this,
+      this.make(SignerSource.Keypair({ accountDid, keypair })),
+    );
+}
 
 /**
  * A native field of a {@link RecordInput}, including nested maps and arrays.
@@ -58,7 +209,7 @@ export type RecordValue =
   | Exclude<Schema.Json, Schema.JsonArray | Schema.JsonObject>
   | bigint
   | Uint8Array
-  | LexCbor.CidLink
+  | LexCbor.CidLinkInput
   | ReadonlyArray<RecordValue>
   | RecordInput;
 
@@ -123,19 +274,22 @@ export const RecordInput: Schema.Codec<RecordInput> =
   );
 
 export {
+  BackendUnavailable,
+  DuplicatePath,
   RecordAlreadyExists,
   RecordNotFound,
   RepositoryError,
+  VerificationError,
 } from "./SignedRepoErrors.js";
 
 /**
- * The commit at the root of a {@link Snapshot}. Use `cid` to pin the
+ * The commit at the root of a {@link Snapshot}. Use `Syntax.Cid.make(head.cid.toString())` to pin the
  * commit when reopening the CAR. The `data` CID points to the root of
  * the Merkle search tree (MST) at revision `rev`.
  */
 export interface Head {
   readonly cid: LexCbor.CidLink;
-  readonly rev: string;
+  readonly rev: Syntax.Tid;
   readonly data: LexCbor.CidLink;
 }
 
@@ -180,10 +334,11 @@ export interface RecordPage {
  * **Example** (Replace one status and remove another)
  *
  * ```ts
+ * import type { Array as Arr } from "effect";
  * import type { SignedRepo } from "@effect-atproto/core";
  *
  * const collection = "dev.lloydrichards.statusphere.status";
- * const writes: SignedRepo.RecordWrite[] = [
+ * const writes: Arr.NonEmptyReadonlyArray<SignedRepo.RecordWrite> = [
  *   {
  *     action: "update",
  *     collection,
@@ -249,7 +404,7 @@ export type RecordOperation =
 export interface RepoDiff {
   readonly repo: string;
   readonly commit: LexCbor.CidLink;
-  readonly rev: string;
+  readonly rev: Syntax.Tid;
   /** The previous revision, or the protocol's explicit null on the first commit. */
   readonly since: (typeof subscribeRepos.message)["#commit"]["Type"]["since"];
   readonly prevData?: LexCbor.CidLink;
@@ -288,6 +443,14 @@ export interface StagedWrite {
 }
 
 /**
+ * One commit and the nonempty results of its writes in request order.
+ * Unchanged updates still have a result even when the diff has no operations.
+ */
+export interface StagedBatch extends StagedWrite {
+  readonly results: Arr.NonEmptyReadonlyArray<RecordOperation>;
+}
+
+/**
  * A staged replacement and the resulting record CID. Replacing a record
  * with identical content produces a commit with an empty operation list.
  */
@@ -308,6 +471,7 @@ export interface RecoveredSnapshot extends StagedWrite {}
  *
  * **Details**
  *
+ * Provide {@link Signer} for staging. Reads require no signer.
  * Each staged write returns a separate CAR. To stage another change on
  * top of it, reopen that CAR with {@link Repository.open}. A duplicate
  * create fails with {@link RecordAlreadyExists}, an update of a missing
@@ -324,14 +488,14 @@ export interface RecoveredSnapshot extends StagedWrite {}
  * import { Effect, Option } from "effect";
  * import { SignedRepo } from "@effect-atproto/core";
  *
- * const firstProfile = (did: string, key: SignedRepo.SigningKey) =>
+ * const firstProfile = (did: string) =>
  *   Effect.gen(function* () {
  *     const repository = yield* SignedRepo.Repository;
- *     const empty = yield* repository.open(did, Option.none());
- *     return yield* empty.stageCreate(key, "app.bsky.actor.profile", "self", {
+ *     const empty = yield* repository.open({did, bytes: Option.none()});
+ *     return yield* empty.stageCreate({collection: "app.bsky.actor.profile", rkey: "self", record: {
  *       $type: "app.bsky.actor.profile",
  *       displayName: "Alice",
- *     });
+ *     }});
  *   });
  * ```
  */
@@ -340,61 +504,77 @@ export interface Snapshot {
   readonly head: Option.Option<Head>;
 
   /** Read a record and optionally require its exact current CID. Return None for a missing record or a CID mismatch. */
-  readonly getRecord: (
-    collection: string,
-    rkey: string,
-    cid?: string,
-  ) => Effect.Effect<Option.Option<StoredRecord>, RepositoryError>;
+  readonly getRecord: (options: {
+    readonly collection: string;
+    readonly rkey: string;
+    readonly cid?: string;
+  }) => Effect.Effect<Option.Option<StoredRecord>, RepositoryError>;
 
   /**
    * Read a collection page. Keys are descending by default and ascending
    * when `reverse` is true. A cursor is an exclusive bound.
    */
-  readonly listRecords: (
-    collection: string,
-    limit: number,
-    cursor?: string,
-    reverse?: boolean,
-  ) => Effect.Effect<RecordPage, RepositoryError>;
+  readonly listRecords: (options: {
+    readonly collection: string;
+    readonly limit: number;
+    readonly cursor?: string;
+    readonly reverse?: boolean;
+  }) => Effect.Effect<RecordPage, RepositoryError>;
 
   /**
    * Sign and stage a single creation at a collection and record key.
    * The write takes a map of AT Protocol data values.
    */
-  readonly stageCreate: (
-    key: SigningKey,
-    collection: string,
-    rkey: string,
-    record: RecordInput,
-  ) => Effect.Effect<StagedCreate, RepositoryError | RecordAlreadyExists>;
+  readonly stageCreate: (options: {
+    readonly collection: string;
+    readonly rkey: string;
+    readonly record: RecordInput;
+  }) => Effect.Effect<
+    StagedCreate,
+    RepositoryError | RecordAlreadyExists | SigningError,
+    Signer
+  >;
 
   /** Stage a replacement of an existing record at the same repository path. */
-  readonly stageUpdate: (
-    key: SigningKey,
-    collection: string,
-    rkey: string,
-    record: RecordInput,
-  ) => Effect.Effect<StagedUpdate, RepositoryError | RecordNotFound>;
+  readonly stageUpdate: (options: {
+    readonly collection: string;
+    readonly rkey: string;
+    readonly record: RecordInput;
+  }) => Effect.Effect<
+    StagedUpdate,
+    RepositoryError | RecordNotFound | SigningError,
+    Signer
+  >;
 
   /** Stage removal of a record. An absent record returns None without a commit. */
-  readonly stageDelete: (
-    key: SigningKey,
-    collection: string,
-    rkey: string,
-  ) => Effect.Effect<Option.Option<StagedWrite>, RepositoryError>;
+  readonly stageDelete: (options: {
+    readonly collection: string;
+    readonly rkey: string;
+  }) => Effect.Effect<
+    Option.Option<StagedWrite>,
+    RepositoryError | SigningError,
+    Signer
+  >;
 
   /**
-   * Sign 1 to 200 writes in one commit. Each path must be unique.
+   * Sign 1 to 200 writes in one commit. A repeated path fails with
+   * {@link DuplicatePath}.
    * Creates require a new path. Updates and deletes require an existing one.
    * `results` follows request order, including unchanged updates that are
    * omitted from `diff.ops`. A failed batch leaves this snapshot untouched.
+   * Staging captures the operations when it starts. Keep the record values
+   * and their nested byte arrays read-only until staging finishes.
    */
-  readonly stageWrites: (
-    key: SigningKey,
-    writes: ReadonlyArray<RecordWrite>,
-  ) => Effect.Effect<
-    StagedWrite & { readonly results: ReadonlyArray<RecordOperation> },
-    RepositoryError | RecordAlreadyExists | RecordNotFound
+  readonly stageWrites: (options: {
+    readonly writes: Arr.NonEmptyReadonlyArray<RecordWrite>;
+  }) => Effect.Effect<
+    StagedBatch,
+    | RepositoryError
+    | DuplicatePath
+    | RecordAlreadyExists
+    | RecordNotFound
+    | SigningError,
+    Signer
   >;
 }
 
@@ -432,16 +612,16 @@ export class Repository extends Context.Service<
      * const profile = (did: string, bytes: Uint8Array, recordCid: string) =>
      *   Effect.gen(function* () {
      *     const repository = yield* SignedRepo.Repository;
-     *     const view = yield* repository.open(did, Option.some(bytes));
-     *     return yield* view.getRecord("app.bsky.actor.profile", "self", recordCid);
+     *     const view = yield* repository.open({did, bytes: Option.some(bytes)});
+     *     return yield* view.getRecord({collection: "app.bsky.actor.profile", rkey: "self", cid: recordCid});
      *   });
      * ```
      */
-    readonly open: (
-      did: string,
-      bytes: Option.Option<Uint8Array>,
-      expectedCid?: Option.Option<string>,
-    ) => Effect.Effect<Snapshot, RepositoryError>;
+    readonly open: (options: {
+      readonly did: string;
+      readonly bytes: Option.Option<Uint8Array>;
+      readonly expectedCid?: Option.Option<Syntax.Cid>;
+    }) => Effect.Effect<Snapshot, RepositoryError>;
 
     /**
      * Verify a {@link RepoDiff} against a trusted signing key and the last
@@ -457,7 +637,7 @@ export class Repository extends Context.Service<
      *
      * **Gotchas**
      *
-     * A {@link RepositoryError} with `reason: "continuity"` means the
+     * A {@link VerificationError} with `reason._tag === "Continuity"` means the
      * update does not follow the saved head. Keep the last verified
      * state and use `Repository.recover` to bridge a gap.
      *
@@ -474,16 +654,16 @@ export class Repository extends Context.Service<
      *   event: SignedRepo.RepoDiff,
      * ) =>
      *   SignedRepo.Repository.use((repository) =>
-     *     repository.verify(did, signingKey, Option.some(previous), event),
+     *     repository.verify({did, signingKey, previous: Option.some(previous), event}),
      *   );
      * ```
      */
-    readonly verify: (
-      did: string,
-      signingKey: string,
-      snapshot: Option.Option<Uint8Array>,
-      event: RepoDiff,
-    ) => Effect.Effect<Uint8Array, RepositoryError>;
+    readonly verify: (options: {
+      readonly did: string;
+      readonly signingKey: string;
+      readonly previous: Option.Option<Uint8Array>;
+      readonly event: RepoDiff;
+    }) => Effect.Effect<Uint8Array, RepositoryError | VerificationError>;
 
     /**
      * Verify a full snapshot and derive the net record changes from
@@ -517,9 +697,9 @@ export class Repository extends Context.Service<
      * ) =>
      *   Effect.gen(function* () {
      *     const repository = yield* SignedRepo.Repository;
-     *     const state = yield* repository.recover(
-     *       did, signingKey, Option.some(previous), snapshot,
-     *     );
+     *     const state = yield* repository.recover({
+     *       did, signingKey, previous: Option.some(previous), snapshot,
+     *     });
      *     const { commit, rev } = state.diff;
      *     return commit.toString() === event.commit && rev === event.rev
      *       ? Option.some(state)
@@ -527,19 +707,18 @@ export class Repository extends Context.Service<
      *   });
      * ```
      */
-    readonly recover: (
-      did: string,
-      signingKey: string,
-      previous: Option.Option<Uint8Array>,
-      snapshot: Uint8Array,
-    ) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
+    readonly recover: (options: {
+      readonly did: string;
+      readonly signingKey: string;
+      readonly previous: Option.Option<Uint8Array>;
+      readonly snapshot: Uint8Array;
+    }) => Effect.Effect<RecoveredSnapshot, RepositoryError | VerificationError>;
   }
 >()("effect-atproto/SignedRepo/Repository") {
   private static readonly make = Effect.tryPromise({
     try: () => import("./internal/signedRepo.js"),
     catch: (cause) =>
-      new RepositoryError({
-        operation: "open",
+      new BackendUnavailable({
         message:
           "Could not load the signed repository backend. Install @atproto/repo to use SignedRepo.Repository.layer.",
         cause,
@@ -552,7 +731,7 @@ export class Repository extends Context.Service<
 
   /**
    * Load the optional `@atproto/repo` peer for tree changes, signing and
-   * verification. A missing backend fails with {@link RepositoryError}
+   * verification. A missing backend fails with {@link BackendUnavailable}
    * during layer construction. Each view uses an in-memory blockstore.
    */
   static readonly layer = Layer.effect(this, this.make);
