@@ -188,6 +188,23 @@
         "@types/bun": "1.5.0",
       },
     },
+    "examples/statusphere": {
+      "name": "@repo/statusphere",
+      "version": "0.0.0",
+      "dependencies": {
+        "@atproto/oauth-client-browser": "0.6.2",
+        "@effect-atproto/core": "workspace:*",
+        "@fontsource-variable/inter": "5.3.0",
+        "@repo/design-system": "workspace:*",
+        "effect": "4.2.1",
+      },
+      "devDependencies": {
+        "@tailwindcss/vite": "^4.3.5",
+        "@types/bun": "1.5.0",
+        "tailwindcss": "^4.3.5",
+        "vite": "^8.4.5",
+      },
+    },
     "packages/bsky": {
       "name": "@effect-atproto/bsky",
       "version": "0.2.0",
@@ -715,6 +732,8 @@
     "@repo/relay": ["@repo/relay@workspace:apps/relay"],
 
     "@repo/repo-explorer": ["@repo/repo-explorer@workspace:examples/repo-explorer"],
+
+    "@repo/statusphere": ["@repo/statusphere@workspace:examples/statusphere"],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.2.16", "", { "os": "android", "cpu": "arm" }, "sha512-ia3DwAs0OsMGS7+IConptSiyk9pEXkOx/AbJ2n/lAGxH3QkWQus1t8d7gnAT38FCU2sQu8lUbeR6AiZFv4JxaA=="],
 

@@ -1,0 +1,19 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedExperimentalApis": [
+          "effect/ui/Command#Service",
+          "effect/ui/Component#provide",
+          "effect/ui/UiSchema#TaggedEnum",
+          "effect/ui/html/BrowserHost#mount",
+          "effect/ui/html/Html#H",
+          "effect/ui/html/Html#component"
+        ]
+      }
+    ]
+  },
+  "include": ["*.ts"]
+}
