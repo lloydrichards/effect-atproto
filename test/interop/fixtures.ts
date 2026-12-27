@@ -23,9 +23,11 @@ const formats = {
   datetime: Syntax.Datetime,
   did: Syntax.Did,
   handle: Syntax.Handle,
+  language: Syntax.Language,
   nsid: Syntax.Nsid,
   recordkey: Syntax.RecordKey,
   tid: Syntax.Tid,
+  uri: Syntax.Uri,
 };
 
 const kinds = ["valid", "invalid"] as const;

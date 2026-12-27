@@ -97,7 +97,11 @@ check(
   "Optional nullable record items",
 );
 
-const link = { $type: "com.example.link", url: "https://example.com" };
+const link = {
+  $type: "com.example.link",
+  url: "https://example.com",
+  language: "de-CH",
+};
 
 const items = [
   { $type: "com.example.entry#image", alt: "image" },
@@ -107,6 +111,12 @@ const items = [
 ];
 
 check(valid({ ...record, items }), "Open union with local and external tags");
+
+check(
+  !valid({ ...record, items: [{ ...link, url: "/relative" }] }) &&
+    !valid({ ...record, items: [{ ...link, language: "de-CH-1901-1901" }] }),
+  "A referenced link validates both its URI and language tag",
+);
 
 check(
   !valid({ ...record, items: [{ $type: "com.example.entry#image" }] }) &&

@@ -1,8 +1,10 @@
 # Interoperability baseline
 
-Run `bun run test:fixtures` from the workspace root for the offline check. CI and `bun run test:interop` run the same check. It compares the public SDK schemas against 479 syntax cases in nine formats and 17 JSON objects from [Bluesky's CC0 fixtures at 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b).
+Run `bun run test:fixtures` from the workspace root for the offline check. CI and `bun run test:interop` run the same check. It compares the public SDK schemas against 525 syntax cases in eleven formats and 17 JSON objects from [Bluesky's CC0 fixtures at 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b).
 
 The [baseline](baseline.json) identifies each exception by format, upstream classification (`valid` or `invalid`) and exact input. A new difference fails the command, even when another difference disappears in the same run. A missing exception produces a warning and lists the old input for review. All JSON objects must agree with upstream.
+
+The [Lexicon URI limit](https://atproto.com/specs/lexicon#uri) is 8 KB. `Syntax.Uri` rejects the 8,220-byte URI in the invalid fixtures. `@atproto/lex-schema@0.4.3` accepts it.
 
 ## Why the SDK rejects these nine valid fixtures
 
