@@ -6,11 +6,19 @@ import {
   prepareMap,
   readFirst,
 } from "./cbor.js";
-import { Data, Effect, Option, Predicate, Record as Rec, Schema } from "effect";
+import {
+  ByteSize,
+  Data,
+  Effect,
+  Option,
+  Predicate,
+  Record as Rec,
+  Schema,
+} from "effect";
 import type * as Xrpc from "../Xrpc.js";
 
 /** @internal */
-export const maxFrameBytes = 8 * 1024 * 1024;
+export const maxFrameBytes = ByteSize.toNumberUnsafe(ByteSize.mebibytes(8));
 
 const headerSchema = Schema.Struct({
   op: Schema.Int,

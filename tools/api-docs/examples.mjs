@@ -1,9 +1,10 @@
-import { BunFileSystem, BunRuntime } from "@effect/platform-bun";
+import { BunFileSystem, BunPath, BunRuntime } from "@effect/platform-bun";
 import {
   Array as Arr,
   Console,
   Effect,
   FileSystem,
+  Path,
   String as Text,
 } from "effect";
 import ts from "typescript";
@@ -39,7 +40,7 @@ function snippets(page, mdx) {
   const blocks = [...Text.matchAll(mdx, fence)];
 
   // The reference also has fenced signatures. Only examples are programs.
-  const reference = Text.includes(page, "/reference/generated/");
+  const reference = /[\\/]reference[\\/]generated[\\/]/u.test(page);
 
   const examples = reference
     ? Arr.filter(blocks, (match) =>
@@ -68,9 +69,7 @@ function snippets(page, mdx) {
         match[0],
       ) ?? [];
 
-    const folder = project ? root + "/" + project : page;
-
-    return { page, folder, file, code: Text.repeat("\n", line) + match[1] };
+    return { page, project, file, code: Text.repeat("\n", line) + match[1] };
   });
 }
 
@@ -116,6 +115,7 @@ function check(examples) {
 
 const run = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
 
   const pages = yield* fs.glob(
     [
@@ -130,7 +130,7 @@ const run = Effect.gen(function* () {
   );
 
   const blocks = yield* Effect.forEach(pages, (path) => {
-    const page = root + "/" + path;
+    const page = paths.join(root, path);
 
     return fs
       .readFileString(page)
@@ -141,14 +141,17 @@ const run = Effect.gen(function* () {
   const files = Arr.flatten(blocks);
 
   const examples = new Map(
-    Arr.map(files, (block, index) => [
-      ts.sys.resolvePath(
-        block.file
-          ? block.folder + "/" + block.file
-          : "apps/docs/app/examples/snippet-" + index + ".mts",
-      ),
-      block,
-    ]),
+    Arr.map(files, (block, index) => {
+      const folder = block.project
+        ? paths.join(root, block.project)
+        : block.page;
+
+      const file = block.file
+        ? paths.join(folder, block.file)
+        : paths.join("apps/docs/app/examples", `snippet-${index}.mts`);
+
+      return [ts.sys.resolvePath(file), { ...block, folder }];
+    }),
   );
 
   if (!examples.size)
@@ -168,4 +171,6 @@ const run = Effect.gen(function* () {
   );
 });
 
-BunRuntime.runMain(run.pipe(Effect.provide(BunFileSystem.layer)));
+BunRuntime.runMain(
+  run.pipe(Effect.provide([BunFileSystem.layer, BunPath.layer])),
+);
