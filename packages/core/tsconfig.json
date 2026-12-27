@@ -19,6 +19,8 @@
           "effect/ByteSize#bytes",
           "effect/ByteSize#fromInput",
           "effect/ByteSize#isLessThanOrEqualTo",
+          "effect/ByteSize#megabytes",
+          "effect/ByteSize#toNumberUnsafe",
           "effect/Arbitrary#checkEffect",
           "effect/Arbitrary#formatCheckFailure",
           "effect/Arbitrary#schema",

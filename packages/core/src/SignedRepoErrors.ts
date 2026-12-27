@@ -22,8 +22,8 @@ export class RepositoryError extends Data.TaggedError("SignedRepositoryError")<{
 }> {}
 
 /**
- * `stageCreate` found an existing record at `path` (`collection/rkey`).
- * Choose another key or use `stageUpdate` to replace that record.
+ * A create targeted an existing record or a batch targeted the same
+ * `path` (`collection/rkey`) twice. Use one update to replace a record.
  */
 export class RecordAlreadyExists extends Data.TaggedError(
   "SignedRecordAlreadyExists",
@@ -32,9 +32,8 @@ export class RecordAlreadyExists extends Data.TaggedError(
 }> {}
 
 /**
- * `stageUpdate` found no record at `path` (`collection/rkey`). Use
- * `stageCreate` to add a new record. Deleting a missing record instead
- * returns `Option.none()`.
+ * An update or batch deletion found no record at `path` (`collection/rkey`).
+ * A standalone `stageDelete` returns `Option.none()` for a missing record.
  */
 export class RecordNotFound extends Data.TaggedError("SignedRecordNotFound")<{
   readonly path: string;

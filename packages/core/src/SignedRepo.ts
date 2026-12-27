@@ -174,6 +174,35 @@ export interface RecordPage {
 }
 
 /**
+ * One operation for `Snapshot.stageWrites`. Supply a record for a
+ * creation or replacement and just the path for a deletion.
+ *
+ * **Example** (Replace one status and remove another)
+ *
+ * ```ts
+ * import type { SignedRepo } from "@effect-atproto/core";
+ *
+ * const collection = "dev.lloydrichards.statusphere.status";
+ * const writes: SignedRepo.RecordWrite[] = [
+ *   {
+ *     action: "update",
+ *     collection,
+ *     rkey: "3jui7kd2z2y2e",
+ *     record: { $type: collection, status: "😊", createdAt: "2026-12-17T00:00:00Z" },
+ *   },
+ *   { action: "delete", collection, rkey: "3jui7kd2z2y2f" },
+ * ];
+ * ```
+ */
+export type RecordWrite = {
+  readonly collection: string;
+  readonly rkey: string;
+} & (
+  | { readonly action: "create" | "update"; readonly record: RecordInput }
+  | { readonly action: "delete" }
+);
+
+/**
  * A create, update or delete at a record path in a {@link RepoDiff}.
  * Updates and deletes can include the previous record CID in `prev`.
  * A deletion has `cid: null`.
@@ -353,6 +382,20 @@ export interface Snapshot {
     collection: string,
     rkey: string,
   ) => Effect.Effect<Option.Option<StagedWrite>, RepositoryError>;
+
+  /**
+   * Sign 1 to 200 writes in one commit. Each path must be unique.
+   * Creates require a new path. Updates and deletes require an existing one.
+   * `results` follows request order, including unchanged updates that are
+   * omitted from `diff.ops`. A failed batch leaves this snapshot untouched.
+   */
+  readonly stageWrites: (
+    key: SigningKey,
+    writes: ReadonlyArray<RecordWrite>,
+  ) => Effect.Effect<
+    StagedWrite & { readonly results: ReadonlyArray<RecordOperation> },
+    RepositoryError | RecordAlreadyExists | RecordNotFound
+  >;
 }
 
 /**
