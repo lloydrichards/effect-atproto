@@ -1,0 +1,17 @@
+{
+  "lexicon": 1,
+  "id": "com.example.getThread",
+  "defs": {
+    "main": {
+      "type": "query",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "union",
+          "refs": ["com.example.thread#post"],
+          "closed": true
+        }
+      }
+    }
+  }
+}
