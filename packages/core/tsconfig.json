@@ -15,6 +15,10 @@
         "barrelImportPackages": ["effect"],
         "effectFn": ["inferred-span", "untraced"],
         "allowedUnstableApis": [
+          "effect/ByteSize#Input",
+          "effect/ByteSize#bytes",
+          "effect/ByteSize#fromInput",
+          "effect/ByteSize#isLessThanOrEqualTo",
           "effect/Arbitrary#checkEffect",
           "effect/Arbitrary#formatCheckFailure",
           "effect/Arbitrary#schema",

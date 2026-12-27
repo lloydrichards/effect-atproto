@@ -159,8 +159,13 @@
         },
         "image": {
           "type": "object",
-          "required": ["alt"],
+          "required": ["alt", "file"],
           "properties": {
+            "file": {
+              "type": "blob",
+              "accept": ["image/*"],
+              "maxSize": 2000000
+            },
             "alt": {
               "type": "string"
             }

@@ -11,50 +11,6 @@ const Bounds = {
   maxLength: Schema.optionalKey(Schema.Natural),
 };
 
-const BooleanNode = Schema.Struct({
-  ...Kind("boolean"),
-  default: Schema.optionalKey(Schema.Boolean),
-});
-
-const IntegerNode = Schema.Struct({
-  ...Kind("integer"),
-  minimum: Schema.optionalKey(Schema.Int),
-  maximum: Schema.optionalKey(Schema.Int),
-  default: Schema.optionalKey(Schema.Int),
-});
-
-const StringNode = Schema.Struct({
-  ...Kind("string"),
-  ...Bounds,
-  minGraphemes: Schema.optionalKey(Schema.Natural),
-  maxGraphemes: Schema.optionalKey(Schema.Natural),
-  format: Schema.optionalKey(
-    Schema.Literals([
-      "at-identifier",
-      "at-uri",
-      "cid",
-      "datetime",
-      "did",
-      "handle",
-      "language",
-      "nsid",
-      "record-key",
-      "tid",
-      "uri",
-    ]),
-  ),
-  knownValues: Schema.optionalKey(Schema.Array(Schema.String)),
-  default: Schema.optionalKey(Schema.String),
-});
-
-const Scalar = Schema.Union([BooleanNode, IntegerNode, StringNode]);
-
-const ArrayNode = Schema.Struct({
-  ...Kind("array"),
-  ...Bounds,
-  items: Schema.JsonObject,
-});
-
 const ObjectFields = {
   properties: Schema.Record(Schema.String, Schema.JsonObject),
   required: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -65,8 +21,6 @@ const ObjectNode = Schema.Struct({
   ...ObjectFields,
   nullable: Schema.optionalKey(Schema.Array(Schema.String)),
 });
-
-const Parameters = Schema.Struct({ ...Kind("params"), ...ObjectFields });
 
 const UnionNode = Schema.Struct({
   ...Kind("union"),
@@ -81,10 +35,51 @@ export const RecordNode = Schema.Struct({
 });
 
 export const Node = Schema.Union([
-  Scalar,
-  ArrayNode,
+  Schema.Struct({
+    ...Kind("boolean"),
+    default: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    ...Kind("integer"),
+    minimum: Schema.optionalKey(Schema.Int),
+    maximum: Schema.optionalKey(Schema.Int),
+    default: Schema.optionalKey(Schema.Int),
+  }),
+  Schema.Struct({
+    ...Kind("string"),
+    ...Bounds,
+    minGraphemes: Schema.optionalKey(Schema.Natural),
+    maxGraphemes: Schema.optionalKey(Schema.Natural),
+    format: Schema.optionalKey(
+      Schema.Literals([
+        "at-identifier",
+        "at-uri",
+        "cid",
+        "datetime",
+        "did",
+        "handle",
+        "language",
+        "nsid",
+        "record-key",
+        "tid",
+        "uri",
+      ]),
+    ),
+    knownValues: Schema.optionalKey(Schema.Array(Schema.String)),
+    default: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    ...Kind("array"),
+    ...Bounds,
+    items: Schema.JsonObject,
+  }),
   UnionNode,
   ObjectNode,
+  Schema.Struct({
+    ...Kind("blob"),
+    accept: Schema.optionalKey(Schema.Array(Schema.String)),
+    maxSize: Schema.optionalKey(Schema.Natural),
+  }),
   Schema.Struct({ ...Kind("bytes"), ...Bounds }),
   Schema.Struct(Kind("cid-link")),
   Schema.Struct({ ...Kind("ref"), ref: Schema.String }),
@@ -93,14 +88,12 @@ export const Node = Schema.Union([
 
 export type Node = typeof Node.Type;
 
-const JsonBody = Schema.Struct({
-  encoding: Schema.Literal("application/json"),
-  description: Schema.optionalKey(Schema.String),
-  schema: Schema.JsonObject,
-});
-
 const Body = Schema.Union([
-  JsonBody,
+  Schema.Struct({
+    encoding: Schema.Literal("application/json"),
+    description: Schema.optionalKey(Schema.String),
+    schema: Schema.JsonObject,
+  }),
   Schema.Struct({
     encoding: Schema.String.check(
       Schema.isPattern(
@@ -112,7 +105,9 @@ const Body = Schema.Union([
 ]);
 
 const Endpoint = {
-  parameters: Schema.optionalKey(Parameters),
+  parameters: Schema.optionalKey(
+    Schema.Struct({ ...Kind("params"), ...ObjectFields }),
+  ),
   errors: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
