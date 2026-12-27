@@ -341,8 +341,8 @@ transformations and asynchronous key checks.
 
 A create request needs an explicit `rkey` when you supply a key schema.
 Use `"tid"` or `"any"` in [`Lexicon.collection`](/docs/reference/lexicon#collection) to allow a generated key.
-If the definition is a union, narrow it to one collection before binding
-so the record and key always match its NSID.
+Choose one collection and one key rule before binding. To accept several
+keys, pass a single `Schema.Union` as the key rule.
 
 **Example** (Rename a profile without losing extra fields)
 
@@ -380,7 +380,10 @@ const rename = (client: XrpcClient.SessionClient, displayName: string) =>
 
 ```ts
 declare const endpoints: <const C extends CollectionDefinition>(
-  definition: C & (true extends Types.IsUnion<C> | Types.IsUnion<C["nsid"]> ? never : unknown)
+  definition: C &
+    (true extends Types.IsUnion<C> | Types.IsUnion<C["nsid"]> | Types.IsUnion<C["key"]> | Types.IsUnion<C["createKey"]>
+      ? never
+      : unknown)
 ) => Endpoints<C>
 ```
 

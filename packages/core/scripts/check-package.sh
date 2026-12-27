@@ -536,6 +536,15 @@ Repo.listRecords(choice);
 const alternatives = Schema.Union([text, count]);
 Repo.createRecord(alternatives);
 Repo.endpoints(Lexicon.collection(profile.nsid, { key: "any", record: alternatives }));
+declare const flag: boolean;
+const single = Schema.Literal("self");
+const conditional = Lexicon.collection(profile.nsid, { key: flag ? "any" : single, fields: {} });
+// @ts-expect-error A runtime choice of key rules cannot accept all keys.
+Repo.endpoints(conditional);
+const other = Schema.Literal("other");
+// @ts-expect-error Select one key codec before binding a custom record.
+Repo.endpoints(Lexicon.collection(profile.nsid, { key: flag ? single : other, record: text }));
+Repo.endpoints(Lexicon.collection(profile.nsid, { key: Schema.Union([single, other]), record: text }));
 // @ts-expect-error The decoded record is required.
 Repo.getRecord(Schema.optionalKey(text));
 // @ts-expect-error A missing record cannot be synthesized while decoding.

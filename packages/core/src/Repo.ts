@@ -567,8 +567,8 @@ export type Endpoints<C extends CollectionDefinition> = {
  *
  * A create request needs an explicit `rkey` when you supply a key schema.
  * Use `"tid"` or `"any"` in {@link Lexicon.collection} to allow a generated key.
- * If the definition is a union, narrow it to one collection before binding
- * so the record and key always match its NSID.
+ * Choose one collection and one key rule before binding. To accept several
+ * keys, pass a single `Schema.Union` as the key rule.
  *
  * **Example** (Rename a profile without losing extra fields)
  *
@@ -604,7 +604,11 @@ export type Endpoints<C extends CollectionDefinition> = {
  */
 export function endpoints<const C extends CollectionDefinition>(
   definition: C &
-    (true extends Types.IsUnion<C> | Types.IsUnion<C["nsid"]>
+    (true extends
+      | Types.IsUnion<C>
+      | Types.IsUnion<C["nsid"]>
+      | Types.IsUnion<C["key"]>
+      | Types.IsUnion<C["createKey"]>
       ? never
       : unknown),
 ): Endpoints<C> {

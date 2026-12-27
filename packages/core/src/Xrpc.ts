@@ -430,11 +430,11 @@ export function procedure<
   return { ...options, ...procedureIdentity({ nsid }) };
 }
 
-// Leave opaque and deferred schemas to the frame codec. It checks each
-// encoded payload, including values from a union with a map branch.
+// The frame codec checks opaque and deferred schemas on each payload.
 function canEncodeMap(ast: SchemaAST.AST): boolean {
   return SchemaAST.isUnion(ast)
-    ? Arr.some(ast.types, canEncodeMap)
+    ? Arr.isReadonlyArrayNonEmpty(ast.types) &&
+        Arr.every(ast.types, canEncodeMap)
     : SchemaAST.isObjects(ast) ||
         SchemaAST.isObjectKeyword(ast) ||
         SchemaAST.isUnknown(ast) ||
@@ -452,8 +452,9 @@ function canEncodeMap(ast: SchemaAST.AST): boolean {
  *
  * A tag must start with `#` followed by at least one character. Whitespace
  * and additional `#` characters are invalid. The constructor throws a
- * `TypeError` for malformed tags or schemas that cannot encode a CBOR
- * map. If the map varies at runtime, choose between complete subscriptions.
+ * `TypeError` for malformed tags or any schema branch known to encode
+ * a non-map CBOR value. The frame codec checks each encoded payload.
+ * If the tag map varies at runtime, choose between complete subscriptions.
  *
  * **Example** (Subscribe after a saved sequence number)
  *
