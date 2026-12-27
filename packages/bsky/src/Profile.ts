@@ -42,14 +42,29 @@ const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
 
 /**
  * Query an AppView by handle or DID using `XrpcClient.Client`.
- * Public reads require no session.
+ * Public reads require no session. For a DID lookup the returned DID
+ * must match exactly or the call fails with `XrpcResponseError`. Handle
+ * lookups rely on the AppView and do not verify account ownership.
  */
 export function get(options: {
   readonly origin: string;
   readonly actor: Syntax.AtIdentifier;
 }): Effect.Effect<View, XrpcClient.UnaryError<never>, XrpcClient.Client> {
-  return XrpcClient.query(getProfile, {
-    origin: options.origin,
-    params: { actor: options.actor },
-  });
+  const { actor } = options;
+
+  const view = Schema.is(Syntax.Did)(actor)
+    ? View.check(
+        Schema.makeFilter(({ did }) => did === actor, {
+          description: "a profile for the requested DID",
+        }),
+      )
+    : View;
+
+  return XrpcClient.query(
+    { ...getProfile, output: Xrpc.json(view) },
+    {
+      origin: options.origin,
+      params: { actor },
+    },
+  );
 }

@@ -24,18 +24,25 @@ install_consumer() {
   npm install --ignore-scripts --no-audit --no-fund --no-save "../$archive" "$@"
 }
 
-install_consumer client "effect@$effect"
+bsky_archive=$(cd ../bsky && npm pack --silent --pack-destination "$consumer_dir")
+install_consumer client "effect@$effect" "../$bsky_archive"
 for file in LICENSE README.md GUIDE.md CHANGELOG.md dist/index.js dist/index.d.ts; do
   test -s "node_modules/@effect-atproto/core/$file"
 done
-node --input-type=module <<'EOF'
+node --input-type=module - "$package_dir" <<'EOF'
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import * as sdk from "@effect-atproto/core";
+import * as bsky from "@effect-atproto/bsky";
+assert.deepEqual(Object.keys(bsky), ["Post", "Profile"]);
+for (const name of Object.keys(bsky)) {
+  assert.equal(await import("@effect-atproto/bsky/" + name), bsky[name]);
+}
 import pkg from "./node_modules/@effect-atproto/core/package.json" with { type: "json" };
 
 const modules = [
-  "Car", "Identity", "LexCbor", "Lexicon", "Repo", "SignedRepo",
+  "AtUri", "Car", "Identity", "LexCbor", "Lexicon", "Repo", "SignedRepo",
   "Sync", "Syntax", "Tid", "Xrpc", "XrpcClient", "XrpcServer",
 ];
 assert.equal(pkg.name, "@effect-atproto/core");
@@ -50,8 +57,23 @@ for (const name of modules) {
 const aliases = modules.flatMap(name => Object.keys(sdk[name]).map(member =>
   `export const ${name}_${member} = ${name}.${member};`
 ));
+// Infer a return type for each public non-generic alias and interface too.
+// These can point at a private declaration even when annotations work.
+const ts = createRequire(process.argv[2] + "/package.json")("typescript-ast");
+for (const [pkg, names] of [["core", modules], ["bsky", Object.keys(bsky)]]) {
+  for (const name of names) {
+    const file = `node_modules/@effect-atproto/${pkg}/dist/${name}.d.ts`;
+    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
+    for (const decl of source.statements) {
+      if (!(ts.isTypeAliasDeclaration(decl) || ts.isInterfaceDeclaration(decl))) continue;
+      if (decl.typeParameters?.length || !decl.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+      aliases.push(`export const infer_${name}_${decl.name.text} = (x: ${name}.${decl.name.text}) => x;`);
+    }
+  }
+}
 writeFileSync("aliases.mts", [
   `import { ${modules.join(", ")} } from "@effect-atproto/core";`,
+  `import { ${Object.keys(bsky).join(", ")} } from "@effect-atproto/bsky";`,
   ...aliases,
 ].join("\n"));
 await assert.rejects(import("@effect-atproto/core/internal/bytes"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
@@ -149,7 +171,7 @@ const discovery = Effect.gen(function* () {
   assert.equal(blob.contentType, "application/octet-stream");
   assert.deepEqual(Buffer.concat(chunks), Buffer.from([1, 2, 3]));
 });
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
 await Effect.runPromise(discovery.pipe(Effect.provide(layer)));
 EOF
   bun run --cwd "$package_dir/../../test/reference-pds" probe:sync "$PWD"
@@ -200,7 +222,7 @@ const error = await Effect.runPromise(
   SignedRepo.Repository.pipe(Effect.provide(SignedRepo.Repository.layer), Effect.flip),
 );
 
-if (error._tag !== "SignedRepositoryError" || !error.message.includes("@atproto/repo")) {
+if (error._tag !== "SignedBackendUnavailable" || !error.message.includes("@atproto/repo")) {
   throw new Error("Expected an actionable missing repository backend error");
 }
 
@@ -216,7 +238,7 @@ const result = await Effect.runPromise(
     const client = yield* XrpcClient.Client;
     return yield* client.query(read, { origin: "https://example.test" });
   }).pipe(
-    Effect.provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Effect.provide(XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer))),
     Effect.provideService(FetchHttpClient.Fetch, async () => Response.json("alice.test")),
     Effect.provideService(Prefix, "@"),
   ),
@@ -238,10 +260,10 @@ node consumer.mts
 
 # A library must be able to publish inferred SDK types without private imports.
 cat > methods.mts <<'EOF'
-import type { XrpcClient, XrpcServer } from "@effect-atproto/core";
-export const getQuery = (client: XrpcClient.Client) => client.query;
-export const getProcedure = (client: XrpcClient.Client) => client.procedure;
-export const getSubscribe = (client: XrpcClient.Client) => client.subscribe;
+import { XrpcClient, type XrpcServer } from "@effect-atproto/core";
+export const getQuery = (client: XrpcClient.Client["Service"]) => client.query;
+export const getProcedure = (client: XrpcClient.Client["Service"]) => client.procedure;
+export const subscribe = XrpcClient.subscribe;
 export const getSessionQuery = (client: XrpcClient.SessionClient) => client.query;
 export const getSessionProcedure = (client: XrpcClient.SessionClient) => client.procedure;
 export const getRequireAccount = <G extends XrpcServer.Group>(group: G) => group.requireAccount;
@@ -274,6 +296,12 @@ import { type Car, Identity, Lexicon, Repo, type SignedRepo, Sync, type Syntax, 
 export * from "./aliases.mjs";
 export * from "./methods.mjs";
 export * from "./wrappers.mjs";
+import { Post, Profile } from "@effect-atproto/bsky";
+export const buildClient = () => XrpcClient.Client.make;
+export const bind = (session: XrpcClient.OAuthSession) => XrpcClient.fromOAuthSession(session);
+export const publish = (account: XrpcClient.OAuthAccount, text: string) =>
+  Post.createWithSession(account, { text });
+export const view = (origin: string, actor: Syntax.AtIdentifier) => Profile.get({ origin, actor });
 
 export const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
@@ -286,6 +314,7 @@ export const profiles = XrpcServer.group("profiles", getRecord, putRecord).requi
 export const stream = (origin: string) => Repo.streamRecords(listRecords, {
   origin, params: { repo: "alice.example.org", collection: profile.nsid },
 });
+export const loadKey = (key: SignedRepo.Keypair) => Effect.succeed(key);
 export const create = (snapshot: SignedRepo.Snapshot) => snapshot.stageCreate;
 export const update = (snapshot: SignedRepo.Snapshot) => snapshot.stageUpdate;
 export const field = (record: SignedRepo.RecordInput, key: string) => record[key];
@@ -299,7 +328,7 @@ export const routes = XrpcServer.layer(api, builder =>
 );
 
 export const blockCid = (block: Car.Block) => block.cid;
-export const lookup = Identity.resolveHandle;
+export const lookup = Identity.resolveHandleQuery;
 export const writes = Repo.applyWrites;
 export const remove = Repo.deleteRecord;
 export const events = Sync.subscribeRepos;
@@ -308,11 +337,13 @@ export const status = Sync.getRepoStatus;
 export const head = Sync.getLatestCommit;
 export const list = Sync.listRepos;
 export const download = Sync.getBlob;
-export const readBlob = (origin: string, did: Syntax.Did, cid: string) =>
+export const readBlob = (origin: string, did: Syntax.Did, cid: Syntax.Cid) =>
   XrpcClient.query(Sync.getBlob, { origin, params: { did, cid } });
 EOF
 cat > downstream.mts <<'EOF'
-import { type Effect, type Layer, Schema, type Scope, Stream } from "effect";
+import { Context, Effect, Layer, Schema, type Scope, Stream } from "effect";
+import type { Post, Profile } from "@effect-atproto/bsky";
+import { bind, publish, view } from "./published/library.mjs";
 import type { HttpRouter } from "effect/http";
 import type { Socket } from "effect/socket";
 import type { Car, Identity, LexCbor, SignedRepo, Sync, XrpcClient } from "@effect-atproto/core";
@@ -320,10 +351,10 @@ import type { Collection, TypedObject } from "@effect-atproto/core/Lexicon";
 import type { Endpoint, Endpoints } from "@effect-atproto/core/Repo";
 import type { Query, Procedure, Subscribe, SessionQuery, SessionProcedure } from "@effect-atproto/core/XrpcClient";
 import type { RequireAccount } from "@effect-atproto/core/XrpcServer";
-import { Lexicon, Repo, Xrpc, XrpcServer } from "@effect-atproto/core";
+import { AtUri, Lexicon, Repo, Syntax, Xrpc, XrpcServer } from "@effect-atproto/core";
 import { field, values, document } from "./published/library.mjs";
 import { create, update, routes, stream, XrpcClient_query, XrpcServer_layer } from "./published/library.mjs";
-import { getQuery, getProcedure, getSubscribe, getSessionQuery, getSessionProcedure } from "./published/library.mjs";
+import { getQuery, getProcedure, subscribe, getSessionQuery, getSessionProcedure } from "./published/library.mjs";
 import { runQuery, runProcedure, runSubscription } from "./published/library.mjs";
 import { getRequireAccount, profile, profileRecord, records } from "./published/library.mjs";
 import { getRecord, putRecord, profiles, blockCid, writes, remove, events, lookup, describe, status, head, list, download, readBlob } from "./published/library.mjs";
@@ -354,24 +385,38 @@ protect(events);
 protect(remove);
 
 XrpcClient_query satisfies typeof XrpcClient.query;
-declare const client: XrpcClient.Client;
+declare const client: XrpcClient.Client["Service"];
 declare const session: XrpcClient.SessionClient;
 getQuery(client) satisfies Query;
 getProcedure(client) satisfies Procedure;
-getSubscribe(client) satisfies Subscribe;
+subscribe satisfies Subscribe;
 getSessionQuery(session) satisfies SessionQuery;
 getSessionProcedure(session) satisfies SessionProcedure;
 const origin = "https://example.test";
+declare const account: Effect.Success<ReturnType<typeof bind>>;
+account satisfies XrpcClient.OAuthAccount;
+publish(account, "hello") satisfies Effect.Effect<
+  Post.Receipt, XrpcClient.UnaryError<"InvalidSwap"> | XrpcClient.SessionTransportError<XrpcClient.OAuthSendError>
+>;
+const Reader = Context.Service<{ readonly query: Query }>("test/Reader");
+const read = view(origin, "alice.example.org").pipe(Effect.provide(Layer.succeed(Reader, client)));
+read satisfies Effect.Effect<Profile.View, XrpcClient.UnaryError<never>, XrpcClient.Client>;
+// @ts-expect-error An unrelated reader cannot supply the client's runtime key.
+Effect.runPromise(read);
+declare const asText: boolean;
+// @ts-expect-error Select a complete descriptor or use Schema.Union.
+Xrpc.query("com.example.ambiguous", { output: Xrpc.json(asText ? Schema.String : Schema.Int) });
+
 const params = { repo: "alice.example.org", collection: profile.nsid, rkey: "self" } as const;
 client.query(getRecord, { origin, params }) satisfies Effect.Effect<
   { readonly value: { readonly displayName: string } }, XrpcClient.UnaryError<"RecordNotFound">
 >;
 // @ts-expect-error The profile key must be "self".
 client.query(getRecord, { origin, params: { ...params, rkey: "other" } });
-const custom = {
-  nsid: "com.example.note", key: Schema.String, createKey: Schema.optionalKey(Schema.String),
+const custom = Lexicon.collection("com.example.note", {
+  key: "any",
   record: Schema.Struct({ $type: Schema.Literal("com.example.note"), text: Schema.String }),
-} as const;
+});
 client.procedure(Repo.endpoints(custom).createRecord, {
   origin, input: { repo: params.repo, collection: custom.nsid, record: { $type: custom.nsid, text: "Hi" } },
 });
@@ -405,7 +450,8 @@ getQuery(client)(lookup, { origin });
 declare const needsClient: Schema.Codec<string, string, XrpcClient.Client>;
 const nested = Xrpc.query("com.example.nested.read", { output: Xrpc.json(needsClient) });
 const decoded = getQuery(client)(nested, { origin });
-client satisfies Effect.Services<typeof decoded>;
+declare const clientKey: XrpcClient.Client;
+clientKey satisfies Effect.Services<typeof decoded>;
 decoded satisfies Effect.Effect<string, XrpcClient.UnaryError, XrpcClient.Client>;
 
 // Calls through an extracted method must fit every possible endpoint.
@@ -439,7 +485,7 @@ runQuery(getQuery(client), lookup, { origin, ...request }) satisfies Effect.Effe
   { readonly did: string }, XrpcClient.UnaryError<"HandleNotFound">
 >;
 runProcedure<typeof upload, Disk>(send, upload, uploadOptions) satisfies typeof sent;
-runSubscription(getSubscribe(client), events, { origin, params: {} }) satisfies Stream.Stream<
+runSubscription(subscribe, events, { origin, params: {} }) satisfies Stream.Stream<
   Xrpc.SubscriptionMessage<typeof events>,
   XrpcClient.RequestError | XrpcClient.SubscriptionError,
   Socket.WebSocketConstructor
@@ -459,7 +505,7 @@ document satisfies (identity: Identity.ResolvedIdentity) => Identity.DidDocument
 declare const entry: Stream.Success<ReturnType<typeof stream>>;
 entry.value.displayName satisfies string;
 blockCid satisfies (block: Car.Block) => LexCbor.CidLink;
-lookup satisfies typeof Identity.resolveHandle;
+lookup satisfies typeof Identity.resolveHandleQuery;
 writes satisfies typeof Repo.applyWrites;
 remove satisfies typeof Repo.deleteRecord;
 events satisfies typeof Sync.subscribeRepos;
@@ -469,7 +515,41 @@ head satisfies typeof Sync.getLatestCommit;
 list satisfies typeof Sync.listRepos;
 download satisfies typeof Sync.getBlob;
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-const cid = "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe";
+const cid = Syntax.Cid.make("bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe");
+const address = AtUri.Record.make("at://alice.example.org/app.bsky.actor.profile/self");
+address satisfies import("@effect-atproto/core/AtUri").Record;
+// @ts-expect-error A record address cannot supply a CID.
+readBlob(origin, did, address);
+const text = Schema.Struct({ $type: Schema.Literal(profile.nsid), text: Schema.String });
+const count = Schema.Struct({ $type: Schema.Literal(profile.nsid), count: Schema.Int });
+declare const choice: typeof text | typeof count;
+// @ts-expect-error A runtime choice of codecs does not accept both shapes.
+Lexicon.collection(profile.nsid, { key: "any", record: choice });
+// @ts-expect-error Pick the descriptor before passing a record.
+Repo.createRecord(choice);
+// @ts-expect-error Pick the descriptor before passing a record.
+Repo.putRecord(choice);
+// @ts-expect-error Narrow to a single record codec first.
+Repo.getRecord(choice);
+// @ts-expect-error Narrow to a single record codec first.
+Repo.listRecords(choice);
+const alternatives = Schema.Union([text, count]);
+Repo.createRecord(alternatives);
+Repo.endpoints(Lexicon.collection(profile.nsid, { key: "any", record: alternatives }));
+// @ts-expect-error The decoded record is required.
+Repo.getRecord(Schema.optionalKey(text));
+// @ts-expect-error A missing record cannot be synthesized while decoding.
+Repo.createRecord(text.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ $type: profile.nsid, text: "" }))));
+type Receipt = NonNullable<typeof writes.output.schema.Type.results>[number];
+declare const receipt: Receipt;
+if (receipt.$type !== "com.atproto.repo.applyWrites#deleteResult") receipt.uri satisfies AtUri.Record;
+declare const snapshot: SignedRepo.Snapshot;
+const batch = snapshot.stageWrites({ writes: [{ action: "delete", collection: profile.nsid, rkey: "self" }] });
+batch satisfies Effect.Effect<SignedRepo.StagedBatch, SignedRepo.SigningError | SignedRepo.RepositoryError | SignedRepo.RecordAlreadyExists | SignedRepo.RecordNotFound | SignedRepo.DuplicatePath, SignedRepo.Signer>;
+// @ts-expect-error Signing is a call-time requirement.
+batch satisfies Effect.Effect<SignedRepo.StagedBatch, unknown>;
+// @ts-expect-error A batch always has at least one operation.
+snapshot.stageWrites({ writes: [] });
 readBlob(origin, did, cid) satisfies Effect.Effect<
   Xrpc.ByteBody<XrpcClient.ResponseError>, XrpcClient.UnaryError, XrpcClient.Client | Scope.Scope
 >;
@@ -497,7 +577,7 @@ check_downstream() {
     --declaration --emitDeclarationOnly --outDir published library.mts
   expect_references methods XrpcClient.{Query,Procedure,Subscribe,SessionQuery,SessionProcedure} XrpcServer.RequireAccount
   expect_references library Lexicon.TypedObject Lexicon.Collection Repo.Endpoints Repo.Endpoint \
-    SignedRepo.RecordValue Identity.DidDocument
+    SignedRepo.Keypair SignedRepo.RecordValue Identity.DidDocument XrpcClient.OAuthAccount Post.Receipt
   expect_references aliases "typeof Repo."{getRecord,listRecords,createRecord,putRecord} \
     "typeof Xrpc."{json,bytes,query,procedure,subscription} "typeof XrpcServer.error"
   "$@" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
@@ -549,7 +629,7 @@ import { SignedRepo } from "@effect-atproto/core";
 const snapshot = await Effect.runPromise(
   Effect.gen(function* () {
     const repository = yield* SignedRepo.Repository;
-    return yield* repository.open("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", Option.none());
+    return yield* repository.open({did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", bytes: Option.none()});
   }).pipe(Effect.provide(SignedRepo.Repository.layer)),
 );
 if (!Option.isNone(snapshot.head)) throw new Error("Expected an empty repository");
