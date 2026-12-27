@@ -1,7 +1,7 @@
 # XrpcClient
 
 Call XRPC endpoints with [`query`](#query), [`procedure`](#procedure) and [`subscribe`](#subscribe).
-Provide [`layer`](#layer) once and select a server by origin on each call.
+Provide [`Client.layer`](#layer) for HTTP calls and a WebSocket constructor for streams.
 Bind an existing OAuth session to its PDS with [`fromOAuthSession`](#fromoauthsession).
 
 Use [`Xrpc.query`](/docs/reference/xrpc#query) for GET, [`Xrpc.procedure`](/docs/reference/xrpc#procedure) for POST, and
@@ -21,10 +21,10 @@ import { Console, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Identity, XrpcClient } from "@effect-atproto/core"
 
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))
+const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer))
 
 const lookup = Effect.gen(function* () {
-  const { did } = yield* XrpcClient.query(Identity.resolveHandle, {
+  const { did } = yield* XrpcClient.query(Identity.resolveHandleQuery, {
     origin: "https://public.api.bsky.app",
     params: { handle: "bsky.app" }
   })
@@ -38,7 +38,7 @@ await Effect.runPromise(lookup.pipe(Effect.provide(layer)))
 
 ### query
 
-Send a GET using the [`Client`](#client) service. Pass `origin` and, when
+Send a GET using the [`Client`](#client-class) service. Pass `origin` and, when
 the descriptor declares a parameter schema, `params`. Consume a byte
 response within the scope that opened it.
 
@@ -55,11 +55,11 @@ declare const query: <D extends Xrpc.Query>(
 
 - `Call.Query` — A query takes any declared URL parameters and returns the decoded response. Supply the origin unless the session provides it. The caller provides the services needed to encode parameters and decode the response.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L527)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L479)
 
 ### procedure
 
-Send a POST using the [`Client`](#client) service. Pass `origin` and any
+Send a POST using the [`Client`](#client-class) service. Pass `origin` and any
 `input` and `params` the descriptor declares. Provide the services
 needed by an upload stream at the call site.
 
@@ -76,104 +76,71 @@ declare const procedure: <D extends Xrpc.Procedure, R = never>(
 
 - `Call.Procedure` — A procedure takes any declared URL parameters and request body. Supply the origin unless the session provides it. The caller provides the services needed by the codecs and any upload stream.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L539)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L491)
 
 ### subscribe
 
-Stream decoded events using the [`Client`](#client) service and a WebSocket
-constructor. Pass `origin`, any declared `params` and an optional
-`traceFrame` callback. Each run opens a fresh socket and closes it
-when the stream ends.
-
-**Signature**
-
-```ts
-declare const subscribe: <D extends Xrpc.Subscription>(
-  endpoint: D,
-  options: Call.Subscription<D>["options"]
-) => Call.Subscription<D, Client>["result"]
-```
-
-**Types in this signature**
-
-- `Call.Subscription` — A subscription takes an origin, any declared URL parameters and an optional frame tracing callback. The stream requires a WebSocket constructor and the services needed to encode parameters and decode messages.
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L552)
-
-## Services
-
-### layer
-
-Build the client with an Effect HTTP transport. The transport must return
-non-2xx responses so the client can decode [`RemoteError`](#remoteerror-class).
-
-**Example** (Provide HTTP and WebSocket support in a single layer)
-
-```ts
-import { Layer } from "effect"
-import { FetchHttpClient } from "effect/http"
-import { Socket } from "effect/socket"
-import { XrpcClient } from "@effect-atproto/core"
-
-const clientLayer = Layer.merge(
-  XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-  Socket.layerWebSocketConstructorGlobal
-)
-```
-
-**Signature**
-
-```ts
-declare const layer: Layer.Layer<Client, never, HttpClient.HttpClient>
-```
-
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L520)
-
-### Client
-
-Effect service for XRPC queries, procedures, and subscriptions.
-Use [`query`](#query) to read data, [`procedure`](#procedure)
-to submit a request body, or [`subscribe`](#subscribe) to receive events.
-
-One client can call several servers. Pass an HTTP or HTTPS origin
-without credentials, a path, a query, or a fragment. The client builds
-the endpoint URL from the descriptor's NSID.
+Stream decoded events from a WebSocket endpoint. Supply a WebSocket
+constructor. The stream converts an HTTP origin to `ws:` and an HTTPS
+origin to `wss:`.
 
 **Details**
 
-[`layer`](#layer) requires an Effect HTTP client. Each call also requires
-any services its schemas use. Subscriptions require a WebSocket constructor.
+Each run opens a connection and closes it when consumption stops.
+The stream scopes parameter encoding and message decoding. Each event's
+`_tag` selects its `payload` type. Unknown message tags are skipped.
+The optional `traceFrame` callback selects a parent span for a decoded event.
+
+**Gotchas**
+
+To resume an endpoint that supports replay, pass the saved cursor in
+`params` when you create the next stream. Running the same stream again
+reuses its original parameters.
+
+**Example** (Read one repository event and close the socket)
+
+```ts
+import { Effect, Stream } from "effect"
+import { Socket } from "effect/socket"
+import { Sync, XrpcClient } from "@effect-atproto/core"
+
+const firstEvent = Effect.gen(function* () {
+  const events = XrpcClient.subscribe(Sync.subscribeRepos, {
+    origin: "https://bsky.network",
+    params: {}
+  })
+  return yield* Stream.runHead(events)
+}).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+```
 
 **Signature**
 
 ```ts
-declare const Client: Context.ServiceClass<Client, "effect-atproto/XrpcClient", Client> & {
-  readonly make: Effect.Effect<Client, never, HttpClient.HttpClient>
-}
+declare const subscribe: Subscribe
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L492)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L532)
 
-### Client (interface)
+## Services
 
-A client bound to the HTTP transport supplied by [`layer`](#layer).
-Each request also requires the services used by its endpoint schemas.
+### Client (class)
 
-The [`Query`](#query-type-alias), [`Procedure`](#procedure-type-alias) and [`Subscribe`](#subscribe-type-alias) methods
-are available through [`query`](#query), [`procedure`](#procedure) and [`subscribe`](#subscribe)
-using the client supplied by the enclosing layer.
+Send HTTP queries and procedures using the transport captured by
+[`Client.layer`](#layer). Use `Client["Service"]` for a held client. Each call
+also requires any services used by its endpoint schemas. Use the
+[`Query`](#query-type-alias) and [`Procedure`](#procedure-type-alias) types for extracted methods.
+
+Pass an HTTP or HTTPS origin without credentials, a path, a query,
+or a fragment. The client builds the endpoint URL from the descriptor's
+NSID. Use [`subscribe`](#subscribe) separately for WebSocket events.
 
 **Signature**
 
 ```ts
-export interface Client {
-    readonly query: Query;
-    readonly procedure: Procedure;
-    readonly subscribe: Subscribe;
-}
+declare class Client
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L366)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L373)
 
 #### query
 
@@ -198,7 +165,7 @@ only once. Reading it again or after the scope closes fails with
 import { Effect, Stream } from "effect";
 import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core";
 
-const blobSize = (origin: string, did: Syntax.Did, cid: string) =>
+const blobSize = (origin: string, did: Syntax.Did, cid: Syntax.Cid) =>
   Effect.gen(function* () {
     const client = yield* XrpcClient.Client;
     const blob = yield* client.query(Sync.getBlob, {
@@ -219,7 +186,7 @@ const blobSize = (origin: string, did: Syntax.Did, cid: string) =>
 readonly query: Query;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L404)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L413)
 
 #### procedure
 
@@ -261,50 +228,34 @@ const count = (origin: string, text: string) =>
 readonly procedure: Procedure;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L439)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L448)
 
-#### subscribe
+#### layer
 
-Stream decoded events from a WebSocket endpoint. The client converts
-an HTTP origin to `ws:` and an HTTPS origin to `wss:`.
+Build the client with an Effect HTTP transport. The transport must return
+non-2xx responses so the client can decode [`RemoteError`](#remoteerror-class).
 
-**Details**
-
-Each run opens a connection and closes it when consumption stops.
-The stream scopes parameter encoding and message decoding. Each event's
-`_tag` selects its `payload` type. Unknown message tags are skipped.
-The optional `traceFrame` callback selects a parent span for a decoded event.
-
-**Gotchas**
-
-To resume an endpoint that supports replay, pass the saved cursor in
-`params` when you create the next stream. Running the same stream again
-reuses its original parameters.
-
-**Example** (Read one repository event and close the socket)
+**Example** (Provide HTTP and WebSocket support in a single layer)
 
 ```ts
-import { Effect, Stream } from "effect";
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Sync, XrpcClient } from "@effect-atproto/core";
+import { XrpcClient } from "@effect-atproto/core";
 
-const firstEvent = Effect.gen(function* () {
-  const client = yield* XrpcClient.Client;
-  const events = client.subscribe(Sync.subscribeRepos, {
-    origin: "https://bsky.network",
-    params: {},
-  });
-  return yield* Stream.runHead(events);
-}).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
+const clientLayer = Layer.merge(
+  XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+  Socket.layerWebSocketConstructorGlobal,
+);
 ```
 
 **Signature**
 
 ```ts
-readonly subscribe: Subscribe;
+static readonly layer: Layer.Layer<Client, never, HttpClient.HttpClient>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L475)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L471)
 
 ### Query (type alias)
 
@@ -346,7 +297,7 @@ type Procedure = <D extends Xrpc.Procedure, R = never>(
 
 ### Subscribe (type alias)
 
-The type of [`Client.subscribe`](#subscribe-1). Running the stream requires a
+The type of [`subscribe`](#subscribe). Running the stream requires a
 WebSocket constructor and the services used by the endpoint schemas.
 Each run opens its own connection.
 
@@ -402,14 +353,10 @@ const currentAccount = (session: XrpcClient.OAuthSession) =>
 ```ts
 declare const fromOAuthSession: (
   session: OAuthSession
-) => Effect.Effect<
-  { client: SessionClient; did: `did:${string}:${string}`; origin: string; scope: string },
-  SessionOriginError | OAuthSessionError,
-  never
->
+) => Effect.Effect<OAuthAccount, SessionOriginError | OAuthSessionError, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L796)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L800)
 
 ### OAuthSession (interface)
 
@@ -434,7 +381,25 @@ export interface OAuthSession {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L731)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L718)
+
+### OAuthAccount (interface)
+
+A session bound by [`fromOAuthSession`](#fromoauthsession). The DID and origin identify
+the account and PDS. Check the granted scope string before offering writes.
+
+**Signature**
+
+```ts
+export interface OAuthAccount {
+  readonly client: SessionClient<OAuthSendError>
+  readonly did: Did
+  readonly origin: string
+  readonly scope: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L753)
 
 ### fromSession
 
@@ -479,10 +444,10 @@ await Effect.runPromise(ready) // true
 **Signature**
 
 ```ts
-declare const fromSession: <E>(session: Session<E>) => Effect.Effect<SessionClient, SessionOriginError>
+declare const fromSession: <E>(session: Session<E>) => Effect.Effect<SessionClient<E>, SessionOriginError>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L692)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L665)
 
 ### SessionClient (interface)
 
@@ -513,13 +478,13 @@ const saveTheme = (dark: boolean) => Account.use((account) => account.procedure(
 **Signature**
 
 ```ts
-export interface SessionClient {
-    readonly query: SessionQuery;
-    readonly procedure: SessionProcedure;
+export interface SessionClient<E = unknown> {
+    readonly query: SessionQuery<E>;
+    readonly procedure: SessionProcedure<E>;
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L623)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L596)
 
 #### query
 
@@ -529,10 +494,10 @@ parameter schema, or an empty options object for a parameterless query.
 **Signature**
 
 ```ts
-readonly query: SessionQuery;
+readonly query: SessionQuery<E>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L628)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L601)
 
 #### procedure
 
@@ -544,10 +509,10 @@ the transport receives the request. For byte uploads, use a
 **Signature**
 
 ```ts
-readonly procedure: SessionProcedure;
+readonly procedure: SessionProcedure<E>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L636)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L609)
 
 ### SessionQuery (type alias)
 
@@ -558,10 +523,10 @@ with a [`SessionTransportError`](#sessiontransporterror-class).
 **Signature**
 
 ```ts
-type SessionQuery = <D extends BufferedQuery>(
+type SessionQuery<E = unknown> = <D extends BufferedQuery>(
   endpoint: D,
   options: Call.Query<D>["sessionOptions"]
-) => Call.Query<D, SessionTransportError>["result"]
+) => Call.Query<D, SessionTransportError<E>>["result"]
 ```
 
 **Types in this signature**
@@ -579,10 +544,10 @@ replay the request. Use [`Procedure`](#procedure-type-alias) for streams.
 **Signature**
 
 ```ts
-type SessionProcedure = <D extends BufferedProcedure>(
+type SessionProcedure<E = unknown> = <D extends BufferedProcedure>(
   endpoint: D,
   options: Call.Procedure<D>["sessionOptions"]
-) => Call.Procedure<D, never, SessionTransportError>["result"]
+) => Call.Procedure<D, never, SessionTransportError<E>>["result"]
 ```
 
 **Types in this signature**
@@ -601,14 +566,14 @@ The application supplies both values after sign-in.
 `send` receives an absolute URL, method, headers, abort signal and any
 encoded body. It must honor cancellation and the redirect policy, add
 DPoP credentials for that request and return the final HTTP response.
-The transport owns refresh and any replay. Use the regular [`Client`](#client)
-service for subscriptions and streaming bodies.
+The transport owns refresh and any replay. Use [`subscribe`](#subscribe) for
+subscriptions and the [`Client`](#client-class) service for streaming bodies.
 
 **Gotchas**
 
 Return HTTP error responses with their headers and body intact so XRPC
 can decode them. A failure in the Effect error channel becomes a
-[`SessionTransportError`](#sessiontransporterror-class) with reason `send`. Its `cause` holds
+[`SessionTransportError`](#sessiontransporterror-class) with reason `Send`. Its `reason.cause` holds
 the failure supplied by the adapter.
 
 **Signature**
@@ -620,7 +585,7 @@ export interface Session<E> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L592)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L565)
 
 ## Errors
 
@@ -696,7 +661,7 @@ import { Effect, Option } from "effect"
 import { Identity, type Syntax, XrpcClient } from "@effect-atproto/core"
 
 const findDid = (handle: Syntax.Handle) =>
-  XrpcClient.query(Identity.resolveHandle, {
+  XrpcClient.query(Identity.resolveHandleQuery, {
     origin: "https://public.api.bsky.app",
     params: { handle }
   }).pipe(
@@ -815,8 +780,8 @@ type RemoteReason<Code extends string> = Data.TaggedEnum<{
 
 The OAuth client could not supply token information, the account
 changed, or the grant lacks the `atproto` scope. Restore the account
-or sign in again. A rejected fetch appears as the `send` cause of
-[`SessionTransportError`](#sessiontransporterror-class). OAuth responses stay with the adapter.
+or sign in again. A later request can fail with
+[`OAuthSendError`](#oauthsenderror-class) in the session transport error.
 
 **Signature**
 
@@ -824,11 +789,24 @@ or sign in again. A rejected fetch appears as the `send` cause of
 export class OAuthSessionError extends Data.TaggedError(
   "XrpcOAuthSessionError",
 )<{
-  readonly reason: "token-info" | "account" | "scope" | "send";
+  readonly reason: "token-info" | "account" | "scope";
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L750)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L737)
+
+### OAuthSendError (class)
+
+The OAuth adapter failed to send a request. The session reports this
+as the cause of the `Send` reason without exposing the provider response.
+
+**Signature**
+
+```ts
+export class OAuthSendError extends Data.TaggedError("XrpcOAuthSendError") {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L747)
 
 ### SessionOriginError (class)
 
@@ -846,7 +824,7 @@ export class SessionOriginError extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L644)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L617)
 
 ### SessionTransportError (class)
 
@@ -856,28 +834,31 @@ inspect `reason` to decide how to recover.
 
 **Details**
 
-`destination` and `request-body` indicate a rejected request.
-`send` carries the adapter failure in `cause`. A redirected response
-produces `redirect`. A response without a nonempty `DPoP-Nonce`
-header produces `missing-nonce`.
+`Destination` and `RequestBody` indicate a rejected request.
+`Send` carries the adapter failure in `reason.cause`. Use
+`Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to
+recover from that failure. A redirected response produces `Redirect`.
+A response without a nonempty `DPoP-Nonce` header produces `MissingNonce`.
 
 **Signature**
 
 ```ts
-export class SessionTransportError extends Data.TaggedError(
+export class SessionTransportError<E = unknown> extends Data.TaggedError(
   "XrpcSessionTransportError",
 )<{
-  readonly reason:
-    | "destination"
-    | "request-body"
-    | "send"
-    | "redirect"
-    | "missing-nonce";
-  readonly cause?: unknown;
+  readonly reason: SessionReason<E>;
 }> {}
+
+type SessionReason<E> = Data.TaggedEnum<{
+  Destination: object;
+  RequestBody: object;
+  Send: { readonly cause: E };
+  Redirect: object;
+  MissingNonce: object;
+}>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L346)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L355)
 
 ## Related guides
 

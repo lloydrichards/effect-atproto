@@ -21,7 +21,7 @@ Use `satisfies Xrpc.QueryOptions` or `satisfies Xrpc.ProcedureOptions` to keep t
 
 ## Look up a handle and describe a repository
 
-Ask a provider for the DID behind a handle with `Identity.resolveHandle`. On a PDS that serves `Repo.describeRepo`, pass a handle or DID to list the collections with stored records. This example assumes the caller already knows the PDS origin.
+Ask a provider for the DID behind a handle with `Identity.resolveHandleQuery`. On a PDS that serves `Repo.describeRepo`, pass a handle or DID to list the collections with stored records. This example assumes the caller already knows the PDS origin.
 
 `Repo.describeRepo` declares no errors in its Lexicon. The stock PDS returns HTTP 400 with `RepoNotFound` for a missing repository or `RepoDeactivated` for a deactivated account. In both cases, the client preserves the code in `XrpcClient.RemoteError.reason.code` with `reason._tag === "Undeclared"`.
 
@@ -34,7 +34,7 @@ export const describe = Effect.fnUntraced(function* (
   handle: Syntax.Handle,
 ) {
   const client = yield* XrpcClient.Client;
-  const { did } = yield* client.query(Identity.resolveHandle, {
+  const { did } = yield* client.query(Identity.resolveHandleQuery, {
     origin,
     params: { handle },
   });
@@ -63,9 +63,10 @@ const getProfileRecord = Repo.getRecord(
   }),
 );
 
-const layer = Layer.merge(Identity.Resolver.layer(), XrpcClient.layer).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const layer = Layer.merge(
+  Identity.Resolver.layer(),
+  XrpcClient.Client.layer,
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
   const identity = yield* Identity.Resolver;
@@ -87,7 +88,7 @@ const program = Effect.gen(function* () {
 await Effect.runPromise(program.pipe(Effect.provide(layer)));
 ```
 
-Both `Identity.parseWebDid` and `Identity.pdsOrigin` return `Option`. A custom `lookupHandle` callback can return `Effect.succeedSome(did)` for a match or `Effect.succeedNone` for a missing handle. The resolver reports a missing handle as `handle-not-found` and keeps transport failures in the error channel.
+Both `Identity.parseWebDid` and `Identity.pdsOrigin` return `Option`. A custom `lookupHandle` callback can return `Effect.succeedSome(did)` for a match or `Effect.succeedNone` for a missing handle. The resolver reports a missing handle with `reason._tag === "HandleNotFound"` and keeps transport failures in the error channel.
 
 Pass a record schema to `Repo.listRecords` to read a collection or to `Repo.createRecord` to write through an authenticated client. `Identity.Resolver` supports `did:plc` and hostname-level `did:web`. Call the resolver’s `resolveHandle` or `resolveDid` method to verify the handle binding.
 
@@ -117,9 +118,9 @@ const params = {
 
 Pass `getRecord` and `{ origin, params }` to the client above. To edit, spread the decoded record into the replacement, change the desired field and send `putRecord` through the account's authenticated client with the current CID as `swapRecord`. A text-only projection is insufficient for replacing a full record. The collection retains extensions at the top level. Nested field codecs control their own retention.
 
-Use `key: "tid"` for timestamp keys and `key: "any"` for unrestricted record keys. Both let the PDS generate a TID when you omit `rkey`. With a custom schema such as `Schema.Literal("self")`, `Syntax.Nsid` or `Syntax.Tid`, callers must supply a key. The schema must require the key for both decoding and encoding. Wrapping it in `Schema.optionalKey` fails when you define the collection.
+Use `key: "tid"` for timestamp keys and `key: "any"` for unrestricted record keys. Both let the PDS generate a TID when you omit `rkey`. With a custom schema such as `Schema.Literal("self")`, `Syntax.Nsid` or `Syntax.Tid`, callers must supply a key. Both the key and the record schema must require their value during decoding and encoding. Put optional fields and decoding defaults inside the record. To accept multiple shapes, use one `Schema.Union` or choose a complete descriptor before making the call.
 
-`Repo.endpoints` returns descriptors for get, list, create, put and delete. They check collection names, request keys and the collection and key in each returned record URI. If your definition could be one of several collections, narrow it by `nsid` before calling `Repo.endpoints`. This keeps the record and key paired with the right collection. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
+`Repo.endpoints` returns descriptors for get, list, create, put and delete. They check collection names, request keys and the collection and key in each returned record URI. A `Schema.is` guard checks the key’s wire shape. Decode or encode the response to run transformations and asynchronous checks. If your definition could be one of several collections, narrow it by `nsid` before calling `Repo.endpoints`. This keeps the record and key paired with the right collection. Use `profile.record` independently with `LexCbor.from` when its fields match the native CBOR representation.
 
 TypeScript infers `Lexicon.Collection<Id, Key, Fields>` for the definition. If a helper takes all five descriptors, give its parameter the type `Repo.Endpoints<typeof profile>`. For a helper that only reads a profile, use `Repo.Endpoint<typeof profile, "getRecord">`. Both keep the key fixed to `"self"`. To accept the decoded profile itself, use `typeof profile.record.Type`.
 
@@ -141,13 +142,13 @@ The inferred `Lexicon.TypedObject<Tag, Fields>` describes the image schema. Its 
 
 A future tag retains its fields. An image missing `alt` fails validation. Use `Schema.Union` with typed objects for closed variants. For an open union, validate with the member schema before relying on its fields because a future member's discriminator has type `string`.
 
-`Repo.applyWrites` describes a single batch request to a compatible PDS. Each element of `writes` uses the full tag such as `com.atproto.repo.applyWrites#create`. The corresponding record goes in `value`. Supply `swapCommit` to require a specific repository head. The descriptor checks the operation tags and JSON structure. Validate each record with its collection schema before sending. The PDS checks authorization, enforces the head condition and commits the batch atomically. When present, results follow request order.
+`Repo.applyWrites` describes a single batch request to a compatible PDS. Each element of `writes` uses the full tag such as `com.atproto.repo.applyWrites#create`. The corresponding record goes in `value`. Supply `swapCommit` to require a specific repository head. The descriptor checks the operation tags and JSON structure. Validate each record with its collection schema before sending. The PDS checks authorization, enforces the head condition and commits the batch atomically. When present, results follow request order. Create and update receipts carry an `AtUri.Record` and a `Syntax.Cid`.
 
 ## Inspect repository heads and hosting status
 
 Use `Sync.getRepoStatus` to check whether a PDS or Relay hosts an active repository. The answer applies to the queried host. An inactive repository can have no `status` reason. A missing repository can produce the declared `RepoNotFound` error.
 
-For a single query, use `XrpcClient.query` and pipe the result into an Effect operation. Provide `XrpcClient.layer` with your HTTP client when running the program.
+For a single query, use `XrpcClient.query` and pipe the result into an Effect operation. Provide `XrpcClient.Client.layer` with your HTTP client when running the program.
 
 ```ts
 import { Sync, XrpcClient, type Syntax } from "@effect-atproto/core";
@@ -218,19 +219,23 @@ npm install @atproto/repo@0.13.0
 
 Provide `SignedRepo.Repository.layer` to open a committed CAR by account DID. Pass `Option.some(bytes)` for an existing snapshot or `Option.none()` for empty state. The same convention applies to the previous snapshot in `verify` and `recover`.
 
-| Call                                               | Head check                                       |
-| -------------------------------------------------- | ------------------------------------------------ |
-| `repository.open(did, snapshot)`                   | Skip the persisted CID check.                    |
-| `repository.open(did, snapshot, Option.none())`    | Require an empty repository.                     |
-| `repository.open(did, snapshot, Option.some(cid))` | Require the CAR root to match the persisted CID. |
+| Call                                                             | Head check                                       |
+| ---------------------------------------------------------------- | ------------------------------------------------ |
+| `repository.open({ did, bytes })`                                | Skip the persisted CID check.                    |
+| `repository.open({ did, bytes, expectedCid: Option.none() })`    | Require an empty repository.                     |
+| `repository.open({ did, bytes, expectedCid: Option.some(cid) })` | Require the CAR root to match the persisted CID. |
 
 Read `snapshot.head` and the results of `getRecord` and `stageDelete` as `Option` values. Deleting a missing record returns `None` and creates no commit. A signed diff keeps its protocol values, including `since: null` on the first commit and `cid: null` on a deletion.
 
-A PDS can call `snapshot.stageCreate`, `snapshot.stageUpdate`, or `snapshot.stageDelete` with its signing key and the repository path. For creates and updates, pass a `SignedRepo.RecordInput` with native CID links and byte arrays. To validate an open record and its extensions, use `Schema.decodeUnknownEffect(SignedRepo.RecordInput)(record)`. Convert JSON link and byte objects to their native representations first.
+Provide `SignedRepo.Signer.layerFromKeypair({ accountDid, keypair })` for writes. Read and verification programs need only the repository layer. A PDS can call `snapshot.stageCreate({ collection, rkey, record })`, `snapshot.stageUpdate({ collection, rkey, record })` or `snapshot.stageDelete({ collection, rkey })`. To sign 1–200 writes together, use `snapshot.stageWrites({ writes })`. Every input has a result, including updates that leave the content unchanged.
+
+A custom signer supplies its account DID, public key DID, algorithm identifier and an Effect that signs the commit bytes. Capture provider dependencies in its layer and use `SignedRepo.Signer.layer(provider)` to validate both DIDs. Inspect `SigningError.reason._tag` to distinguish an account mismatch, a provider outage and a rejected request.
+
+For creates and updates, pass a `SignedRepo.RecordInput` with native CID links and byte arrays. To validate an open record and its extensions, use `Schema.decodeUnknownEffect(SignedRepo.RecordInput)(record)`. Convert JSON link and byte objects to their native representations first.
 
 Each field read from `record[key]` has type `SignedRepo.RecordValue | undefined`. A value can contain nested maps, arrays, bytes and CID links. If you copy a validated record with `structuredClone`, the clone loses the CID methods. The standalone schema requires live CID links. Both staging methods restore the links in a private copy before encoding.
 
-Persist the resulting full CAR and public diff together. A Relay can call `repository.verify` with the trusted signing DID, its last committed snapshot, and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
+Persist the resulting full CAR and public diff together. A Relay calls `repository.verify({ did, signingKey, previous, event })` with the trusted signing DID, its last committed snapshot and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
 
 The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Both views use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository)
 
@@ -257,7 +262,7 @@ import { Effect, Stream } from "effect";
 export const downloadBlob = <E, R>(
   origin: string,
   did: Syntax.Did,
-  cid: string,
+  cid: Syntax.Cid,
   accept: (contentType: string, contentLength: number | undefined) => boolean,
   writeChunk: (bytes: Uint8Array) => Effect.Effect<void, E, R>,
 ) =>
@@ -323,12 +328,11 @@ The compiled example runs a query through those layers using Effect's in-process
 
 On both the client and server, a `traceFrame` callback returns `Effect.succeedSome(span)` to trace the frame or `Effect.succeedNone` to skip it. For subscription failures, the peer's close reason and the remote error's message are also `Option` values.
 
-Supply a `Socket.WebSocketConstructor` such as Effect's global WebSocket Layer alongside the client. Each run opens one socket and closes it when reading stops. The stream scopes parameter encoding and message decoding. If the set of wire tags varies at runtime, define a subscription per message map and choose between the complete descriptors.
+Supply a `Socket.WebSocketConstructor` such as Effect's global WebSocket Layer to `XrpcClient.subscribe`. Each run opens one socket and closes it when reading stops. The stream scopes parameter encoding and message decoding. If the set of wire tags varies at runtime, define a subscription per message map and choose between the complete descriptors.
 
 ```ts
 import { Xrpc, XrpcClient } from "@effect-atproto/core";
-import { Console, Effect, Layer, Schema, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Console, Effect, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
 
 const events = Xrpc.subscription("com.example.repos.events", {
@@ -340,17 +344,12 @@ const events = Xrpc.subscription("com.example.repos.events", {
   errors: ["FutureCursor"],
 });
 
-const layer = Layer.merge(
-  XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-  Socket.layerWebSocketConstructorGlobal,
-);
-
 const preview = (origin: string) =>
-  Effect.gen(function* () {
-    const xrpc = yield* XrpcClient.Client;
-    const stream = xrpc.subscribe(events, { origin, params: { cursor: 42 } });
-    yield* stream.pipe(Stream.take(10), Stream.runForEach(Console.log));
-  }).pipe(Effect.provide(layer));
+  XrpcClient.subscribe(events, { origin, params: { cursor: 42 } }).pipe(
+    Stream.take(10),
+    Stream.runForEach(Console.log),
+    Effect.provide(Socket.layerWebSocketConstructorGlobal),
+  );
 ```
 
 Run `preview(origin)` with `Effect.runPromise` to read up to ten messages from your stream server. Each message has a `_tag` and `payload`. For a sequenced feed, save the sequence after processing the event and send it as the next cursor. The source may replay the saved sequence after a reconnect.
@@ -359,7 +358,7 @@ To serve a public subscription, register the shared descriptor with `.handle(end
 
 ## Send authenticated requests
 
-Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. The client requires a `DPoP-Nonce` response header. Catch `XrpcSessionTransportError` on the call and inspect `error.reason` to distinguish a missing nonce (`"missing-nonce"`) from a failed send (`"send"`). Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
+Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. The client requires a `DPoP-Nonce` response header. Catch `XrpcSessionTransportError` on the call and inspect `error.reason._tag` to distinguish a missing nonce (`"MissingNonce"`) from a failed send (`"Send"`). Use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to handle the adapter’s typed failure in `reason.cause`. Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
 
 Use `XrpcClient.SessionQuery` or `XrpcClient.SessionProcedure` for a helper that accepts a session client's method. Omit `origin` when calling it. The session selects the PDS.
 

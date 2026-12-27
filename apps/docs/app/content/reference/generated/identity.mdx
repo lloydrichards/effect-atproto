@@ -3,7 +3,7 @@
 Look up account handles, verify their binding to a DID and find the
 account's personal data server (PDS) in its DID document.
 
-Use [`resolveHandle`](#resolvehandle-1) for a single XRPC query. Use [`Resolver`](#resolver-class)
+Use [`resolveHandleQuery`](#resolvehandlequery) for a single XRPC query. Use [`Resolver`](#resolver-class)
 when you need to check that the handle and the DID document point to
 each other. If you already have a DID, [`Resolver.resolveDidDocument`](#resolvediddocument)
 fetches the document without requiring a handle.
@@ -47,7 +47,7 @@ from a handle, or `Resolver.resolveDid` to check a DID's handle.
 declare class Resolver
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L395)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L409)
 
 #### layer (static method)
 
@@ -61,7 +61,8 @@ The resolver fetches `did:plc` documents from `plc.directory` and
 `did:web` documents from `/.well-known/did.json`. Supply a client
 configured for the allowed network scope that surfaces redirects
 as responses or errors. Fetch requests omit credentials and reject
-redirects.
+redirects. HTTP failures retain the same status classification with
+or without `HttpClient.filterStatusOk`.
 
 **Example** (Check a handle and DID pair from a provider)
 
@@ -85,7 +86,7 @@ const checkPair = (handle: string, did: string) => {
 declare const layer: (options?: ResolverOptions) => Layer.Layer<Resolver, never, HttpClient.HttpClient>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L494)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L509)
 
 #### resolveDidDocument
 
@@ -105,7 +106,7 @@ readonly resolveDidDocument: (
 ) => Effect.Effect<DidDocument, ResolutionError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L407)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L421)
 
 #### resolveHandle
 
@@ -115,7 +116,7 @@ the same handle. The result contains the lowercase handle.
 **Details**
 
 The resolver takes the first syntactically valid `at://` handle in
-`alsoKnownAs`. A missing or different claim fails with `handle-mismatch`,
+`alsoKnownAs`. A missing or different claim fails with `HandleMismatch`,
 even if a later alias matches.
 
 **Example** (Find the PDS behind a verified handle)
@@ -140,13 +141,13 @@ readonly resolveHandle: (
 ) => Effect.Effect<ResolvedIdentity, ResolutionError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L434)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L448)
 
 #### resolveDid
 
 Verify that the first valid handle claimed by a DID document resolves
 back to that DID. A missing claim or a lookup that returns a different
-DID fails with `handle-mismatch`.
+DID fails with `HandleMismatch`.
 
 **Example** (Read the verified handle for an account)
 
@@ -168,7 +169,7 @@ readonly resolveDid: (
 ) => Effect.Effect<ResolvedIdentity, ResolutionError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L454)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L468)
 
 ### ResolverOptions (interface)
 
@@ -192,7 +193,7 @@ export interface ResolverOptions {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L376)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L390)
 
 ### ResolvedIdentity (interface)
 
@@ -210,7 +211,7 @@ export interface ResolvedIdentity {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L365)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L379)
 
 ## DID documents
 
@@ -253,7 +254,7 @@ declare const DidDocument: Schema.Struct<{
 }>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L99)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L101)
 
 ### DidDocument (interface)
 
@@ -270,7 +271,7 @@ export interface DidDocument extends Schema.Schema.Type<typeof DidDocument> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L119)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L121)
 
 ### parseWebDid
 
@@ -304,7 +305,7 @@ declare const parseWebDid: (
 ) => Option.Option<{ readonly did: `did:web:${string}`; readonly url: URL }>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L270)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L284)
 
 ### pdsOrigin
 
@@ -345,7 +346,7 @@ declare const pdsOrigin: (
 ) => Option.Option<string>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L319)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L333)
 
 ### signingKeys
 
@@ -375,11 +376,11 @@ const candidates = (did: string) =>
 declare const signingKeys: (document: DidDocument) => ReadonlyArray<string>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L158)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L160)
 
 ## XRPC descriptors
 
-### resolveHandle
+### resolveHandleQuery
 
 Ask an XRPC provider for the DID associated with a handle. Pass the
 handle without a leading `@` to [`XrpcClient.query`](/docs/reference/xrpcclient#query).
@@ -397,7 +398,7 @@ through `lookupHandle` and call [`Resolver.resolveHandle`](#resolvehandle).
 import { Identity, type Syntax, XrpcClient } from "@effect-atproto/core"
 
 const lookup = (handle: Syntax.Handle) =>
-  XrpcClient.query(Identity.resolveHandle, {
+  XrpcClient.query(Identity.resolveHandleQuery, {
     origin: "https://public.api.bsky.app",
     params: { handle }
   })
@@ -406,7 +407,7 @@ const lookup = (handle: Syntax.Handle) =>
 **Signature**
 
 ```ts
-declare const resolveHandle: Query<
+declare const resolveHandleQuery: Query<
   "com.atproto.identity.resolveHandle",
   {
     readonly params: Schema.Struct<{
@@ -420,16 +421,15 @@ declare const resolveHandle: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L78)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L79)
 
 ## Errors
 
 ### ResolutionError (class)
 
 A handle lookup, DID document request or binding check failed.
-Inspect `identifier` and `reason` to distinguish a missing handle
-from a conflicting claim. HTTP failures can include `status`, and
-transport or decoding failures can include a `cause`.
+Inspect `identifier` and the [`ResolutionReason`](#resolutionreason) in `reason`.
+Transport and decoding failures can include a `cause`.
 
 **Example** (Treat only a missing handle as an empty result)
 
@@ -440,9 +440,7 @@ import { Identity } from "@effect-atproto/core"
 const findAccount = (handle: string) =>
   Identity.Resolver.use((resolver) => resolver.resolveHandle(handle)).pipe(
     Effect.asSome,
-    Effect.catchTag("IdentityResolutionError", (error) =>
-      error.reason === "handle-not-found" ? Effect.succeedNone : Effect.fail(error)
-    )
+    Effect.catchReason("IdentityResolutionError", "HandleNotFound", () => Effect.succeedNone)
   )
 ```
 
@@ -453,23 +451,62 @@ export class ResolutionError extends Data.TaggedError(
   "IdentityResolutionError",
 )<{
   readonly identifier: string;
-  readonly reason:
-    | "invalid-handle"
-    | "invalid-did"
-    | "unsupported-method"
-    | "handle-not-found"
-    | "document-not-found"
-    | "transport"
-    | "status"
-    | "invalid-response"
-    | "document-mismatch"
-    | "handle-mismatch";
-  readonly status?: number;
+  readonly reason: ResolutionReason;
   readonly cause?: unknown;
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L196)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L221)
+
+### ResolutionReason
+
+Construct a reason for a custom handle lookup or match a resolver failure.
+Use `ResolutionReason.Transport()` for an unavailable lookup service.
+
+**Signature**
+
+```ts
+declare const ResolutionReason: Data.TaggedEnum.Constructor<
+  | { readonly _tag: "HandleNotFound"; readonly status?: 404 | undefined }
+  | { readonly _tag: "InvalidHandle" }
+  | { readonly _tag: "InvalidDid" }
+  | { readonly _tag: "UnsupportedMethod" }
+  | { readonly _tag: "DocumentNotFound"; readonly status: 404 }
+  | { readonly _tag: "Transport" }
+  | { readonly _tag: "Status"; readonly status: number }
+  | { readonly _tag: "InvalidResponse" }
+  | { readonly _tag: "DocumentMismatch" }
+  | { readonly _tag: "HandleMismatch" }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L198)
+
+### ResolutionReason (type alias)
+
+The failing step in [`ResolutionError`](#resolutionerror-class). A 404 becomes
+`HandleNotFound` or `DocumentNotFound` according to the request.
+`Status` carries any other rejected HTTP status. A custom lookup
+returning `None` produces `HandleNotFound` without a status.
+
+**Signature**
+
+```ts
+type ResolutionReason = Data.TaggedEnum<{
+  InvalidHandle: object
+  InvalidDid: object
+  UnsupportedMethod: object
+  HandleNotFound: { readonly status?: 404 }
+  DocumentNotFound: { readonly status: 404 }
+  Transport: object
+  Status: { readonly status: number }
+  InvalidResponse: object
+  DocumentMismatch: object
+  HandleMismatch: object
+}>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Identity.ts#L181)
 
 ## Related guides
 

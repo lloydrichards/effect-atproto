@@ -42,8 +42,7 @@ Run one consumer at a time. The program writes a temporary file and renames it o
 ```ts file="resume.mts"
 import { hash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { Console, Effect, Layer, Option, Schema, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Console, Effect, Option, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Car, LexCbor, Sync, XrpcClient } from "@effect-atproto/core";
 
@@ -135,10 +134,8 @@ const program = Effect.gen(function* () {
   );
 });
 
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 await Effect.runPromise(
   program.pipe(
-    Effect.provide(layer),
     Effect.provide(Socket.layerWebSocketConstructorGlobal),
     Effect.timeout("10 seconds"),
     Effect.catch((error) => {

@@ -123,9 +123,11 @@ const subscribeRepos = Xrpc.subscription("com.atproto.sync.subscribeRepos", {
 });
 ```
 
-Provide `XrpcClient.layer` with an Effect HTTP client. The accessors `XrpcClient.query`, `XrpcClient.procedure` and `XrpcClient.subscribe` look up `XrpcClient.Client` when the operation runs. For several calls, retrieve it once with `const client = yield* XrpcClient.Client`.[^client]
+Provide `XrpcClient.Client.layer` with an Effect HTTP client. Both `XrpcClient.query` and `XrpcClient.procedure` look up `XrpcClient.Client` at call time. For several calls, retrieve it once with `const client = yield* XrpcClient.Client`. The held value has type `XrpcClient.Client["Service"]`. Run `XrpcClient.subscribe` with a WebSocket constructor. Each operation retains the requirements of the schemas it uses.[^client]
 
-The core client takes `origin` on every call and builds the fixed top-level `/xrpc/<nsid>` path. For JSON and empty bodies, `XrpcClient.fromSession` binds an [OAuth session client](oauth-client-api-design.md#authenticate-at-the-pds) to its verified PDS origin. Generated Lexicons and handwritten definitions should produce the same descriptors.[^xrpc]
+Choose between complete descriptors or use a single schema such as `Schema.Union` that can handle every alternative. A runtime choice between two body codecs cannot guarantee that both ends use the same one. Server routes need statically known URL parameter names and a flat encoding. Subscription payloads must encode to maps.[^descriptors][^server]
+
+The core client takes `origin` on every call and builds the fixed top-level `/xrpc/<nsid>` path. For JSON, empty bodies and buffered uploads, `XrpcClient.fromSession` binds an [OAuth session client](oauth-client-api-design.md#authenticate-at-the-pds) to its verified PDS origin. Generated Lexicons and handwritten definitions should produce the same descriptors.[^xrpc]
 
 ### Request fields follow the descriptor
 
@@ -202,13 +204,15 @@ The [subscription implementation](public-xrpc-api.md#websocket-subscriptions) re
 ## Typed failures
 
 - `XrpcClient.UnaryError` covers `RequestError`, `TransportError`, `ResponseError` and `RemoteError`. The classes retain their XRPC error tags, so `Effect.catchTag("XrpcRemoteError", ...)` still matches a remote failure.[^client] A remote failure comes from a valid XRPC error envelope. A malformed or non-JSON error response uses the response error and retains its HTTP metadata.
-- A session call can also fail directly with `XrpcClient.SessionTransportError`. Catch the `XrpcSessionTransportError` tag and check its `reason` before deciding how to recover. A missing response nonce does not establish whether a write succeeded.[^client]
+- A session call can also fail with `XrpcClient.SessionTransportError<E>`. Use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to recover the adapter failure of type `E` from `reason.cause`. A missing response nonce does not establish whether a write succeeded.[^client]
 - Use `XrpcClient.RemoteError` with `Declared` and `Undeclared` reasons. The declared code is inferred from the descriptor. The undeclared branch preserves the original server code. Use `Effect.catchIf` for one code and `Effect.catchReason` for a whole reason. Preserve the observed HTTP status and raw `Retry-After` when present. Server bindings choose HTTP status for their errors because Lexicon declares names without assigning statuses.
 - The download-opening `Effect` reports failures up to exposing the response. A later byte-read failure goes through the body stream. A subscription reports invalid requests as `XrpcClient.RequestError` and socket, frame and remote failures as `XrpcClient.SubscriptionError` through its stream.[^client] An error frame carries the remote name and message. HTTP metadata comes from an HTTP response where the adapter exposes it. Fiber interruption uses Effect's interruption semantics.
 
 The [buffered comparison](xrpc-client.md) covers distinct codes sharing one status, unknown JSON names, and plain-text proxy failures. Effect's MCP client uses a predicate to recover from one protocol code alongside transport context.[^lexicon][^xrpc][^events][^remote-code]
 
 ## Server contract, handlers, and routes
+
+Use `XrpcServer.Request<D>` and `XrpcServer.Handler<D, R, BodyR>` for extracted handlers. The router supplies `HttpRouter.Provided` for each request, including the current route. Protected handlers receive `CurrentAccount` from the verifier. The group Layer captures application dependencies and requires the verifier for protected endpoints.[^server]
 
 Build a group with `XrpcServer.group` for each deployed service. Use `XrpcServer.layer(group, build)` to register the handlers and mount the routes on Effect's `HttpRouter`. Each application mounts a single group per Layer, so a checked `.handle(descriptor, fn)` chain can declare all handler dependencies directly.[^server] Require a handler for each declared operation and reject duplicate NSIDs on one router. A PDS and Relay can implement the same subscription descriptor on their own origins.[^http-api][^rpc][^xrpc]
 

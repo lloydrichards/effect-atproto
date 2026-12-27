@@ -19,13 +19,17 @@ import { SignedRepo } from "@effect-atproto/core";
 
 ```ts
 import { Effect, Option } from "effect"
-import { SignedRepo } from "@effect-atproto/core"
+import { SignedRepo, type Syntax } from "@effect-atproto/core"
 
-const posts = (did: string, bytes: Uint8Array, head: string) =>
+const posts = (did: string, bytes: Uint8Array, head: Syntax.Cid) =>
   Effect.gen(function* () {
     const repository = yield* SignedRepo.Repository
-    const view = yield* repository.open(did, Option.some(bytes), Option.some(head))
-    return yield* view.listRecords("app.bsky.feed.post", 10)
+    const view = yield* repository.open({
+      did,
+      bytes: Option.some(bytes),
+      expectedCid: Option.some(head)
+    })
+    return yield* view.listRecords({ collection: "app.bsky.feed.post", limit: 10 })
   }).pipe(Effect.provide(SignedRepo.Repository.layer))
 ```
 
@@ -43,7 +47,7 @@ application and keep a separate [`Snapshot`](#snapshot-interface) for each accou
 declare class Repository
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L406)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L586)
 
 #### open
 
@@ -72,22 +76,22 @@ import { SignedRepo } from "@effect-atproto/core";
 const profile = (did: string, bytes: Uint8Array, recordCid: string) =>
   Effect.gen(function* () {
     const repository = yield* SignedRepo.Repository;
-    const view = yield* repository.open(did, Option.some(bytes));
-    return yield* view.getRecord("app.bsky.actor.profile", "self", recordCid);
+    const view = yield* repository.open({did, bytes: Option.some(bytes)});
+    return yield* view.getRecord({collection: "app.bsky.actor.profile", rkey: "self", cid: recordCid});
   });
 ```
 
 **Signature**
 
 ```ts
-readonly open: (
-  did: string,
-  bytes: Option.Option<Uint8Array>,
-  expectedCid?: Option.Option<string>,
-) => Effect.Effect<Snapshot, RepositoryError>;
+readonly open: (options: {
+  readonly did: string;
+  readonly bytes: Option.Option<Uint8Array>;
+  readonly expectedCid?: Option.Option<Syntax.Cid>;
+}) => Effect.Effect<Snapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L440)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L620)
 
 #### verify
 
@@ -104,7 +108,7 @@ returned CAR and the corresponding checkpoint together.
 
 **Gotchas**
 
-A [`RepositoryError`](#repositoryerror-class) with `reason: "continuity"` means the
+A [`VerificationError`](#verificationerror-class) with `reason._tag === "Continuity"` means the
 update does not follow the saved head. Keep the last verified
 state and use [`Repository.recover`](#recover) to bridge a gap.
 
@@ -121,22 +125,22 @@ const advance = (
   event: SignedRepo.RepoDiff,
 ) =>
   SignedRepo.Repository.use((repository) =>
-    repository.verify(did, signingKey, Option.some(previous), event),
+    repository.verify({did, signingKey, previous: Option.some(previous), event}),
   );
 ```
 
 **Signature**
 
 ```ts
-readonly verify: (
-  did: string,
-  signingKey: string,
-  snapshot: Option.Option<Uint8Array>,
-  event: RepoDiff,
-) => Effect.Effect<Uint8Array, RepositoryError>;
+readonly verify: (options: {
+  readonly did: string;
+  readonly signingKey: string;
+  readonly previous: Option.Option<Uint8Array>;
+  readonly event: RepoDiff;
+}) => Effect.Effect<Uint8Array, RepositoryError | VerificationError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L481)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L661)
 
 #### recover
 
@@ -171,9 +175,9 @@ const recoverAt = (
 ) =>
   Effect.gen(function* () {
     const repository = yield* SignedRepo.Repository;
-    const state = yield* repository.recover(
-      did, signingKey, Option.some(previous), snapshot,
-    );
+    const state = yield* repository.recover({
+      did, signingKey, previous: Option.some(previous), snapshot,
+    });
     const { commit, rev } = state.diff;
     return commit.toString() === event.commit && rev === event.rev
       ? Option.some(state)
@@ -184,29 +188,139 @@ const recoverAt = (
 **Signature**
 
 ```ts
-readonly recover: (
-  did: string,
-  signingKey: string,
-  previous: Option.Option<Uint8Array>,
-  snapshot: Uint8Array,
-) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
+readonly recover: (options: {
+  readonly did: string;
+  readonly signingKey: string;
+  readonly previous: Option.Option<Uint8Array>;
+  readonly snapshot: Uint8Array;
+}) => Effect.Effect<RecoveredSnapshot, RepositoryError | VerificationError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L530)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L710)
 
 #### layer
 
 Load the optional `@atproto/repo` peer for tree changes, signing and
-verification. A missing backend fails with [`RepositoryError`](#repositoryerror-class)
+verification. A missing backend fails with [`BackendUnavailable`](#backendunavailable-class)
 during layer construction. Each view uses an in-memory blockstore.
 
 **Signature**
 
 ```ts
-static readonly layer: Layer.Layer<Repository, RepositoryError, never>;
+static readonly layer: Layer.Layer<Repository, BackendUnavailable, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L558)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L737)
+
+### Signer (class)
+
+Sign canonical commit bytes for one account. Only staging requires this
+service. Capture provider dependencies and configuration in its layer.
+Supply a different signer for a later write when rotating keys.
+
+**Signature**
+
+```ts
+declare class Signer
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L102)
+
+#### accountDid
+
+The repository account this signer may write.
+
+**Signature**
+
+```ts
+readonly accountDid: Syntax.Did;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L106)
+
+#### keyDid
+
+The public key DID used to verify signatures.
+
+**Signature**
+
+```ts
+readonly keyDid: Syntax.Did;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L108)
+
+#### jwtAlg
+
+The signing algorithm identifier required by the native keypair contract.
+
+**Signature**
+
+```ts
+readonly jwtAlg: string;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L110)
+
+#### sign
+
+Sign one unsigned commit. Keep provider credentials out of errors.
+
+**Signature**
+
+```ts
+readonly sign: (
+  bytes: Uint8Array,
+) => Effect.Effect<Uint8Array, SigningError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L112)
+
+#### layer
+
+Validate an Effect signing provider's account DID and key DID syntax.
+Build the provider with its own dependencies before binding it here.
+
+**Signature**
+
+```ts
+static readonly layer: (provider: Signer["Service"]) => Layer.Layer<Signer, Schema.SchemaError, never>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L167)
+
+#### layerFromKeypair
+
+Bind a native AT Protocol keypair to one account. The adapter checks
+DID syntax and the `did:key` method during layer construction.
+A rejected signing request fails the write. Interrupting the write
+cannot cancel work already started by the native keypair.
+
+**Example** (Provide a native key for a staged write)
+
+```ts
+import { Effect } from "effect";
+import { SignedRepo } from "@effect-atproto/core";
+
+const stage = (view: SignedRepo.Snapshot, keypair: SignedRepo.Keypair) =>
+  view.stageDelete({ collection: "app.bsky.actor.profile", rkey: "self" }).pipe(
+    Effect.provide(SignedRepo.Signer.layerFromKeypair({
+      accountDid: "did:web:alice.example",
+      keypair,
+    })),
+  );
+```
+
+**Signature**
+
+```ts
+static readonly layerFromKeypair: ({ accountDid, keypair, }: {
+        readonly accountDid: Syntax.Did;
+        readonly keypair: Keypair;
+    }) => Layer.Layer<Signer, Schema.SchemaError, never>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L191)
 
 ## Snapshots
 
@@ -218,6 +332,7 @@ head.
 
 **Details**
 
+Provide [`Signer`](#signer-class) for staging. Reads require no signer.
 Each staged write returns a separate CAR. To stage another change on
 top of it, reopen that CAR with [`Repository.open`](#open). A duplicate
 create fails with [`RecordAlreadyExists`](#recordalreadyexists-class), an update of a missing
@@ -234,13 +349,17 @@ values before encoding the record. The original copy stays unchanged.
 import { Effect, Option } from "effect"
 import { SignedRepo } from "@effect-atproto/core"
 
-const firstProfile = (did: string, key: SignedRepo.SigningKey) =>
+const firstProfile = (did: string) =>
   Effect.gen(function* () {
     const repository = yield* SignedRepo.Repository
-    const empty = yield* repository.open(did, Option.none())
-    return yield* empty.stageCreate(key, "app.bsky.actor.profile", "self", {
-      $type: "app.bsky.actor.profile",
-      displayName: "Alice"
+    const empty = yield* repository.open({ did, bytes: Option.none() })
+    return yield* empty.stageCreate({
+      collection: "app.bsky.actor.profile",
+      rkey: "self",
+      record: {
+        $type: "app.bsky.actor.profile",
+        displayName: "Alice"
+      }
     })
   })
 ```
@@ -253,66 +372,66 @@ export interface Snapshot {
   readonly head: Option.Option<Head>
 
   /** Read a record and optionally require its exact current CID. Return None for a missing record or a CID mismatch. */
-  readonly getRecord: (
-    collection: string,
-    rkey: string,
-    cid?: string
-  ) => Effect.Effect<Option.Option<StoredRecord>, RepositoryError>
+  readonly getRecord: (options: {
+    readonly collection: string
+    readonly rkey: string
+    readonly cid?: string
+  }) => Effect.Effect<Option.Option<StoredRecord>, RepositoryError>
 
   /**
    * Read a collection page. Keys are descending by default and ascending
    * when `reverse` is true. A cursor is an exclusive bound.
    */
-  readonly listRecords: (
-    collection: string,
-    limit: number,
-    cursor?: string,
-    reverse?: boolean
-  ) => Effect.Effect<RecordPage, RepositoryError>
+  readonly listRecords: (options: {
+    readonly collection: string
+    readonly limit: number
+    readonly cursor?: string
+    readonly reverse?: boolean
+  }) => Effect.Effect<RecordPage, RepositoryError>
 
   /**
    * Sign and stage a single creation at a collection and record key.
    * The write takes a map of AT Protocol data values.
    */
-  readonly stageCreate: (
-    key: SigningKey,
-    collection: string,
-    rkey: string,
-    record: RecordInput
-  ) => Effect.Effect<StagedCreate, RepositoryError | RecordAlreadyExists>
+  readonly stageCreate: (options: {
+    readonly collection: string
+    readonly rkey: string
+    readonly record: RecordInput
+  }) => Effect.Effect<StagedCreate, RepositoryError | RecordAlreadyExists | SigningError, Signer>
 
   /** Stage a replacement of an existing record at the same repository path. */
-  readonly stageUpdate: (
-    key: SigningKey,
-    collection: string,
-    rkey: string,
-    record: RecordInput
-  ) => Effect.Effect<StagedUpdate, RepositoryError | RecordNotFound>
+  readonly stageUpdate: (options: {
+    readonly collection: string
+    readonly rkey: string
+    readonly record: RecordInput
+  }) => Effect.Effect<StagedUpdate, RepositoryError | RecordNotFound | SigningError, Signer>
 
   /** Stage removal of a record. An absent record returns None without a commit. */
-  readonly stageDelete: (
-    key: SigningKey,
-    collection: string,
-    rkey: string
-  ) => Effect.Effect<Option.Option<StagedWrite>, RepositoryError>
+  readonly stageDelete: (options: {
+    readonly collection: string
+    readonly rkey: string
+  }) => Effect.Effect<Option.Option<StagedWrite>, RepositoryError | SigningError, Signer>
 
   /**
-   * Sign 1 to 200 writes in one commit. Each path must be unique.
+   * Sign 1 to 200 writes in one commit. A repeated path fails with
+   * {@link DuplicatePath}.
    * Creates require a new path. Updates and deletes require an existing one.
    * `results` follows request order, including unchanged updates that are
    * omitted from `diff.ops`. A failed batch leaves this snapshot untouched.
+   * Staging captures the operations when it starts. Keep the record values
+   * and their nested byte arrays read-only until staging finishes.
    */
-  readonly stageWrites: (
-    key: SigningKey,
-    writes: ReadonlyArray<RecordWrite>
-  ) => Effect.Effect<
-    StagedWrite & { readonly results: ReadonlyArray<RecordOperation> },
-    RepositoryError | RecordAlreadyExists | RecordNotFound
+  readonly stageWrites: (options: {
+    readonly writes: Arr.NonEmptyReadonlyArray<RecordWrite>
+  }) => Effect.Effect<
+    StagedBatch,
+    RepositoryError | DuplicatePath | RecordAlreadyExists | RecordNotFound | SigningError,
+    Signer
   >
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L338)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L502)
 
 ### RecoveredSnapshot (interface)
 
@@ -325,11 +444,11 @@ describing the net effect of changes since the previous snapshot.
 export interface RecoveredSnapshot extends StagedWrite {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L302)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L465)
 
 ### Head (interface)
 
-The commit at the root of a [`Snapshot`](#snapshot-interface). Use `cid` to pin the
+The commit at the root of a [`Snapshot`](#snapshot-interface). Use `Syntax.Cid.make(head.cid.toString())` to pin the
 commit when reopening the CAR. The `data` CID points to the root of
 the Merkle search tree (MST) at revision `rev`.
 
@@ -338,12 +457,12 @@ the Merkle search tree (MST) at revision `rev`.
 ```ts
 export interface Head {
   readonly cid: LexCbor.CidLink
-  readonly rev: string
+  readonly rev: Syntax.Tid
   readonly data: LexCbor.CidLink
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L136)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L290)
 
 ### RecordPage (interface)
 
@@ -360,7 +479,7 @@ export interface RecordPage {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L171)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L325)
 
 ### StoredRecord (interface)
 
@@ -392,7 +511,7 @@ export interface StoredRecord extends Car.Block {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L162)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L316)
 
 ## Writes
 
@@ -435,7 +554,7 @@ const edited = Schema.decodeUnknownSync(SignedRepo.RecordInput)({
 declare const RecordInput: Schema.Codec<RecordInput, RecordInput, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L110)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L261)
 
 ### RecordInput (interface)
 
@@ -454,7 +573,7 @@ export interface RecordInput extends Readonly<Partial<Record<string, RecordValue
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L70)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L221)
 
 ### RecordWrite (type alias)
 
@@ -464,10 +583,11 @@ creation or replacement and just the path for a deletion.
 **Example** (Replace one status and remove another)
 
 ```ts
+import type { Array as Arr } from "effect"
 import type { SignedRepo } from "@effect-atproto/core"
 
 const collection = "dev.lloydrichards.statusphere.status"
-const writes: SignedRepo.RecordWrite[] = [
+const writes: Arr.NonEmptyReadonlyArray<SignedRepo.RecordWrite> = [
   {
     action: "update",
     collection,
@@ -487,7 +607,7 @@ type RecordWrite = {
 } & ({ readonly action: "create" | "update"; readonly record: RecordInput } | { readonly action: "delete" })
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L197)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L352)
 
 ### RecordValue (type alias)
 
@@ -501,31 +621,45 @@ type RecordValue =
   | Exclude<Schema.Json, Schema.JsonArray | Schema.JsonObject>
   | bigint
   | Uint8Array
-  | LexCbor.CidLink
+  | LexCbor.CidLinkInput
   | ReadonlyArray<RecordValue>
   | RecordInput
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L57)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L208)
 
-### SigningKey (interface)
+### Keypair (interface)
 
-The account's repository signing key for staging writes on a
-[`SignedRepo.Snapshot`](#snapshot-interface). The repository peer passes the canonical
-unsigned commit bytes to `sign` and awaits the signature bytes.
-The key's `did()` identifies the key separately from the account DID.
+Native keypair accepted by [`Signer.layerFromKeypair`](#layerfromkeypair). Supply
+`did(): string` for the public key DID, `jwtAlg: string` for the
+algorithm and `sign(bytes: Uint8Array): Promise<Uint8Array>`.
 
 **Signature**
 
 ```ts
-export interface SigningKey {
+export interface Keypair {
   readonly did: () => string
   readonly jwtAlg: string
-  readonly sign: (bytes: Uint8Array) => Promise<Uint8Array>
+  readonly sign: SigningKey["sign"]
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SigningKey.ts#L11)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L61)
+
+### StagedBatch (interface)
+
+One commit and the nonempty results of its writes in request order.
+Unchanged updates still have a result even when the diff has no operations.
+
+**Signature**
+
+```ts
+export interface StagedBatch extends StagedWrite {
+  readonly results: Arr.NonEmptyReadonlyArray<RecordOperation>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L449)
 
 ### StagedCreate (interface)
 
@@ -542,7 +676,7 @@ export interface StagedCreate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L275)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L430)
 
 ### StagedUpdate (interface)
 
@@ -557,7 +691,7 @@ export interface StagedUpdate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L294)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L457)
 
 ### StagedWrite (interface)
 
@@ -574,7 +708,7 @@ export interface StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L285)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L440)
 
 ## Diffs
 
@@ -596,7 +730,7 @@ previous revision and `prevData` with the previous tree root.
 export interface RepoDiff {
   readonly repo: string
   readonly commit: LexCbor.CidLink
-  readonly rev: string
+  readonly rev: Syntax.Tid
   /** The previous revision, or the protocol's explicit null on the first commit. */
   readonly since: (typeof subscribeRepos.message)["#commit"]["Type"]["since"]
   readonly prevData?: LexCbor.CidLink
@@ -605,7 +739,7 @@ export interface RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L249)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L404)
 
 ### CreateDiff (interface)
 
@@ -620,7 +754,7 @@ export interface CreateDiff extends RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L264)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L419)
 
 ### RecordOperation (type alias)
 
@@ -660,39 +794,146 @@ type RecordOperation =
     }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L219)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L374)
 
 ## Errors
+
+### BackendUnavailable (class)
+
+The optional backend could not be loaded when building
+[`SignedRepo.Repository.layer`](#layer). Check the installed version of
+`@atproto/repo` and inspect `cause` for the module loader failure.
+
+**Signature**
+
+```ts
+export class BackendUnavailable extends Data.TaggedError(
+  "SignedBackendUnavailable",
+)<{
+  readonly message: string;
+  readonly cause: unknown;
+}> {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L11)
+
+### SigningError (class)
+
+The signing provider could not sign this commit. Inspect `reason._tag`
+to distinguish an account mismatch, an outage and a rejected request.
+
+**Signature**
+
+```ts
+export class SigningError extends Data.TaggedError("RepoSigningError")<{
+  readonly reason: SigningReason;
+}> {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L86)
+
+### SigningReason
+
+Construct and match a [`SigningReason`](#signingreason) for a custom provider.
+
+**Signature**
+
+```ts
+declare const SigningReason: Data.TaggedEnum.Constructor<
+  | { readonly _tag: "AccountMismatch"; readonly expected: string; readonly actual: Syntax.Did }
+  | { readonly _tag: "Unavailable" }
+  | { readonly _tag: "Rejected" }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L80)
+
+### SigningReason (type alias)
+
+Reasons a commit could not be signed. A mismatched account must select
+another signer. Retry an unavailable provider according to its policy.
+
+**Signature**
+
+```ts
+type SigningReason = Data.TaggedEnum<{
+  AccountMismatch: { readonly expected: string; readonly actual: Syntax.Did }
+  Unavailable: object
+  Rejected: object
+}>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L71)
+
+### VerificationError (class)
+
+An incoming repository update failed a verification check. Inspect
+`reason._tag` or use `Effect.catchReason` with `SignedVerificationError`.
+
+**Details**
+
+For `Continuity`, keep the last verified state and request a full
+snapshot for [`SignedRepo.Repository.recover`](#recover). A `SignatureMismatch`
+means the commit names the expected DID but the supplied key failed to
+verify it. Confirm a key change separately before retrying. Reject
+`InvalidData` without advancing the saved head.
+
+**Signature**
+
+```ts
+export class VerificationError extends Data.TaggedError(
+  "SignedVerificationError",
+)<{
+  readonly reason: Data.TaggedEnum<{
+    Continuity: object;
+    SignatureMismatch: object;
+    InvalidData: object;
+  }>;
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L42)
+
+### DuplicatePath (class)
+
+A batch targeted the same `path` (`collection/rkey`) twice.
+Combine the changes into a single write for this path.
+
+**Signature**
+
+```ts
+export class DuplicatePath extends Data.TaggedError("SignedDuplicatePath")<{
+  readonly path: string;
+}> {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L58)
 
 ### RepositoryError (class)
 
 A signed repository operation failed. The `operation` field identifies
 the failing step (`open`, `read`, `stage` or `verify`). The optional
-`cause` holds the underlying failure.
-
-**Details**
-
-During verification, `reason: "continuity"` means the event does not
-extend the saved head. Keep the last verified state and use
-[`SignedRepo.Repository.recover`](#recover) with a full snapshot to catch up.
+`cause` holds the underlying failure. Use [`VerificationError`](#verificationerror-class)
+for a classified rejection of an incoming update.
 
 **Signature**
 
 ```ts
 export class RepositoryError extends Data.TaggedError("SignedRepositoryError")<{
   readonly operation: "open" | "read" | "stage" | "verify";
-  readonly reason?: "continuity";
   readonly message: string;
   readonly cause?: unknown;
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L17)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L24)
 
 ### RecordAlreadyExists (class)
 
-A create targeted an existing record or a batch targeted the same
-`path` (`collection/rkey`) twice. Use one update to replace a record.
+A create targeted an existing record at `path` (`collection/rkey`).
+Use an update to replace the record.
 
 **Signature**
 
@@ -704,7 +945,7 @@ export class RecordAlreadyExists extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L28)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L66)
 
 ### RecordNotFound (class)
 
@@ -719,7 +960,7 @@ export class RecordNotFound extends Data.TaggedError("SignedRecordNotFound")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L38)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L76)
 
 ## Related guides
 

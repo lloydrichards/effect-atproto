@@ -61,9 +61,29 @@ console.log(record.text) // Hello
 declare const from: <S extends Schema.Constraint>(schema: S) => Schema.decodeTo<S, Schema.Uint8Array>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L156)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L173)
 
 ## CID links
+
+### CidLinkInput (interface)
+
+Structural input for native links from other libraries. Decode with
+[`CidLink`](#cidlink) to check the codec, digest and link methods.
+
+**Signature**
+
+```ts
+export interface CidLinkInput {
+  readonly version: 0 | 1
+  readonly code: number
+  readonly multihash: { readonly code: number; readonly digest: Uint8Array }
+  readonly bytes: Uint8Array
+  equals(other: CidLinkInput): boolean
+  toString(): string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L41)
 
 ### CidLink
 
@@ -91,30 +111,26 @@ console.log(restored.equals(link)) // true
 **Signature**
 
 ```ts
-declare const CidLink: Schema.Codec<CidLink, CidLink, never, never>
+declare const CidLink: Schema.Codec<CidLink, CidLinkInput, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L81)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L90)
 
 ### CidLink (interface)
 
-The native content identifier checked by [`CidLink`](#cidlink). Use `equals`
-to compare links and `toString` to obtain the CID for a request.
+A CIDv1 link checked by [`CidLink`](#cidlink), with raw or DAG-CBOR codec and SHA-256 digest.
 
 **Signature**
 
 ```ts
-export interface CidLink {
-  readonly version: 0 | 1
-  readonly code: number
-  readonly multihash: { readonly code: number; readonly digest: Uint8Array }
-  readonly bytes: Uint8Array
-  equals(other: CidLink): boolean
-  toString(): string
+export interface CidLink extends CidLinkInput {
+  readonly version: 1
+  readonly code: 0x55 | 0x71
+  readonly multihash: { readonly code: 0x12; readonly digest: Uint8Array }
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L41)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L53)
 
 ### CidLinkFromString
 
@@ -139,14 +155,27 @@ console.log($link.bytes.length) // 36
 
 ```ts
 declare const CidLinkFromString: Schema.decodeTo<
-  Schema.Codec<CidLink, CidLink, never, never>,
-  Schema.String,
+  Schema.Codec<CidLink, CidLinkInput, never, never>,
+  Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">,
   never,
   never
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L116)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L131)
+
+### CidLinkEquivalence
+
+Compare native links by CID bytes across implementations. For hash maps,
+use canonical CID strings as keys because object hashing can differ.
+
+**Signature**
+
+```ts
+declare const CidLinkEquivalence: Equivalence<CidLink>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L111)
 
 ## Related guides
 

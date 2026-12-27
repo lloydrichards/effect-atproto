@@ -36,7 +36,9 @@ const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
   ),
 });
 
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const layer = XrpcClient.Client.layer.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const program = Effect.gen(function* () {
   const profile = yield* XrpcClient.query(getProfile, {

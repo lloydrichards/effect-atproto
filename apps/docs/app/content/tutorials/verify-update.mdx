@@ -30,20 +30,20 @@ The binary format, CBOR, preserves byte arrays and CID links in both files.
 ```ts file="repo.ts" project="signed-posts"
 import { readFileSync } from "node:fs";
 import { Option, Schema } from "effect";
-import { LexCbor, SignedRepo } from "@effect-atproto/core";
+import { LexCbor, SignedRepo, Syntax } from "@effect-atproto/core";
 
 export const did = "did:web:bob.example";
 export const collection = "app.bsky.feed.post";
 const cid = LexCbor.CidLink;
-const path = Schema.String;
+const path = Syntax.RecordPath;
 const prev = Schema.optionalKey(cid);
 
 export const Update = LexCbor.from(
   Schema.Struct({
     repo: Schema.String,
     commit: cid,
-    rev: Schema.String,
-    since: Schema.NullOr(Schema.String),
+    rev: Syntax.Tid,
+    since: Schema.NullOr(Syntax.Tid),
     prevData: Schema.optionalKey(cid),
     blocks: Schema.Uint8Array,
     ops: Schema.Array(
@@ -68,9 +68,11 @@ export const State = LexCbor.from(
 export function load() {
   const saved = Schema.decodeSync(State)(readFileSync("local/verified.cbor"));
   const previous = Option.fromNullishOr(saved?.snapshot);
-  const head = Option.fromNullishOr(saved?.head.toString());
+  const expectedCid = Option.map(Option.fromNullishOr(saved), ({ head }) =>
+    Syntax.Cid.make(head.toString()),
+  );
   const open = SignedRepo.Repository.use((repo) =>
-    repo.open(did, previous, head),
+    repo.open({ did, bytes: previous, expectedCid }),
   );
   return { previous, open };
 }
@@ -118,21 +120,26 @@ const key = await Secp256k1Keypair.import(readFileSync("local/key.bin"));
 const write = Effect.gen(function* () {
   const view = yield* load().open;
   if (action === "delete") {
-    const deleted = yield* view.stageDelete(key, collection, rkey);
+    const deleted = yield* view.stageDelete({ collection, rkey });
     if (Option.isNone(deleted)) return yield* Effect.fail("No such post");
     return deleted.value;
   }
   if (action !== "put" || text === undefined)
     return yield* Effect.fail('Use node write.ts put KEY "TEXT"');
   const post = { $type: collection, text, createdAt: "2026-01-01T00:00:00Z" };
-  const existing = yield* view.getRecord(collection, rkey);
+  const existing = yield* view.getRecord({ collection, rkey });
   return Option.isSome(existing)
-    ? yield* view.stageUpdate(key, collection, rkey, post)
-    : yield* view.stageCreate(key, collection, rkey, post);
+    ? yield* view.stageUpdate({ collection, rkey, record: post })
+    : yield* view.stageCreate({ collection, rkey, record: post });
 });
 
 const staged = await Effect.runPromise(
-  write.pipe(Effect.provide(SignedRepo.Repository.layer)),
+  write.pipe(
+    Effect.provide([
+      SignedRepo.Repository.layer,
+      SignedRepo.Signer.layerFromKeypair({ accountDid: did, keypair: key }),
+    ]),
+  ),
 );
 writeFileSync("local/update.cbor", Schema.encodeSync(Update)(staged.diff));
 console.log("URI", `at://${did}/${collection}/${rkey}`);
@@ -195,7 +202,12 @@ const verify = Effect.gen(function* () {
     Option.getOrElse(head, () => "none"),
   );
   const repo = yield* SignedRepo.Repository;
-  return yield* repo.verify(did, trusted, previous, update);
+  return yield* repo.verify({
+    did,
+    signingKey: trusted,
+    previous,
+    event: update,
+  });
 });
 
 const snapshot = await Effect.runPromise(
@@ -233,7 +245,11 @@ const read = Effect.gen(function* () {
   console.log("Head", view.head.value.cid.toString());
   let cursor: string | undefined;
   do {
-    const page = yield* view.listRecords(collection, 1, cursor);
+    const page = yield* view.listRecords({
+      collection,
+      limit: 1,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
     for (const record of page.records) {
       const post = yield* Schema.decodeEffect(Post)(record.bytes);
       console.log(record.cid.toString(), post.text);
@@ -277,7 +293,7 @@ Run the verifier again without writing another edit.
 node verify.ts
 ```
 
-Expect a nonzero exit and `The update does not continue the verified repo head.` The diff still refers to the first revision. The verifier already has the second.
+Expect a nonzero exit and `The update does not continue the verified repo head.` The diff still refers to the first revision. The verifier already has the second. To handle this in a consumer, match `SignedVerificationError` with `reason._tag === "Continuity"`. Keep the verified head until you can recover from a full snapshot.
 
 ```sh
 node read.ts

@@ -15,7 +15,7 @@ import { Console, Effect } from "effect";
 import { Identity, XrpcClient } from "@effect-atproto/core";
 
 export const lookup = (origin: string) =>
-  XrpcClient.query(Identity.resolveHandle, {
+  XrpcClient.query(Identity.resolveHandleQuery, {
     origin,
     params: { handle: "bsky.app" },
   }).pipe(
@@ -32,10 +32,10 @@ export const lookup = (origin: string) =>
 
 These two example responses both have HTTP status 400.
 
-| Response body                | What the program does                                                                                                                 |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `{"error":"HandleNotFound"}` | [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) declares this code. The program prints the message and succeeds. |
-| `{"error":"ServerBusy"}`     | The operation doesn't declare this code. `Effect.fail(error)` passes the original failure to the caller.                              |
+| Response body                | What the program does                                                                                                                         |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{"error":"HandleNotFound"}` | [`Identity.resolveHandleQuery`](/docs/reference/identity#resolvehandlequery) declares this code. The program prints the message and succeeds. |
+| `{"error":"ServerBusy"}`     | The operation doesn't declare this code. `Effect.fail(error)` passes the original failure to the caller.                                      |
 
 ## Diagnose other failures
 
@@ -69,7 +69,9 @@ import { lookup } from "./lookup.mts";
 
 const scenario = process.argv[2] ?? "missing";
 const origin = "https://public.api.bsky.app";
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const layer = XrpcClient.Client.layer.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const fixture = async () => {
   console.log("Fetch called");

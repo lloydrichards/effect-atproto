@@ -47,9 +47,10 @@ const posts = Repo.listRecords(
   Schema.Struct({ $type: Schema.Literal(collection), text: Schema.String }),
 );
 
-const layer = Layer.merge(Identity.Resolver.layer(), XrpcClient.layer).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const layer = Layer.merge(
+  Identity.Resolver.layer(),
+  XrpcClient.Client.layer,
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const list = Effect.gen(function* () {
   const resolver = yield* Identity.Resolver;

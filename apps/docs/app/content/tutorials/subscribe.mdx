@@ -26,13 +26,11 @@ A `#commit` event lists the records one account created, updated, or deleted. Th
 Save this program as `subscribe.mts`. The first argument selects the server. The optional second argument limits the output to commits from one account.
 
 ```ts file="subscribe.mts"
-import { Console, Effect, Layer, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Console, Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Sync, XrpcClient } from "@effect-atproto/core";
 
 const [origin = "http://127.0.0.1:13013", did] = process.argv.slice(2);
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
   const incoming = XrpcClient.subscribe(Sync.subscribeRepos, {
@@ -61,7 +59,6 @@ const program = Effect.gen(function* () {
 
 await Effect.runPromise(
   program.pipe(
-    Effect.provide(layer),
     Effect.provide(Socket.layerWebSocketConstructorGlobal),
     Effect.timeout("10 seconds"),
     Effect.catch((error) => {
@@ -129,7 +126,7 @@ A consumer that saves progress must [check stream notices before filtering](/doc
 
 ## See why the client stops
 
-`XrpcClient.layer` uses Fetch for HTTP. `Socket.layerWebSocketConstructorGlobal` supplies Node's WebSocket. When `Stream.runForEach` starts reading, the SDK connects to `ws://127.0.0.1:13013/xrpc/com.atproto.sync.subscribeRepos` for this replay.
+`Socket.layerWebSocketConstructorGlobal` supplies Node's WebSocket. When `Stream.runForEach` starts reading, the SDK connects to `ws://127.0.0.1:13013/xrpc/com.atproto.sync.subscribeRepos` for this replay.
 
 After one match, `Stream.take(events, 1)` finishes and the socket closes. Try a DID that never appears.
 

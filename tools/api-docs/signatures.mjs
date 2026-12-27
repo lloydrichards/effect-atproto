@@ -47,6 +47,28 @@ function isOperationSignature(item) {
   );
 }
 
+function decodedType(declaration, checker) {
+  const type = checker.getTypeFromTypeNode(declaration.type);
+
+  const node = checker.typeToTypeNode(
+    type,
+    declaration,
+    ts.NodeBuilderFlags.NoTruncation |
+      ts.NodeBuilderFlags.InTypeAlias |
+      ts.NodeBuilderFlags.MultilineObjectLiterals,
+  );
+
+  const typeText = ts
+    .createPrinter()
+    .printNode(ts.EmitHint.Unspecified, node, declaration.getSourceFile());
+
+  return Text.replaceAll(
+    typeText,
+    'import("effect/Brand").Brand<',
+    "Brand.Brand<",
+  );
+}
+
 export function expandSignature(section, symbol, checker) {
   const operation = symbol.declarations.find(isOperationSignature);
 
@@ -95,19 +117,7 @@ export function expandSignature(section, symbol, checker) {
     ts.isTypeAliasDeclaration(declaration) &&
     declaration.type.getText() === `typeof ${section.name}.Type`
   ) {
-    const type = checker.getTypeFromTypeNode(declaration.type);
-
-    const node = checker.typeToTypeNode(
-      type,
-      declaration,
-      ts.NodeBuilderFlags.NoTruncation |
-        ts.NodeBuilderFlags.InTypeAlias |
-        ts.NodeBuilderFlags.MultilineObjectLiterals,
-    );
-
-    const resolved = ts
-      .createPrinter()
-      .printNode(ts.EmitHint.Unspecified, node, declaration.getSourceFile());
+    const resolved = decodedType(declaration, checker);
 
     if (
       resolved === "any" ||

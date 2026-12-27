@@ -57,7 +57,9 @@ type View = {
 ## get
 
 Query an AppView by handle or DID using `XrpcClient.Client`.
-Public reads require no session.
+Public reads require no session. For a DID lookup the returned DID
+must match exactly or the call fails with `XrpcResponseError`. Handle
+lookups rely on the AppView and do not verify account ownership.
 
 **Signature**
 
@@ -68,4 +70,4 @@ declare const get: (options: {
 }) => Effect.Effect<View, XrpcClient.UnaryError<never>, XrpcClient.Client>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Profile.ts#L47)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Profile.ts#L49)

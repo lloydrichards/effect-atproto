@@ -100,8 +100,14 @@ function section(member, signature, checker, srcLink) {
   return Arr.join(Arr.filter(lines, Boolean), "\n\n");
 }
 
-function layerOf(declaration) {
-  return declaration?.members.find((node) => node.name?.text === "layer");
+function layerProperties(declaration) {
+  return (
+    declaration?.members.filter(
+      (node) =>
+        ts.isPropertyDeclaration(node) &&
+        /^layer(?:[A-Z]|$)/u.test(node.name.text),
+    ) ?? []
+  );
 }
 
 // Interfaces for acquired and session-bound clients carry their own method docs.
@@ -151,18 +157,19 @@ export function serviceMembers(
   });
 
   // Docgen covers static methods. For properties, use the emitted Layer type.
-  const layer = layerOf(declaration);
-
-  if (layer && !ts.isMethodDeclaration(layer)) {
+  const layers = Arr.map(layerProperties(declaration), (layer) => {
     const emitted =
-      declarationSource && layerOf(findClass(declarationSource, name));
+      declarationSource &&
+      layerProperties(findClass(declarationSource, name)).find(
+        (property) => property.name.text === layer.name.text,
+      );
 
     if (!emitted) throw new Error("Missing layer signature for " + name);
 
     const signature = emitted.getText(declarationSource);
 
-    sections.push(section(layer, signature, checker, srcLink));
-  }
+    return section(layer, signature, checker, srcLink);
+  });
 
-  return sections.join("\n\n");
+  return Arr.join([...sections, ...layers], "\n\n");
 }

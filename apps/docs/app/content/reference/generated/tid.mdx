@@ -47,7 +47,7 @@ writes that need a common order and pass the last persisted TID to
 declare class Generator
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L128)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L134)
 
 #### next
 
@@ -64,9 +64,9 @@ schema error. A failed call leaves the last successful allocation intact.
 
 ```ts
 import { Effect } from "effect";
-import { type Syntax, Tid } from "@effect-atproto/core";
+import { Tid } from "@effect-atproto/core";
 
-const resume = (previous: Syntax.Tid) =>
+const resume = (previous: string) =>
   Effect.gen(function* () {
     const generator = yield* Tid.Generator;
     return yield* generator.next(previous);
@@ -80,10 +80,12 @@ const next = await Effect.runPromise(
 **Signature**
 
 ```ts
-readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
+readonly next: (
+  previous?: string,
+) => Effect.Effect<Tid, Schema.SchemaError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L158)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L164)
 
 #### layer
 
@@ -96,7 +98,19 @@ the layer around the whole sequence of writes to share its state.
 static readonly layer: Layer.Layer<Generator, never, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L191)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L201)
+
+### Order
+
+Compare TIDs by timestamp, breaking ties by clock identifier.
+
+**Signature**
+
+```ts
+declare const Order: OrderModule.Order<string & Brand<"~effect-atproto/core/Syntax/Tid">>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L47)
 
 ## Schemas
 
@@ -127,13 +141,13 @@ const revision = Schema.encodeSync(Tid.PartsFromString)(parts)
 ```ts
 declare const PartsFromString: Schema.decodeTo<
   Schema.Struct<{ readonly timestamp: Schema.BigInt; readonly clockId: Schema.Int }>,
-  Schema.String,
+  Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Tid">,
   never,
   never
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L78)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L84)
 
 ## Related guides
 

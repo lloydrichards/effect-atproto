@@ -1,6 +1,7 @@
 # Post
 
-Publish a plain-text post with [`create`](#create) and an authenticated XRPC client.
+Publish a plain-text post with [`createWithSession`](#createwithsession) for a bound account
+or [`create`](#create) for an authenticated HTTP transport.
 
 ```ts
 import { Post } from "@effect-atproto/bsky";
@@ -17,6 +18,73 @@ import type { Syntax } from "@effect-atproto/core"
 const publish = (origin: string, repo: Syntax.Did) => Post.create({ origin, repo, text: "Hello from Effect!" })
 ```
 
+## Draft (interface)
+
+Fields the caller supplies for a plain-text post. Omit `createdAt` to
+use the Effect clock when the write runs.
+
+**Signature**
+
+```ts
+export interface Draft {
+  readonly text: string
+  readonly createdAt?: Syntax.Datetime
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L62)
+
+## PlainTextRecord
+
+Check a feed post with nonempty text and a timestamp. This subset
+preserves additional fields and excludes posts with only an embed.
+
+**Signature**
+
+```ts
+declare const PlainTextRecord: Lexicon.TypedObject<
+  "app.bsky.feed.post",
+  { readonly text: Schema.brand<Schema.String, "~effect-atproto/bsky/Post/Text">; readonly createdAt: Schema.String }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L51)
+
+## PlainTextRecord (type alias)
+
+A feed post decoded by [`PlainTextRecord`](#plaintextrecord).
+
+**Signature**
+
+```ts
+type PlainTextRecord = {
+    readonly [x: string]: unknown;
+    readonly text: string & Brand.Brand<"~effect-atproto/bsky/Post/Text">;
+    readonly createdAt: string;
+    readonly $type: "app.bsky.feed.post";
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L56)
+
+## Receipt (interface)
+
+The record URI, CID and PDS-assigned key of an acknowledged post,
+together with the timestamp submitted in the record.
+
+**Signature**
+
+```ts
+export interface Receipt {
+  readonly uri: AtUri.Record
+  readonly cid: Syntax.Cid
+  readonly rkey: Syntax.Tid
+  readonly createdAt: Syntax.Datetime
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L71)
+
 ## Text
 
 Validate a plain-text post before publishing. Without an embed, text
@@ -25,10 +93,10 @@ must be nonempty and fit both 300 graphemes and 3,000 UTF-8 bytes.
 **Signature**
 
 ```ts
-declare const Text: Schema.String
+declare const Text: Schema.brand<Schema.String, "~effect-atproto/bsky/Post/Text">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L25)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L33)
 
 ## Text (type alias)
 
@@ -37,30 +105,54 @@ The string validated by [`Text`](#text).
 **Signature**
 
 ```ts
-type Text = string
+type Text = string & Brand.Brand<"~effect-atproto/bsky/Post/Text">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L30)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L40)
 
 ## create
 
 Create one post on the author's PDS. Provide an `XrpcClient.Client`
-authenticated for the supplied origin and account DID.
-The Effect clock supplies an ISO timestamp
-unless the caller provides one. The PDS assigns the record key.
+authenticated for the supplied origin and account DID. Use
+[`createWithSession`](#createwithsession) when the session already owns the destination.
 
-Check the repository before retrying a failed write. A lost or invalid
-response can follow a successful commit.
+The Effect clock supplies an ISO timestamp unless the caller provides one.
+The PDS assigns the record key. Check the repository before retrying a
+failed write. A lost or invalid response can follow a successful commit.
 
 **Signature**
 
 ```ts
-declare const create: (options: {
-  readonly origin: string
-  readonly repo: Syntax.Did
-  readonly text: string
-  readonly createdAt?: Syntax.Datetime
-}) => Effect.Effect<{ uri: string; cid: string }, XrpcClient.UnaryError<"InvalidSwap">, XrpcClient.Client>
+declare const create: (
+  options: Draft & { readonly origin: string; readonly repo: Syntax.Did }
+) => Effect.Effect<Receipt, XrpcClient.UnaryError<"InvalidSwap">, XrpcClient.Client>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L56)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L171)
+
+## createWithSession
+
+Create one post with the account DID and the session's bound PDS.
+The session supplies the transport. Its send failures are preserved in
+`XrpcSessionTransportError`. Check the repository before retrying a write
+when the response is missing or invalid.
+
+**Example** (Post as the signed-in account)
+
+```ts
+import { Post } from "@effect-atproto/bsky"
+import type { XrpcClient } from "@effect-atproto/core"
+
+const publish = (account: XrpcClient.OAuthAccount) => Post.createWithSession(account, { text: "Hello from Effect!" })
+```
+
+**Signature**
+
+```ts
+declare const createWithSession: <E>(
+  account: { readonly did: Syntax.Did; readonly client: XrpcClient.SessionClient<E> },
+  draft: Draft
+) => Effect.Effect<Receipt, XrpcClient.UnaryError<"InvalidSwap"> | XrpcClient.SessionTransportError<E>, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L203)
