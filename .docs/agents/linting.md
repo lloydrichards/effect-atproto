@@ -18,6 +18,8 @@ Run `bun run check` before considering a change complete. It runs the adapter fi
 
 ## JEV review
 
+The `prefer-effect-module` advisory checks byte limits, repeated discriminator branches, validation of unknown inputs and filesystem path construction. Preserve wire formats, units and error behavior when applying a suggestion.
+
 `bun run lint:jev` previews a semantic review of tracked TypeScript changes against `HEAD`, including staged and unstaged edits. It prints the selected paths, request count and question count. The preview runs locally without a key. The edit hook and `bun run check` run only the JEV type check and offline tests.
 
 ```sh
@@ -28,7 +30,7 @@ bun run lint:jev --benchmark 1
 bun run lint:jev --file packages/core/src/XrpcClient.ts --rule anti-slop-effect-jev/error-as-value
 ```
 
-Use `--base` to compare the working tree with the merge base of that ref and `HEAD`. Repeat `--file` to inspect up to ten distinct whole files, including non-ignored untracked files. Duplicate paths are reviewed once. Both modes cover TypeScript under `apps/`, `examples/`, `packages/`, `infra/` and `test/`. File rules see the entire file. Function rules target functions that overlap changed lines, or all functions with `--file`. Tests get only the `test-cannot-fail` question. See [all 23 rules](../../tools/jev/Rules.ts) for their prompts and probability thresholds.
+Use `--base` to compare the working tree with the merge base of that ref and `HEAD`. Repeat `--file` to inspect up to ten distinct whole files, including non-ignored untracked files. Duplicate paths are reviewed once. Both modes cover TypeScript under `apps/`, `examples/`, `packages/`, `infra/` and `test/`. File rules see the entire file. Function rules target functions that overlap changed lines, or all functions with `--file`. Tests get only the `test-cannot-fail` question. See [the rules](../../tools/jev/Rules.ts) for their prompts and probability thresholds.
 
 **Adding `--send` makes paid requests.** Check the preview and contents first. Each request sends the repository-relative path, **complete numbered source including comments**, and applicable questions to the [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions), even for a one-line change. Keep secrets out of reviewed files. Load `OPENAI_API_KEY` into the local environment through your secret manager, then repeat the preview command with `--send`. Never commit the key.
 
@@ -36,7 +38,7 @@ The runner uses Effect's `DecisionModel` with `gpt-6-luna`. It limits a manual r
 
 The selector asks naming questions for named functions and bound Effect operations. Untyped anonymous callbacks skip the primitive-value question. Comment checks exclude functions that have no comments outside their nested functions. Ask about each function’s own body to avoid repeating a finding on its enclosing factory.
 
-Inspect each finding before changing code. The report includes the file or function range, rule ID, probability and suggested action. Effect findings fail the live command. Martin Fowler findings are advisory. `DecisionModel.decideSettled` keeps valid answers when an individual question is refused, missing or invalid. The runner finishes other files even if a request fails. Any incomplete review exits nonzero.
+Inspect each finding before changing code. The report includes the file or function range, rule ID, probability and suggested action. Findings from `prefer-effect-module`, `service-argument`, `repeated-layer-build` and the Martin Fowler rules are advisory. Other Effect findings fail the live command. `DecisionModel.decideSettled` keeps valid answers when an individual question is refused, missing or invalid. The runner finishes other files even if a request fails. Any incomplete review exits nonzero.
 
 Use `--send --json` to capture the full score table, unanswered reasons, failures and token usage on stdout. Check `incomplete`, `failures` and `unpriced` before comparing runs. Estimates use December 2026 [standard rates](https://developers.openai.com/api/docs/pricing), including cache reads and writes, before regional premiums or account adjustments. The total excludes requests with missing or inconsistent pricing data.
 
@@ -44,9 +46,9 @@ When reviewing a retry, check the attempt or elapsed-time bound separately from 
 
 Use `bun run lint:jev --calibrate --send` for ten paid synthetic requests. The [five pairs](../../tools/jev/Calibration.ts) exercise six rules in twelve decisions, each with a violation and a legitimate counterexample. The runner sends example code, synthetic paths and questions. Expected labels stay local. Calibration fails on any mismatch or incomplete result. Run it separately from repository reviews and compare the same paths and thresholds when tuning rules.
 
-Use `bun run lint:jev --benchmark 1` to preview five pairs from the [regression set](../../tools/jev/benchmark.json). Batches 1 through 6 cover 30 pairs across all 23 rules. Add `--send --json` for ten paid requests per batch. The CLI runs the full question set on each example. The synthetic path and text are sent to the provider. Labels and change descriptions remain local.
+Use `bun run lint:jev --benchmark 1` to preview up to five pairs from the [regression set](../../tools/jev/benchmark.json). Batch 7 covers service arguments and repeated layer builds. Batch 8 covers manual input validation. Add `--send --json` for one paid request per example. The CLI sends the synthetic path, source and all applicable questions. Labels and change descriptions remain local.
 
-The JSON `metrics` object scores the labeled rule only. A missing, refused or ambiguous target counts as unanswered. Sum the six batches’ TP, TN, FP and FN counts before calculating rates over answered targets. Report unanswered targets and incomplete files separately. Other alerts stay in the raw report. A mismatch or any incomplete review exits nonzero. These examples guide prompt changes. Evaluate new full-file pairs separately before changing enforcement.
+The JSON `metrics` object scores the labeled rule only. A missing, refused or ambiguous target counts as unanswered. Sum the batches’ TP, TN, FP and FN counts before calculating rates over answered targets. Report unanswered targets and incomplete files separately. Other alerts stay in the raw report. A mismatch or any incomplete review exits nonzero. These examples guide prompt changes. Evaluate new full-file pairs separately before changing enforcement.
 
 ### Advisory PR reviews
 

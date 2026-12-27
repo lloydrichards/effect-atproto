@@ -269,7 +269,16 @@ export function questions(
     ? Arr.filter(available, (rule) => rule.id === only.value)
     : available;
 
-  const files = Arr.filter(rules, (rule) => rule.target === "file");
+  const files = Arr.filter(
+    rules,
+    (rule) =>
+      rule.target === "file" &&
+      (!Text.endsWith(rule.id, "/unbounded-fanout") ||
+        /\b(?:concurrency|forEach|all|mapEffect|mergeAll|flatMap)\b/u.test(
+          text,
+        )),
+  );
+
   const methods = Arr.filter(rules, (rule) => rule.target === "function");
 
   const line = firstChange(lines);
@@ -376,16 +385,19 @@ function describe(file: Review, scores: ReadonlyArray<Score>) {
   const findings = Arr.flatMap(scores, (item, index) => {
     if (!("probability" in item) || item.probability < item.cutoff) return [];
 
-    const severity = Text.startsWith(item.rule, "anti-slop-effect-")
-      ? "error"
-      : "warning";
+    const rule = file.questions[index]?.rule;
+
+    const severity =
+      Text.startsWith(item.rule, "anti-slop-effect-") && !rule?.advisory
+        ? "error"
+        : "warning";
 
     return [
       {
         ...item,
         severity,
         line: file.questions[index]?.line,
-        message: file.questions[index]?.rule.message,
+        message: rule?.message,
       },
     ];
   });

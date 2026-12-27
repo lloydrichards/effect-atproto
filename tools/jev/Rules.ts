@@ -5,6 +5,7 @@ export interface Rule {
   readonly question: string;
   readonly cutoff: number;
   readonly message: string;
+  readonly advisory?: boolean;
 }
 
 export const source: ReadonlyArray<Rule> = [
@@ -89,6 +90,36 @@ export const source: ReadonlyArray<Rule> = [
       "Ignore caches constructed once while building a layer, a service make, or a module-level value and then shared. Does this file create a cache or memo, such as Cache.make, Cache.makeWith, Effect.cached, Effect.cachedWithTTL, or a Map used as a memo, inside a function or operation that runs on every call, or hand-build a TTL or in-flight cache from a Map plus timestamps, timers, or stored promises?",
     cutoff: 0.7,
     message: "Allocate the cache once for the service lifetime.",
+  },
+  {
+    id: "anti-slop-effect-jev/prefer-effect-module",
+    target: "file",
+    question:
+      "Look for any of these exact code patterns. (1) A byte limit constant set to a number like 1_000_000 or multiplied by 1024 or 1000 without ByteSize. (2) Two if statements testing only the same discriminator (kind, action, $type) against different literals or enum members and returning a value in each branch. Allow intervening statements. (3) Manual typeof checks of multiple fields on one unknown input object outside Schema. (4) Building a filesystem path by concatenating directories and filenames with literal slashes instead of Path.join. Ignore compound guards, protocol identifiers, URLs and repository keys.",
+    cutoff: 0.75,
+    advisory: true,
+    message:
+      "Check byte limits (ByteSize), dispatch (Match), input validation (Schema) and filesystem paths (Path). Preserve wire formats and error behavior.",
+  },
+  {
+    id: "anti-slop-effect-jev/service-argument",
+    target: "file",
+    question:
+      "Does an Effect operation receive a client, live session or client method as a function parameter and call it or pass it to another operation? Include Effect.fn generators and calls inside callbacks. Calling a method on a session parameter inside a promise wrapper counts. Calling a parameter typed as a method of a client counts even if only one method is passed. No existing service key is needed. Exclude data, Effect combinators, framework callback parameters, comparisons between different sources, and adapters that install a service using the parameter.",
+    cutoff: 0.75,
+    advisory: true,
+    message:
+      "Require the capability in the operation and provide it where the account or transport is selected.",
+  },
+  {
+    id: "anti-slop-effect-jev/repeated-layer-build",
+    target: "file",
+    question:
+      "Locate the callback that runs once per item or request. Is a resource layer such as a connection pool or worker started or provided inside that callback with settings independent of the item? Check where the callback ends. A provider applied to the result of the entire traversal runs once. Exclude that case, service lookups, layer composition at startup, and resources configured for a particular tenant, account, transaction or transport.",
+    cutoff: 0.85,
+    advisory: true,
+    message:
+      "Build the shared resource once in the enclosing layer and require it in each operation.",
   },
 ];
 
