@@ -1,6 +1,13 @@
 // https://atproto.com/specs/xrpc and https://atproto.com/specs/event-stream
-import { web } from "./support/http.js";
-import { Effect, Equal, Layer, Schema } from "effect";
+import { web, withXrpcClient } from "./support/http.js";
+import {
+  Effect,
+  Equal,
+  Layer,
+  Schema,
+  SchemaGetter,
+  type Stream,
+} from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, expectTypeOf, it } from "vitest";
 import { Xrpc, XrpcClient, XrpcServer } from "../src/index.js";
@@ -64,6 +71,104 @@ it("requires one message map per subscription", () => {
 
   expectTypeOf(ambiguous).toBeFunction();
 });
+
+it("rejects runtime choices inside JSON, byte and message descriptors", () => {
+  const id = Schema.Struct({ id: Schema.Int });
+
+  const ambiguous = (flag: boolean) => {
+    const json = Xrpc.json(flag ? Schema.String : Schema.Int);
+    const bytes = Xrpc.bytes(flag ? "image/png" : "image/*");
+    const event = flag ? actor : id;
+
+    // @ts-expect-error -- A handler cannot choose which schema will encode its result.
+    Xrpc.query(nsid, { output: json });
+    // @ts-expect-error -- A caller cannot choose which schema will encode its input.
+    Xrpc.procedure(nsid, { input: json });
+    // @ts-expect-error -- The wildcard needs a content type and the fixed type forbids it.
+    Xrpc.procedure(nsid, { input: bytes });
+    // @ts-expect-error -- A message tag must identify a single codec.
+    Xrpc.subscription(nsid, { message: { "#event": event } });
+  };
+
+  expectTypeOf(ambiguous).toBeFunction();
+});
+
+const actorName = actor.pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((input) => input.actor),
+    encode: SchemaGetter.transform((value) => ({ actor: value })),
+  }),
+);
+
+it("checks the encoded shape of subscription payloads", () => {
+  const events = Xrpc.subscription(nsid, { message: { "#name": actorName } });
+
+  type Handler = XrpcServer.Handler<typeof events>;
+
+  expectTypeOf<Stream.Success<ReturnType<Handler>>["payload"]>().toBeString();
+  expect(Schema.encodeResult(events.message["#name"])("alice")).toMatchObject({
+    success: { actor: "alice" },
+  });
+
+  const bind = (schema: Schema.Top) =>
+    Xrpc.subscription(nsid, { message: { "#name": schema } });
+
+  for (const schema of [
+    Schema.String,
+    Schema.Array(actor),
+    Schema.flip(actorName),
+  ]) {
+    expect(() => bind(schema)).toThrow(
+      "Expected a CBOR map for XRPC message #name.",
+    );
+  }
+});
+
+it("round-trips both branches of one union codec and transformed URL parameters", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const value = Xrpc.json(Schema.Union([Schema.String, Schema.Int]));
+
+      const echo = Xrpc.procedure(nsid, {
+        params: actorName,
+        input: value,
+        output: value,
+      });
+
+      const routes = XrpcServer.layer(
+        XrpcServer.group("echo", echo),
+        (builder) =>
+          builder.handle(echo, ({ params, input }) => {
+            expect(params).toBe("alice");
+
+            return Effect.succeed(input);
+          }),
+      ).pipe(Layer.provide(HttpServer.layerServices));
+
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(routes)),
+        (handler) => web(() => handler.dispose()).pipe(Effect.orDie),
+      );
+
+      const client = yield* XrpcClient.Client;
+
+      const roundTrip = (input: string | number) =>
+        client
+          .procedure(echo, {
+            origin: "https://echo.test",
+            params: "alice",
+            input,
+          })
+          .pipe(
+            Effect.provideService(FetchHttpClient.Fetch, (url, init) =>
+              app.handler(new Request(url, init)),
+            ),
+          );
+
+      expect(yield* roundTrip("text")).toBe("text");
+      expect(yield* roundTrip(42)).toBe(42);
+    }).pipe(Effect.scoped, withXrpcClient),
+  ));
 
 it("requires concrete body descriptors when reusing endpoint options", () => {
   const params = Schema.Struct({ name: Schema.String });
@@ -130,7 +235,9 @@ it("round-trips repeated query keys, booleans and escaped strings through the ro
     builder.handle(query, (request) => Effect.succeed(request.params)),
   ).pipe(Layer.provide(HttpServer.layerServices));
 
-  const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+  const client = XrpcClient.Client.layer.pipe(
+    Layer.provide(FetchHttpClient.layer),
+  );
 
   const roundTrip = Effect.fnUntraced(function* (input: typeof params.Type) {
     const app = yield* Effect.acquireRelease(

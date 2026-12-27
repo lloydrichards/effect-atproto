@@ -35,9 +35,11 @@
 
 import { invalidDefinition } from "./internal/definition.js";
 import {
+  Array as Arr,
   Data,
   Record as Rec,
   type Schema,
+  SchemaAST,
   type Stream,
   Struct,
   type Types,
@@ -70,6 +72,8 @@ const { Json: jsonBody, Bytes: byteBody } = Data.taggedEnum<BodyConstructors>();
  * The SDK derives the wire codec with `Schema.toCodecJson`. The client
  * call needs any services used to encode requests or decode responses.
  * Supply the services for the opposite directions to {@link XrpcServer.layer}.
+ * Use `Schema.Union` for a body with several valid shapes. If the schema
+ * itself varies at runtime, choose between complete descriptors.
  *
  * **Example** (Read a numeric value sent as a string)
  *
@@ -307,10 +311,18 @@ const {
 // needs one definite schema per field when it binds a single descriptor.
 type SchemaField = "params" | "input" | "output" | "message";
 
+// A body can hide a choice in Json.schema or Bytes.mediaType. Each entry
+// in a subscription's message map must also name a single schema.
+type HasUnionMember<Field> = {
+  [K in keyof Field]: Types.IsUnion<Field[K]>;
+}[keyof Field];
+
 type ConcreteOptions<Options> = true extends
   | Types.IsUnion<Options>
   | {
-      [K in keyof Options & SchemaField]: Types.IsUnion<Options[K]>;
+      [K in keyof Options & SchemaField]:
+        | Types.IsUnion<Options[K]>
+        | (K extends "params" ? false : HasUnionMember<Options[K]>);
     }[keyof Options & SchemaField]
   ? never
   : Options;
@@ -418,6 +430,19 @@ export function procedure<
   return { ...options, ...procedureIdentity({ nsid }) };
 }
 
+// Leave opaque and deferred schemas to the frame codec. It checks each
+// encoded payload, including values from a union with a map branch.
+function canEncodeMap(ast: SchemaAST.AST): boolean {
+  return SchemaAST.isUnion(ast)
+    ? Arr.some(ast.types, canEncodeMap)
+    : SchemaAST.isObjects(ast) ||
+        SchemaAST.isObjectKeyword(ast) ||
+        SchemaAST.isUnknown(ast) ||
+        SchemaAST.isAny(ast) ||
+        SchemaAST.isDeclaration(ast) ||
+        SchemaAST.isSuspend(ast);
+}
+
 /**
  * Define a WebSocket event stream with one map from wire tags to payload
  * schemas. Pass the descriptor to {@link XrpcClient.subscribe} to receive
@@ -427,8 +452,8 @@ export function procedure<
  *
  * A tag must start with `#` followed by at least one character. Whitespace
  * and additional `#` characters are invalid. The constructor throws a
- * `TypeError` for malformed tags. If the map varies at runtime, choose
- * between complete subscriptions.
+ * `TypeError` for malformed tags or schemas that cannot encode a CBOR
+ * map. If the map varies at runtime, choose between complete subscriptions.
  *
  * **Example** (Subscribe after a saved sequence number)
  *
@@ -443,8 +468,8 @@ export function procedure<
  *   },
  * });
  *
- * const resume = (client: XrpcClient.Client, origin: string, cursor: number) =>
- *   client.subscribe(events, { origin, params: { cursor } });
+ * const resume = (origin: string, cursor: number) =>
+ *   XrpcClient.subscribe(events, { origin, params: { cursor } });
  * ```
  */
 export function subscription<
@@ -456,11 +481,14 @@ export function subscription<
 ): Subscription<Nsid, Options> {
   checkOptions(options, "Subscription");
 
-  for (const tag of Rec.keys(options.message)) {
+  for (const [tag, schema] of Rec.toEntries(options.message)) {
     if (!/^#[^#\s]+$/u.test(tag))
       return invalidDefinition(
         "Expected an XRPC message type such as #commit.",
       );
+
+    if (!canEncodeMap(SchemaAST.toEncoded(schema.ast)))
+      return invalidDefinition(`Expected a CBOR map for XRPC message ${tag}.`);
   }
 
   return { ...options, ...subscriptionIdentity({ nsid }) };

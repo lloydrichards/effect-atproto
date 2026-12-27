@@ -2,8 +2,6 @@
 "@effect-atproto/core": minor
 ---
 
-Bind an existing AT Protocol OAuth session to its verified PDS with `XrpcClient.fromOAuthSession`. The OAuth client continues to handle sign-in, refresh and DPoP proofs.
+Bind an existing OAuth session to its verified PDS with `XrpcClient.fromOAuthSession`. The resulting `XrpcClient.OAuthAccount` contains the DID, origin, scope and bound client. OAuth send failures expose a sanitized `OAuthSendError`.
 
-```ts
-const account = XrpcClient.fromOAuthSession(session);
-```
+For a custom `SessionClient<E>`, use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to handle the adapter error of type `E` in `reason.cause`.

@@ -16,7 +16,9 @@ const routes = XrpcServer.layer(api, (builder) =>
   builder.handle(status, () => Effect.succeed({ ready: true })),
 ).pipe(Layer.provide(HttpServer.layerServices));
 
-const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const client = XrpcClient.Client.layer.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const queryStatus = Effect.scoped(
   Effect.gen(function* () {

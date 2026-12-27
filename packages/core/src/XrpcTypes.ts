@@ -293,12 +293,12 @@ export interface Procedure<
  * frame tracing callback. The stream requires a WebSocket constructor and
  * the services needed to encode parameters and decode messages.
  */
-export interface Subscription<D extends Xrpc.Subscription, R = never> {
+export interface Subscription<D extends Xrpc.Subscription> {
   readonly options: SocketOptions<D>;
   readonly result: Stream.Stream<
     Xrpc.SubscriptionMessage<D>,
     RequestError | SubscriptionError<DeclaredCode<D>>,
-    Socket.WebSocketConstructor | SubscriptionClientServices<D> | R
+    Socket.WebSocketConstructor | SubscriptionClientServices<D>
   >;
 }
 

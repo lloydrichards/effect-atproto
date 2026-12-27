@@ -16,7 +16,7 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { expect, it } from "vitest";
-import { Sync, Xrpc, XrpcClient, XrpcServer } from "../../src/index.js";
+import { Sync, Syntax, Xrpc, XrpcClient, XrpcServer } from "../../src/index.js";
 
 const binary = Xrpc.bytes("application/octet-stream");
 
@@ -110,7 +110,7 @@ it("uploads bytes over HTTP and releases the server stream when the reader stops
     }).pipe(
       Effect.scoped,
       Effect.provide(
-        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+        XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
       ),
     ),
   ));
@@ -154,7 +154,9 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
         origin,
         params: {
           did: "did:plc:z72i7hdynmk6r22z27h6tvur",
-          cid: "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
+          cid: Syntax.Cid.make(
+            "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
+          ),
         },
       });
 
@@ -173,7 +175,7 @@ it("releases the PDS stream when the blob reader is interrupted inside its scope
     }).pipe(
       Effect.scoped,
       Effect.provide(
-        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+        XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
       ),
     ),
   ));

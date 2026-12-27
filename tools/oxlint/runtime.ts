@@ -211,7 +211,7 @@ export const providers = [
   {
     file: "packages/core/test/support/http.ts",
     reason:
-      "The SDK tests use the real client over the Fetch implementation or socket constructor supplied by each exchange.",
+      "The SDK tests use the real client over the Fetch implementation supplied by each exchange.",
     operations: [
       "withXrpcClient = provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)))",
     ],

@@ -220,7 +220,7 @@ it("replays buffered uploads and refuses a consumed stream before dispatch", () 
 
         expect(refused).toMatchObject({
           _tag: "XrpcSessionTransportError",
-          reason: "request-body",
+          reason: { _tag: "RequestBody" },
         });
 
         const result = yield* client.procedure(upload, {

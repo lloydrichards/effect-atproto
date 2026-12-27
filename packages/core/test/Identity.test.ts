@@ -1,6 +1,7 @@
 // https://atproto.com/specs/did#did-documents and https://atproto.com/specs/handle
 import { Effect, Layer, Option } from "effect";
-import { expect, it } from "vitest";
+import { HttpClient } from "effect/http";
+import { expect, expectTypeOf, it } from "vitest";
 import { Identity, type Syntax, XrpcClient } from "../src/index.js";
 import { scriptedHttp } from "./support/http.js";
 
@@ -27,7 +28,7 @@ it("looks up a handle in one XRPC request and leaves reverse verification to the
     Effect.gen(function* () {
       const xrpc = yield* XrpcClient.Client;
 
-      const result = yield* xrpc.query(Identity.resolveHandle, {
+      const result = yield* xrpc.query(Identity.resolveHandleQuery, {
         origin,
         params: { handle },
       });
@@ -54,7 +55,7 @@ it("distinguishes a missing handle from malformed lookup data", () => {
       const xrpc = yield* XrpcClient.Client;
 
       const lookup = (handle: Syntax.Handle) =>
-        xrpc.query(Identity.resolveHandle, {
+        xrpc.query(Identity.resolveHandleQuery, {
           origin: "https://lookup.example.com",
           params: { handle },
         });
@@ -221,8 +222,8 @@ it("fails when the DID document returns a different identity or a different clai
         withResolver(http, { lookupHandle: () => Effect.succeedSome(did) }),
       );
 
-      expect(errors.wrongDid.reason).toBe("document-mismatch");
-      expect(errors.wrongHandle.reason).toBe("handle-mismatch");
+      expect(errors.wrongDid.reason._tag).toBe("DocumentMismatch");
+      expect(errors.wrongHandle.reason._tag).toBe("HandleMismatch");
     }),
   ));
 
@@ -235,7 +236,7 @@ it("reports a missing handle without fetching a document when the lookup returns
         Effect.flip(resolver.resolveHandle("alice.example.com")),
       ).pipe(withResolver(http, { lookupHandle: () => Effect.succeedNone }));
 
-      expect(failure.reason).toBe("handle-not-found");
+      expect(failure.reason).toEqual({ _tag: "HandleNotFound" });
       expect(http.requests).toEqual([]);
     }),
   ));
@@ -257,9 +258,64 @@ it("rejects a reserved handle before I/O and distinguishes a missing document", 
         }),
       ).pipe(withResolver(http));
 
-      expect(errors.reserved.reason).toBe("invalid-handle");
-      expect(errors.missing.reason).toBe("document-not-found");
-      expect(errors.missing.status).toBe(404);
+      expect(errors.reserved.reason._tag).toBe("InvalidHandle");
+      expect(errors.missing.reason).toEqual({
+        _tag: "DocumentNotFound",
+        status: 404,
+      });
       expect(http.requests).toHaveLength(1);
     }),
   ));
+
+it.each([false, true])(
+  "keeps lookup statuses and connection errors distinct with filtering %s",
+  (filtered) => {
+    const http = scriptedHttp(
+      new Response(null, { status: 404 }),
+      new Response(null, { status: 404 }),
+      new Response(null, { status: 429 }),
+      new Response(null, { status: 500 }),
+    );
+
+    const layer = Identity.Resolver.layer();
+    expectTypeOf<
+      Layer.Success<typeof layer>
+    >().toEqualTypeOf<Identity.Resolver>();
+    expectTypeOf<Layer.Error<typeof layer>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      Layer.Services<typeof layer>
+    >().toEqualTypeOf<HttpClient.HttpClient>();
+
+    const transport = filtered
+      ? Layer.effect(
+          HttpClient.HttpClient,
+          Effect.map(HttpClient.HttpClient, HttpClient.filterStatusOk),
+        ).pipe(Layer.provideMerge(http.layer))
+      : http.layer;
+
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const resolver = yield* Identity.Resolver;
+
+        const missing = yield* Effect.flip(
+          resolver.resolveHandle("alice.example.com"),
+        );
+
+        expect(missing.reason).toEqual({ _tag: "HandleNotFound", status: 404 });
+
+        const lookup = Effect.flip(resolver.resolveDidDocument(did));
+        expect((yield* lookup).reason).toEqual({
+          _tag: "DocumentNotFound",
+          status: 404,
+        });
+        expect((yield* lookup).reason).toEqual({ _tag: "Status", status: 429 });
+        expect((yield* lookup).reason).toEqual({ _tag: "Status", status: 500 });
+
+        // With no remaining responses the scripted transport rejects the request.
+        const disconnected = yield* lookup;
+        expect(disconnected.reason._tag).toBe("Transport");
+        expect(disconnected.cause).toBeDefined();
+      }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(transport)))),
+    );
+  },
+);
