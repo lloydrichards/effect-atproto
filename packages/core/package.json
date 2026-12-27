@@ -64,6 +64,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./AtUri": {
+      "types": "./dist/AtUri.d.ts",
+      "import": "./dist/AtUri.js"
+    },
     "./Car": {
       "types": "./dist/Car.d.ts",
       "import": "./dist/Car.js"

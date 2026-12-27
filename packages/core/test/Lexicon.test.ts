@@ -1,7 +1,7 @@
 // https://atproto.com/specs/lexicon — open unions and optional nullable fields.
 import { Effect, Equal, Schema } from "effect";
-import { expect, it } from "vitest";
-import { check, extension } from "./support/properties.js";
+import { expect, expectTypeOf, it } from "vitest";
+import { check, extension, fixtureValue } from "./support/properties.js";
 import { Lexicon, Syntax } from "../src/index.js";
 
 const known = "com.example.embed#image";
@@ -10,6 +10,21 @@ const embed = Lexicon.openUnion([
   Lexicon.typedObject(known, { alt: Schema.NullOr(Schema.String) }),
   Lexicon.typedObject("com.example.link", { url: Schema.String }),
 ]);
+
+it("checks future tags against the receiving union on encode as well as decode", () => {
+  expectTypeOf<{ readonly $type: typeof known }>().not.toExtend<
+    typeof embed.Type
+  >();
+
+  const future = fixtureValue(
+    Schema.decodeResult(Lexicon.openUnion([]))({
+      $type: known,
+    }),
+  );
+
+  expect(Schema.encodeResult(embed)(future)._tag).toBe("Failure");
+  expect(Schema.decodeResult(embed)({ $type: known })._tag).toBe("Failure");
+});
 
 const post = Schema.Struct({
   embeds: Schema.optionalKey(Schema.NullOr(Schema.Array(embed))),

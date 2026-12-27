@@ -35,16 +35,25 @@ import {
 } from "./internal/cid.js";
 
 /**
- * The native content identifier checked by {@link CidLink}. Use `equals`
- * to compare links and `toString` to obtain the CID for a request.
+ * Structural input for native links from other libraries. Decode with
+ * {@link CidLink} to check the codec, digest and link methods.
  */
-export interface CidLink {
+export interface CidLinkInput {
   readonly version: 0 | 1;
   readonly code: number;
   readonly multihash: { readonly code: number; readonly digest: Uint8Array };
   readonly bytes: Uint8Array;
-  equals(other: CidLink): boolean;
+  equals(other: CidLinkInput): boolean;
   toString(): string;
+}
+
+/**
+ * A CIDv1 link checked by {@link CidLink}, with raw or DAG-CBOR codec and SHA-256 digest.
+ */
+export interface CidLink extends CidLinkInput {
+  readonly version: 1;
+  readonly code: 0x55 | 0x71;
+  readonly multihash: { readonly code: 0x12; readonly digest: Uint8Array };
 }
 
 // A guard must only narrow objects that already have link methods. Restore
@@ -78,8 +87,8 @@ const restoreLink = (issue: SchemaIssue.Issue) =>
  * console.log(restored.equals(link)); // true
  * ```
  */
-export const CidLink: Schema.Codec<CidLink> =
-  Schema.declareConstructor<CidLink>()(
+export const CidLink: Schema.Codec<CidLink, CidLinkInput> =
+  Schema.declareConstructor<CidLink, CidLinkInput>()(
     [],
     () => (value, ast, options) => {
       if (isLink(value)) return Effect.succeed(value);
@@ -94,6 +103,12 @@ export const CidLink: Schema.Codec<CidLink> =
     },
     { expected: "a CID link", toEquivalence: () => equivalent },
   ).pipe(Schema.catchDecoding(restoreLink), Schema.catchEncoding(restoreLink));
+
+/**
+ * Compare native links by CID bytes across implementations. For hash maps,
+ * use canonical CID strings as keys because object hashing can differ.
+ */
+export const CidLinkEquivalence = Schema.toEquivalence(CidLink);
 
 /**
  * Decode a lowercase base32 CID string into a native {@link CidLink}.
@@ -121,7 +136,9 @@ export const CidLinkFromString = Cid.pipe(
         () => new SchemaIssue.InvalidValue({ message: "Expected a DASL CID." }),
       ),
     ),
-    encode: SchemaGetter.transform(cidString),
+    encode: SchemaGetter.transform((link: CidLinkInput) =>
+      Cid.make(cidString(link)),
+    ),
   }),
 );
 

@@ -16,7 +16,7 @@
  * import { FetchHttpClient } from "effect/http";
  * import { Sync, XrpcClient } from "@effect-atproto/core";
  *
- * const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+ * const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
  *
  * const list = Effect.gen(function* () {
  *   const page = yield* XrpcClient.query(Sync.listRepos, {
@@ -54,7 +54,7 @@ import { endpoints } from "./internal/RepoLexicons.js";
  * const download = (
  *   origin: string,
  *   did: Syntax.Did,
- *   cid: string,
+ *   cid: Syntax.Cid,
  *   write: (bytes: Uint8Array) => Effect.Effect<void>,
  * ) =>
  *   Effect.gen(function* () {

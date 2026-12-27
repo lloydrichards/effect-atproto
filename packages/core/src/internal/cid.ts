@@ -1,14 +1,14 @@
 import {
   Data,
   Effect,
-  Equal,
+  Bytes,
   Option,
   Predicate,
   Record as Rec,
   Schema,
   String as Text,
 } from "effect";
-import type { CidLink } from "../LexCbor.js";
+import type { CidLink, CidLinkInput } from "../LexCbor.js";
 
 const raw = 0x55;
 const cbor = 0x71;
@@ -19,14 +19,8 @@ const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
 /** @internal */
 export const cidLength = 36;
 
-type DaslCid = CidLink & {
-  readonly version: 1;
-  readonly code: typeof raw | typeof cbor;
-  readonly multihash: { readonly code: typeof sha256 };
-};
-
 /** @internal */
-export type CborCid = DaslCid & { readonly code: typeof cbor };
+export type CborCid = CidLink & { readonly code: typeof cbor };
 
 function codec(bytes: Uint8Array) {
   const code = bytes[1];
@@ -44,7 +38,7 @@ function codec(bytes: Uint8Array) {
 }
 
 /** @internal */
-export function cidString(cid: CidLink) {
+export function cidString(cid: CidLinkInput) {
   let text = "b";
   let buffer = 0;
   let bits = 0;
@@ -103,7 +97,7 @@ export const isRawCidString = (value: string) => {
   return bytes !== undefined && codec(bytes) === raw;
 };
 
-class Link implements DaslCid {
+class Link implements CidLink {
   readonly [Symbol.toStringTag] = "CID";
   readonly version = 1;
   readonly code: typeof raw | typeof cbor;
@@ -124,7 +118,7 @@ class Link implements DaslCid {
     } as const;
   }
 
-  equals(other: CidLink) {
+  equals(other: CidLinkInput) {
     return isCidData(other) && equivalent(this, other);
   }
 
@@ -138,7 +132,7 @@ class Link implements DaslCid {
 }
 
 /** @internal */
-export function decodeCid(bytes: Uint8Array): Option.Option<DaslCid> {
+export function decodeCid(bytes: Uint8Array): Option.Option<CidLink> {
   const code = codec(bytes);
 
   return code === undefined
@@ -170,17 +164,17 @@ const isCidData = Schema.is(
     Schema.makeFilter(
       (cid) =>
         codec(cid.bytes) === cid.code &&
-        Equal.equals(cid.bytes.subarray(4), cid.multihash.digest),
+        Bytes.Equivalence(cid.bytes.subarray(4), cid.multihash.digest),
     ),
   ),
 );
 
 /** @internal */
-export const equivalent = (left: CidLink, right: CidLink) =>
-  Equal.equals(left.bytes, right.bytes);
+export const equivalent = (left: CidLinkInput, right: CidLinkInput) =>
+  Bytes.Equivalence(left.bytes, right.bytes);
 
 /** @internal */
-export const isDaslCid = (cid: CidLink): cid is DaslCid => isCidData(cid);
+export const isDaslCid = (cid: CidLinkInput): cid is CidLink => isCidData(cid);
 
 const hasLinkFields = (
   value: unknown,
@@ -208,8 +202,12 @@ export const hasLinkMarker = (
   Predicate.isUint8Array(value.bytes) &&
   value["/"] === value.bytes;
 
+// Check the foreign method's result before treating the object as a CidLink.
+const isTrue = Schema.is(Schema.Literal(true));
+
 const matchesIdentity = Option.liftThrowable(
-  (cid: CidLink) => cid.equals(cid) && cid.toString() === cidString(cid),
+  (cid: CidLink) =>
+    isTrue(cid.equals(cid)) && cid.toString() === cidString(cid),
 );
 
 const hasMethods = Schema.is(
@@ -251,6 +249,6 @@ export const isCidForBytes = (cid: CidLink, block: Uint8Array) =>
     catch: (cause) => new DigestError({ cause }),
   }).pipe(
     Effect.map((hash) =>
-      Equal.equals(new Uint8Array(hash), cid.multihash.digest),
+      Bytes.Equivalence(new Uint8Array(hash), cid.multihash.digest),
     ),
   );

@@ -78,7 +78,7 @@ export interface Archive {
   /**
    * Root links in header order. In a repository CAR, the first is the commit.
    */
-  readonly roots: ReadonlyArray<DaslCid>;
+  readonly roots: ReadonlyArray<LexCbor.CidLink>;
 
   /**
    * The verified blocks in archive order, with duplicate CIDs collapsed.
@@ -89,19 +89,13 @@ export interface Archive {
   /**
    * Find the block bytes for a CID. Treat the returned byte view as read-only.
    */
-  readonly get: (cid: LexCbor.CidLink) => Option.Option<Uint8Array>;
+  readonly get: (cid: LexCbor.CidLinkInput) => Option.Option<Uint8Array>;
 }
-
-type DaslCid = typeof DaslLink.Type;
-
-const DaslLink = LexCbor.CidLink.pipe(
-  Schema.refine(isDaslCid, { expected: "a DASL CID link" }),
-);
 
 const Header = LexCbor.from(
   Schema.Struct({
     version: Schema.Literal(1),
-    roots: Schema.Array(DaslLink),
+    roots: Schema.Array(LexCbor.CidLink),
   }),
 );
 
@@ -288,8 +282,11 @@ const lengthPrefix = (length: number): Uint8Array => {
  * ```
  */
 export const write = Effect.fn("Car.write")(function* (
-  roots: ReadonlyArray<LexCbor.CidLink>,
-  blocks: Iterable<Block>,
+  roots: ReadonlyArray<LexCbor.CidLinkInput>,
+  blocks: Iterable<{
+    readonly cid: LexCbor.CidLinkInput;
+    readonly bytes: Uint8Array;
+  }>,
 ): Effect.fn.Return<Uint8Array, EncodeError> {
   if (!Arr.every(roots, isDaslCid))
     return yield* new EncodeError({ message: "Expected DASL root CIDs." });

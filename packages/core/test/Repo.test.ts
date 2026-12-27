@@ -13,6 +13,7 @@ import {
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { assert, expect, expectTypeOf, it, vi } from "vitest";
 import {
+  AtUri,
   Lexicon,
   Repo,
   Syntax,
@@ -24,13 +25,20 @@ import { check, extension, fixtureValue } from "./support/properties.js";
 import { scriptedHttp, type Fetch, respond, web } from "./support/http.js";
 
 const isUrl = Schema.is(Schema.instanceOf(URL));
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+const layer = XrpcClient.Client.layer.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
 const origin = "https://pds.example.com";
 const repo = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const collection = "com.example.counter";
 const rkey = "pre:fix";
 const uri = `at://${repo}/${collection}/${rkey}`;
-const cid = "bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu";
+
+const cid = Syntax.Cid.make(
+  "bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu",
+);
 
 const record = Schema.Struct({
   $type: Schema.Literal(collection),
@@ -533,7 +541,7 @@ const profile = Lexicon.collection("com.example.profile", {
 
 const endpoints = Repo.endpoints(profile);
 const target = { repo, collection: profile.nsid, rkey: "self" } as const;
-const profileUri = `at://${repo}/${profile.nsid}/self`;
+const profileUri = AtUri.Record.make(`at://${repo}/${profile.nsid}/self`);
 
 const profileValue = {
   $type: profile.nsid,
@@ -589,29 +597,61 @@ it("keeps the collection key and record schema when paginating a bound query", (
   );
 });
 
-it("carries a record decoder's services through pagination", () => {
+it("requires only parameter encoding and record decoding services when paginating", () => {
   class Prefix extends Context.Service<Prefix, string>()("test/Prefix") {}
 
-  const names = Repo.listRecords(
-    Schema.Struct({
+  class CollectionName extends Context.Service<CollectionName, string>()(
+    "test/CollectionName",
+  ) {}
+
+  class ServerOnly extends Context.Service<ServerOnly, string>()(
+    "test/ServerOnly",
+  ) {}
+
+  const names = Lexicon.collection(collection, {
+    key: "any",
+    record: Schema.Struct({
+      $type: Schema.Literal(collection),
       name: Schema.String.pipe(
         Schema.decode({
           decode: SchemaGetter.transformEffect((name) =>
             Effect.map(Prefix, (prefix) => prefix + name),
           ),
-          encode: SchemaGetter.passthrough(),
+          encode: SchemaGetter.transformEffect((name) =>
+            Effect.as(ServerOnly, name),
+          ),
         }),
       ),
     }),
-  );
+  });
+
+  const { listRecords, createRecord } = Repo.endpoints(names);
+
+  expectTypeOf<
+    typeof createRecord.input.schema.EncodingServices
+  >().toEqualTypeOf<ServerOnly>();
 
   const records = Repo.streamRecords(
-    { ...names, errors: ["InvalidRequest"] as const },
+    {
+      ...listRecords,
+      params: listRecords.params.mapFields((fields) => ({
+        ...fields,
+        collection: Syntax.Nsid.pipe(
+          Schema.decode({
+            decode: SchemaGetter.transformEffect((name) =>
+              Effect.as(ServerOnly, name),
+            ),
+            encode: SchemaGetter.transformEffect(() => CollectionName),
+          }),
+        ),
+      })),
+      errors: ["InvalidRequest"] as const,
+    },
     { origin, params: { repo, collection } },
   );
 
   expectTypeOf<Stream.Services<typeof records>>().toEqualTypeOf<
-    XrpcClient.Client | Prefix
+    XrpcClient.Client | Prefix | CollectionName
   >();
   expectTypeOf<Stream.Error<typeof records>>().toEqualTypeOf<
     XrpcClient.UnaryError<"InvalidRequest"> | Repo.RepeatedCursor
@@ -619,7 +659,7 @@ it("carries a record decoder's services through pagination", () => {
 
   const request = vi.fn<Fetch>().mockResolvedValue(
     Response.json({
-      records: [{ uri, cid, value: { name: "alice" } }],
+      records: [{ uri, cid, value: { $type: collection, name: "alice" } }],
     }),
   );
 
@@ -628,9 +668,14 @@ it("carries a record decoder's services through pagination", () => {
       const page = yield* records.pipe(
         Stream.runCollect,
         Effect.provideService(Prefix, "@"),
+        Effect.provideService(CollectionName, "com.example.override"),
       );
 
       expect(page[0]?.value.name).toBe("@alice");
+      expect(request.mock.calls[0]?.[0]).toHaveProperty(
+        "search",
+        expect.stringContaining("collection=com.example.override"),
+      );
     }),
     request,
   );
@@ -714,12 +759,9 @@ it("preserves extensions and transforms known fields across a collection read an
 });
 
 it("uses a custom collection's record codec and optional creation key", () => {
-  const counters = Repo.endpoints({
-    nsid: collection,
-    key: Syntax.RecordKey,
-    createKey: Schema.optionalKey(Syntax.RecordKey),
-    record,
-  });
+  const counters = Repo.endpoints(
+    Lexicon.collection(collection, { key: "any", record }),
+  );
 
   const input = counters.createRecord.input.schema;
 
@@ -729,6 +771,54 @@ it("uses a custom collection's record codec and optional creation key", () => {
 
   expectTypeOf(decoded.record).toEqualTypeOf<typeof record.Type>();
   expect(decoded.record).toEqual({ $type: collection, count: 42 });
+});
+
+it("checks the wire discriminator on reads and writes around a custom codec", () => {
+  const other = "com.example.other";
+
+  const custom = Lexicon.collection(collection, {
+    key: Schema.String,
+    record: Schema.Struct({
+      $type: Schema.Literal(other).transform(collection),
+    }),
+  });
+
+  const bound = Repo.endpoints(custom);
+  expect(
+    Schema.decodeResult(bound.getRecord.output.schema)({
+      uri,
+      value: { $type: other },
+    })._tag,
+  ).toBe("Failure");
+  expect(
+    Schema.encodeResult(bound.putRecord.input.schema)({
+      repo,
+      collection,
+      rkey,
+      record: { $type: collection },
+    })._tag,
+  ).toBe("Failure");
+  expect(
+    Schema.decodeResult(bound.deleteRecord.input.schema)({
+      repo,
+      collection,
+      rkey: "..",
+    })._tag,
+  ).toBe("Failure");
+});
+
+it("binds only complete collection definitions", () => {
+  const weakened = { ...profile, createKey: Schema.String };
+
+  expectTypeOf(weakened).not.toExtend<Lexicon.CollectionDefinition>();
+  expect(Lexicon.isCollection(weakened)).toBe(false);
+  expect(Lexicon.isCollection(profile)).toBe(true);
+
+  const mixed = (id: typeof profile.nsid | typeof collection) =>
+    // @ts-expect-error -- Narrow the NSID before binding a record.
+    Lexicon.collection(id, { key: "any", fields: {} });
+
+  expect(mixed(collection).nsid).toBe(collection);
 });
 
 it("binds the collection, discriminator and key on reads and writes", () => {
@@ -799,6 +889,7 @@ it("guards the decoded response URI syntax and collection synchronously", () => 
 
   expect(isResponse({ uri: profileUri, value: decoded })).toBe(true);
   expect(isResponse({ uri: "invalid", value: decoded })).toBe(false);
+  expect(isResponse({ uri: profileUri + "2", value: decoded })).toBe(false);
   expect(
     isResponse({
       uri: `at://${repo}/com.example.other/self`,
@@ -827,6 +918,7 @@ it("rejects a bad TID before dispatching an authenticated create", () => {
           input: {
             repo,
             collection: posts.nsid,
+            // @ts-expect-error -- A JavaScript caller can still supply an invalid TID.
             rkey: "self",
             record: { $type: posts.nsid, text: "test" },
           },
@@ -940,4 +1032,53 @@ it("awaits asynchronous key validation on repository response URIs", () => {
       Effect.provide(layer),
     ),
   );
+});
+
+it("checks record addresses on both batch receipt variants and preserves extensions", () => {
+  const schema = Repo.applyWrites.output.schema;
+
+  for (const $type of [
+    "com.atproto.repo.applyWrites#createResult",
+    "com.atproto.repo.applyWrites#updateResult",
+  ] as const) {
+    const entry = { $type, uri, cid, future: true };
+    const input = { results: [entry] };
+    const result = fixtureValue(Schema.decodeResult(schema)(input));
+    const item = result.results?.[0];
+    assert(item && item.$type !== "com.atproto.repo.applyWrites#deleteResult");
+    expectTypeOf(item.uri).toEqualTypeOf<AtUri.Record>();
+    expect(fixtureValue(Schema.encodeResult(schema)(result))).toEqual(input);
+
+    for (const short of ["at://" + repo, "at://" + repo + "/" + collection]) {
+      const invalid = { results: [{ ...entry, uri: short }] };
+      expect(Schema.decodeResult(schema)(invalid)._tag).toBe("Failure");
+      expect(Schema.encodeUnknownResult(schema)(invalid)._tag).toBe("Failure");
+    }
+  }
+});
+
+it("requires record fields in both directions for bound and standalone operations", () => {
+  const note = Schema.Struct({ $type: Schema.Literal(collection) });
+  const optional = Schema.optionalKey(note);
+
+  const defaulted = note.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ $type: collection })),
+  );
+
+  for (const codec of [optional, defaulted]) {
+    expect(() =>
+      // @ts-expect-error -- The wire record must be required.
+      Lexicon.collection(collection, { key: "any", record: codec }),
+    ).toThrow("A custom record must be required.");
+
+    for (const define of [
+      Repo.getRecord,
+      Repo.listRecords,
+      Repo.createRecord,
+      Repo.putRecord,
+    ]) {
+      // @ts-expect-error -- Optional and defaulted properties cannot supply a required record.
+      expect(() => define(codec)).toThrow("A custom record must be required.");
+    }
+  }
 });

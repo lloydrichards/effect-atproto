@@ -36,9 +36,15 @@ import {
   SchemaGetter,
   SchemaIssue,
   Option,
+  Order as OrderModule,
   String as Text,
 } from "effect";
 import { Tid } from "./Syntax.js";
+
+/**
+ * Compare TIDs by timestamp, breaking ties by clock identifier.
+ */
+export const Order: OrderModule.Order<Tid> = OrderModule.String;
 
 const alphabet = "234567abcdefghijklmnopqrstuvwxyz";
 const maxTimestamp = (1n << 53n) - 1n;
@@ -105,7 +111,7 @@ export const PartsFromString = Tid.pipe(
           bits >>= 5n;
         }
 
-        return tid;
+        return Tid.make(tid);
       },
     ),
   }),
@@ -142,9 +148,9 @@ export class Generator extends Context.Service<
      *
      * ```ts
      * import { Effect } from "effect";
-     * import { type Syntax, Tid } from "@effect-atproto/core";
+     * import { Tid } from "@effect-atproto/core";
      *
-     * const resume = (previous: Syntax.Tid) =>
+     * const resume = (previous: string) =>
      *   Effect.gen(function* () {
      *     const generator = yield* Tid.Generator;
      *     return yield* generator.next(previous);
@@ -155,14 +161,16 @@ export class Generator extends Context.Service<
      * );
      * ```
      */
-    readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
+    readonly next: (
+      previous?: string,
+    ) => Effect.Effect<Tid, Schema.SchemaError>;
   }
 >()("effect-atproto/Tid/Generator") {
   private static readonly make = Effect.gen(function* () {
     const clockId = yield* Random.nextIntBetween(0, maxClockId);
     const last = yield* Ref.make(-1n);
 
-    const next = Effect.fn("Tid.Generator.next")(function* (previous?: Tid) {
+    const next = Effect.fn("Tid.Generator.next")(function* (previous?: string) {
       const after =
         previous === undefined ? -1n : (yield* decodeParts(previous)).timestamp;
 
@@ -178,7 +186,9 @@ export class Generator extends Context.Service<
         ];
       });
 
-      return yield* encodeParts({ timestamp, clockId });
+      return yield* encodeParts({ timestamp, clockId }).pipe(
+        Effect.flatMap(Schema.decodeEffect(Tid)),
+      );
     });
 
     return Generator.of({ next });

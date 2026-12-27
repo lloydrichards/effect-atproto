@@ -28,6 +28,7 @@
  * ```
  */
 
+import { validEscapes } from "./internal/atUri.js";
 import { isCidString } from "./internal/cid.js";
 import {
   DateTime,
@@ -161,7 +162,7 @@ export type RecordKey = typeof RecordKey.Type;
  */
 export const Tid = Schema.String.check(
   Schema.isPattern(/^[2-7a-j][2-7a-z]{12}$/),
-);
+).pipe(Schema.brand("~effect-atproto/core/Syntax/Tid"));
 
 /**
  * A decoded {@link Tid} string suitable for use as a record key or revision.
@@ -222,13 +223,25 @@ export const AtIdentifier = Schema.Union([Did, Handle]);
  */
 export type AtIdentifier = typeof AtIdentifier.Type;
 
+const isRecordPath = Schema.is(Schema.Tuple([Nsid, RecordKey]));
+const uriAuthority = AtIdentifier.check(validEscapes);
+
 const isAtPath = Schema.is(
   Schema.Union([
-    Schema.Tuple([AtIdentifier]),
-    Schema.Tuple([AtIdentifier, Nsid]),
-    Schema.Tuple([AtIdentifier, Nsid, RecordKey]),
+    Schema.Tuple([uriAuthority]),
+    Schema.Tuple([uriAuthority, Nsid]),
+    Schema.Tuple([uriAuthority, Nsid, RecordKey]),
   ]),
 );
+
+const atUriText = Schema.String.check(Schema.isMaxLength(8192));
+
+function parseAtPath(value: string) {
+  if (!Text.startsWith(value, "at://")) return Option.none();
+  const path = Text.split(Text.slice(value, "at://".length), "/");
+
+  return isAtPath(path) ? Option.some(path) : Option.none();
+}
 
 /**
  * Validates a public AT URI of up to 8,192 characters. The `at://` prefix
@@ -252,24 +265,31 @@ const isAtPath = Schema.is(
  * );
  * ```
  */
-export const AtUri = Schema.String.check(
-  Schema.isMaxLength(8192),
-  Schema.makeFilter(
-    (value) => {
-      if (!Text.startsWith(value, "at://")) return false;
-
-      const path = Text.split(Text.slice(value, "at://".length), "/");
-
-      return isAtPath(path) && !/%(?![0-9A-Fa-f]{2})/.test(path[0]);
-    },
-    { description: "a public-repository AT URI" },
-  ),
+export const AtUri = atUriText.check(
+  Schema.makeFilter((value) => Option.isSome(parseAtPath(value)), {
+    description: "a public-repository AT URI",
+  }),
 );
 
 /**
  * An {@link AtUri} string addressing a repository, collection, or record.
  */
 export type AtUri = typeof AtUri.Type;
+
+/**
+ * Validate the exact collection and record key of a repository path.
+ * Use {@link AtUri.record} to turn the path into a complete address.
+ */
+export const RecordPath = Schema.String.check(
+  Schema.makeFilter((path) => isRecordPath(Text.split(path, "/")), {
+    description: "a collection NSID and a record key separated by one slash",
+  }),
+);
+
+/**
+ * A `collection/rkey` path validated by {@link RecordPath}.
+ */
+export type RecordPath = typeof RecordPath.Type;
 
 /**
  * Validates a lowercase base32 content identifier (CID) in DASL format.
@@ -289,7 +309,7 @@ export type AtUri = typeof AtUri.Type;
  */
 export const Cid = Schema.String.check(
   Schema.makeFilter(isCidString, { description: "a base32 DASL CID string" }),
-);
+).pipe(Schema.brand("~effect-atproto/core/Syntax/Cid"));
 
 /**
  * A {@link Cid} string suitable for a JSON field or a query parameter.

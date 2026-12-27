@@ -7,6 +7,10 @@
  * each request. Writes require an authenticated client for the account,
  * such as one created by {@link XrpcClient.fromSession}.
  *
+ * Supply one record schema that requires a value on both sides. Use
+ * `Schema.Union` for alternatives. Optional or defaulted record fields
+ * belong inside that schema.
+ *
  * ## Quickstart
  *
  * **Example** (List the collections stored on a PDS)
@@ -16,7 +20,7 @@
  * import { FetchHttpClient } from "effect/http";
  * import { Repo, XrpcClient, type Syntax } from "@effect-atproto/core";
  *
- * const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+ * const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
  *
  * const collections = (origin: string, repo: Syntax.AtIdentifier) =>
  *   Effect.gen(function* () {
@@ -36,12 +40,14 @@ import {
   Schema,
   SchemaGetter,
   Stream,
-  String as Text,
   type Types,
 } from "effect";
 import * as XrpcClient from "./XrpcClient.js";
 import { endpoints as registry } from "./internal/RepoLexicons.js";
-import { AtUri, Nsid } from "./Syntax.js";
+import { Record as recordUri, RecordPartsFromString } from "./AtUri.js";
+import { Nsid } from "./Syntax.js";
+import { type CollectionDefinition, isCollection } from "./Lexicon.js";
+import { invalidDefinition, requireField } from "./internal/definition.js";
 import * as Xrpc from "./Xrpc.js";
 
 /**
@@ -57,11 +63,7 @@ const list = registry["com.atproto.repo.listRecords"];
 const create = registry["com.atproto.repo.createRecord"];
 const put = registry["com.atproto.repo.putRecord"];
 
-const recordUri = AtUri.check(
-  Schema.makeFilter((uri) => Text.split(uri, "/").length === 5, {
-    description: "an AT URI addressing a repository record",
-  }),
-);
+const parseRecordUri = Schema.decodeOption(RecordPartsFromString);
 
 const isNsid = Schema.is(Nsid);
 
@@ -103,14 +105,18 @@ const writeRecord = recordSchema.check(
  *   });
  * ```
  */
-export function getRecord<S extends Schema.Top>(record: S) {
+export function getRecord<S extends CollectionDefinition["record"]>(
+  record: S & (Types.IsUnion<S> extends true ? never : unknown),
+) {
+  requireField(record, "record");
+
   return {
     ...get,
     output: Xrpc.json(
       get.output.schema.mapFields((fields) => ({
         ...fields,
         uri: recordUri,
-        value: fields.value.pipe(Schema.decodeTo(record)),
+        value: fields.value.pipe(Schema.decodeTo<S>(record)),
       })),
     ),
   };
@@ -148,7 +154,11 @@ export function getRecord<S extends Schema.Top>(record: S) {
  *   });
  * ```
  */
-export function listRecords<S extends Schema.Top>(record: S) {
+export function listRecords<S extends CollectionDefinition["record"]>(
+  record: S & (Types.IsUnion<S> extends true ? never : unknown),
+) {
+  requireField(record, "record");
+
   return {
     ...list,
     output: Xrpc.json(
@@ -158,7 +168,7 @@ export function listRecords<S extends Schema.Top>(record: S) {
           fields.records.value.mapFields((entry) => ({
             ...entry,
             uri: recordUri,
-            value: entry.value.pipe(Schema.decodeTo(record)),
+            value: entry.value.pipe(Schema.decodeTo<S>(record)),
           })),
         ),
       })),
@@ -214,13 +224,14 @@ export function streamRecords<
   P extends (typeof list.params)["~type.make.in"],
   A,
   R,
+  EncodeR,
   Code extends string = never,
 >(
   endpoint: Xrpc.Query<
     typeof list.nsid,
     {
       readonly errors?: ReadonlyArray<Code>;
-      readonly params: Schema.Codec<unknown, unknown> & {
+      readonly params: Schema.Codec<unknown, unknown, unknown, EncodeR> & {
         readonly "~type.make.in": P;
       };
       readonly output: Xrpc.Json<
@@ -299,13 +310,17 @@ export function streamRecords<
  *   });
  * ```
  */
-export function createRecord<S extends Schema.Top>(record: S) {
+export function createRecord<S extends CollectionDefinition["record"]>(
+  record: S & (Types.IsUnion<S> extends true ? never : unknown),
+) {
+  requireField(record, "record");
+
   return {
     ...create,
     input: Xrpc.json(
       create.input.schema.mapFields((fields) => ({
         ...fields,
-        record: writeRecord.pipe(Schema.decodeTo(record)),
+        record: writeRecord.pipe(Schema.decodeTo<S>(record)),
       })),
     ),
     output: Xrpc.json(
@@ -352,13 +367,17 @@ export function createRecord<S extends Schema.Top>(record: S) {
  *   });
  * ```
  */
-export function putRecord<S extends Schema.Top>(record: S) {
+export function putRecord<S extends CollectionDefinition["record"]>(
+  record: S & (Types.IsUnion<S> extends true ? never : unknown),
+) {
+  requireField(record, "record");
+
   return {
     ...put,
     input: Xrpc.json(
       put.input.schema.mapFields((fields) => ({
         ...fields,
-        record: writeRecord.pipe(Schema.decodeTo(record)),
+        record: writeRecord.pipe(Schema.decodeTo<S>(record)),
       })),
     ),
     output: Xrpc.json(
@@ -375,9 +394,9 @@ export function putRecord<S extends Schema.Top>(record: S) {
  * **Example** (Delete a note only if it is unchanged)
  *
  * ```ts
- * import { Repo, type XrpcClient } from "@effect-atproto/core";
+ * import { Repo, type Syntax, type XrpcClient } from "@effect-atproto/core";
  *
- * const remove = (client: XrpcClient.SessionClient, rkey: string, cid: string) =>
+ * const remove = (client: XrpcClient.SessionClient, rkey: string, cid: Syntax.Cid) =>
  *   client.procedure(Repo.deleteRecord, {
  *     input: {
  *       repo: "alice.example.com",
@@ -390,10 +409,32 @@ export function putRecord<S extends Schema.Top>(record: S) {
  */
 export const deleteRecord = registry["com.atproto.repo.deleteRecord"];
 
+const apply = registry["com.atproto.repo.applyWrites"];
+const { results } = apply.output.schema.fields;
+const result = results.schema.value;
+const [created, updated, deleted] = result.to.members;
+
+const batchResult = result.from.pipe(
+  Schema.decodeTo(
+    Schema.Union([
+      Schema.StructWithRest(
+        created.schema.mapFields((fields) => ({ ...fields, uri: recordUri })),
+        created.records,
+      ),
+      Schema.StructWithRest(
+        updated.schema.mapFields((fields) => ({ ...fields, uri: recordUri })),
+        updated.records,
+      ),
+      deleted,
+    ]),
+  ),
+);
+
 /**
  * Send creates, updates, and deletes in one repository transaction.
  * The PDS must support `com.atproto.repo.applyWrites`. The optional
- * `swapCommit` field requires a specific repository head.
+ * `swapCommit` field requires a specific repository head. Create and
+ * update results include a complete {@link AtUri.Record} address.
  *
  * **Gotchas**
  *
@@ -426,7 +467,15 @@ export const deleteRecord = registry["com.atproto.repo.deleteRecord"];
  * });
  * ```
  */
-export const applyWrites = registry["com.atproto.repo.applyWrites"];
+export const applyWrites = {
+  ...apply,
+  output: Xrpc.json(
+    apply.output.schema.mapFields((fields) => ({
+      ...fields,
+      results: Schema.optionalKey(Schema.Array(batchResult)),
+    })),
+  ),
+};
 
 /**
  * Upload a file to the account's PDS and receive a {@link Lexicon.BlobRef}.
@@ -444,7 +493,7 @@ export const applyWrites = registry["com.atproto.repo.applyWrites"];
  * import { Stream } from "effect";
  * import { Repo, type XrpcClient } from "@effect-atproto/core";
  *
- * const upload = (client: XrpcClient.Client, origin: string, png: Uint8Array) =>
+ * const upload = (client: XrpcClient.Client["Service"], origin: string, png: Uint8Array) =>
  *   client.procedure(Repo.uploadBlob, {
  *     origin,
  *     input: { contentType: "image/png", body: Stream.make(png) },
@@ -453,34 +502,36 @@ export const applyWrites = registry["com.atproto.repo.applyWrites"];
  */
 export const uploadBlob = registry["com.atproto.repo.uploadBlob"];
 
-function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
+function collectionUri(nsid: string, rkey: CollectionDefinition["key"]) {
+  // Custom keys compose RecordKey with a codec. Guard its wire shape
+  // synchronously, then run the full codec in both directions below.
+  const isWireKey = Schema.is(Schema.toEncoded("to" in rkey ? rkey.to : rkey));
   const decodeKey = Schema.decodeUnknownEffect(rkey);
 
-  const checkKey = SchemaGetter.checkEffect((value: string) =>
-    Effect.isSuccess(decodeKey(Text.split(value, "/")[4])),
+  const checkKey = SchemaGetter.checkEffect((value: recordUri) =>
+    Option.match(parseRecordUri(value), {
+      onNone: () => Effect.succeed(false),
+      onSome: (parts) => Effect.isSuccess(decodeKey(parts.rkey)),
+    }),
   );
 
   return recordUri
     .check(
-      Schema.makeFilter((value) => Text.split(value, "/")[3] === nsid, {
-        description: `a record URI in ${nsid}`,
-      }),
+      Schema.makeFilter(
+        (value) =>
+          Option.exists(
+            parseRecordUri(value),
+            (parts) => parts.collection === nsid && isWireKey(parts.rkey),
+          ),
+        { description: `a record URI in ${nsid}` },
+      ),
     )
     .pipe(Schema.decode({ decode: checkKey, encode: checkKey }));
 }
 
-// Accept custom schemas while checking the record tag and create key against
-// the NSID and key schema of this same definition.
-interface Definition<C extends Definition<C>> {
-  readonly nsid: string;
-  readonly key: Schema.Codec<string, string>;
-  readonly createKey: C["key"] | Schema.optionalKey<C["key"]>;
-  readonly record: Schema.Top & {
-    readonly Type: { readonly $type: C["nsid"] };
-  };
-}
-
-type Bound<C extends Definition<C>> = ReturnType<typeof makeEndpoints<C>>;
+type Bound<C extends CollectionDefinition> = ReturnType<
+  typeof makeEndpoints<C>
+>;
 
 // The object intersection preserves the alias in emitted groups. Indexing
 // directly keeps each descriptor intact when K names more than one operation.
@@ -491,7 +542,7 @@ type Bound<C extends Definition<C>> = ReturnType<typeof makeEndpoints<C>>;
  * With a union of operation names, narrow on `_tag` or `nsid`.
  */
 export type Endpoint<
-  C extends Definition<C>,
+  C extends CollectionDefinition,
   K extends keyof Bound<C>,
 > = Bound<C>[K] & object;
 
@@ -500,7 +551,7 @@ export type Endpoint<
  * Use `Repo.Endpoints<typeof profile>` for the whole set or {@link Endpoint}
  * for one query or procedure.
  */
-export type Endpoints<C extends Definition<C>> = {
+export type Endpoints<C extends CollectionDefinition> = {
   [K in keyof Bound<C>]: Endpoint<C, K>;
 };
 
@@ -508,7 +559,9 @@ export type Endpoints<C extends Definition<C>> = {
  * Build get, list, create, put, and delete descriptors for a definition
  * from {@link Lexicon.collection}. Pass the definition's `nsid` in each
  * request's collection field. The descriptors check request keys and
- * the collection and key in returned record URIs.
+ * the collection and key in returned record URIs. `Schema.is` checks the
+ * URI and the key's wire shape. Encode or decode the response to run
+ * transformations and asynchronous key checks.
  *
  * **Gotchas**
  *
@@ -549,15 +602,21 @@ export type Endpoints<C extends Definition<C>> = {
  *   });
  * ```
  */
-export function endpoints<const C extends Definition<C>>(
-  definition: C & (Types.IsUnion<C> extends true ? never : unknown),
+export function endpoints<const C extends CollectionDefinition>(
+  definition: C &
+    (true extends Types.IsUnion<C> | Types.IsUnion<C["nsid"]>
+      ? never
+      : unknown),
 ): Endpoints<C> {
+  if (!isCollection(definition))
+    return invalidDefinition("Expected a Lexicon.collection definition.");
+
   return makeEndpoints<C>(definition);
 }
 
 // Pick preserves each concrete field type when destructuring the definition.
-function makeEndpoints<C extends Definition<C>>(
-  definition: Pick<C, keyof Definition<C>>,
+function makeEndpoints<C extends CollectionDefinition>(
+  definition: Pick<C, keyof CollectionDefinition>,
 ) {
   const { nsid, key: rkey, record } = definition;
   const collectionSchema = Schema.Literal(nsid);

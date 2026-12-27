@@ -28,7 +28,7 @@
  * ```
  */
 
-import { invalidDefinition } from "./internal/definition.js";
+import { invalidDefinition, requireField } from "./internal/definition.js";
 import { matchContentType } from "./internal/bytes.js";
 import { isRawCidString } from "./internal/cid.js";
 import {
@@ -38,8 +38,8 @@ import {
   Predicate,
   Record as Rec,
   Schema,
-  SchemaAST,
   String as Text,
+  type Types,
 } from "effect";
 import { Cid, Nsid, RecordKey, Tid } from "./Syntax.js";
 
@@ -127,6 +127,8 @@ type Member = Schema.Top & {
  *
  * An unknown tag must still be a valid Lexicon discriminator. Its fields
  * are preserved for the enclosing JSON or CBOR codec to validate.
+ * Future tags are checked against this union when decoding and encoding.
+ * Use `Schema.is(member)` to narrow values to a specific variant.
  * Duplicate tags throw when constructing the union.
  *
  * **Example** (Distinguish a new variant from a malformed known one)
@@ -159,7 +161,7 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
         Schema.makeFilter((tag) => validTag(tag) && !known.has(tag), {
           description: "a future Lexicon variant",
         }),
-      ),
+      ).pipe(Schema.brand("~effect-atproto/core/Lexicon/FutureTag")),
     }),
     [extensions],
   );
@@ -167,24 +169,60 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
   return Schema.Union([...members, future]);
 }
 
-type KeyRule =
-  | "tid"
-  | "any"
-  | (Schema.Codec<string, string> & {
-      readonly "~type.optionality": "required";
-      readonly "~encoded.optionality": "required";
-    });
+type RequiredSchema = Schema.Top & {
+  readonly "~type.optionality": "required";
+  readonly "~encoded.optionality": "required";
+};
+
+type KeyRule = "tid" | "any" | (Schema.Codec<string, string> & RequiredSchema);
 
 type CollectionKey<Key extends KeyRule> =
   Key extends Schema.Codec<string>
     ? Schema.compose<Key, typeof RecordKey>
-    : Schema.String;
+    : Key extends "tid"
+      ? typeof Tid
+      : typeof RecordKey;
 
 interface KeySchemas<Key extends KeyRule> {
   readonly key: CollectionKey<Key>;
   readonly createKey: Key extends "tid" | "any"
     ? Schema.optionalKey<CollectionKey<Key>>
     : CollectionKey<Key>;
+}
+
+const CollectionTypeId = "~effect-atproto/core/Lexicon/Collection";
+
+// The marker lives on the prototype so a spread copy with weaker rules
+// cannot be bound. Its name is stable across package entry points.
+class Definition {
+  [CollectionTypeId](): typeof CollectionTypeId {
+    return CollectionTypeId;
+  }
+}
+
+/**
+ * A collection built with {@link collection}, including definitions with
+ * a custom record codec. The key rule applies to both creates and updates.
+ */
+export interface CollectionDefinition<
+  Id extends string = string,
+  Key extends KeyRule = KeyRule,
+  S extends RequiredSchema = RequiredSchema,
+>
+  extends KeySchemas<Key>, Definition {
+  readonly nsid: Id;
+  readonly record: S;
+}
+
+/**
+ * Check whether a value is a definition created by {@link collection}.
+ */
+export function isCollection(value: unknown): value is CollectionDefinition {
+  return (
+    Predicate.hasProperty(value, CollectionTypeId) &&
+    Predicate.isFunction(value[CollectionTypeId]) &&
+    !Rec.has(value, CollectionTypeId)
+  );
 }
 
 /**
@@ -195,14 +233,11 @@ interface KeySchemas<Key extends KeyRule> {
  * Pass the definition to {@link Repo.endpoints} to bind the repository
  * operations to this key rule and record schema.
  */
-export interface Collection<
+export type Collection<
   Id extends string,
   Key extends KeyRule,
   Fields extends Schema.Struct.Fields,
-> extends KeySchemas<Key> {
-  readonly nsid: Id;
-  readonly record: TypedObject<Id, Fields>;
-}
+> = CollectionDefinition<Id, Key, TypedObject<Id, Fields>>;
 
 function keySchemas<Key extends KeyRule>(rule: Key): KeySchemas<Key>;
 function keySchemas(rule: KeyRule) {
@@ -212,11 +247,7 @@ function keySchemas(rule: KeyRule) {
     return { key, createKey: Schema.optionalKey(key) };
   }
 
-  if (
-    SchemaAST.isOptional(rule.ast) ||
-    SchemaAST.isOptional(SchemaAST.toEncoded(rule.ast))
-  )
-    return invalidDefinition("A custom collection key must be required.");
+  requireField(rule, "collection key");
 
   const key = RecordKey.pipe(Schema.decodeTo(rule));
 
@@ -225,8 +256,8 @@ function keySchemas(rule: KeyRule) {
 
 /**
  * Bind a collection NSID to a key rule and a record with a required
- * `$type`. The record schema uses {@link typedObject} to preserve
- * extra fields when you decode and encode a record.
+ * `$type`. Pass `fields` to preserve extra fields with {@link typedObject},
+ * or pass `record` to supply the entire record codec.
  *
  * **Details**
  *
@@ -236,9 +267,15 @@ function keySchemas(rule: KeyRule) {
  * to require an explicit key. The schema runs after the record key check.
  * {@link Repo.endpoints} uses `createKey` for creates and `key` elsewhere.
  *
+ * A custom codec controls how extra fields are handled. The definition
+ * checks the wire `$type` before decoding and after encoding, and keeps the
+ * services required by the codec in each direction.
+ *
  * **Gotchas**
  *
- * An invalid NSID, an optional key schema or a `$type` field in `fields`
+ * Key and record schemas must require the field when decoding and encoding.
+ * Use `Schema.Union` for alternatives or select one complete definition.
+ * An invalid NSID, an optional key or record codec, or a `$type` in `fields`
  * throws when you define the collection. Supply `$type: definition.nsid` on each
  * record. The JSON or CBOR transport validates the surrounding AT data model.
  *
@@ -260,16 +297,54 @@ export function collection<
   Key extends KeyRule,
   const Fields extends Schema.Struct.Fields,
 >(
-  nsid: Id,
-  options: { readonly key: Key; readonly fields: Fields },
-): Collection<Id, Key, Fields> {
+  nsid: Id & (Types.IsUnion<Id> extends true ? never : unknown),
+  options: {
+    readonly key: Key;
+    readonly fields: Fields;
+    readonly record?: never;
+  },
+): Collection<Id, Key, Fields>;
+export function collection<
+  const Id extends string,
+  Key extends KeyRule,
+  S extends RequiredSchema & { readonly Type: { readonly $type: NoInfer<Id> } },
+>(
+  nsid: Id & (Types.IsUnion<Id> extends true ? never : unknown),
+  options: {
+    readonly key: Key;
+    readonly record: S & (Types.IsUnion<S> extends true ? never : unknown);
+    readonly fields?: never;
+  },
+): CollectionDefinition<Id, Key, Schema.compose<S, typeof extensions>>;
+export function collection(
+  nsid: string,
+  options: { readonly key: KeyRule } & (
+    | { readonly fields: Schema.Struct.Fields }
+    | { readonly record: RequiredSchema }
+  ),
+): CollectionDefinition {
   if (!isNsid(nsid)) return invalidDefinition("Invalid collection NSID.");
 
-  return {
-    nsid,
-    ...keySchemas(options.key),
-    record: typedObject(nsid, options.fields),
-  } as const;
+  if ("record" in options) requireField(options.record, "record");
+
+  const record =
+    "record" in options
+      ? extensions
+          .check(
+            Schema.makeFilter((value) => value["$type"] === nsid, {
+              description: "a record with the collection NSID as $type",
+            }),
+          )
+          .pipe(Schema.decodeTo(options.record))
+      : typedObject(nsid, options.fields);
+
+  return Object.freeze(
+    Object.assign(new Definition(), {
+      nsid,
+      ...keySchemas(options.key),
+      record,
+    }),
+  );
 }
 
 const base64 = Schema.String.check(
@@ -304,9 +379,7 @@ const isBytes = (value: Schema.JsonObject): boolean =>
   Rec.has<string, Schema.Json>(value, "$bytes") &&
   isStandardBase64(value["$bytes"]);
 
-const isLink = (
-  value: Schema.JsonObject,
-): value is { readonly $link: string } =>
+const isLink = (value: Schema.JsonObject): value is { readonly $link: Cid } =>
   Rec.keys<string, Schema.Json>(value).length === 1 &&
   Rec.has<string, Schema.Json>(value, "$link") &&
   isCid(value["$link"]);
@@ -317,7 +390,7 @@ const isLink = (
  */
 export type BlobRef = {
   readonly $type: "blob";
-  readonly ref: { readonly $link: string };
+  readonly ref: { readonly $link: Cid };
   readonly mimeType: string;
   readonly size: number;
 };
