@@ -7,15 +7,15 @@
  *
  * ```ts
  * import { Profile } from "@effect-atproto/bsky";
- * import { XrpcClient } from "@effect-atproto/core";
  *
- * const profile = XrpcClient.Client.use((client) =>
- *   Profile.get(client, { origin: "https://public.api.bsky.app", actor: "bsky.app" }),
- * );
+ * const profile = Profile.get({
+ *   origin: "https://public.api.bsky.app",
+ *   actor: "bsky.app",
+ * });
  * ```
  */
 
-import { Syntax, Xrpc, type XrpcClient } from "@effect-atproto/core";
+import { Syntax, Xrpc, XrpcClient } from "@effect-atproto/core";
 import { type Effect, Schema } from "effect";
 import { boundedString } from "./internal/text.js";
 
@@ -41,14 +41,14 @@ const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
 });
 
 /**
- * Query an AppView by handle or DID. The caller supplies the HTTP client
- * and AppView origin. Public reads require no session.
+ * Query an AppView by handle or DID using `XrpcClient.Client`.
+ * Public reads require no session.
  */
-export function get(
-  client: Pick<XrpcClient.Client, "query">,
-  options: { readonly origin: string; readonly actor: Syntax.AtIdentifier },
-): Effect.Effect<View, XrpcClient.UnaryError<never>> {
-  return client.query(getProfile, {
+export function get(options: {
+  readonly origin: string;
+  readonly actor: Syntax.AtIdentifier;
+}): Effect.Effect<View, XrpcClient.UnaryError<never>, XrpcClient.Client> {
+  return XrpcClient.query(getProfile, {
     origin: options.origin,
     params: { actor: options.actor },
   });

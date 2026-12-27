@@ -16,12 +16,10 @@ const publicClient = XrpcClient.layer.pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-const profile = XrpcClient.Client.use((client) =>
-  Profile.get(client, {
-    origin: "https://public.api.bsky.app",
-    actor: "bsky.app",
-  }),
-).pipe(Effect.provide(publicClient));
+const profile = Profile.get({
+  origin: "https://public.api.bsky.app",
+  actor: "bsky.app",
+}).pipe(Effect.provide(publicClient));
 
 await Effect.runPromise(profile.pipe(Effect.tap(Console.log)));
 ```
@@ -30,17 +28,19 @@ await Effect.runPromise(profile.pipe(Effect.tap(Console.log)));
 
 ## Create a post
 
-Pass a client whose HTTP transport authenticates requests to the author's PDS. Your application handles sign-in and session refresh. Use the account DID for `repo` and the PDS origin for `origin`.
+Provide an `XrpcClient.Client` whose HTTP transport authenticates requests to the author's PDS. Your application handles sign-in and session refresh. Use the account DID for `repo` and the PDS origin for `origin`.
 
 ```ts
 import { Post } from "@effect-atproto/bsky";
-import type { Syntax, XrpcClient } from "@effect-atproto/core";
+import { type Syntax, XrpcClient } from "@effect-atproto/core";
+import { Effect } from "effect";
 
-export const publish = (
-  client: XrpcClient.Client,
-  origin: string,
-  repo: Syntax.Did,
-) => Post.create(client, { origin, repo, text: "Hello from Effect!" });
+declare const authenticated: XrpcClient.Client;
+
+export const publish = (origin: string, repo: Syntax.Did) =>
+  Post.create({ origin, repo, text: "Hello from Effect!" }).pipe(
+    Effect.provideService(XrpcClient.Client, authenticated),
+  );
 ```
 
 `Post.Text` accepts nonempty text up to 300 graphemes and 3,000 UTF-8 bytes. The Effect clock supplies `createdAt` by default. The PDS assigns the record key. On success you get the post's `uri` and `cid`. If the response is lost or invalid, check the repository before retrying to avoid duplicate posts.
