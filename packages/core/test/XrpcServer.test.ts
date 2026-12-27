@@ -409,11 +409,19 @@ it("supplies parameter and input decoders and the output encoder from the routes
 
         const group = XrpcServer.group("save", save);
 
+        const checkRequest = Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const query = yield* HttpServerRequest.ParsedSearchParams;
+
+          expect(request.method).toBe("POST");
+          expect(query["id"]).toBe("1");
+        });
+
         const handlers = XrpcServer.layer(group, (builder) =>
           builder.handle(save, ({ params, input }) => {
             expectTypeOf(params.id).toEqualTypeOf<string>();
 
-            return Effect.succeed(params.id + input.text);
+            return Effect.as(checkRequest, params.id + input.text);
           }),
         );
 

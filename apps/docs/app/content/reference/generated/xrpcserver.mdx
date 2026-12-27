@@ -167,8 +167,9 @@ Return an `Effect` from a query or procedure and a `Stream` of
 [`error`](#error) for declared failures. A subscription can also take a
 `traceFrame` callback to select tracing metadata for each event.
 
-Supply the handler and schema dependencies to this Layer. Each request
-gets its own scope. Call `.requireAccount(endpoint)` for every handler or
+The router supplies the request, parsed search parameters and request
+scope. Supply other handler and schema dependencies to this layer.
+Call `.requireAccount(endpoint)` for every handler or
 codec that uses [`CurrentAccount`](#currentaccount-class). Only groups with protected routes
 require an [`AccountVerifier`](#accountverifier-class). The Layer captures it once and checks
 each protected request before decoding its body.
@@ -223,11 +224,11 @@ declare const layer: <G extends GroupPolicy, R>(
   api: G & (Types.IsUnion<G> extends true ? never : G),
   build: (
     builder: HandlerBuilder<G["endpoints"][number], ProtectedEndpoint<G>, never>
-  ) => HandlerBuilder<never, ProtectedEndpoint<G>, Exclude<R, Scope.Scope | CurrentAccount>>
+  ) => HandlerBuilder<never, ProtectedEndpoint<G>, Exclude<R, RequestServices>>
 ) => Layer.Layer<never, never, HttpRouter.HttpRouter | RequiredVerifier<G> | Exclude<R, Scope.Scope>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L777)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L782)
 
 ## Accounts
 
@@ -421,7 +422,7 @@ declare const error: <const Code extends string>(
 ) => DeclaredError<Code>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L462)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L434)
 
 ### DeclaredError (interface)
 
@@ -440,7 +441,7 @@ export interface DeclaredError<Code extends string> extends Data.TaggedEnum<{
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L415)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L387)
 
 ### AccountChallenge (class)
 
