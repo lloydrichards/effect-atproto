@@ -1,4 +1,4 @@
-import { Array as Arr, String as Text } from "effect";
+import { Array as Arr, Record, String as Text } from "effect";
 import apiModules from "./content/reference/generated/index.json" with { type: "json" };
 
 export interface Page {
@@ -6,6 +6,7 @@ export interface Page {
   title: string;
   description: string;
   section: string;
+  packageName?: string;
   file?: string;
   previous?: string;
   next?: string;
@@ -180,15 +181,20 @@ export const docsPages: ReadonlyArray<Page> = [
     slug: "reference",
     title: "API reference",
     description:
-      "Search effect-atproto modules, types and operations for identity, records, repository sync and XRPC clients and servers.",
+      "Search effect-atproto by package, module or symbol. Find AT Protocol operations in core and Bluesky profiles and posts in bsky.",
     section: "API reference",
     file: "content/reference/index.mdx",
   },
-  ...Arr.map(apiModules, ({ slug, title, description }) => ({
+  ...Arr.map(apiModules, ({ slug, title, description, packageName }) => ({
     slug,
+    packageName,
     title,
     description: apiPreviews.get(slug) ?? description,
     section: "API reference",
     file: "content/reference/generated/" + Text.toLowerCase(title) + ".mdx",
   })),
 ];
+
+export const docsSections = Record.toEntries(
+  Arr.groupBy(docsPages, (page) => page.packageName ?? page.section),
+);

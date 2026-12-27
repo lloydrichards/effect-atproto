@@ -12,23 +12,44 @@ import { expandSignature } from "./signatures.mjs";
 import ts from "typescript";
 import { layout } from "./layout.mjs";
 import { serviceMembers } from "./services.mjs";
+import core from "../../packages/core/package.json" with { type: "json" };
+import bsky from "../../packages/bsky/package.json" with { type: "json" };
+import coreDocs from "../../packages/core/docgen.json" with { type: "json" };
+import bskyDocs from "../../packages/bsky/docgen.json" with { type: "json" };
 
-// Run in packages/core after compiling the SDK and running docgen.
+const packages = Arr.map(
+  [
+    [core, coreDocs],
+    [bsky, bskyDocs],
+  ],
+  ([sdk, docs]) => ({
+    name: sdk.name,
+    root: fileURLToPath(
+      new URL("../../" + sdk.repository.directory + "/", import.meta.url),
+    ),
+    ...docs,
+  }),
+);
+
 const output = fileURLToPath(
   new URL("../../apps/docs/app/content/reference/generated/", import.meta.url),
 );
 
-const program = ts.createProgram(["src/index.ts"], {
-  target: ts.ScriptTarget.ESNext,
-  module: ts.ModuleKind.NodeNext,
-  strict: true,
-  types: [],
-});
+const program = ts.createProgram(
+  Arr.map(packages, ({ root }) => root + "src/index.ts"),
+  {
+    target: ts.ScriptTarget.ESNext,
+    module: ts.ModuleKind.NodeNext,
+    strict: true,
+    types: [],
+  },
+);
 
 const checker = program.getTypeChecker();
-const entry = program.getSourceFile("src/index.ts");
 
-function publicModules() {
+function publicModules(root) {
+  const entry = program.getSourceFile(root + "src/index.ts");
+
   return Arr.reduce(entry.statements, new Map(), (modules, statement) => {
     if (!ts.isExportDeclaration(statement) || !statement.exportClause)
       throw new Error(
@@ -106,7 +127,7 @@ function originalsFor(symbol, section, modules) {
   return { symbol: target, originals };
 }
 
-function importsFor({ namespace, imports }) {
+function importsFor({ namespace, imports }, packageName) {
   const bindings = namespace ? [namespace, ...imports] : imports;
 
   const names =
@@ -114,13 +135,13 @@ function importsFor({ namespace, imports }) {
       ? "\n  " + Arr.join(bindings, ",\n  ") + ",\n"
       : " " + Arr.join(bindings, ", ") + " ";
 
-  return "```ts\nimport {" + names + '} from "@effect-atproto/core";\n```';
+  return "```ts\nimport {" + names + '} from "' + packageName + '";\n```';
 }
 
-function page(definition, modules, types) {
+function page(sdk, definition, modules, types) {
   const { name, imports } = definition;
-  const source = program.getSourceFile("src/" + name + ".ts");
-  const file = "dist/" + name + ".d.ts";
+  const source = program.getSourceFile(sdk.root + "src/" + name + ".ts");
+  const file = sdk.root + "dist/" + name + ".d.ts";
   const declaration = ts.createSourceFile(file, types, ts.ScriptTarget.Latest);
 
   const { overview, sections } = getModule(modules, name + ".ts");
@@ -149,7 +170,11 @@ function page(definition, modules, types) {
 
     return Arr.map(originals, (item) => {
       const body = expandSignature(item, symbol, checker);
-      const service = serviceMembers(owner, item, declaration, checker);
+
+      const service = serviceMembers(owner, item, declaration, {
+        checker,
+        srcLink: sdk.srcLink,
+      });
 
       return {
         ...item,
@@ -174,43 +199,53 @@ function page(definition, modules, types) {
 
   const rendered = renderPage({
     name,
-    imports: importsFor(definition),
+    imports: importsFor(definition, sdk.name),
     overview,
     ...layout(name, members),
   });
 
-  return { ...rendered, direct, references };
+  return { ...rendered, packageName: sdk.name, direct, references };
 }
+
+const packagePages = Effect.fnUntraced(
+  function* (/** @type {typeof packages[number]} */ sdk) {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = sdk.root + sdk.outDir + "/modules/";
+    const filenames = yield* fs.readDirectory(directory);
+
+    const modules = new Map(
+      yield* Effect.forEach(
+        Arr.filter(filenames, (file) => Text.endsWith(file, ".ts.md")),
+        (file) =>
+          fs
+            .readFileString(`${directory}${file}`)
+            .pipe(Effect.map((text) => [Text.slice(file, 0, -3), text])),
+      ),
+    );
+
+    return yield* Effect.forEach(publicModules(sdk.root), (item) =>
+      fs
+        .readFileString(sdk.root + "dist/" + item.name + ".d.ts")
+        .pipe(Effect.map((types) => page(sdk, item, modules, types))),
+    );
+  },
+);
 
 const run = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const directory = ".cache/docgen/modules/";
-  const filenames = yield* fs.readDirectory(directory);
-
-  const modules = new Map(
-    yield* Effect.forEach(
-      Arr.filter(filenames, (file) => Text.endsWith(file, ".ts.md")),
-      (file) =>
-        fs
-          .readFileString(`.cache/docgen/modules/${file}`)
-          .pipe(Effect.map((text) => [Text.slice(file, 0, -3), text])),
-    ),
-  );
-
-  const pages = yield* Effect.forEach(publicModules(), (item) =>
-    fs
-      .readFileString("dist/" + item.name + ".d.ts")
-      .pipe(Effect.map((types) => page(item, modules, types))),
-  );
-
+  const pages = Arr.flatten(yield* Effect.forEach(packages, packagePages));
   linkPages(pages);
 
-  const index = Arr.map(pages, ({ title, slug, description, symbols }) => ({
-    title,
-    slug,
-    description,
-    symbols,
-  }));
+  const index = Arr.map(
+    pages,
+    ({ title, slug, packageName, description, symbols }) => ({
+      title,
+      packageName,
+      slug,
+      description,
+      symbols,
+    }),
+  );
 
   const json = yield* Schema.encodeEffect(
     Schema.fromJsonString(Schema.Unknown, { space: 2 }),
@@ -220,18 +255,23 @@ const run = Effect.gen(function* () {
     Arr.map(pages, ({ title, mdx }) => [title.toLowerCase() + ".mdx", mdx]),
   );
 
+  if (files.size !== pages.length)
+    return yield* Effect.fail("Duplicate API module slug");
+
   files.set("index.json", json + "\n");
   yield* fs.makeDirectory(output, { recursive: true });
   yield* Effect.forEach(files, ([file, contents]) =>
     fs.writeFileString(output + file, contents),
   );
   const previous = yield* fs.readDirectory(output);
-  yield* Effect.forEach(
+
+  return yield* Effect.forEach(
     Arr.filter(
       previous,
       (file) => Text.endsWith(file, ".mdx") && !files.has(file),
     ),
     (file) => fs.remove(output + file),
+    { discard: true },
   );
 });
 

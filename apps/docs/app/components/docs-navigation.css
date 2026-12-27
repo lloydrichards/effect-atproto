@@ -55,6 +55,22 @@ html:has([data-slot="sidebar-wrapper"]) {
   color: var(--color-primary);
   stroke-width: 2.5;
 }
+[data-slot="sidebar-group"] summary {
+  cursor: pointer;
+  list-style: none;
+}
+[data-slot="sidebar-group"] summary::-webkit-details-marker {
+  display: none;
+}
+[data-slot="sidebar-group"] summary:hover {
+  background: var(--color-paper);
+}
+[data-slot="sidebar-group"] details[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+[data-slot="sidebar-group"] details [data-slot="sidebar-menu"] {
+  padding-inline-start: 1rem;
+}
 :is([data-slot="sidebar-header"], .docs-toolbar) .wordmark {
   overflow-wrap: anywhere;
   font-size: var(--text-brand);

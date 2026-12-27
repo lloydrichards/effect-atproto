@@ -1,0 +1,71 @@
+# Profile
+
+Read public profile fields from a Bluesky AppView with [`get`](#get).
+
+```ts
+import { Profile } from "@effect-atproto/bsky";
+```
+
+## Quickstart
+
+**Example** (Look up a handle)
+
+```ts
+import { Profile } from "@effect-atproto/bsky"
+import { XrpcClient } from "@effect-atproto/core"
+
+const profile = XrpcClient.Client.use((client) =>
+  Profile.get(client, { origin: "https://public.api.bsky.app", actor: "bsky.app" })
+)
+```
+
+## View
+
+Decode the account DID, handle and optional display text. Other AppView
+fields, including viewer state, are omitted from the result.
+
+**Signature**
+
+```ts
+declare const View: Schema.Struct<{
+  readonly did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>
+  readonly handle: Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
+  readonly displayName: Schema.optionalKey<Schema.String>
+  readonly description: Schema.optionalKey<Schema.String>
+}>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Profile.ts#L26)
+
+## View (type alias)
+
+The public fields decoded by [`View`](#view).
+
+**Signature**
+
+```ts
+type View = {
+    readonly did: `did:${string}:${string}`;
+    readonly handle: `${string}.${string}`;
+    readonly description?: string | undefined;
+    readonly displayName?: string | undefined;
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Profile.ts#L36)
+
+## get
+
+Query an AppView by handle or DID. The caller supplies the HTTP client
+and AppView origin. Public reads require no session.
+
+**Signature**
+
+```ts
+declare const get: (
+  client: Pick<XrpcClient.Client, "query">,
+  options: { readonly origin: string; readonly actor: Syntax.AtIdentifier }
+) => Effect.Effect<View, XrpcClient.UnaryError<never>>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Profile.ts#L47)

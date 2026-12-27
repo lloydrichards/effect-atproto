@@ -1,4 +1,3 @@
-import docgen from "../../packages/core/docgen.json" with { type: "json" };
 import { Array as Arr, String as Text } from "effect";
 import ts from "typescript";
 
@@ -82,13 +81,12 @@ export function callTypes(member, checker) {
   return "**Types in this signature**\n\n" + Arr.join(bullets, "\n");
 }
 
-function section(member, signature, checker) {
+function section(member, signature, checker, srcLink) {
   const description = ts.getTextOfJSDocComment(member.jsDoc?.[0]?.comment);
   const source = member.getSourceFile();
   const { line } = source.getLineAndCharacterOfPosition(member.getStart());
 
-  const href =
-    docgen.srcLink + source.fileName.split("/").at(-1) + "#L" + (line + 1);
+  const href = srcLink + source.fileName.split("/").at(-1) + "#L" + (line + 1);
 
   const lines = [
     "### " + member.name.text,
@@ -121,7 +119,12 @@ export function isOperationInterface(node, checker) {
   );
 }
 
-export function serviceMembers(source, item, declarationSource, checker) {
+export function serviceMembers(
+  source,
+  item,
+  declarationSource,
+  { checker, srcLink },
+) {
   const { name, title } = item;
   const declaration = findClass(source, name);
 
@@ -144,7 +147,7 @@ export function serviceMembers(source, item, declarationSource, checker) {
       .getText(source)
       .replaceAll("\n" + Text.repeat(" ", character), "\n");
 
-    return section(member, signature, checker);
+    return section(member, signature, checker, srcLink);
   });
 
   // Docgen covers static methods. For properties, use the emitted Layer type.
@@ -158,7 +161,7 @@ export function serviceMembers(source, item, declarationSource, checker) {
 
     const signature = emitted.getText(declarationSource);
 
-    sections.push(section(layer, signature, checker));
+    sections.push(section(layer, signature, checker, srcLink));
   }
 
   return sections.join("\n\n");

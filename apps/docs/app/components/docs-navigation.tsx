@@ -1,8 +1,9 @@
-import { Array as Arr } from "effect";
+import { Array as Arr, Filter } from "effect";
 import {
   ArrowUpRight,
   BookOpen,
   Braces,
+  ChevronRight,
   GraduationCap,
   Lightbulb,
   Package,
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, type ReactNode, type createRef } from "react";
 import { Link, useLocation } from "react-router";
-import { docsPages, pagePath } from "../docs-pages";
+import { docsSections, pagePath, type Page } from "../docs-pages";
 import {
   Sidebar,
   SidebarContent,
@@ -40,16 +41,11 @@ const sectionIcons = new Map([
   ["How-to guides", Wrench],
   ["Explanation", Lightbulb],
   ["Examples", PanelsTopLeft],
-  ["API reference", Braces],
 ]);
 
-const groups = Arr.map(
-  Arr.dedupe(Arr.map(docsPages, (page) => page.section)),
-  (section) => ({
-    section,
-    Icon: sectionIcons.get(section),
-    pages: Arr.filter(docsPages, (page) => page.section === section),
-  }),
+const [sections, packages] = Arr.partition(
+  docsSections,
+  Filter.fromPredicate(([, pages]) => !pages[0].packageName),
 );
 
 function PageLinks({
@@ -68,6 +64,10 @@ function PageLinks({
 
     if (!link || !viewport) return;
 
+    const group = link.closest("details");
+
+    if (group) group.open = true;
+
     const scroller =
       viewport.scrollHeight > viewport.clientHeight
         ? viewport
@@ -84,46 +84,78 @@ function PageLinks({
     }
   }, [current, active]);
 
+  function links(pages: ReadonlyArray<Page>) {
+    return (
+      <SidebarMenu>
+        {Arr.map(pages, ({ slug, title }) => (
+          <SidebarMenuItem key={slug}>
+            <SidebarMenuButton
+              render={
+                <Link to={pagePath(slug)} reloadDocument={mode === "static"} />
+              }
+              ref={current === slug ? active : undefined}
+              isActive={current === slug}
+              onClick={mode === "mobile" ? () => sheet.close() : undefined}
+            >
+              {slug === "" && <BookOpen size={16} aria-hidden="true" />}
+              {slug === "how-to/workspace" && (
+                <Terminal size={16} aria-hidden="true" />
+              )}
+              {slug === "reference" ? (
+                <>
+                  <Search size={16} aria-hidden="true" />
+                  Search all symbols
+                </>
+              ) : (
+                title
+              )}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
+      </SidebarMenu>
+    );
+  }
+
+  function disclosure(label: string, pages: ReadonlyArray<Page>) {
+    const Icon = sectionIcons.get(label);
+    const expanded = Arr.some(pages, (page) => page.slug === current);
+
+    return (
+      <details key={label} open={expanded}>
+        <summary>
+          <SidebarGroupLabel className="max-[60rem]:min-h-[44px]">
+            {Icon && <Icon size={18} aria-hidden="true" />}
+            {label}
+            <ChevronRight size={16} className="ml-auto" aria-hidden="true" />
+          </SidebarGroupLabel>
+        </summary>
+        {links(pages)}
+      </details>
+    );
+  }
+
+  function sectionLinks(section: string, pages: ReadonlyArray<Page>) {
+    if (section === "Overview") return links(pages);
+
+    if (section !== "API reference") return disclosure(section, pages);
+
+    return (
+      <>
+        <SidebarGroupLabel>
+          <Braces size={18} aria-hidden="true" />
+          {section}
+        </SidebarGroupLabel>
+        {links(pages)}
+        {Arr.map(packages, ([label, modules]) => disclosure(label, modules))}
+      </>
+    );
+  }
+
   return (
     <SidebarContent label="Documentation">
-      {Arr.map(groups, ({ section, pages, Icon }) => (
+      {Arr.map(sections, ([section, pages]) => (
         <SidebarGroup key={section}>
-          {section !== "Overview" && (
-            <SidebarGroupLabel>
-              {Icon && <Icon size={18} aria-hidden="true" />}
-              {section}
-            </SidebarGroupLabel>
-          )}
-          <SidebarMenu>
-            {Arr.map(pages, ({ slug, title }) => (
-              <SidebarMenuItem key={slug}>
-                <SidebarMenuButton
-                  render={
-                    <Link
-                      to={pagePath(slug)}
-                      reloadDocument={mode === "static"}
-                    />
-                  }
-                  ref={current === slug ? active : undefined}
-                  isActive={current === slug}
-                  onClick={mode === "mobile" ? () => sheet.close() : undefined}
-                >
-                  {slug === "" && <BookOpen size={16} aria-hidden="true" />}
-                  {slug === "how-to/workspace" && (
-                    <Terminal size={16} aria-hidden="true" />
-                  )}
-                  {slug === "reference" ? (
-                    <>
-                      <Search size={16} aria-hidden="true" />
-                      Search all symbols
-                    </>
-                  ) : (
-                    title
-                  )}
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
-          </SidebarMenu>
+          {sectionLinks(section, pages)}
         </SidebarGroup>
       ))}
     </SidebarContent>

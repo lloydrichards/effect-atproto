@@ -1,4 +1,4 @@
-import { Array as Arr, Predicate, Record, String as Text } from "effect";
+import { Array as Arr, Predicate, String as Text } from "effect";
 import type { Code, Link, Root } from "mdast";
 import { gfmToMarkdown } from "mdast-util-gfm";
 import type { MdxJsxFlowElement, MdxJsxTextElement } from "mdast-util-mdx";
@@ -11,16 +11,17 @@ import {
 } from "mdast-util-to-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Plugin } from "vite";
+import bsky from "../../../../packages/bsky/package.json" with { type: "json" };
 import sdk from "../../../../packages/core/package.json" with { type: "json" };
-import { docsPages, pagePath, type Page } from "../docs-pages.ts";
+import { docsPages, docsSections, pagePath, type Page } from "../docs-pages.ts";
 import { siteUrl } from "../site-url.ts";
 
 const peers = sdk.peerDependencies;
 
 const compatibility = Arr.join(
   [
-    `These examples use ${sdk.name} ${sdk.version}, Effect ${peers.effect} and Node.js ${sdk.engines.node}.`,
-    "Import public SDK modules from `@effect-atproto/core`. Reading a public profile requires no sign-in.",
+    `These examples use ${sdk.name} ${sdk.version}, ${bsky.name} ${bsky.version}, Effect ${peers.effect} and Node.js ${sdk.engines.node}.`,
+    "Import Post and Profile from `@effect-atproto/bsky` and protocol modules from `@effect-atproto/core`.",
     `Install the optional \`@atproto/repo@${peers["@atproto/repo"]}\` peer when providing \`SignedRepo.Repository.layer\`.`,
   ],
   "\n",
@@ -39,14 +40,12 @@ const listing = (pages: ReadonlyArray<Page>) =>
   Arr.join(Arr.map(pages, entry), "\n");
 
 const markdownIndex = () => {
-  const sections = Arr.groupBy(docsPages, (page) => page.section);
-
   const lines = [
     "# effect-atproto",
     "> TypeScript SDK for AT Protocol clients and servers built with Effect. Read Bluesky data, serve XRPC operations and follow repository updates.",
     compatibility,
     ...Arr.map(
-      Record.toEntries(sections),
+      docsSections,
       ([section, pages]) => `## ${section}\n\n${listing(pages)}`,
     ),
     "## Optional",

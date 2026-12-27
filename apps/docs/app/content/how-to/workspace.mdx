@@ -16,6 +16,12 @@ npm pkg set type=module
 npm install --save-exact @effect-atproto/core@latest effect@4.2.1
 ```
 
+For [Bluesky profiles](/docs/reference/profile) and [posts](/docs/reference/post), install `@effect-atproto/bsky` alongside core. Replace the install command above with this one.
+
+```sh
+npm install --save-exact @effect-atproto/bsky@latest @effect-atproto/core@latest effect@4.2.1
+```
+
 Keep `package-lock.json` to reproduce the same installation with `npm ci`.
 
 ## Check the import
