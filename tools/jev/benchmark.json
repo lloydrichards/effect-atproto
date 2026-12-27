@@ -478,5 +478,101 @@
         "text": "it(\"returns the remote book title\", () => {\n  const catalog = { lookup: () => ({ title: \"Gulls\" }) }\n  const title = bookTitle(catalog, 42)\n  expect(title).toBe(\"Gulls\")\n})"
       }
     ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/service-argument",
+    "change": "Pass the active session into an operation instead of binding it at the command.",
+    "samples": [
+      {
+        "path": "Sample308.ts",
+        "expected": false,
+        "text": "export const load = (session: OAuthSession, limit: number) =>\n  history(limit).pipe(Effect.provideServiceEffect(CurrentAccount, fromOAuthSession(session)))"
+      },
+      {
+        "path": "Sample332.ts",
+        "expected": true,
+        "text": "export const history = Effect.fn(\"history\")(function* (session: OAuthSession, limit: number) {\n  const records = yield* request(() => session.listRecords(limit))\n  return records.map(decodeStatus)\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/service-argument",
+    "change": "Forward the storage SDK through a batch job.",
+    "samples": [
+      {
+        "path": "Sample315.ts",
+        "expected": true,
+        "text": "export const archive = (storage: Bucket, keys: string[]) =>\n  Effect.forEach(keys, key => move(storage, key))\nconst move = (storage: Bucket, key: string) => Effect.promise(() => storage.archive(key))"
+      },
+      {
+        "path": "Sample328.ts",
+        "expected": false,
+        "text": "export const archive = (keys: string[]) => Effect.forEach(keys, move)\nconst move = (key: string) => Storage.use(storage => Effect.promise(() => storage.archive(key)))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/service-argument",
+    "change": "Use an injected SDK method for ordinary reads versus comparing two sources.",
+    "samples": [
+      {
+        "path": "Sample301.ts",
+        "expected": true,
+        "text": "export const title = (read: Catalog[\"read\"], isbn: string) =>\n  Effect.map(read(isbn), book => book.title)"
+      },
+      {
+        "path": "Sample323.ts",
+        "expected": false,
+        "text": "export const compare = (local: Catalog, remote: Catalog, isbn: string) =>\n  Effect.zipWith(local.read(isbn), remote.read(isbn), (a, b) => a.title === b.title)"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/repeated-layer-build",
+    "change": "Provide a database pool inside the loop.",
+    "samples": [
+      {
+        "path": "Sample317.ts",
+        "expected": false,
+        "text": "export const importRows = (rows: Row[]) =>\n  Effect.forEach(rows, insert).pipe(Effect.provide(Database.pool(config)))"
+      },
+      {
+        "path": "Sample324.ts",
+        "expected": true,
+        "text": "export const importRows = (rows: Row[]) =>\n  Effect.forEach(rows, row => insert(row).pipe(Effect.provide(Database.pool(config))))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/repeated-layer-build",
+    "change": "Start a worker for each message versus isolating a worker for each tenant.",
+    "samples": [
+      {
+        "path": "Sample310.ts",
+        "expected": true,
+        "text": "export const process = (messages: Message[]) =>\n  Effect.forEach(messages, message => handle(message).pipe(Effect.provide(Worker.start(config))))"
+      },
+      {
+        "path": "Sample343.ts",
+        "expected": false,
+        "text": "export const process = (tenants: Tenant[]) =>\n  Effect.forEach(tenants, tenant => drain(tenant.queue).pipe(Effect.provide(Worker.start(tenant.credentials))))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/prefer-effect-module",
+    "change": "Check two fields on unknown input manually or through a schema.",
+    "samples": [
+      {
+        "path": "Sample371.ts",
+        "expected": true,
+        "text": "export function isPage(input: unknown) {\n  return typeof input === 'object' && input !== null &&\n    'title' in input && typeof input.title === 'string' &&\n    'next' in input && typeof input.next === 'string'\n}"
+      },
+      {
+        "path": "Sample352.ts",
+        "expected": false,
+        "text": "export const isPage = Schema.is(Schema.Struct({ title: Schema.String, next: Schema.String }))"
+      }
+    ]
   }
 ]

@@ -10,7 +10,13 @@ import {
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { expect, it } from "vitest";
-import { accuracy, benchmark, calibration } from "./Calibration.ts";
+import {
+  accuracy,
+  benchmark,
+  benchmarkIds,
+  calibration,
+} from "./Calibration.ts";
+import { fowler, source as sourceRules, tests } from "./Rules.ts";
 import {
   cacheEntries,
   eligible,
@@ -28,9 +34,9 @@ it("applies file questions once and scopes function questions to changed functio
   const all = questions(path, text, "all");
   const scopes = Arr.map(batch, (item) => item.scope);
 
-  expect(all).toHaveLength(24);
-  expect(batch).toHaveLength(21);
-  expect(new Set(Arr.map(batch, (item) => item.rule.id)).size).toBe(21);
+  expect(all).toHaveLength(26);
+  expect(batch).toHaveLength(23);
+  expect(new Set(Arr.map(batch, (item) => item.rule.id)).size).toBe(23);
   expect(Arr.filter(scopes, (scope) => scope !== "file")).toEqual(
     Arr.replicate("2:1-2:30", 3),
   );
@@ -244,7 +250,7 @@ it("batches the file once and includes exact cutoff hits with the correct severi
     type: "predicate",
     name: `q${index}`,
     probability:
-      index === 0 || index === batch.length - 1
+      index === 0 || rule.advisory || index === batch.length - 1
         ? rule.cutoff
         : rule.cutoff - 0.01,
   }));
@@ -260,6 +266,15 @@ it("batches the file once and includes exact cutoff hits with the correct severi
           severity: "error",
           scope: "file",
           line: 2,
+        },
+        {
+          rule: "anti-slop-effect-jev/prefer-effect-module",
+          severity: "warning",
+        },
+        { rule: "anti-slop-effect-jev/service-argument", severity: "warning" },
+        {
+          rule: "anti-slop-effect-jev/repeated-layer-build",
+          severity: "warning",
         },
         {
           rule: "anti-slop-martinfowler-jev/primitive-obsession",
@@ -396,7 +411,7 @@ it("distinguishes comment trivia from URL and template literal contents", () => 
 });
 
 it("keeps the benchmark blind and gives every rule a uniquely scoped pair", () => {
-  const batches = Arr.map(Arr.range(1, 6), benchmark);
+  const batches = Arr.map(benchmarkIds, benchmark);
   const examples = Arr.flatten(batches);
 
   const labels = (expected: boolean) =>
@@ -404,10 +419,14 @@ it("keeps the benchmark blind and gives every rule a uniquely scoped pair", () =
       sample.expected === expected ? sample.targets : [],
     );
 
-  for (const group of batches) expect(group).toHaveLength(10);
-  expect(new Set(Arr.map(examples, (sample) => sample.path)).size).toBe(60);
+  for (const group of batches) expect(group.length).toBeLessThanOrEqual(10);
+  expect(new Set(Arr.map(examples, (sample) => sample.path)).size).toBe(
+    examples.length,
+  );
   expect(labels(true)).toEqual(labels(false));
-  expect(new Set(labels(true)).size).toBe(23);
+  expect(new Set(labels(true))).toEqual(
+    new Set(Arr.map([...sourceRules, ...tests, ...fowler], (rule) => rule.id)),
+  );
 
   for (const sample of examples) {
     expect(sample.path).toMatch(/^Sample\d+(?:\.test)?\.ts$/u);

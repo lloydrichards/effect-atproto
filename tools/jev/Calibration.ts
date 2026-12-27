@@ -60,19 +60,20 @@ export const calibration = Arr.flatMap(pairs, ({ ids, examples }, index) =>
   }),
 );
 
+const batches = Arr.chunksOf(paired, 5);
+export const benchmarkIds = Arr.map(batches, (_, index) => String(index + 1));
+
 // Keep the original blind paths and send every applicable question. Only
 // the designated rule has a label, even when another rule also fires.
-export function benchmark(batch: number) {
-  return Arr.flatMap(
-    Arr.chunksOf(paired, 5)[batch - 1] ?? [],
-    ({ rule, samples }) =>
-      Arr.map(samples, ({ path, text, expected }) => ({
-        path,
-        text,
-        expected,
-        targets: [rule],
-        questions: questions(path, text, "all"),
-      })),
+export function benchmark(batch: string) {
+  return Arr.flatMap(batches[Number(batch) - 1] ?? [], ({ rule, samples }) =>
+    Arr.map(samples, ({ path, text, expected }) => ({
+      path,
+      text,
+      expected,
+      targets: [rule],
+      questions: questions(path, text, "all"),
+    })),
   );
 }
 

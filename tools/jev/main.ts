@@ -32,6 +32,7 @@ import {
 import {
   accuracy,
   benchmark,
+  benchmarkIds,
   calibration,
   type Labeled,
 } from "./Calibration.ts";
@@ -292,9 +293,7 @@ const runExamples = Effect.fn("Jev.runExamples")(function* (
   live: boolean,
   json: boolean,
 ) {
-  const examples = Option.isSome(batch)
-    ? benchmark(Number(batch.value))
-    : calibration;
+  const examples = Option.isSome(batch) ? benchmark(batch.value) : calibration;
 
   if (!live)
     return yield* Console.log(
@@ -437,9 +436,9 @@ const command = Command.make(
       ),
       Flag.optional,
     ),
-    batch: Flag.Literals("benchmark", ["1", "2", "3", "4", "5", "6"]).pipe(
+    batch: Flag.Literals("benchmark", benchmarkIds).pipe(
       Flag.withDescription(
-        "Run one batch of five labeled pairs with all applicable questions.",
+        "Run up to five labeled pairs with all applicable questions.",
       ),
       Flag.optional,
     ),
