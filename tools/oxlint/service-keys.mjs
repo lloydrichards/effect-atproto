@@ -1,4 +1,4 @@
-import { Array as Arr, String as Text } from "effect";
+import { Array as Arr, Context, Effect, String as Text } from "effect";
 import ts from "typescript-ast";
 
 const factories = ["Service", "Reference"];
@@ -126,4 +126,100 @@ export function checkServiceKeys(current, previous) {
       ? [`${location}: Preserve Context key ${original} for ${owner}`]
       : [];
   });
+}
+
+function isRequiredKey(type) {
+  return (
+    type.getProperty(Context.ServiceTypeId) &&
+    !type.getProperty("~effect/Context/Reference")
+  );
+}
+
+// Oxlint sees local service classes. Resolve imported implementations and
+// explicit Store["Service"] or typeof Store.Service projections here.
+function serviceType(checker, annotation) {
+  if (
+    ts.isIndexedAccessTypeNode(annotation) &&
+    ts.isLiteralTypeNode(annotation.indexType) &&
+    annotation.indexType.literal.text === "Service" &&
+    isRequiredKey(checker.getTypeAtLocation(annotation.objectType))
+  )
+    return annotation.objectType.getText();
+
+  if (
+    ts.isTypeQueryNode(annotation) &&
+    ts.isQualifiedName(annotation.exprName) &&
+    annotation.exprName.right.text === "Service" &&
+    isRequiredKey(checker.getTypeAtLocation(annotation.exprName.left))
+  )
+    return annotation.exprName.left.getText();
+
+  const type = checker.getTypeAtLocation(annotation);
+
+  const implementation =
+    type.aliasSymbol?.name === "Pick" ? type.aliasTypeArguments?.[0] : type;
+
+  const symbol = implementation?.getSymbol();
+
+  if (
+    !symbol?.valueDeclaration ||
+    implementation.getProperty(Context.ServiceTypeId)
+  )
+    return undefined;
+
+  const key = checker.getTypeOfSymbol(symbol);
+
+  return isRequiredKey(key) ? symbol.name : undefined;
+}
+
+export function serviceParameters(program, paths) {
+  const checker = program.getTypeChecker();
+  const issues = [];
+
+  function visit(node) {
+    ts.forEachChild(node, visit);
+
+    if (!ts.isParameter(node) || !node.type) return;
+    const fn = node.parent;
+
+    if (!fn.body) return;
+    const service = serviceType(checker, node.type);
+
+    if (!service) return;
+
+    // For Effect.fn and fnUntraced the wrapper returns the operation.
+    // Ignore inline callbacks (e.g. Service.use) and plain layer factories.
+    const parent = fn.parent;
+
+    const operation =
+      ts.isCallExpression(parent) && parent.arguments[0] === fn ? parent : fn;
+
+    if (
+      !ts.isFunctionDeclaration(operation) &&
+      !ts.isVariableDeclaration(operation.parent)
+    )
+      return;
+    const signatures = checker.getTypeAtLocation(operation).getCallSignatures();
+
+    if (
+      !Arr.some(signatures, (sig) =>
+        sig.getReturnType().getProperty(Effect.TypeId),
+      )
+    )
+      return;
+
+    const file = node.getSourceFile();
+    const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+    issues.push(
+      `${file.fileName}:${line}: no-service-parameters: Resolve ${service} through Effect requirements. Provide the intended instance at the caller's boundary.`,
+    );
+  }
+
+  for (const path of paths) {
+    const file = program.getSourceFile(path);
+
+    if (file) visit(file);
+  }
+
+  return issues;
 }
