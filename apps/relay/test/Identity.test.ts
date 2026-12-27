@@ -1,6 +1,6 @@
 // https://atproto.com/specs/sync — #identity signals a fresh DID lookup.
 import { withTestLog } from "./support/server.js";
-import { signingKeypair } from "./support/signing.js";
+import { signingKeypair, signingService } from "./support/signing.js";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { SignedRepo, XrpcServer } from "@effect-atproto/core";
 import { PostCollection } from "@repo/domain/Post";
@@ -45,31 +45,45 @@ const identity = messages["#identity"]({
 
 const writes = Effect.gen(function* () {
   const repositories = yield* SignedRepo.Repository;
-  const oldKey = yield* signingKeypair;
-  const key = yield* signingKeypair;
-  const empty = yield* repositories.open(did, Option.none());
+  const oldKey = yield* signingService(did, yield* signingKeypair);
+  const key = yield* signingService(did, yield* signingKeypair);
+  const empty = yield* repositories.open({ did, bytes: Option.none() });
 
   const create = (repo: typeof empty, signer: typeof key, text: string) =>
-    repo.stageCreate(signer, PostCollection, text, {
-      $type: PostCollection,
-      text,
-      createdAt: time,
-    });
+    repo
+      .stageCreate({
+        collection: PostCollection,
+        rkey: text,
+        record: {
+          $type: PostCollection,
+          text,
+          createdAt: time,
+        },
+      })
+      .pipe(Effect.provideService(SignedRepo.Signer, signer));
 
   const first = yield* create(empty, oldKey, "first");
-  const current = yield* repositories.open(did, Option.some(first.snapshot));
+
+  const current = yield* repositories.open({
+    did,
+    bytes: Option.some(first.snapshot),
+  });
+
   const stale = yield* create(current, oldKey, "stale");
   const next = yield* create(current, key, "next");
 
   const rotateAfterQueuedWrite = Effect.gen(function* () {
-    const queued = yield* repositories.open(did, Option.some(stale.snapshot));
+    const queued = yield* repositories.open({
+      did,
+      bytes: Option.some(stale.snapshot),
+    });
 
     return yield* create(queued, key, "rotated");
   });
 
   return {
-    oldKey: oldKey.did(),
-    key: key.did(),
+    oldKey: oldKey.keyDid,
+    key: key.keyDid,
     first,
     stale,
     next,
@@ -444,13 +458,28 @@ const peerWrite = Effect.gen(function* () {
   const signer = yield* signingKeypair;
   const repositories = yield* SignedRepo.Repository;
   const resident = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-  const empty = yield* repositories.open(resident, Option.none());
 
-  const other = yield* empty.stageCreate(signer, PostCollection, "other", {
-    $type: PostCollection,
-    text: "other",
-    createdAt: time,
+  const empty = yield* repositories.open({
+    did: resident,
+    bytes: Option.none(),
   });
+
+  const other = yield* empty
+    .stageCreate({
+      collection: PostCollection,
+      rkey: "other",
+      record: {
+        $type: PostCollection,
+        text: "other",
+        createdAt: time,
+      },
+    })
+    .pipe(
+      Effect.provideService(
+        SignedRepo.Signer,
+        yield* signingService(resident, signer),
+      ),
+    );
 
   return { signer, resident, other };
 });
@@ -1388,16 +1417,27 @@ it("rejects a signed block for a different DID without fetching a rotation snaps
       const repositories = yield* SignedRepo.Repository;
       const signer = yield* signingKeypair;
 
-      const empty = yield* repositories.open(
-        "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
-        Option.none(),
-      );
-
-      const wrong = yield* empty.stageCreate(signer, PostCollection, "wrong", {
-        $type: PostCollection,
-        text: "wrong",
-        createdAt: time,
+      const empty = yield* repositories.open({
+        did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        bytes: Option.none(),
       });
+
+      const wrong = yield* empty
+        .stageCreate({
+          collection: PostCollection,
+          rkey: "wrong",
+          record: {
+            $type: PostCollection,
+            text: "wrong",
+            createdAt: time,
+          },
+        })
+        .pipe(
+          Effect.provideService(
+            SignedRepo.Signer,
+            yield* signingService("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", signer),
+          ),
+        );
 
       const event = messages["#commit"]({
         payload: { ...commit(wrong, 1).payload, repo: did },

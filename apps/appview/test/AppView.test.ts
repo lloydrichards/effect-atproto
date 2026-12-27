@@ -531,13 +531,25 @@ const append = Effect.fnUntraced(function* (
     body,
   });
 
-  return yield* repositories.open(source.did, Option.some(write.snapshot));
+  return yield* repositories.open({
+    did: source.did,
+    bytes: Option.some(write.snapshot),
+  });
 });
+
+const signerLayer = Layer.unwrap(
+  signingKeypair.pipe(
+    Effect.map((keypair) =>
+      SignedRepo.Signer.layerFromKeypair({ accountDid: source.did, keypair }),
+    ),
+  ),
+);
 
 const replayLayer = Layer.mergeAll(
   Core,
   BunFileSystem.layer,
   SignedRepo.Repository.layer,
+  signerLayer,
   RelayStore.layer([source]).pipe(
     Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })),
   ),
@@ -555,15 +567,17 @@ it("stops if the Relay replays the saved commit at a different sequence", () =>
       const database = directory + "/index.sqlite";
       const relay = yield* launch(RelayRoutes);
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* signingKeypair;
-      const empty = yield* repositories.open(source.did, Option.none());
 
-      const first = yield* empty.stageCreate(
-        key,
-        PostCollection,
-        firstKey,
-        basePost,
-      );
+      const empty = yield* repositories.open({
+        did: source.did,
+        bytes: Option.none(),
+      });
+
+      const first = yield* empty.stageCreate({
+        collection: PostCollection,
+        rkey: firstKey,
+        record: basePost,
+      });
 
       yield* append(first, 1);
       const cursors: Array<string> = [];
@@ -600,43 +614,56 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
       const database = directory + "/rich.sqlite";
       const relay = yield* launch(RelayRoutes);
       const repositories = yield* SignedRepo.Repository;
-      const key = yield* signingKeypair;
-      const initial = yield* repositories.open(source.did, Option.none());
+
+      const initial = yield* repositories.open({
+        did: source.did,
+        bytes: Option.none(),
+      });
 
       // The repository's LexMap type omits bigint, but its CBOR writer signs it.
       const extension = { caption: "unrecognized" };
       Reflect.set(extension, "max", 9223372036854775807n);
       Reflect.set(extension, "min", -9223372036854775808n);
 
-      const rich = yield* initial.stageCreate(key, PostCollection, firstKey, {
-        ...basePost,
-        langs: ["en"],
-        facets: [
-          {
-            index: { byteStart: 0, byteEnd: 5 },
-            features: [{ $type: "app.bsky.richtext.facet#tag", tag: "hello" }],
+      const rich = yield* initial.stageCreate({
+        collection: PostCollection,
+        rkey: firstKey,
+        record: {
+          ...basePost,
+          langs: ["en"],
+          facets: [
+            {
+              index: { byteStart: 0, byteEnd: 5 },
+              features: [
+                { $type: "app.bsky.richtext.facet#tag", tag: "hello" },
+              ],
+            },
+          ],
+          embed: {
+            $type: "com.example.future",
+            data: extension,
           },
-        ],
-        embed: {
-          $type: "com.example.future",
-          data: extension,
         },
       });
 
       const first = yield* append(rich, 1);
 
-      const reply = yield* first.stageCreate(key, PostCollection, secondKey, {
-        ...basePost,
-        text: "Reply",
-        createdAt: later,
-        reply: {
-          root: {
-            uri: `at://${source.did}/${PostCollection}/${firstKey}`,
-            cid: rich.recordCid.toString(),
-          },
-          parent: {
-            uri: `at://${source.did}/${PostCollection}/${firstKey}`,
-            cid: rich.recordCid.toString(),
+      const reply = yield* first.stageCreate({
+        collection: PostCollection,
+        rkey: secondKey,
+        record: {
+          ...basePost,
+          text: "Reply",
+          createdAt: later,
+          reply: {
+            root: {
+              uri: `at://${source.did}/${PostCollection}/${firstKey}`,
+              cid: rich.recordCid.toString(),
+            },
+            parent: {
+              uri: `at://${source.did}/${PostCollection}/${firstKey}`,
+              cid: rich.recordCid.toString(),
+            },
           },
         },
       });
@@ -656,56 +683,66 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
       );
 
       const third = yield* append(
-        yield* second.stageUpdate(key, PostCollection, firstKey, {
-          ...basePost,
-          text: 42,
+        yield* second.stageUpdate({
+          collection: PostCollection,
+          rkey: firstKey,
+          record: {
+            ...basePost,
+            text: 42,
+          },
         }),
         3,
       );
 
       const fourth = yield* append(
-        yield* third.stageUpdate(key, PostCollection, secondKey, {
-          ...basePost,
-          labels: {
-            $type: "com.atproto.label.defs#selfLabels",
-            values: [{ val: "porn" }],
+        yield* third.stageUpdate({
+          collection: PostCollection,
+          rkey: secondKey,
+          record: {
+            ...basePost,
+            labels: {
+              $type: "com.atproto.label.defs#selfLabels",
+              values: [{ val: "porn" }],
+            },
           },
         }),
         4,
       );
 
       const visible = yield* append(
-        yield* fourth.stageCreate(
-          key,
-          PostCollection,
-          "3jui7kd2z2y2i",
-          basePost,
-        ),
+        yield* fourth.stageCreate({
+          collection: PostCollection,
+          rkey: "3jui7kd2z2y2i",
+          record: basePost,
+        }),
         5,
       );
 
       const hidden = yield* append(
-        yield* visible.stageUpdate(key, PostCollection, "3jui7kd2z2y2i", {
-          ...basePost,
-          text: "",
-          embed: {
-            $type: "app.bsky.embed.external",
-            external: {
-              uri: "https://example.org/",
-              title: "External",
-              description: "",
+        yield* visible.stageUpdate({
+          collection: PostCollection,
+          rkey: "3jui7kd2z2y2i",
+          record: {
+            ...basePost,
+            text: "",
+            embed: {
+              $type: "app.bsky.embed.external",
+              external: {
+                uri: "https://example.org/",
+                title: "External",
+                description: "",
+              },
             },
           },
         }),
         6,
       );
 
-      const last = yield* hidden.stageCreate(
-        key,
-        PostCollection,
-        "3jui7kd2z2y2g",
-        { ...basePost, text: "Still indexing" },
-      );
+      const last = yield* hidden.stageCreate({
+        collection: PostCollection,
+        rkey: "3jui7kd2z2y2g",
+        record: { ...basePost, text: "Still indexing" },
+      });
 
       const tip = yield* append(last, 7);
       yield* Effect.scoped(
@@ -730,12 +767,11 @@ it("projects rich signed posts, retires hidden edits and resumes at the next com
       );
       const resumed = yield* startAppView(database, relay, cursors);
 
-      const final = yield* tip.stageCreate(
-        key,
-        PostCollection,
-        "3jui7kd2z2y2h",
-        { ...basePost, text: "After restart", createdAt: later },
-      );
+      const final = yield* tip.stageCreate({
+        collection: PostCollection,
+        rkey: "3jui7kd2z2y2h",
+        record: { ...basePost, text: "After restart", createdAt: later },
+      });
 
       yield* append(final, 8);
       expect(
@@ -751,24 +787,30 @@ it.each(["mismatched root", "missing block"])(
     Effect.runPromise(
       Effect.gen(function* () {
         const repositories = yield* SignedRepo.Repository;
-        const key = yield* signingKeypair;
-        const empty = yield* repositories.open(source.did, Option.none());
 
-        const first = yield* empty.stageCreate(
-          key,
-          PostCollection,
-          firstKey,
-          basePost,
-        );
+        const empty = yield* repositories.open({
+          did: source.did,
+          bytes: Option.none(),
+        });
 
-        const head = yield* repositories.open(
-          source.did,
-          Option.some(first.snapshot),
-        );
+        const first = yield* empty.stageCreate({
+          collection: PostCollection,
+          rkey: firstKey,
+          record: basePost,
+        });
 
-        const other = yield* head.stageCreate(key, PostCollection, secondKey, {
-          ...basePost,
-          text: "other",
+        const head = yield* repositories.open({
+          did: source.did,
+          bytes: Option.some(first.snapshot),
+        });
+
+        const other = yield* head.stageCreate({
+          collection: PostCollection,
+          rkey: secondKey,
+          record: {
+            ...basePost,
+            text: "other",
+          },
         });
 
         const directory = yield* FileSystem.FileSystem.use((fs) =>
@@ -835,24 +877,30 @@ it.each(["changed", "unchanged", "quiet"] as const)(
 
         const database = directory + "/index.sqlite";
         const repositories = yield* SignedRepo.Repository;
-        const key = yield* signingKeypair;
-        const empty = yield* repositories.open(source.did, Option.none());
 
-        const first = yield* empty.stageCreate(
-          key,
-          PostCollection,
-          firstKey,
-          basePost,
-        );
+        const empty = yield* repositories.open({
+          did: source.did,
+          bytes: Option.none(),
+        });
 
-        const repo = yield* repositories.open(
-          source.did,
-          Option.some(first.snapshot),
-        );
+        const first = yield* empty.stageCreate({
+          collection: PostCollection,
+          rkey: firstKey,
+          record: basePost,
+        });
 
-        const updated = yield* repo.stageUpdate(key, PostCollection, firstKey, {
-          ...basePost,
-          text: "Reconciled edit",
+        const repo = yield* repositories.open({
+          did: source.did,
+          bytes: Option.some(first.snapshot),
+        });
+
+        const updated = yield* repo.stageUpdate({
+          collection: PostCollection,
+          rkey: firstKey,
+          record: {
+            ...basePost,
+            text: "Reconciled edit",
+          },
         });
 
         const tip = scenario === "changed" ? updated : first;
@@ -878,7 +926,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
         const binding = {
           did: source.did,
           origin: host.origin,
-          signingKey: key.did(),
+          signingKey: (yield* SignedRepo.Signer).keyDid,
         };
 
         const cursors: Array<string> = [];
@@ -941,6 +989,7 @@ it.each(["changed", "unchanged", "quiet"] as const)(
           Core,
           BunFileSystem.layer,
           SignedRepo.Repository.layer,
+          signerLayer,
         ]),
         Effect.timeout("8 seconds"),
       ),

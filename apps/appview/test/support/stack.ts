@@ -10,7 +10,9 @@ import { authorized, launch } from "../../../relay/test/support/server.js";
 import { AppViewRoutes, ingestion } from "../../src/AppView.js";
 import { AppViewStore } from "../../src/Store.js";
 
-export const Core = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+export const Core = XrpcClient.Client.layer.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 export function startAppView(
   database: string,

@@ -2,7 +2,7 @@ import type {
   HandleResolver,
   OAuthSession,
 } from "@atproto/oauth-client-browser";
-import { Identity, Syntax, XrpcClient } from "@effect-atproto/core";
+import { AtUri, Identity, Syntax, XrpcClient } from "@effect-atproto/core";
 import {
   createRecord,
   deleteRecord,
@@ -25,7 +25,6 @@ import {
   Ref,
   Schema,
   Scope,
-  String as Text,
   Tracer,
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
@@ -148,7 +147,7 @@ const resolveLocalHandle = Effect.fn("BrowserLogin.resolveLocalHandle")(
     const { fetch: previewFetch } = yield* Browser;
     const { origin } = account.value;
 
-    const response = yield* XrpcClient.query(Identity.resolveHandle, {
+    const response = yield* XrpcClient.query(Identity.resolveHandleQuery, {
       origin,
       params: { handle },
     }).pipe(
@@ -208,7 +207,7 @@ const BrowserIdentity = Layer.unwrap(
             (cause) =>
               new Identity.ResolutionError({
                 identifier: handle,
-                reason: "transport",
+                reason: Identity.ResolutionReason.Transport(),
                 cause,
               }),
           ),
@@ -526,9 +525,13 @@ export class BrowserLogin extends Context.Service<
           message: "Sign in as the author to change this post.",
         });
 
-      const prefix = `at://${post.author}/${PostCollection}/`;
+      const address = yield* Schema.decodeEffect(AtUri.RecordPartsFromString)(
+        post.uri,
+      ).pipe(
+        Effect.mapError(failed("This post has an invalid repository URI.")),
+      );
 
-      if (!Text.startsWith(post.uri, prefix))
+      if (address.repo !== post.author || address.collection !== PostCollection)
         return yield* new BrowserFailure({
           message: "This post has an invalid repository URI.",
         });
@@ -540,8 +543,10 @@ export class BrowserLogin extends Context.Service<
         input: {
           repo: post.author,
           collection: PostCollection,
-          rkey: Text.slice(post.uri, prefix.length),
-          swapRecord: post.cid,
+          rkey: address.rkey,
+          swapRecord: yield* Schema.decodeEffect(Syntax.Cid)(post.cid).pipe(
+            Effect.mapError(failed("This post has an invalid CID.")),
+          ),
         },
       };
     });

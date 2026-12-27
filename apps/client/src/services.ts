@@ -16,7 +16,7 @@ export const accounts = [
 export const appViewOrigin =
   import.meta.env.VITE_APPVIEW_ORIGIN ?? "http://127.0.0.1:9004";
 
-export const BrowserXrpc = XrpcClient.layer.pipe(
+export const BrowserXrpc = XrpcClient.Client.layer.pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 

@@ -1,3 +1,4 @@
+import { SignedRepo } from "@effect-atproto/core";
 import { signingKeypair } from "./signing.js";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { BunHttpServer } from "@effect/platform-bun";
@@ -49,7 +50,10 @@ export const startPds = Effect.fn("Test.startPds")(function* (
   const did = `did:plc:${Text.repeat(label, 24)}` as const;
   const key = yield* signingKeypair;
 
-  const repo = PdsRepository.layer({ did, key }).pipe(
+  const repo = PdsRepository.layer({ did }).pipe(
+    Layer.provide(
+      SignedRepo.Signer.layerFromKeypair({ accountDid: did, keypair: key }),
+    ),
     Layer.provide(
       SqliteClient.layer({ filename: `${directory}/pds-${label}.sqlite` }),
     ),

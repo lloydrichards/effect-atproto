@@ -23,7 +23,11 @@ import { createServer } from "node:http";
 import { localOAuthStore } from "./OAuthStore.js";
 
 const localHost = "127.0.0.1";
-const IdentityApi = XrpcServer.group("local-identity", Identity.resolveHandle);
+
+const IdentityApi = XrpcServer.group(
+  "local-identity",
+  Identity.resolveHandleQuery,
+);
 
 interface OAuthConfig {
   readonly resourcePort: number;
@@ -171,7 +175,7 @@ function identityRoutes(config: OAuthConfig, issuer: string) {
 
   const resolveHandle = XrpcServer.layer(IdentityApi, (builder) =>
     builder.handle(
-      Identity.resolveHandle,
+      Identity.resolveHandleQuery,
       ({ params }) =>
         Text.toLowerCase(params.handle) === config.handle
           ? Effect.succeed({ did })

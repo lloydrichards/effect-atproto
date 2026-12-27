@@ -1,7 +1,7 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Syntax } from "@effect-atproto/core";
+import { SignedRepo, Syntax } from "@effect-atproto/core";
 import {
   Array as Arr,
   Config,
@@ -157,10 +157,13 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
   const handle = settings.handle.pipe(Option.map(Text.toLowerCase));
 
   const account = Option.isSome(handle)
-    ? { did, key, handle: handle.value }
-    : { did, key };
+    ? { did, handle: handle.value }
+    : { did };
 
   const repository = PdsRepository.layer(account).pipe(
+    Layer.provide(
+      SignedRepo.Signer.layerFromKeypair({ accountDid: did, keypair: key }),
+    ),
     Layer.provide(SqliteClient.layer({ filename: database })),
   );
 

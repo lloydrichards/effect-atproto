@@ -53,7 +53,7 @@ import {
   withTestLog,
 } from "./support/server.js";
 
-const Core = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const Core = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
 const Client = Layer.merge(Core, Socket.layerWebSocketConstructorGlobal);
 
 class Connections {
@@ -168,19 +168,18 @@ const replay = Effect.fn("Test.replay")(function* (
   count: number,
   cursor: number = 0,
 ) {
-  const xrpc = yield* XrpcClient.Client;
-
-  return yield* xrpc
-    .subscribe(subscribeRepos, { origin, params: { cursor } })
-    .pipe(
-      Stream.filter(
-        (message): message is Extract<typeof message, { _tag: "#commit" }> =>
-          Predicate.isTagged(message, "#commit"),
-      ),
-      Stream.map((message) => message.payload),
-      Stream.take(count),
-      Stream.runCollect,
-    );
+  return yield* XrpcClient.subscribe(subscribeRepos, {
+    origin,
+    params: { cursor },
+  }).pipe(
+    Stream.filter(
+      (message): message is Extract<typeof message, { _tag: "#commit" }> =>
+        Predicate.isTagged(message, "#commit"),
+    ),
+    Stream.map((message) => message.payload),
+    Stream.take(count),
+    Stream.runCollect,
+  );
 });
 
 function run<A, E>(
@@ -801,9 +800,10 @@ it("rejects a wrong signing key and record operations that differ from the signe
           ),
         );
 
-        expect(Predicate.isTagged(wrongSigner, "RelayRejectedCommit")).toBe(
-          true,
-        );
+        expect(wrongSigner).toMatchObject({
+          _tag: "RelayRejectedCommit",
+          reason: "SignatureMismatch",
+        });
 
         const tampered: Commit = {
           ...event,
@@ -817,6 +817,7 @@ it("rejects a wrong signing key and record operations that differ from the signe
           yield* Effect.flip(verifyCommit(source, null, tampered)),
         ).toMatchObject({
           message: "The event operations do not match the verified repo diff.",
+          reason: "InvalidData",
         });
 
         const relay = yield* startRelay(

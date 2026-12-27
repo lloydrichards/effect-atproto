@@ -25,7 +25,6 @@ import {
 import { FetchHttpClient } from "effect/http";
 import {
   RejectedCommit,
-  repositoryReason,
   resolveSource,
   verifyCommit,
   type RelaySource,
@@ -65,10 +64,10 @@ export const verifySync = Effect.fn("Relay.verifySync")(function* (
 
   const repositories = yield* SignedRepo.Repository;
 
-  const { head } = yield* repositories.open(
-    source.did,
-    Option.fromNullishOr(previous),
-  );
+  const { head } = yield* repositories.open({
+    did: source.did,
+    bytes: Option.fromNullishOr(previous),
+  });
 
   // The exact signed block may predate a key rotation.
   if (Option.isSome(head) && head.value.cid.equals(root))
@@ -165,10 +164,10 @@ export const recoverExpired = Effect.fn("Relay.recoverExpired")(function* (
   const snapshot = yield* downloadSnapshot(source);
 
   if (previous) {
-    const { head } = yield* repositories.open(
-      source.did,
-      Option.fromNullishOr(previous),
-    );
+    const { head } = yield* repositories.open({
+      did: source.did,
+      bytes: Option.fromNullishOr(previous),
+    });
 
     const { roots } = yield* Car.read(snapshot, { cborOnly: true });
 
@@ -181,12 +180,12 @@ export const recoverExpired = Effect.fn("Relay.recoverExpired")(function* (
       return null;
   }
 
-  return yield* repositories.recover(
-    source.did,
-    source.signingKey,
-    Option.fromNullishOr(previous),
+  return yield* repositories.recover({
+    did: source.did,
+    signingKey: source.signingKey,
+    previous: Option.fromNullishOr(previous),
     snapshot,
-  );
+  });
 });
 
 /** Fully verify an upstream snapshot and derive its transition from the last saved head. */
@@ -199,35 +198,34 @@ export const backfill = Effect.fn("Relay.backfill")(function* (
   const snapshot = yield* downloadSnapshot(source);
 
   const verify = (key: string) =>
-    repositories.recover(
-      source.did,
-      key,
-      Option.fromNullishOr(previous),
+    repositories.recover({
+      did: source.did,
+      signingKey: key,
+      previous: Option.fromNullishOr(previous),
       snapshot,
-    );
+    });
 
-  const result = yield* Effect.result(verify(source.signingKey));
+  if (binding.signingKey) return yield* verify(source.signingKey);
 
-  if (Result.isSuccess(result)) return result.success;
+  return yield* verify(source.signingKey).pipe(
+    Effect.catchReason(
+      "SignedVerificationError",
+      "SignatureMismatch",
+      Effect.fnUntraced(function* (_, failure) {
+        // A rotation can finish while the export is in flight. Retry the same
+        // bytes only if the DID still confirms this provider and has a new key.
+        const refreshed = yield* resolveSource(binding);
 
-  if (
-    binding.signingKey ||
-    (yield* repositoryReason(result.failure, source.did, snapshot)) !==
-      "signature"
-  )
-    return yield* result.failure;
+        if (
+          refreshed.origin !== source.origin ||
+          refreshed.signingKey === source.signingKey
+        )
+          return yield* failure;
 
-  // A rotation can finish while the export is in flight. Retry the same
-  // bytes only if the DID still confirms this provider and has a new key.
-  const refreshed = yield* resolveSource(binding);
-
-  if (
-    refreshed.origin !== source.origin ||
-    refreshed.signingKey === source.signingKey
-  )
-    return yield* result.failure;
-
-  return yield* verify(refreshed.signingKey);
+        return yield* verify(refreshed.signingKey);
+      }),
+    ),
+  );
 });
 
 /** Verify an incremental write or obtain a signed snapshot across a gap or key change. */
@@ -250,9 +248,9 @@ export const verifyIncrement = Effect.fn("Relay.verifyIncrement")(function* (
 
   const failure = result.failure;
 
-  if (failure.reason === "continuity") return { recovery: undefined };
+  if (failure.reason === "Continuity") return { recovery: undefined };
 
-  if (binding.signingKey || failure.reason !== "signature")
+  if (binding.signingKey || failure.reason !== "SignatureMismatch")
     return yield* failure;
 
   if (cached) {
@@ -286,7 +284,11 @@ export const confirmHead = Effect.fn("Relay.confirmHead")(function* (
 ) {
   const account = yield* Schema.decodeUnknownEffect(Syntax.Did)(did);
   const repositories = yield* SignedRepo.Repository;
-  const { head } = yield* repositories.open(did, Option.some(snapshot));
+
+  const { head } = yield* repositories.open({
+    did,
+    bytes: Option.some(snapshot),
+  });
 
   if (Option.isNone(head)) return yield* invalidSync();
 

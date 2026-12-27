@@ -3,7 +3,7 @@
  */
 import { BunRuntime, BunStdio } from "@effect/platform-bun";
 import { FeedPost } from "@repo/domain/Post";
-import { Repo, Syntax, XrpcClient } from "@effect-atproto/core";
+import { AtUri, Repo, Syntax, XrpcClient } from "@effect-atproto/core";
 import {
   Config,
   Console,
@@ -14,7 +14,6 @@ import {
   Redacted,
   Schema,
   Stdio,
-  String as Text,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
 
@@ -64,11 +63,18 @@ const present = Effect.gen(function* () {
       })
       .pipe(authenticated);
 
-    return { rkey: Text.split(uri, "/").at(-1), uri, cid };
+    const { rkey } = yield* Schema.decodeEffect(AtUri.RecordPartsFromString)(
+      uri,
+    );
+
+    return { rkey, uri, cid };
   }
 
   if (first && ((action === "edit" && text) || action === "delete")) {
-    const params = { ...target, rkey: first };
+    const params = {
+      ...target,
+      rkey: yield* Schema.decodeEffect(Syntax.Tid)(first),
+    };
 
     const { cid, value } = yield* client.query(posts.getRecord, {
       origin,
@@ -103,7 +109,7 @@ BunRuntime.runMain(
     Effect.timeout("8 seconds"),
     Effect.provide([
       BunStdio.layer,
-      XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+      XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
     ]),
   ),
 );

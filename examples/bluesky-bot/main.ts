@@ -1,27 +1,14 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Post } from "@effect-atproto/bsky";
-import { Repo, Syntax, XrpcClient } from "@effect-atproto/core";
-import {
-  Array,
-  Console,
-  DateTime,
-  Effect,
-  Schema,
-  String as Str,
-} from "effect";
+import { Repo, XrpcClient } from "@effect-atproto/core";
+import { Array, Console, Effect } from "effect";
 import { Argument, CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 import { failure, login } from "./session";
 
 const collection = "app.bsky.feed.post";
 
-const read = Repo.getRecord(
-  Schema.Struct({
-    $type: Schema.Literal(collection),
-    text: Post.Text,
-    createdAt: Syntax.Datetime,
-  }),
-);
+const read = Repo.getRecord(Post.PlainTextRecord);
 
 const verificationFailed =
   "Post returned a receipt but verification failed. Inspect the record before retrying.";
@@ -29,13 +16,11 @@ const verificationFailed =
 const publish = Effect.fn("Bot.publish")(
   function* (text: string) {
     const { origin, repo, client } = yield* login;
-    const createdAt = DateTime.formatIso(yield* DateTime.now);
 
-    const { uri, cid } = yield* Post.create({
+    const { uri, cid, rkey, createdAt } = yield* Post.create({
       origin,
       repo,
       text,
-      createdAt,
     }).pipe(
       Effect.provideService(XrpcClient.Client, client),
       Effect.mapError(() =>
@@ -44,8 +29,6 @@ const publish = Effect.fn("Bot.publish")(
     );
 
     yield* Console.log(uri, cid);
-
-    const rkey = Str.slice(uri, `at://${repo}/${collection}/`.length);
 
     const record = yield* XrpcClient.query(read, {
       origin,
@@ -83,7 +66,7 @@ const bot = Command.make(
   Command.withDescription(
     "Preview one plain-text Bluesky post. No network access unless --publish is set.",
   ),
-  Command.provide(XrpcClient.layer),
+  Command.provide(XrpcClient.Client.layer),
 );
 
 BunRuntime.runMain(
