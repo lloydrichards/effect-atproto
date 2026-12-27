@@ -248,14 +248,25 @@ test("Back and reload restore the API search without a history entry per keystro
     .then(() => expect(page).toHaveURL("/"));
 });
 
-test("reference search finds categories, module descriptions and individual operations", ({
+test("reference search ranks packages first and finds categories, descriptions and operations", ({
   page,
 }) => {
   const search = page.getByRole("searchbox");
   const article = page.getByRole("article");
+  const modules = article.locator(".api-module h2 a");
 
   return page
     .goto("/docs/reference")
+    .then(() => search.fill("@effect-atproto/bs"))
+    .then(() => expect(modules).toHaveText(["Post", "Profile"]))
+    .then(() => search.fill("bs"))
+    .then(() =>
+      expect(
+        article.getByRole("link", { name: "subscribeRepos" }),
+      ).toBeVisible(),
+    )
+    .then(() => expect(modules.first()).toHaveText("Post"))
+    .then(() => expect(modules.nth(1)).toHaveText("Profile"))
     .then(() => search.fill("write records"))
     .then(() =>
       expect(
@@ -652,6 +663,11 @@ test("the docs and API share one sidebar across articles and direct links", ({
         "page",
       ),
     )
+    .then(() =>
+      menu
+        .locator("summary", { hasText: "@effect-atproto/core" })
+        .press("Enter"),
+    )
     .then(() => moduleLink.click())
     .then(() => expect(page.locator("article h1")).toContainText("XrpcClient"))
     .then(() => page.reload())
@@ -660,6 +676,7 @@ test("the docs and API share one sidebar across articles and direct links", ({
     .then(() => toggle.click())
     .then(() => expect(menu).not.toBeVisible())
     .then(() => toggle.click())
+    .then(() => menu.locator("summary", { hasText: "How-to guides" }).click())
     .then(() => guide.click())
     .then(() => expect(guide).toHaveAttribute("aria-current", "page"))
     .then(() => menu.getByRole("link", { name: "Search all symbols" }).click())
@@ -727,11 +744,16 @@ test.describe("prerendered documentation navigation", () => {
       .then(() => expect(nav).toBeHidden())
       .then(() => trigger.click())
       .then(() =>
-        nav.getByRole("link", { name: "XrpcClient", exact: true }).click(),
+        nav.locator("summary", { hasText: "@effect-atproto/bsky" }).click(),
       )
-      .then(() => expect(page).toHaveURL(/\/docs\/reference\/xrpcclient\/?$/u))
+      .then(() =>
+        nav.getByRole("link", { name: "Profile", exact: true }).click(),
+      )
+      .then(() => expect(page).toHaveURL(/\/docs\/reference\/profile\/?$/u))
       .then(() => page.setViewportSize({ width: 1280, height: 720 }))
       .then(() => expect(trigger).toBeHidden())
+      .then(() => expect(nav.locator('[aria-current="page"]')).toBeVisible())
+      .then(() => nav.locator("summary", { hasText: "How-to guides" }).click())
       .then(() => nav.getByRole("link", { name: "Resolve a handle" }).click())
       .then(() =>
         expect(page).toHaveURL(/\/docs\/how-to\/resolve-handle\/?$/u),

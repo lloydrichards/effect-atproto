@@ -2,22 +2,7 @@
   "outDir": ".cache/docgen",
   "exclude": ["src/index.ts", "src/internal/**"],
   "enforceVersion": false,
-  "examplesCompilerOptions": {
-    "noEmit": true,
-    "module": "preserve",
-    "moduleResolution": "bundler",
-    "target": "esnext",
-    "strict": true,
-    "skipLibCheck": true,
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "types": ["node"]
-  },
+  "examplesCompilerOptions": "../../tools/api-docs/tsconfig.docgen.json",
   "srcLink": "https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/",
-  "parseCompilerOptions": {
-    "module": "preserve",
-    "moduleResolution": "bundler",
-    "target": "esnext",
-    "strict": true,
-    "skipLibCheck": true
-  }
+  "parseCompilerOptions": "../../tools/api-docs/tsconfig.docgen.json"
 }

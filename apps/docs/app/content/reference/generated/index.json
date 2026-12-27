@@ -1,6 +1,7 @@
 [
   {
     "title": "Car",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/car",
     "description": "Read and write complete AT Protocol CAR v1 archives in memory. Both read and write verify the block hashes and declared roots.",
     "symbols": [
@@ -44,6 +45,7 @@
   },
   {
     "title": "Identity",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/identity",
     "description": "Look up account handles, verify their binding to a DID and find the account's personal data server (PDS) in its DID document.",
     "symbols": [
@@ -135,6 +137,7 @@
   },
   {
     "title": "LexCbor",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/lexcbor",
     "description": "Encode and decode AT Protocol DRISL-CBOR blocks with Effect Schema. from turns a schema into a codec for bytes. Use CidLink for native links in a block and CidLinkFromString to convert between links and CID strings.",
     "symbols": [
@@ -166,6 +169,7 @@
   },
   {
     "title": "Lexicon",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/lexicon",
     "description": "Build Effect schemas for records and unions identified by a Lexicon $type. Use typedObject to declare a variant and openUnion to support variants that other clients may add. Define a record and its key rule with collection. Validate JSON wire values with JsonObject or JsonValue.",
     "symbols": [
@@ -227,6 +231,7 @@
   },
   {
     "title": "Repo",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/repo",
     "description": "Read and write records on an account's personal data server (PDS). getRecord and listRecords decode records with a schema you supply. streamRecords follows pages automatically.",
     "symbols": [
@@ -306,6 +311,7 @@
   },
   {
     "title": "SignedRepo",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/signedrepo",
     "description": "Read account repository snapshots, stage signed writes on a PDS and verify repository events on a Relay. Repository works with buffered CAR archives. Your application owns durable storage.",
     "symbols": [
@@ -451,6 +457,7 @@
   },
   {
     "title": "Sync",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/sync",
     "description": "Inspect repository heads, download blobs and snapshots, and follow repository events from a PDS or Relay.",
     "symbols": [
@@ -494,6 +501,7 @@
   },
   {
     "title": "Syntax",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/syntax",
     "description": "Check AT Protocol identifiers and timestamps with Effect Schema. Decoding preserves the original string. The checks run locally, so a valid handle or record URI can still point to an account or record that does not exist.",
     "symbols": [
@@ -609,6 +617,7 @@
   },
   {
     "title": "Tid",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/tid",
     "description": "Allocate sortable record keys or repository revisions with Generator. Use Syntax.Tid to validate a timestamp identifier (TID) and PartsFromString to inspect its parts.",
     "symbols": [
@@ -640,6 +649,7 @@
   },
   {
     "title": "Xrpc",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/xrpc",
     "description": "Define an XRPC endpoint once and share its descriptor between client and server. Use query for GET, procedure for POST, and subscription for a WebSocket event stream.",
     "symbols": [
@@ -737,6 +747,7 @@
   },
   {
     "title": "XrpcClient",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/xrpcclient",
     "description": "Call XRPC endpoints with query, procedure and subscribe. Provide layer once and select a server by origin on each call. Use fromSession for an authenticated client bound to a single PDS.",
     "symbols": [
@@ -906,6 +917,7 @@
   },
   {
     "title": "XrpcServer",
+    "packageName": "@effect-atproto/core",
     "slug": "reference/xrpcserver",
     "description": "Serve XRPC queries, procedures and subscriptions with an Effect HTTP router. Assemble the endpoints with group and implement them together with layer.",
     "symbols": [
@@ -1004,6 +1016,58 @@
         "id": "accountverifierunavailable-class",
         "category": "Errors",
         "description": "The verifier could not establish an authentication result. The server returns HTTP 500 with InternalServerError and includes the nonce if available. The optional cause stays on the server."
+      }
+    ]
+  },
+  {
+    "title": "Post",
+    "packageName": "@effect-atproto/bsky",
+    "slug": "reference/post",
+    "description": "Publish a plain-text post with create and an authenticated XRPC client.",
+    "symbols": [
+      {
+        "title": "Text",
+        "id": "text",
+        "category": "",
+        "description": "Validate a plain-text post before publishing. Without an embed, text must be nonempty and fit both 300 graphemes and 3,000 UTF-8 bytes."
+      },
+      {
+        "title": "Text (type alias)",
+        "id": "text-type-alias",
+        "category": "",
+        "description": "The string validated by Text."
+      },
+      {
+        "title": "create",
+        "id": "create",
+        "category": "",
+        "description": "Create one post on the author's PDS. Supply a client authenticated for that origin and the account DID. The Effect clock supplies an ISO timestamp unless the caller provides one. The PDS assigns the record key."
+      }
+    ]
+  },
+  {
+    "title": "Profile",
+    "packageName": "@effect-atproto/bsky",
+    "slug": "reference/profile",
+    "description": "Read public profile fields from a Bluesky AppView with get.",
+    "symbols": [
+      {
+        "title": "View",
+        "id": "view",
+        "category": "",
+        "description": "Decode the account DID, handle and optional display text. Other AppView fields, including viewer state, are omitted from the result."
+      },
+      {
+        "title": "View (type alias)",
+        "id": "view-type-alias",
+        "category": "",
+        "description": "The public fields decoded by View."
+      },
+      {
+        "title": "get",
+        "id": "get",
+        "category": "",
+        "description": "Query an AppView by handle or DID. The caller supplies the HTTP client and AppView origin. Public reads require no session."
       }
     ]
   }

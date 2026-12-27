@@ -30,7 +30,16 @@ function matches(text: string, query: string) {
 function matchingModules(query: string) {
   if (!query) return modules;
 
-  const results = Arr.flatMap(modules, (entry) => {
+  const [packages, remaining] = Arr.partition(
+    modules,
+    Filter.fromPredicate(
+      ({ packageName }) =>
+        Text.startsWith(packageName, query) ||
+        Text.includes(packageName, "/" + query),
+    ),
+  );
+
+  const results = Arr.flatMap(remaining, (entry) => {
     if (matches(entry.title, query)) return [{ ...entry, direct: true }];
 
     const [named, others] = Arr.partition(
@@ -60,11 +69,12 @@ function matchingModules(query: string) {
     Filter.fromPredicate((entry) => entry.direct),
   );
 
-  return [...direct, ...related];
+  return [...packages, ...direct, ...related];
 }
 
 function resultSummary(count: number, term: string) {
-  if (!term) return "Search by module, symbol, category or description.";
+  if (!term)
+    return "Search by package, module, symbol, category or description.";
 
   if (!count) return "No results. Try a symbol or a shorter phrase.";
 
@@ -140,7 +150,7 @@ export function ApiIndex() {
           ref={input}
           type="search"
           disabled={!ready}
-          aria-label="Search modules, symbols, categories and descriptions"
+          aria-label="Search packages, modules, symbols, categories and descriptions"
           placeholder="Search the API"
           value={query}
           onChange={(event) => search(event.currentTarget.value)}
@@ -179,49 +189,53 @@ export function ApiIndex() {
           ))}
         </div>
       )}
-      {Arr.map(results, ({ title, slug, description, symbols }) => (
-        <section key={slug} className="api-module">
-          <h2>
-            <Link to={`/docs/${slug}`}>
-              <span>{title}</span>
-              <ArrowRight size={18} aria-hidden="true" />
-            </Link>
-          </h2>
-          {descriptionMatch(description, term)}
-          {Arr.map(
-            Rec.toEntries(Arr.groupBy(symbols, (symbol) => symbol.category)),
-            ([category, entries]) => (
-              <div key={category} className="api-category">
-                {category && (
-                  <h3>
-                    {term && matches(category, term) ? (
-                      <mark>{category}</mark>
-                    ) : (
-                      category
-                    )}
-                  </h3>
-                )}
-                <ul>
-                  {Arr.map(entries, (symbol) => (
-                    <li key={symbol.id}>
-                      <Link to={`/docs/${slug}#${symbol.id}`}>
+      {Arr.map(
+        results,
+        ({ title, slug, packageName, description, symbols }) => (
+          <section key={slug} className="api-module">
+            <h2>
+              <Link to={`/docs/${slug}`}>
+                <span>{title}</span>
+                <ArrowRight size={18} aria-hidden="true" />
+              </Link>
+              <small>{packageName}</small>
+            </h2>
+            {descriptionMatch(description, term)}
+            {Arr.map(
+              Rec.toEntries(Arr.groupBy(symbols, (symbol) => symbol.category)),
+              ([category, entries]) => (
+                <div key={category} className="api-category">
+                  {category && (
+                    <h3>
+                      {term && matches(category, term) ? (
+                        <mark>{category}</mark>
+                      ) : (
+                        category
+                      )}
+                    </h3>
+                  )}
+                  <ul>
+                    {Arr.map(entries, (symbol) => (
+                      <li key={symbol.id}>
+                        <Link to={`/docs/${slug}#${symbol.id}`}>
+                          {!matches(title, term) &&
+                          matches(`${title}.${symbol.title}`, term) ? (
+                            <mark>{symbol.title}</mark>
+                          ) : (
+                            symbol.title
+                          )}
+                        </Link>
                         {!matches(title, term) &&
-                        matches(`${title}.${symbol.title}`, term) ? (
-                          <mark>{symbol.title}</mark>
-                        ) : (
-                          symbol.title
-                        )}
-                      </Link>
-                      {!matches(title, term) &&
-                        descriptionMatch(symbol.description, term)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ),
-          )}
-        </section>
-      ))}
+                          descriptionMatch(symbol.description, term)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ),
+            )}
+          </section>
+        ),
+      )}
     </div>
   );
 }

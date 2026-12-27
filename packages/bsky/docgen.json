@@ -1,0 +1,8 @@
+{
+  "outDir": ".cache/docgen",
+  "exclude": ["src/index.ts", "src/internal/**"],
+  "enforceVersion": false,
+  "examplesCompilerOptions": "../../tools/api-docs/tsconfig.docgen.json",
+  "srcLink": "https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/",
+  "parseCompilerOptions": "../../tools/api-docs/tsconfig.docgen.json"
+}

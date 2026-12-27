@@ -2,11 +2,11 @@
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "effect-atproto",
   "description": "TypeScript SDK for AT Protocol clients and servers built with Effect. Read Bluesky data, define XRPC operations, verify repository updates and consume event streams.",
-  "folders": ["apps/docs/app/content", "packages/core"],
+  "folders": ["apps/docs/app/content", "packages/core", "packages/bsky"],
   "excludeFolders": ["test", "src", "scripts", "dist", "node_modules"],
   "excludeFiles": ["CHANGELOG.md", "NEWS.md"],
   "rules": [
     "Use the Effect peer version required by the installed @effect-atproto/core release.",
-    "Import SDK modules from @effect-atproto/core and use the public API reference for signatures."
+    "Import Post and Profile from @effect-atproto/bsky and protocol modules from @effect-atproto/core."
   ]
 }

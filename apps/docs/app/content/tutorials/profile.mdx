@@ -18,6 +18,8 @@ npm install --save-exact @effect-atproto/core@latest effect@4.2.1
 
 ## Request a profile
 
+This tutorial builds the query from its Lexicon to show how XRPC works. For a ready-made query, use [`Profile.get`](/docs/reference/profile#get) from `@effect-atproto/bsky`.
+
 The `origin` selects the public Bluesky AppView, which assembles profiles for apps. The `params.actor` parameter tells it which account to look up.
 
 Save this program as `profile.mts` in `bluesky-profile`. The `output` schema tells the client to read just `did` and `handle` as strings.

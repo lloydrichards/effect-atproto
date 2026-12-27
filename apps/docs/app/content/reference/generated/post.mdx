@@ -1,0 +1,69 @@
+# Post
+
+Publish a plain-text post with [`create`](#create) and an authenticated XRPC client.
+
+```ts
+import { Post } from "@effect-atproto/bsky";
+```
+
+## Quickstart
+
+**Example** (Prepare a write using the author's PDS)
+
+```ts
+import { Post } from "@effect-atproto/bsky"
+import type { Syntax, XrpcClient } from "@effect-atproto/core"
+
+const publish = (client: XrpcClient.Client, origin: string, repo: Syntax.Did) =>
+  Post.create(client, { origin, repo, text: "Hello from Effect!" })
+```
+
+## Text
+
+Validate a plain-text post before publishing. Without an embed, text
+must be nonempty and fit both 300 graphemes and 3,000 UTF-8 bytes.
+
+**Signature**
+
+```ts
+declare const Text: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L31)
+
+## Text (type alias)
+
+The string validated by [`Text`](#text).
+
+**Signature**
+
+```ts
+type Text = string
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L36)
+
+## create
+
+Create one post on the author's PDS. Supply a client authenticated for
+that origin and the account DID. The Effect clock supplies an ISO timestamp
+unless the caller provides one. The PDS assigns the record key.
+
+Check the repository before retrying a failed write. A lost or invalid
+response can follow a successful commit.
+
+**Signature**
+
+```ts
+declare const create: (
+  client: Pick<XrpcClient.Client, "procedure">,
+  options: {
+    readonly origin: string
+    readonly repo: Syntax.Did
+    readonly text: string
+    readonly createdAt?: Syntax.Datetime
+  }
+) => Effect.Effect<{ uri: string; cid: string }, XrpcClient.UnaryError<"InvalidSwap">, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L61)

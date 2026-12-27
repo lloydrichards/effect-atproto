@@ -23,12 +23,16 @@
 .api-index .api-module h2 {
   display: flex;
   align-items: end;
+  flex-wrap: wrap;
+  border-bottom: var(--edge);
   font-size: var(--text-xl);
 }
-.api-module h2::after {
-  content: "";
-  flex: 1;
-  border-bottom: var(--edge);
+.api-module h2 small {
+  margin-inline-start: auto;
+  padding-block: 0.5rem;
+  color: var(--color-muted-foreground);
+  font: var(--text-meta)/1.5 var(--font-mono);
+  letter-spacing: normal;
 }
 .api-module h2 a {
   display: inline-flex;
@@ -39,6 +43,7 @@
   color: var(--color-ink);
   background: var(--color-lavender);
   border: var(--edge);
+  margin-bottom: calc(-1 * var(--edge-width));
   font-weight: 780;
   text-decoration: none;
 }
