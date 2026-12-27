@@ -2,7 +2,7 @@
  * Persist a cursor per provider stream, a verified snapshot per DID and one
  * independently sequenced Relay log.
  */
-import { LexCbor } from "effect-atproto";
+import { LexCbor } from "@effect-atproto/core";
 import {
   Account,
   Commit,

@@ -9,8 +9,8 @@
 !packages/*/src/**
 !packages/*/tsconfig*.json
 !packages/config-typescript/*.json
-!packages/atproto/scripts/
-!packages/atproto/scripts/clean.mjs
+!packages/core/scripts/
+!packages/core/scripts/clean.mjs
 !infra/
 !infra/Post*.ts
 !apps/

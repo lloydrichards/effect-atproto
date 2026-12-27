@@ -1,6 +1,6 @@
 import { Array as Arr, Order, String as Text } from "effect";
 import { expect, test, type APIRequestContext } from "playwright/test";
-import sdk from "../../../packages/atproto/package.json" with { type: "json" };
+import sdk from "../../../packages/core/package.json" with { type: "json" };
 import { docsPages, pagePath } from "../app/docs-pages";
 
 const host = "https://effect-atproto.lloydrichards.dev";

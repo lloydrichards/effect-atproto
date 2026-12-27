@@ -1,4 +1,4 @@
-import { Syntax } from "effect-atproto";
+import { Syntax } from "@effect-atproto/core";
 import { TimelinePost } from "@repo/domain/Timeline";
 import { Array as Arr, Context, Data, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";

@@ -11,7 +11,7 @@
 
 - 45ca082: Read a repository’s commit CID and revision with `Sync.getLatestCommit`, check its hosting status with `Sync.getRepoStatus`, or page through repositories on a PDS or Relay with `Sync.listRepos`.
 - 0617993: Look up a handle’s DID with `Identity.resolveHandle` and inspect the account’s collections, DID document and handle status with `Repo.describeRepo` ([#32](https://github.com/lloydrichards/effect-atproto/issues/32)). Use `Identity.Resolver` to verify the handle against the DID document.
-- 28a2326: **Breaking change.** The SDK now exports twelve modules from `effect-atproto` and matching subpaths. See [Upgrade from 0.1.1](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#upgrade-from-011) for renamed imports and call signatures.
+- 28a2326: **Breaking change.** The SDK now exports twelve modules from `effect-atproto` and matching subpaths. See [Upgrade from 0.1.1](https://github.com/lloydrichards/effect-atproto/blob/fabd8c8aeab2db316eed81a031c888257b293f06/packages/atproto/GUIDE.md#upgrade-from-011) for renamed imports and call signatures.
 
   - Use `Xrpc.json` and `Xrpc.bytes` for bodies. Call `XrpcClient.query` directly or acquire the client with `yield* XrpcClient.Client`.
   - Replace `Collection.make` with `Lexicon.collection` and `Repo.collection` with `Repo.endpoints`. Pass a list descriptor to `Repo.streamRecords`.

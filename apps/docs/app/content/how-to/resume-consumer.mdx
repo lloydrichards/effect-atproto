@@ -45,7 +45,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Console, Effect, Layer, Option, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Car, LexCbor, Sync, XrpcClient } from "effect-atproto";
+import { Car, LexCbor, Sync, XrpcClient } from "@effect-atproto/core";
 
 const origin = "http://127.0.0.1:13013";
 const uri = "at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b";

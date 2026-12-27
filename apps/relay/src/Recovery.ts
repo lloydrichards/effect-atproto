@@ -3,7 +3,13 @@
  */
 import { type Head, RelayStore } from "./Store.js";
 import { decodeCommit, checkSignature, invalidSync } from "./SignedCommit.js";
-import { Car, LexCbor, SignedRepo, Syntax, XrpcClient } from "effect-atproto";
+import {
+  Car,
+  LexCbor,
+  SignedRepo,
+  Syntax,
+  XrpcClient,
+} from "@effect-atproto/core";
 import { type Commit, getRepo, SyncEvent } from "@repo/domain/RepoStream";
 import {
   Array as Arr,

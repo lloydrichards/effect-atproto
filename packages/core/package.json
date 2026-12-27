@@ -1,5 +1,5 @@
 {
-  "name": "effect-atproto",
+  "name": "@effect-atproto/core",
   "description": "Effect-first XRPC, repository, and sync APIs for AT Protocol",
   "license": "MIT",
   "files": [
@@ -24,7 +24,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lloydrichards/effect-atproto.git",
-    "directory": "packages/atproto"
+    "directory": "packages/core"
   },
   "bugs": {
     "url": "https://github.com/lloydrichards/effect-atproto/issues"

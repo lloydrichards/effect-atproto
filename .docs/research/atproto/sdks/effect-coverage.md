@@ -18,34 +18,34 @@ sources:
     resource: https://atproto.com/specs/label
     title: Labels specification
   - id: package
-    resource: ../../../../packages/atproto/package.json
+    resource: ../../../../packages/core/package.json
     title: Published surface and dependency boundaries
   - id: package-check
-    resource: ../../../../packages/atproto/scripts/check-package.sh
+    resource: ../../../../packages/core/scripts/check-package.sh
     title: Clean installs and browser consumer
   - id: explorer
     resource: ../../../../examples/repo-explorer/main.ts
     title: Read public collections and records
   - id: adapter
-    resource: ../../../../packages/atproto/src/internal/signedRepo.ts
+    resource: ../../../../packages/core/src/internal/signedRepo.ts
     title: Optional backend loading and private CID and CBOR imports
   - id: exports
-    resource: ../../../../packages/atproto/src/index.ts
+    resource: ../../../../packages/core/src/index.ts
     title: Public Effect modules
   - id: definitions
-    resource: ../../../../packages/atproto/src/Lexicon.ts
+    resource: ../../../../packages/core/src/Lexicon.ts
     title: Record schemas, collection key policy and JSON validation
   - id: repository-api
-    resource: ../../../../packages/atproto/src/Repo.ts
+    resource: ../../../../packages/core/src/Repo.ts
     title: Collection-specific record endpoints and pagination
   - id: identifiers
-    resource: ../../../../packages/atproto/src/Tid.ts
+    resource: ../../../../packages/core/src/Tid.ts
     title: TID conversion and generation using the shared Syntax schema
   - id: operations
-    resource: ../../../../packages/atproto/src/internal/RepoLexicons.ts
+    resource: ../../../../packages/core/src/internal/RepoLexicons.ts
     title: Generated operation registry
   - id: generator
-    resource: ../../../../packages/atproto/scripts/lexicon/Generate.ts
+    resource: ../../../../packages/core/scripts/lexicon/Generate.ts
     title: Effect Lexicon generation
   - id: measurement
     resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/sdk-coverage.mjs
@@ -93,7 +93,7 @@ sources:
 
 # Effect SDK coverage and migration priorities
 
-Keep one `effect-atproto` runtime for shared schemas, requests and repository operations. The [package map](#what-to-own-and-what-to-reuse) distinguishes the SDK from the official libraries it reuses and the policies each application owns.
+Keep one `@effect-atproto/core` runtime for shared schemas, requests and repository operations. The [package map](#what-to-own-and-what-to-reuse) distinguishes the SDK from the official libraries it reuses and the policies each application owns.
 
 ## What works today
 
@@ -182,7 +182,7 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 
 ## Package boundaries
 
-`effect-atproto` owns protocol schemas, repository operations and XRPC. Only the signed repository Layer loads the optional `@atproto/repo` peer. The browser client excludes that backend.[^exports][^package][^adapter][^package-check]
+`@effect-atproto/core` owns protocol schemas, repository operations and XRPC. Only the signed repository Layer loads the optional `@atproto/repo` peer. The browser client excludes that backend.[^exports][^package][^adapter][^package-check]
 
 The [XRPC design](../effect/xrpc-api-design.md) explains how session binding stays separate from operation definitions.[^definitions][^repository-api]
 

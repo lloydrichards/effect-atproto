@@ -61,14 +61,14 @@ export const runtimeAdapters = [
     operations: ["runPromise(blocked)"],
   },
   {
-    file: "packages/atproto/scripts/example.mjs",
+    file: "packages/core/scripts/example.mjs",
     reason:
       "Node starts the example without a platform package and must await Web handler disposal before exiting.",
     bridges: ["queryStatus.app: tryPromise(handler.dispose())"],
     operations: ["runPromise(queryStatus.pipe(Effect.provide(client)))"],
   },
   {
-    file: "packages/atproto/test/support/http.ts",
+    file: "packages/core/test/support/http.ts",
     reason:
       "The fake Fetch must return a native promise and reject unscripted requests. Web handler disposal and body reads can reject.",
     bridges: ["web: tryPromise(run)"],
@@ -203,7 +203,7 @@ export const providers = [
     ],
   },
   {
-    file: "packages/atproto/test/Identity.test.ts",
+    file: "packages/core/test/Identity.test.ts",
     reason:
       "Each resolution uses its own scripted HTTP responses and DNS settings.",
     operations: [
@@ -211,7 +211,7 @@ export const providers = [
     ],
   },
   {
-    file: "packages/atproto/test/support/http.ts",
+    file: "packages/core/test/support/http.ts",
     reason:
       "The SDK tests use the real client over the Fetch implementation or socket constructor supplied by each exchange.",
     operations: [

@@ -14,7 +14,7 @@
  * ```ts
  * import { Console, Effect, Layer } from "effect";
  * import { FetchHttpClient } from "effect/http";
- * import { Identity, XrpcClient } from "effect-atproto";
+ * import { Identity, XrpcClient } from "@effect-atproto/core";
  *
  * const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
  *
@@ -134,7 +134,7 @@ const remoteReasons = Data.taggedEnum<RemoteReason<string>>();
  *
  * ```ts
  * import { Effect, Option } from "effect";
- * import { Identity, type Syntax, XrpcClient } from "effect-atproto";
+ * import { Identity, type Syntax, XrpcClient } from "@effect-atproto/core";
  *
  * const findDid = (handle: Syntax.Handle) =>
  *   XrpcClient.query(Identity.resolveHandle, {
@@ -287,7 +287,7 @@ function endpointParams<P extends Schema.Top>(
  * **Example** (Accept just the query method)
  *
  * ```ts
- * import { Identity, type Syntax, type XrpcClient } from "effect-atproto";
+ * import { Identity, type Syntax, type XrpcClient } from "@effect-atproto/core";
  *
  * const resolve = (query: XrpcClient.Query, origin: string, handle: Syntax.Handle) =>
  *   query(Identity.resolveHandle, { origin, params: { handle } });
@@ -390,7 +390,7 @@ export interface Client {
    *
    * ```ts
    * import { Effect, Stream } from "effect";
-   * import { Sync, type Syntax, XrpcClient } from "effect-atproto";
+   * import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core";
    *
    * const blobSize = (origin: string, did: Syntax.Did, cid: string) =>
    *   Effect.gen(function* () {
@@ -429,7 +429,7 @@ export interface Client {
    *
    * ```ts
    * import { Schema } from "effect";
-   * import { Xrpc, XrpcClient } from "effect-atproto";
+   * import { Xrpc, XrpcClient } from "@effect-atproto/core";
    *
    * const countWords = Xrpc.procedure("com.example.text.countWords", {
    *   input: Xrpc.json(Schema.Struct({ text: Schema.String })),
@@ -466,7 +466,7 @@ export interface Client {
    * ```ts
    * import { Effect, Stream } from "effect";
    * import { Socket } from "effect/socket";
-   * import { Sync, XrpcClient } from "effect-atproto";
+   * import { Sync, XrpcClient } from "@effect-atproto/core";
    *
    * const firstEvent = Effect.gen(function* () {
    *   const client = yield* XrpcClient.Client;
@@ -515,7 +515,7 @@ export const Client = Context.Service<Client, Client>()(
  * import { Layer } from "effect";
  * import { FetchHttpClient } from "effect/http";
  * import { Socket } from "effect/socket";
- * import { XrpcClient } from "effect-atproto";
+ * import { XrpcClient } from "@effect-atproto/core";
  *
  * const clientLayer = Layer.merge(
  *   XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
@@ -615,7 +615,7 @@ export interface Session<E> {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc, type XrpcClient } from "effect-atproto";
+ * import { Xrpc, type XrpcClient } from "@effect-atproto/core";
  *
  * const setTheme = Xrpc.procedure("com.example.settings.setTheme", {
  *   input: Xrpc.json(Schema.Struct({ dark: Schema.Boolean })),
@@ -673,7 +673,7 @@ export class SessionOriginError extends Data.TaggedError(
  *
  * ```ts
  * import { Effect, Schema } from "effect";
- * import { Xrpc, XrpcClient } from "effect-atproto";
+ * import { Xrpc, XrpcClient } from "@effect-atproto/core";
  *
  * const status = Xrpc.query("com.example.account.status", {
  *   output: Xrpc.json(Schema.Struct({ ready: Schema.Boolean })),

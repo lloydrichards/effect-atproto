@@ -8,7 +8,7 @@ signed repository, use [`SignedRepo.Repository`](/docs/reference/signedrepo#repo
 and repository tree.
 
 ```ts
-import { Car } from "effect-atproto";
+import { Car } from "@effect-atproto/core";
 ```
 
 ## Quickstart
@@ -17,7 +17,7 @@ import { Car } from "effect-atproto";
 
 ```ts
 import { Effect, Option, Schema } from "effect"
-import { Car, LexCbor } from "effect-atproto"
+import { Car, LexCbor } from "@effect-atproto/core"
 
 const Post = LexCbor.from(Schema.Struct({ text: Schema.String }))
 const bytes = Schema.encodeSync(Post)({ text: "Hello" })
@@ -52,7 +52,7 @@ an independent copy before editing it.
 
 ```ts
 import { Effect } from "effect"
-import { Car } from "effect-atproto"
+import { Car } from "@effect-atproto/core"
 
 const rootLinks = (bytes: Uint8Array) =>
   Car.read(bytes, { cborOnly: true }).pipe(Effect.map((archive) => archive.roots.map((root) => root.toString())))
@@ -67,7 +67,7 @@ declare const read: (
 ) => Effect.Effect<Archive, DecodeError, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L170)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Car.ts#L170)
 
 ### write
 
@@ -85,7 +85,7 @@ missing root or a mismatched digest fails with [`EncodeError`](#encodeerror-clas
 
 ```ts
 import { Effect } from "effect"
-import { Car } from "effect-atproto"
+import { Car } from "@effect-atproto/core"
 
 const deduplicate = (bytes: Uint8Array) =>
   Car.read(bytes).pipe(Effect.flatMap(({ roots, blocks }) => Car.write(roots, blocks)))
@@ -100,7 +100,7 @@ declare const write: (
 ) => Effect.Effect<Uint8Array<ArrayBufferLike>, EncodeError, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L290)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Car.ts#L290)
 
 ## Types
 
@@ -132,7 +132,7 @@ export interface Archive {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L77)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Car.ts#L77)
 
 ### Block (interface)
 
@@ -148,7 +148,7 @@ export interface Block {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L67)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Car.ts#L67)
 
 ## Errors
 
@@ -168,7 +168,7 @@ export class DecodeError extends Data.TaggedError("CarDecodeError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L46)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Car.ts#L46)
 
 ### EncodeError (class)
 
@@ -186,7 +186,7 @@ export class EncodeError extends Data.TaggedError("CarEncodeError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Car.ts#L57)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Car.ts#L57)
 
 ## Related guides
 

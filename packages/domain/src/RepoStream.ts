@@ -1,7 +1,7 @@
 /**
  * The shared repo-event contract used by the public PDS and Relay streams.
  */
-import { Sync, Syntax, type SignedRepo, type Xrpc } from "effect-atproto";
+import { Sync, Syntax, type SignedRepo, type Xrpc } from "@effect-atproto/core";
 import { Array as Arr, Schema } from "effect";
 
 /**

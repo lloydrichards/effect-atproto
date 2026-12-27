@@ -7,7 +7,7 @@ import {
   String as Text,
 } from "effect";
 import ts from "typescript";
-import sdk from "../../packages/atproto/package.json" with { type: "json" };
+import sdk from "../../packages/core/package.json" with { type: "json" };
 
 const root = "apps/docs/app/content";
 
@@ -24,11 +24,11 @@ function checkPage(page, mdx) {
     const packages = Text.split(install, " ");
 
     if (
-      !Arr.contains(packages, "effect-atproto@latest") ||
+      !Arr.contains(packages, "@effect-atproto/core@latest") ||
       !Arr.contains(packages, "effect@" + peer)
     )
       return Effect.fail(
-        `Use effect-atproto@latest and effect@${peer} in ${page}`,
+        `Use @effect-atproto/core@latest and effect@${peer} in ${page}`,
       );
   }
 

@@ -10,7 +10,7 @@ for a trusted snapshot, [`Repository.verify`](#verify) for the next event
 and [`Repository.recover`](#recover) for a full snapshot after a gap.
 
 ```ts
-import { SignedRepo } from "effect-atproto";
+import { SignedRepo } from "@effect-atproto/core";
 ```
 
 ## Quickstart
@@ -19,7 +19,7 @@ import { SignedRepo } from "effect-atproto";
 
 ```ts
 import { Effect, Option } from "effect"
-import { SignedRepo } from "effect-atproto"
+import { SignedRepo } from "@effect-atproto/core"
 
 const posts = (did: string, bytes: Uint8Array, head: string) =>
   Effect.gen(function* () {
@@ -43,7 +43,7 @@ application and keep a separate [`Snapshot`](#snapshot-interface) for each accou
 declare class Repository
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L363)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L363)
 
 #### open
 
@@ -67,7 +67,7 @@ signature before relying on it.
 
 ```ts
 import { Effect, Option } from "effect";
-import { SignedRepo } from "effect-atproto";
+import { SignedRepo } from "@effect-atproto/core";
 
 const profile = (did: string, bytes: Uint8Array, recordCid: string) =>
   Effect.gen(function* () {
@@ -87,7 +87,7 @@ readonly open: (
 ) => Effect.Effect<Snapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L397)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L397)
 
 #### verify
 
@@ -112,7 +112,7 @@ state and use [`Repository.recover`](#recover) to bridge a gap.
 
 ```ts
 import { Option } from "effect";
-import { SignedRepo } from "effect-atproto";
+import { SignedRepo } from "@effect-atproto/core";
 
 const advance = (
   did: string,
@@ -136,7 +136,7 @@ readonly verify: (
 ) => Effect.Effect<Uint8Array, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L438)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L438)
 
 #### recover
 
@@ -160,7 +160,7 @@ its stream cursor.
 
 ```ts
 import { Effect, Option } from "effect";
-import { SignedRepo } from "effect-atproto";
+import { SignedRepo } from "@effect-atproto/core";
 
 const recoverAt = (
   did: string,
@@ -192,7 +192,7 @@ readonly recover: (
 ) => Effect.Effect<RecoveredSnapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L487)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L487)
 
 #### layer
 
@@ -206,7 +206,7 @@ during layer construction. Each view uses an in-memory blockstore.
 static readonly layer: Layer.Layer<Repository, RepositoryError, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L515)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L515)
 
 ## Snapshots
 
@@ -232,7 +232,7 @@ values before encoding the record. The original copy stays unchanged.
 
 ```ts
 import { Effect, Option } from "effect"
-import { SignedRepo } from "effect-atproto"
+import { SignedRepo } from "@effect-atproto/core"
 
 const firstProfile = (did: string, key: SignedRepo.SigningKey) =>
   Effect.gen(function* () {
@@ -298,7 +298,7 @@ export interface Snapshot {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L309)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L309)
 
 ### RecoveredSnapshot (interface)
 
@@ -311,7 +311,7 @@ describing the net effect of changes since the previous snapshot.
 export interface RecoveredSnapshot extends StagedWrite {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L273)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L273)
 
 ### Head (interface)
 
@@ -329,7 +329,7 @@ export interface Head {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L136)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L136)
 
 ### RecordPage (interface)
 
@@ -346,7 +346,7 @@ export interface RecordPage {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L171)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L171)
 
 ### StoredRecord (interface)
 
@@ -358,7 +358,7 @@ to decode them.
 
 ```ts
 import { Schema } from "effect"
-import { LexCbor, type SignedRepo } from "effect-atproto"
+import { LexCbor, type SignedRepo } from "@effect-atproto/core"
 
 const post = LexCbor.from(
   Schema.Struct({
@@ -378,7 +378,7 @@ export interface StoredRecord extends Car.Block {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L162)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L162)
 
 ## Writes
 
@@ -398,7 +398,7 @@ wrappers to native values before decoding.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon, SignedRepo } from "effect-atproto"
+import { Lexicon, SignedRepo } from "@effect-atproto/core"
 
 const note = Lexicon.collection("com.example.note", {
   key: "tid",
@@ -421,7 +421,7 @@ const edited = Schema.decodeUnknownSync(SignedRepo.RecordInput)({
 declare const RecordInput: Schema.Codec<RecordInput, RecordInput, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L110)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L110)
 
 ### RecordInput (interface)
 
@@ -440,7 +440,7 @@ export interface RecordInput extends Readonly<Partial<Record<string, RecordValue
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L70)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L70)
 
 ### RecordValue (type alias)
 
@@ -459,7 +459,7 @@ type RecordValue =
   | RecordInput
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L57)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L57)
 
 ### SigningKey (interface)
 
@@ -478,7 +478,7 @@ export interface SigningKey {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SigningKey.ts#L11)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SigningKey.ts#L11)
 
 ### StagedCreate (interface)
 
@@ -495,7 +495,7 @@ export interface StagedCreate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L246)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L246)
 
 ### StagedUpdate (interface)
 
@@ -510,7 +510,7 @@ export interface StagedUpdate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L265)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L265)
 
 ### StagedWrite (interface)
 
@@ -527,7 +527,7 @@ export interface StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L256)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L256)
 
 ## Diffs
 
@@ -558,7 +558,7 @@ export interface RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L220)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L220)
 
 ### CreateDiff (interface)
 
@@ -573,7 +573,7 @@ export interface CreateDiff extends RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L235)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L235)
 
 ### RecordOperation (type alias)
 
@@ -584,7 +584,7 @@ A deletion has `cid: null`.
 **Example** (Read the CID of the affected record)
 
 ```ts
-import type { SignedRepo } from "effect-atproto"
+import type { SignedRepo } from "@effect-atproto/core"
 
 const affectedCid = (op: SignedRepo.RecordOperation) =>
   op.action === "delete" ? op.prev?.toString() : op.cid.toString()
@@ -613,7 +613,7 @@ type RecordOperation =
     }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepo.ts#L190)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L190)
 
 ## Errors
 
@@ -640,7 +640,7 @@ export class RepositoryError extends Data.TaggedError("SignedRepositoryError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L17)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L17)
 
 ### RecordAlreadyExists (class)
 
@@ -657,7 +657,7 @@ export class RecordAlreadyExists extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L28)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L28)
 
 ### RecordNotFound (class)
 
@@ -673,7 +673,7 @@ export class RecordNotFound extends Data.TaggedError("SignedRecordNotFound")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/SignedRepoErrors.ts#L39)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepoErrors.ts#L39)
 
 ## Related guides
 

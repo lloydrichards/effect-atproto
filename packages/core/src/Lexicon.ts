@@ -11,7 +11,7 @@
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon } from "effect-atproto";
+ * import { Lexicon } from "@effect-atproto/core";
  *
  * const Image = Lexicon.typedObject("com.example.embed#image", {
  *   alt: Schema.String,
@@ -84,7 +84,7 @@ export type TypedObject<
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon } from "effect-atproto";
+ * import { Lexicon } from "@effect-atproto/core";
  *
  * const Link = Lexicon.typedObject("com.example.link", { url: Schema.String });
  * const link = Schema.decodeUnknownSync(Link)({
@@ -130,7 +130,7 @@ type Member = Schema.Top & {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon } from "effect-atproto";
+ * import { Lexicon } from "@effect-atproto/core";
  *
  * const Embed = Lexicon.openUnion([
  *   Lexicon.typedObject("com.example.embed#image", { alt: Schema.String }),
@@ -243,7 +243,7 @@ function keySchemas(rule: KeyRule) {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon, Repo } from "effect-atproto";
+ * import { Lexicon, Repo } from "@effect-atproto/core";
  *
  * const profile = Lexicon.collection("app.bsky.actor.profile", {
  *   key: Schema.Literal("self"),
@@ -390,7 +390,7 @@ function isLexiconValue(value: Schema.Json) {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon } from "effect-atproto";
+ * import { Lexicon } from "@effect-atproto/core";
  *
  * const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
  *   $type: "blob",
@@ -427,7 +427,7 @@ export type JsonValue = typeof JsonValue.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon } from "effect-atproto";
+ * import { Lexicon } from "@effect-atproto/core";
  *
  * const accepts = Schema.is(Lexicon.JsonObject);
  * const bytes = { $bytes: "AP8=" };

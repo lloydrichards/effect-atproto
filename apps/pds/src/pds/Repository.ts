@@ -1,7 +1,7 @@
 /**
  * Signs repository updates and stores the head and public event in one transaction.
  */
-import { LexCbor, SignedRepo, Tid } from "effect-atproto";
+import { LexCbor, SignedRepo, Tid } from "@effect-atproto/core";
 import { PostTraceCommit, PostTraceSpan } from "@repo/domain/PostTrace";
 import { Commit } from "@repo/domain/RepoStream";
 import {

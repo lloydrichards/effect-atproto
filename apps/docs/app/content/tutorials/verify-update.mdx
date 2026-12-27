@@ -13,7 +13,7 @@ mkdir signed-posts
 cd signed-posts
 npm init -y
 npm pkg set type=module
-npm install --save-exact effect-atproto@latest effect@4.2.1 @atproto/repo@0.13.0 @atproto/crypto@0.5.9
+npm install --save-exact @effect-atproto/core@latest effect@4.2.1 @atproto/repo@0.13.0 @atproto/crypto@0.5.9
 ```
 
 The SDK uses `@atproto/repo` to sign and verify updates. Your application chooses which key to trust and when to save a verified copy. This project uses local files. You can run it without a server or a public account.
@@ -30,7 +30,7 @@ The binary format, CBOR, preserves byte arrays and CID links in both files.
 ```ts file="repo.ts" project="signed-posts"
 import { readFileSync } from "node:fs";
 import { Option, Schema } from "effect";
-import { LexCbor, SignedRepo } from "effect-atproto";
+import { LexCbor, SignedRepo } from "@effect-atproto/core";
 
 export const did = "did:web:bob.example";
 export const collection = "app.bsky.feed.post";
@@ -108,7 +108,7 @@ Save `write.ts`. The writer opens the last verified snapshot. Its `put` command 
 import { readFileSync, writeFileSync } from "node:fs";
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { Effect, Option, Schema } from "effect";
-import { SignedRepo } from "effect-atproto";
+import { SignedRepo } from "@effect-atproto/core";
 import { collection, did, load, Update } from "./repo.ts";
 
 const [, , action, rkey, text] = process.argv;
@@ -181,7 +181,7 @@ Save this as `verify.ts`. On the first run, there's no saved snapshot, so `previ
 ```ts file="verify.ts" project="signed-posts"
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Effect, Option, Schema } from "effect";
-import { SignedRepo } from "effect-atproto";
+import { SignedRepo } from "@effect-atproto/core";
 import { did, load, State, Update } from "./repo.ts";
 
 const trusted = readFileSync("local/trusted.txt", "utf8");
@@ -221,7 +221,7 @@ Use a page size of one to see how pagination works with two posts. Pass the [cur
 
 ```ts file="read.ts" project="signed-posts"
 import { Effect, Option, Schema } from "effect";
-import { LexCbor, SignedRepo } from "effect-atproto";
+import { LexCbor, SignedRepo } from "@effect-atproto/core";
 import { collection, load } from "./repo.ts";
 
 const Post = LexCbor.from(

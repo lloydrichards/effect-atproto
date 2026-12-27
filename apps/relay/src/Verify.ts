@@ -13,7 +13,7 @@ import {
   Sync,
   Syntax,
   XrpcClient,
-} from "effect-atproto";
+} from "@effect-atproto/core";
 import type { Commit } from "@repo/domain/RepoStream";
 import { Array as Arr, Data, Effect, Option, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";

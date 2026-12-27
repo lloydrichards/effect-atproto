@@ -20,7 +20,7 @@ import {
   reviewAll,
 } from "./Review.ts";
 
-const path = "packages/atproto/src/Example.ts";
+const path = "packages/core/src/Example.ts";
 const text = "function first() { return 1 }\nfunction second() { return 2 }";
 const batch = questions(path, text, new Set([2]));
 
@@ -63,7 +63,7 @@ it("reviews workspace examples and limits their tests to the test rule", () => {
 it("excludes generated output, declaration files and unrelated paths", () => {
   expect(eligible(path)).toBe(true);
   expect(eligible("apps/client/src/Composer.tsx")).toBe(true);
-  expect(eligible("packages/atproto/dist/index.ts")).toBe(false);
+  expect(eligible("packages/core/dist/index.ts")).toBe(false);
   expect(eligible("apps/client/src/index.d.ts")).toBe(false);
   expect(eligible("examples/repo-explorer/node_modules/effect/index.ts")).toBe(
     false,
@@ -107,9 +107,7 @@ function provider(
         new TextDecoder().decode(request.body.body),
       ).pipe(Effect.orDie);
 
-      if (
-        Text.startsWith(body.input, "File: packages/atproto/src/Unavailable.ts")
-      )
+      if (Text.startsWith(body.input, "File: packages/core/src/Unavailable.ts"))
         return HttpClientResponse.fromWeb(
           request,
           Response.json(
@@ -302,7 +300,7 @@ it("keeps completed files and redacts provider failures in a mixed batch", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const audit = yield* reviewAll([
-        { ...input, path: "packages/atproto/src/Unavailable.ts" },
+        { ...input, path: "packages/core/src/Unavailable.ts" },
         input,
       ]);
 
@@ -544,7 +542,7 @@ it("reports the unreviewed tail when a batch cannot be priced", () =>
     Effect.gen(function* () {
       const unavailable = {
         ...input,
-        path: "packages/atproto/src/Unavailable.ts",
+        path: "packages/core/src/Unavailable.ts",
       };
 
       const audit = yield* reviewAll(

@@ -1335,7 +1335,7 @@ test("the optional network example includes four files and its own troubleshooti
     .then(() =>
       content.getByRole("link", { name: "two-server example" }).click(),
     )
-    .then(() => expect(content).toContainText("effect-atproto@latest"))
+    .then(() => expect(content).toContainText("@effect-atproto/core@latest"))
     .then(() =>
       expect(content.locator(".code-header span.text-pretty")).toHaveText([
         "network.ts",

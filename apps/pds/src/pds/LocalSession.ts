@@ -3,7 +3,7 @@
  */
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Node crypto supplies the fixed-length constant-time comparison for local session tokens.
 import { timingSafeEqual } from "node:crypto";
-import { XrpcServer } from "effect-atproto";
+import { XrpcServer } from "@effect-atproto/core";
 import { Effect, Layer, Redacted } from "effect";
 import { PostWriteScope } from "./Contract.js";
 

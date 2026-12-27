@@ -1,6 +1,6 @@
-# effect-atproto guide
+# @effect-atproto/core guide
 
-Start with [a public profile query](README.md#read-a-public-profile). All examples use the `effect-atproto` entry point and Effect 4.2.1.
+Start with [a public profile query](README.md#read-a-public-profile). All examples use the `@effect-atproto/core` entry point and Effect 4.2.1.
 
 | Task                   | Examples                                                                                                                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -10,25 +10,6 @@ Start with [a public profile query](README.md#read-a-public-profile). All exampl
 | Build an XRPC API      | [Errors](#handle-xrpc-errors) · [HTTP bodies](#stream-an-http-body) · [Handlers](#serve-a-group) · [Subscriptions](#subscribe-to-an-event-stream)                                                       |
 | Authenticate           | [Client sessions](#send-authenticated-requests) · [Protected routes](#protect-a-server-endpoint)                                                                                                        |
 | Contribute             | [Generate descriptors](#generate-xrpc-descriptors) · [Build and test](#develop)                                                                                                                         |
-
-## Upgrade from 0.1.1
-
-During beta, minor releases can break compatibility. Version 0.2 changes public imports and call signatures. Install `effect@4.2.1` and, if you provide `SignedRepo.Repository.layer`, `@atproto/repo@0.13.0`. You can import each module from the package root or its own subpath.
-
-| In 0.1.1                                                           | In 0.2                                                                                                                                                                     |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Identity.Did`, `Identity.Handle`, `Tid.Tid`                       | `Syntax.Did`, `Syntax.Handle`, `Syntax.Tid`                                                                                                                                |
-| `LexiconJson.JsonValue`, `LexiconJson.JsonObject`, root `CidLink`  | `Lexicon.JsonValue`, `Lexicon.JsonObject`, `LexCbor.CidLink`                                                                                                               |
-| `XrpcBody.json`, `XrpcBody.bytes`                                  | `Xrpc.json`, `Xrpc.bytes`                                                                                                                                                  |
-| `yield* XrpcClient`, `XrpcClient["Service"]`                       | `yield* XrpcClient.Client`, type `XrpcClient.Client`                                                                                                                       |
-| `XrpcError`, `XrpcRemoteError`                                     | `XrpcClient.UnaryError`, `XrpcClient.RemoteError`. Other client error classes also lose the `Xrpc` prefix. Keep existing `catchTag` strings.                               |
-| `XrpcSession.client(session)`                                      | [`XrpcClient.fromSession(session)`](#send-authenticated-requests). Catch `XrpcSessionTransportError` directly on the call.                                                 |
-| `Collection.make`, `Repo.collection`                               | [`Lexicon.collection`, `Repo.endpoints`](#define-a-collection). Use `key: "tid"` or `key: "any"` for generated keys. Custom key schemas require an explicit key on create. |
-| `Repo.streamRecords(schema, options)`                              | `Repo.streamRecords(Repo.listRecords(schema), options)`. For collection checks, pass `Repo.endpoints(profile).listRecords` as the first argument.                          |
-| `XrpcGroup.make`, separate `XrpcServer.handlers` and `layer` calls | [`XrpcServer.group`, `XrpcServer.layer(group, build)`](#serve-a-group)                                                                                                     |
-| `.middleware(endpoint, RequireAccount)`, `RequireAccount.layer`    | [`.requireAccount(endpoint)`](#protect-a-server-endpoint). Provide `XrpcServer.AccountVerifier` directly and read `XrpcServer.CurrentAccount` in the handler.              |
-
-Use `Option` from `effect` to check [identity lookups](#read-a-repository-record), [snapshot heads and missing records](#work-with-signed-repository-snapshots), [XRPC error metadata](#handle-xrpc-errors) and [subscription close reasons](#subscribe-to-an-event-stream). When opening a snapshot, omitting the third argument skips the head check. Passing `Option.none()` there requires an empty repository.
 
 ## Handle XRPC errors
 
@@ -44,24 +25,19 @@ Ask a provider for the DID behind a handle with `Identity.resolveHandle`. On a P
 
 `Repo.describeRepo` declares no errors in its Lexicon. The stock PDS returns HTTP 400 with `RepoNotFound` for a missing repository or `RepoDeactivated` for a deactivated account. In both cases, the client preserves the code in `XrpcClient.RemoteError.reason.code` with `reason._tag === "Undeclared"`.
 
-The lookup helper accepts just the client's `query` method. Its type, `XrpcClient.Query`, lets TypeScript infer the parameters, result and declared errors from `Identity.resolveHandle`.
-
 ```ts
-import { Identity, Repo, type Syntax, XrpcClient } from "effect-atproto";
+import { Identity, Repo, type Syntax, XrpcClient } from "@effect-atproto/core";
 import { Effect } from "effect";
-
-const lookup = (
-  query: XrpcClient.Query,
-  origin: string,
-  handle: Syntax.Handle,
-) => query(Identity.resolveHandle, { origin, params: { handle } });
 
 export const describe = Effect.fnUntraced(function* (
   origin: string,
   handle: Syntax.Handle,
 ) {
   const client = yield* XrpcClient.Client;
-  const { did } = yield* lookup(client.query, origin, handle);
+  const { did } = yield* client.query(Identity.resolveHandle, {
+    origin,
+    params: { handle },
+  });
   return yield* client.query(Repo.describeRepo, {
     origin,
     params: { repo: did },
@@ -71,16 +47,12 @@ export const describe = Effect.fnUntraced(function* (
 
 The lookup can return the declared `HandleNotFound` error. The description includes the full `didDoc` JSON object and the PDS's `handleIsCorrect` flag. For independent verification, use the `Identity.Resolver` service's `resolveHandle` method, which checks the DID document's handle claim.
 
-Use `XrpcClient.Procedure` and `XrpcClient.Subscribe` to pass the other two methods to helpers. If your library exports a function that returns `client.query`, TypeScript infers `XrpcClient.Query` as its return type.
-
-The [host support table](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#verify-discovery-and-sync) covers this example, repository status, paging and blob downloads. The stock PDS serves all six queries. The demo PDS serves only handle lookup, and only with local OAuth enabled. Its unsupported routes return an empty HTTP 404, which the SDK reports as `XrpcResponseError` with reason `error-envelope`.
-
 ## Read a repository record
 
 To read a record directly from its Personal Data Server (PDS), find the PDS in the account's DID document. Pass your record schema to `Repo.getRecord`.
 
 ```ts
-import { Identity, Repo, XrpcClient } from "effect-atproto";
+import { Identity, Repo, XrpcClient } from "@effect-atproto/core";
 import { Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 
@@ -128,7 +100,7 @@ Use `Repo.putRecord(recordSchema)` to write at a fixed record key and `Repo.dele
 Use one schema for the collection NSID, record key and required `$type`. The example reads a profile with the fixed key `self` and keeps unrecognized fields for a later edit.
 
 ```ts
-import { Lexicon, Repo } from "effect-atproto";
+import { Lexicon, Repo } from "@effect-atproto/core";
 import { Schema } from "effect";
 
 const profile = Lexicon.collection("app.bsky.actor.profile", {
@@ -156,7 +128,7 @@ For a helper that accepts either a read or a write, use `Repo.Endpoint<typeof pr
 ### Nested unions and batch writes
 
 ```ts
-import { Lexicon } from "effect-atproto";
+import { Lexicon } from "@effect-atproto/core";
 import { Schema } from "effect";
 
 const image = Lexicon.typedObject("com.example.embed#image", {
@@ -169,7 +141,7 @@ The inferred `Lexicon.TypedObject<Tag, Fields>` describes the image schema. Its 
 
 A future tag retains its fields. An image missing `alt` fails validation. Use `Schema.Union` with typed objects for closed variants. For an open union, validate with the member schema before relying on its fields because a future member's discriminator has type `string`.
 
-`Repo.applyWrites` describes a single batch request to a compatible PDS. Each element of `writes` uses the full tag such as `com.atproto.repo.applyWrites#create`. The corresponding record goes in `value`. Supply `swapCommit` to require a specific repository head. The descriptor validates the operation envelopes. The caller supplies collection-specific record validation. The local demo PDS currently implements only single-record writes.
+`Repo.applyWrites` describes a single batch request to a compatible PDS. Each element of `writes` uses the full tag such as `com.atproto.repo.applyWrites#create`. The corresponding record goes in `value`. Supply `swapCommit` to require a specific repository head. The descriptor validates the operation envelopes. The caller supplies collection-specific record validation.
 
 ## Inspect repository heads and hosting status
 
@@ -178,7 +150,7 @@ Use `Sync.getRepoStatus` to check whether a PDS or Relay hosts an active reposit
 For a single query, use `XrpcClient.query` and pipe the result into an Effect operation. Provide `XrpcClient.layer` with your HTTP client when running the program.
 
 ```ts
-import { Sync, XrpcClient, type Syntax } from "effect-atproto";
+import { Sync, XrpcClient, type Syntax } from "@effect-atproto/core";
 import { Effect } from "effect";
 
 export const isActive = (origin: string, did: Syntax.Did) =>
@@ -190,7 +162,7 @@ export const isActive = (origin: string, did: Syntax.Did) =>
 When you need the head too, get the client once and skip the commit query for an inactive account.
 
 ```ts
-import { Sync, XrpcClient, type Syntax } from "effect-atproto";
+import { Sync, XrpcClient, type Syntax } from "@effect-atproto/core";
 import { Effect } from "effect";
 
 export const inspect = Effect.fnUntraced(function* (
@@ -214,7 +186,7 @@ Use `Sync.listRepos` to read one page at a time. Pass `params: {}` for the defau
 **On Bluesky's Relay (`bsky.network`), use a limit of at least 2.** With `limit: 1`, [Indigo omits the cursor](https://github.com/bluesky-social/indigo/blob/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/relay/handlers.go#L162-L166) even when more repositories exist. The Relay [lists only active accounts](https://github.com/bluesky-social/indigo/blob/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/relay/relay/account.go#L310-L320). Check a specific DID with `Sync.getRepoStatus`. The stock PDS supports single-item pages and can include inactive accounts.
 
 ```ts
-import { Sync, XrpcClient } from "effect-atproto";
+import { Sync, XrpcClient } from "@effect-atproto/core";
 import { Effect } from "effect";
 
 export const readTwoPages = Effect.fnUntraced(function* (
@@ -234,7 +206,7 @@ export const readTwoPages = Effect.fnUntraced(function* (
 });
 ```
 
-Pass the cursor unchanged to the same host. It identifies a page boundary and cannot resume a repository subscription. The [reference PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#check-repository-sync) exercises these queries. The demo PDS and Relay do not serve them.
+Pass the cursor unchanged to the same host. It identifies a page boundary and cannot resume a repository subscription.
 
 ## Work with signed repository snapshots
 
@@ -279,7 +251,7 @@ The [reference PDS test](https://github.com/lloydrichards/effect-atproto/blob/ma
 Pass the account DID and the raw CID from a record's blob reference to `Sync.getBlob`. Use the account's PDS origin. The `accept` callback checks the response's `contentType` and optional `contentLength` before the first write. For example, pass `(type, size) => type === "image/png" && size !== undefined && size <= 1_000_000` to require a PNG with a reported size of at most one megabyte.
 
 ```ts
-import { Sync, XrpcClient, type Syntax } from "effect-atproto";
+import { Sync, XrpcClient, type Syntax } from "@effect-atproto/core";
 import { Effect, Stream } from "effect";
 
 export const downloadBlob = <E, R>(
@@ -312,8 +284,6 @@ The writer can fail or require services. Its error and service types appear in t
 
 The server reports the headers. If you need a hard size limit, count bytes in the writer too. The SDK checks the CID syntax and leaves verification of the downloaded bytes to the caller.
 
-The [stock PDS probe](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/README.md#check-repository-sync) receives `BlobNotFound` for an upload until a record references it. The demo PDS does not serve blobs.
-
 ## Stream an HTTP body
 
 Use `Xrpc.bytes("application/vnd.ipld.car")` for a fixed type or `Xrpc.bytes("image/*")` to accept any image type. An upload takes `input: { body }` with a `Stream` of `Uint8Array` chunks. For a wildcard, add a concrete `contentType` such as `"image/png"`. You can also pass `contentLength` if known. The transport controls whether that header goes on the wire. It scopes the upload stream and releases its resources when streaming stops. Supply any other services the stream requires.
@@ -321,7 +291,7 @@ Use `Xrpc.bytes("application/vnd.ipld.car")` for a fixed type or `Xrpc.bytes("im
 Open a download inside `Effect.scoped` to inspect its `contentType` and optional `contentLength` before reading. Consume the body once within that scope. The HTTP attempt closes when reading stops or the owning scope closes.
 
 ```ts
-import { Sync, XrpcClient, type Syntax } from "effect-atproto";
+import { Sync, XrpcClient, type Syntax } from "@effect-atproto/core";
 import { Effect, Stream } from "effect";
 
 const downloadRepo = (
@@ -356,7 +326,7 @@ On both the client and server, a `traceFrame` callback returns `Effect.succeedSo
 Supply a `Socket.WebSocketConstructor` such as Effect's global WebSocket Layer alongside the client. Each run opens one socket and closes it when reading stops. The stream scopes parameter encoding and message decoding. If the set of wire tags varies at runtime, define a subscription per message map and choose between the complete descriptors.
 
 ```ts
-import { Xrpc, XrpcClient } from "effect-atproto";
+import { Xrpc, XrpcClient } from "@effect-atproto/core";
 import { Console, Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
@@ -398,7 +368,7 @@ Use `XrpcClient.SessionQuery` or `XrpcClient.SessionProcedure` for a helper that
 Call `group.requireAccount(endpoint)` on each protected endpoint. Provide your `XrpcServer.AccountVerifier` to the routes Layer.
 
 ```ts
-import { Xrpc, XrpcServer } from "effect-atproto";
+import { Xrpc, XrpcServer } from "@effect-atproto/core";
 import { Effect, Layer, Schema } from "effect";
 
 const whoAmI = Xrpc.query("com.example.account.whoAmI", {
@@ -423,45 +393,26 @@ The verifier uses the deployment's public origin and audience to authenticate th
 
 ## Generate XRPC descriptors
 
-Run the generator from a repository checkout. The npm package includes the generated descriptors.
-
-The [checked-in Lexicons](https://github.com/lloydrichards/effect-atproto/tree/main/packages/atproto/lexicons) are structural snapshots that omit descriptive prose. The [upstream documents at c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto) include [`sync.getBlob`](https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/lexicons/com/atproto/sync/getBlob.json), `identity.resolveHandle` and `repo.describeRepo`. The generator emits Effect Schema values and XRPC descriptors into `src/internal/RepoLexicons.ts`. `Identity` exposes the handle query, `Repo` exports repository queries and writes, and `Sync` exports discovery queries, blob and snapshot downloads, and the repository subscription.
-
-After editing the local Lexicons, run these commands from the workspace root.
+After editing the [Lexicons](lexicons), regenerate `src/internal/RepoLexicons.ts` from the repository root.
 
 ```sh
-bun run --cwd packages/atproto lexicon:generate
-bun run --cwd packages/atproto lexicon:check
+bun run --cwd packages/core lexicon:generate
+bun run --cwd packages/core lexicon:check
 ```
 
-The package type check detects stale output. The build compiles the checked-in TypeScript.
-
-The generator emits `collections` for supported Lexicon v1 record definitions and `endpoints` for queries and procedures with JSON object, union or media-only byte bodies, and subscriptions whose message union references local object definitions. Subscription payloads preserve CBOR bytes and CID links. The XRPC client uses the frame header to select a payload schema and skips unfamiliar message tags. Optional and nullable fields are independent. Optional query defaults go on the wire, so an omitted `listRecords` limit sends `50`. `knownValues` keeps a field open to other strings. The generator reports unsupported reachable definitions with their location, including recursive references, blob declarations, grapheme bounds and JSON field defaults. Nested unions support local and external object references. The optional `closed` flag restricts a union to the declared members. [Lexicon specification](https://atproto.com/specs/lexicon) · [Event stream framing](https://atproto.com/specs/event-stream#framing)
+The generator reports unsupported definitions with their location. Commit the generated descriptors with the Lexicons.
 
 ## Develop
 
-Install the workspace dependencies using the [repository setup instructions](https://github.com/lloydrichards/effect-atproto/blob/main/README.md#run-locally). Run these commands from `packages/atproto`.
+[Install the workspace dependencies](https://github.com/lloydrichards/effect-atproto/blob/main/README.md#run-locally). Run these commands from `packages/core`.
 
 ```sh
-bun run example       # build and exercise the compiled client and server
-bun run dev           # watch and compile src/ into dist/
+bun run example           # build and exercise the client and server
+bun run dev               # watch src/ and compile into dist/
 bun run type-check
 bun run test              # public API tests on Node
-bun run test:integration  # streaming and cancellation over loopback HTTP on Bun
-bun run build
-bun run pack:check        # compile and run generated Lexicons and check clean installs
+bun run test:integration  # loopback HTTP tests on Bun
+bun run pack:check        # check the packed SDK in a clean project
 ```
 
-Effect is the only required peer. The SDK handles AT Protocol CBOR and raw or DAG-CBOR CIDv1 links locally. Use `LexCbor.CidLinkFromString` to convert a lowercase base32 CID to a native link. CAR verification uses Web Crypto for SHA-256. Only the signed repository Layer loads the optional `@atproto/repo` peer.
-
-The Node suite checks canonical CBOR bytes and block CIDs against the [official data model fixtures](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b/data-model). From the repository root, run `bun run test:fixtures` to check the syntax and JSON fixtures against the [documented differences](https://github.com/lloydrichards/effect-atproto/blob/main/test/interop/README.md). For example, `Syntax.Cid` accepts the [AT Protocol CID profile](https://atproto.com/specs/data-model#link-and-cid-formats). The broader interoperability suite also lists generic CID strings outside this profile.
-
-Build the package before importing it from another workspace. The root `bun run dev` rebuilds the package when its source changes.
-
-Place future public APIs in `src/` and export them from `src/index.ts`. Keep implementation details in `src/internal/` when needed. Use `.js` extensions for relative imports in compiled library code.
-
-Libraries that export inferred queries or blob downloads can use `Xrpc.Query`, `Xrpc.Json`, `Xrpc.Bytes` and `Xrpc.ByteBody` in their declarations. The package check emits a library's declarations from a clean install and compiles a second consumer against them.
-
-Place package tests in `test/`. For source-level tests, import the public entry through `../src/index.js`. Use the package name to check the compiled entry. See the [testing skill](https://github.com/lloydrichards/effect-atproto/blob/main/.agents/skills/atproto-testing/SKILL.md).
-
-See the [XRPC API design](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/xrpc-api-design.md) for the public contract and [network services](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/protocol/network-services.md) for the roles of the PDS, Relay and AppView.
+Build core with `bun run build` before importing it from another workspace. See the [testing guide](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/agents/testing.md) for interoperability checks.

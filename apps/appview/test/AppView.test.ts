@@ -1,7 +1,7 @@
 import { signingKeypair } from "../../relay/test/support/signing.js";
 import { BunFileSystem } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { LexCbor, SignedRepo, XrpcClient } from "effect-atproto";
+import { LexCbor, SignedRepo, XrpcClient } from "@effect-atproto/core";
 import {
   deleteRecord,
   getRecord,

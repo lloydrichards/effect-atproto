@@ -9,7 +9,7 @@ import {
   XrpcClient,
   XrpcServer,
   type Xrpc,
-} from "effect-atproto";
+} from "@effect-atproto/core";
 import { followSubscription } from "../../../infra/Subscription.js";
 import { PostTraceSpan } from "@repo/domain/PostTrace";
 import {

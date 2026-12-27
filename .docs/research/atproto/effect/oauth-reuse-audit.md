@@ -5,7 +5,7 @@ description: Which OAuth client, issuer, and resource-server components can supp
 tags: [effect, atproto, oauth, dpop, interoperability]
 sources:
   - id: pin
-    resource: ../../../../packages/atproto/package.json
+    resource: ../../../../packages/core/package.json
     title: Workspace Effect 4.2.1 pin
   - id: release
     resource: https://raw.githubusercontent.com/Effect-TS/effect/effect@4.2.2/packages/effect/package.json

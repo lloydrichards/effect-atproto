@@ -11,7 +11,7 @@ import {
   Stdio,
   String as Text,
 } from "effect";
-import { Lexicon, Syntax } from "../../packages/atproto/src/index.js";
+import { Lexicon, Syntax } from "../../packages/core/src/index.js";
 import baseline from "./baseline.json" with { type: "json" };
 
 const referenceRoot = ".references/atproto-interop-tests";
@@ -76,7 +76,7 @@ const checkFixtures = Effect.fnUntraced(function* (reference: boolean) {
 
   const data = reference
     ? `${referenceRoot}/data-model`
-    : "packages/atproto/test/fixtures";
+    : "packages/core/test/fixtures";
 
   const mismatches: Array<Schema.Json> = [];
   let syntax = 0;

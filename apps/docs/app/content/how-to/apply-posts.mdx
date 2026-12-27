@@ -37,7 +37,7 @@ Key the map by the full AT URI. Two accounts can use the same record key, but th
 import { Console, Effect, Layer, Option, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Car, LexCbor, Sync, XrpcClient } from "effect-atproto";
+import { Car, LexCbor, Sync, XrpcClient } from "@effect-atproto/core";
 
 const did = process.argv[2] ?? "did:web:bob.example";
 const collection = "app.bsky.feed.post";

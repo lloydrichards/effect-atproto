@@ -2,7 +2,7 @@ import type {
   HandleResolver,
   OAuthSession,
 } from "@atproto/oauth-client-browser";
-import { Identity, Syntax, XrpcClient } from "effect-atproto";
+import { Identity, Syntax, XrpcClient } from "@effect-atproto/core";
 import {
   createRecord,
   deleteRecord,

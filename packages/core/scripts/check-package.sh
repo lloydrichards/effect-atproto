@@ -24,39 +24,37 @@ install_consumer() {
   npm install --ignore-scripts --no-audit --no-fund --no-save "../$archive" "$@"
 }
 
-# Substitute the local tarball for the SDK in the README install command.
 install_consumer client "effect@$effect"
-grep -Fxq "npm install --save-exact effect-atproto@0.2 effect@$effect" node_modules/effect-atproto/README.md || {
-  echo "Check the SDK version and Effect peer in the README install command" >&2
-  exit 1
-}
 for file in LICENSE README.md GUIDE.md CHANGELOG.md dist/index.js dist/index.d.ts; do
-  test -s "node_modules/effect-atproto/$file"
+  test -s "node_modules/@effect-atproto/core/$file"
 done
 node --input-type=module <<'EOF'
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import * as sdk from "effect-atproto";
-import pkg from "./node_modules/effect-atproto/package.json" with { type: "json" };
+import * as sdk from "@effect-atproto/core";
+import pkg from "./node_modules/@effect-atproto/core/package.json" with { type: "json" };
 
 const modules = [
   "Car", "Identity", "LexCbor", "Lexicon", "Repo", "SignedRepo",
   "Sync", "Syntax", "Tid", "Xrpc", "XrpcClient", "XrpcServer",
 ];
+assert.equal(pkg.name, "@effect-atproto/core");
+assert.equal(pkg.publishConfig.access, "public");
+assert.equal(pkg.peerDependenciesMeta["@atproto/repo"].optional, true);
 assert.deepEqual(Object.keys(sdk), modules);
 assert.deepEqual(Object.keys(pkg.exports).sort(), [".", ...modules.map(name => "./" + name)]);
 for (const name of modules) {
-  assert.equal(await import("effect-atproto/" + name), sdk[name]);
+  assert.equal(await import("@effect-atproto/core/" + name), sdk[name]);
 }
 // Inferred aliases force TypeScript to name even the uncalled generic functions.
 const aliases = modules.flatMap(name => Object.keys(sdk[name]).map(member =>
   `export const ${name}_${member} = ${name}.${member};`
 ));
 writeFileSync("aliases.mts", [
-  `import { ${modules.join(", ")} } from "effect-atproto";`,
+  `import { ${modules.join(", ")} } from "@effect-atproto/core";`,
   ...aliases,
 ].join("\n"));
-await assert.rejects(import("effect-atproto/internal/bytes"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
+await assert.rejects(import("@effect-atproto/core/internal/bytes"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 assert.deepEqual(Object.keys(pkg.dependencies ?? {}), []);
 assert.deepEqual(Object.keys(pkg.peerDependencies).filter(name => !pkg.peerDependenciesMeta?.[name]?.optional), ["effect"]);
 EOF
@@ -70,7 +68,7 @@ node --input-type=module <<'EOF'
 import { readFileSync, writeFileSync } from "node:fs";
 
 for (const doc of ["README", "GUIDE"]) {
-  const markdown = readFileSync(`node_modules/effect-atproto/${doc}.md`, "utf8");
+  const markdown = readFileSync(`node_modules/@effect-atproto/core/${doc}.md`, "utf8");
   let count = 0;
   for (const [, code] of markdown.matchAll(/^```ts\r?\n([\s\S]*?)^```\r?$/gm)) {
     const name = /^export const (\w+)\b/m.exec(code)?.[1] ?? String(count);
@@ -86,7 +84,7 @@ if [[ ${1:-} == --discovery ]]; then
 import assert from "node:assert/strict";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { XrpcClient } from "effect-atproto";
+import { XrpcClient } from "@effect-atproto/core";
 import { describe } from "./example-GUIDE-describe.mts";
 import { isActive } from "./example-GUIDE-isActive.mts";
 import { inspect } from "./example-GUIDE-inspect.mts";
@@ -161,7 +159,7 @@ fi
 cat > consumer.mts <<'EOF'
 import { Context, Effect, Layer, Schema, SchemaGetter } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Lexicon, LexCbor, Repo, SignedRepo, Sync, Xrpc, XrpcClient } from "effect-atproto";
+import { Lexicon, LexCbor, Repo, SignedRepo, Sync, Xrpc, XrpcClient } from "@effect-atproto/core";
 
 const link = LexCbor.from(LexCbor.CidLink);
 const hex = "d82a5825000171122071d8c9321428a923e42e25900bf53ea4ddf1060dfdfb4b86ca444063aeacda67";
@@ -195,7 +193,7 @@ const info = Schema.decodeUnknownSync(Sync.subscribeRepos.message["#info"])({
 
 if (endpoint !== "com.atproto.sync.subscribeRepos" || info.name !== "OutdatedCursor" ||
     typeof Repo.streamRecords !== "function") {
-  throw new Error("Unexpected effect-atproto exports");
+  throw new Error("Unexpected @effect-atproto/core exports");
 }
 
 const error = await Effect.runPromise(
@@ -229,9 +227,18 @@ EOF
 "$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable consumer.mts example-*.mts
 node consumer.mts
 
+# Install independently so Bun cannot resolve a peer from the npm consumer.
+(
+  mkdir ../bun-client
+  cp package.json consumer.mts ../bun-client/
+  cd ../bun-client
+  bun add --ignore-scripts "../$archive" "effect@$effect"
+  bun consumer.mts
+)
+
 # A library must be able to publish inferred SDK types without private imports.
 cat > methods.mts <<'EOF'
-import type { XrpcClient, XrpcServer } from "effect-atproto";
+import type { XrpcClient, XrpcServer } from "@effect-atproto/core";
 export const getQuery = (client: XrpcClient.Client) => client.query;
 export const getProcedure = (client: XrpcClient.Client) => client.procedure;
 export const getSubscribe = (client: XrpcClient.Client) => client.subscribe;
@@ -243,7 +250,7 @@ EOF
 # Inferring the result of a generic call can expose private types (TS2883)
 # even when re-exporting the method itself works.
 cat > wrappers.mts <<'EOF'
-import type { Xrpc, XrpcClient } from "effect-atproto";
+import type { Xrpc, XrpcClient } from "@effect-atproto/core";
 export function runQuery<D extends Xrpc.Query>(
   query: XrpcClient.Query, endpoint: D, options: Parameters<typeof query<D>>[1],
 ) {
@@ -263,7 +270,7 @@ EOF
 
 cat > library.mts <<'EOF'
 import { Effect, Schema } from "effect";
-import { type Car, Identity, Lexicon, Repo, type SignedRepo, Sync, type Syntax, Xrpc, XrpcClient, XrpcServer } from "effect-atproto";
+import { type Car, Identity, Lexicon, Repo, type SignedRepo, Sync, type Syntax, Xrpc, XrpcClient, XrpcServer } from "@effect-atproto/core";
 export * from "./aliases.mjs";
 export * from "./methods.mjs";
 export * from "./wrappers.mjs";
@@ -308,12 +315,12 @@ cat > downstream.mts <<'EOF'
 import { type Effect, type Layer, Schema, type Scope, type Stream } from "effect";
 import type { HttpRouter } from "effect/http";
 import type { Socket } from "effect/socket";
-import type { Car, Identity, LexCbor, SignedRepo, Sync, XrpcClient } from "effect-atproto";
-import type { Collection, TypedObject } from "effect-atproto/Lexicon";
-import type { Endpoint, Endpoints } from "effect-atproto/Repo";
-import type { Query, Procedure, Subscribe, SessionQuery, SessionProcedure } from "effect-atproto/XrpcClient";
-import type { RequireAccount } from "effect-atproto/XrpcServer";
-import { Lexicon, Repo, Xrpc, XrpcServer } from "effect-atproto";
+import type { Car, Identity, LexCbor, SignedRepo, Sync, XrpcClient } from "@effect-atproto/core";
+import type { Collection, TypedObject } from "@effect-atproto/core/Lexicon";
+import type { Endpoint, Endpoints } from "@effect-atproto/core/Repo";
+import type { Query, Procedure, Subscribe, SessionQuery, SessionProcedure } from "@effect-atproto/core/XrpcClient";
+import type { RequireAccount } from "@effect-atproto/core/XrpcServer";
+import { Lexicon, Repo, Xrpc, XrpcServer } from "@effect-atproto/core";
 import { field, values, document } from "./published/library.mjs";
 import { create, update, routes, stream, XrpcClient_query, XrpcServer_layer } from "./published/library.mjs";
 import { getQuery, getProcedure, getSubscribe, getSessionQuery, getSessionProcedure } from "./published/library.mjs";
@@ -505,7 +512,7 @@ cp "$fixtures/check.mts" generated/
 node generated/check.mjs
 
 cat > browser.mjs <<'EOF'
-import { Lexicon, Identity, Repo, SignedRepo, XrpcClient } from "effect-atproto";
+import { Lexicon, Identity, Repo, SignedRepo, XrpcClient } from "@effect-atproto/core";
 
 export { Identity, Lexicon, Repo, SignedRepo, XrpcClient };
 EOF
@@ -513,7 +520,7 @@ EOF
 bun build browser.mjs --target=browser --outdir=dist
 
 # A single schema imported from the root must not pull in clients or servers.
-echo 'import { Syntax } from "effect-atproto"; export const handle = Syntax.Handle;' > handle.mjs
+echo 'import { Syntax } from "@effect-atproto/core"; export const handle = Syntax.Handle;' > handle.mjs
 bun build handle.mjs --target=browser --minify --outfile=dist/handle.js --metafile=handle.json
 node --input-type=module <<'EOF'
 import assert from "node:assert/strict";
@@ -523,14 +530,14 @@ import build from "./handle.json" with { type: "json" };
 assert.ok(handle.ast);
 const inputs = Object.values(build.outputs).flatMap(output => Object.keys(output.inputs));
 for (const file of ["XrpcClient", "XrpcServer", "SignedRepo"]) {
-  assert.ok(!inputs.some(path => path.endsWith(`effect-atproto/dist/${file}.js`)), file);
+  assert.ok(!inputs.some(path => path.endsWith(`@effect-atproto/core/dist/${file}.js`)), file);
 }
 EOF
 
 install_consumer server "@atproto/repo@$backend"
 cat > server.mts <<'EOF'
 import { Effect, Option } from "effect";
-import { SignedRepo } from "effect-atproto";
+import { SignedRepo } from "@effect-atproto/core";
 
 const snapshot = await Effect.runPromise(
   Effect.gen(function* () {

@@ -18,14 +18,14 @@ mkdir serve-query
 cd serve-query
 npm init -y
 npm pkg set type=module
-npm install --save-exact effect-atproto@latest effect@4.2.1 @effect/platform-node@4.2.1
+npm install --save-exact @effect-atproto/core@latest effect@4.2.1 @effect/platform-node@4.2.1
 ```
 
 Save all three files in this directory. Start with `query.ts`. The `listPosts` descriptor names the operation and describes both the request and the reply.
 
 ```ts file="query.ts"
 import { Schema } from "effect";
-import { Xrpc } from "effect-atproto";
+import { Xrpc } from "@effect-atproto/core";
 
 const Post = Schema.Struct({
   author: Schema.String,
@@ -58,7 +58,7 @@ import { createServer } from "node:http";
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { Array as Arr, Console, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
-import { XrpcServer } from "effect-atproto";
+import { XrpcServer } from "@effect-atproto/core";
 import { listPosts } from "./query.ts";
 
 const timeline = [
@@ -126,7 +126,7 @@ Save this program as `client.ts`. It imports the same `listPosts` descriptor as 
 ```ts file="client.ts"
 import { Console, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { XrpcClient } from "effect-atproto";
+import { XrpcClient } from "@effect-atproto/core";
 import { listPosts } from "./query.ts";
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));

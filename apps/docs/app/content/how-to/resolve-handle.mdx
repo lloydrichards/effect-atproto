@@ -14,7 +14,7 @@ Save this as `resolve.mts`. Remove the display prefix `@` and lowercase the hand
 ```ts file="resolve.mts"
 import { Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Identity, Syntax, XrpcClient } from "effect-atproto";
+import { Identity, Syntax, XrpcClient } from "@effect-atproto/core";
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -64,7 +64,7 @@ Save this as `verify.mts`. [`Identity.Resolver.resolveHandle`](/docs/reference/i
 ```ts file="verify.mts"
 import { Console, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Identity } from "effect-atproto";
+import { Identity } from "@effect-atproto/core";
 
 const [handle, did] = process.argv.slice(2);
 if (!handle || !did)
@@ -115,7 +115,7 @@ Save this offline example as `claim.mts`. The `lookupHandle` callback stands in 
 ```ts file="claim.mts"
 import { Effect, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Identity } from "effect-atproto";
+import { Identity } from "@effect-atproto/core";
 
 const did = "did:web:alice.example.com";
 const claim = process.argv[2] ?? "alice.example.com";

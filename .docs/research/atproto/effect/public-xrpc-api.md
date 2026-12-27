@@ -5,40 +5,40 @@ description: Exercise shared XRPC descriptors for HTTP calls and WebSocket subsc
 tags: [atproto, effect, xrpc, api]
 sources:
   - id: client
-    resource: ../../../../packages/atproto/src/XrpcClient.ts
+    resource: ../../../../packages/core/src/XrpcClient.ts
     title: Explicit-origin XRPC client and typed failures
   - id: descriptors
-    resource: ../../../../packages/atproto/src/Xrpc.ts
+    resource: ../../../../packages/core/src/Xrpc.ts
     title: Shared query, procedure, and subscription descriptors
   - id: server
-    resource: ../../../../packages/atproto/src/XrpcServer.ts
+    resource: ../../../../packages/core/src/XrpcServer.ts
     title: Handler registration, status mapping, and route wiring
   - id: wire
-    resource: ../../../../packages/atproto/src/internal/queryParams.ts
+    resource: ../../../../packages/core/src/internal/queryParams.ts
     title: Unary query encoding and decoding
   - id: integration
-    resource: ../../../../packages/atproto/test/XrpcServer.test.ts
+    resource: ../../../../packages/core/test/XrpcServer.test.ts
     title: Notes fixture through FetchHttpClient and the Effect Web handler
   - id: account-middleware
-    resource: ../../../../packages/atproto/src/XrpcServer.ts
+    resource: ../../../../packages/core/src/XrpcServer.ts
     title: Built-in account middleware and verifier contract
   - id: auth-tests
-    resource: ../../../../packages/atproto/test/XrpcServer.test.ts
+    resource: ../../../../packages/core/test/XrpcServer.test.ts
     title: In-process HTTP checks for the account middleware
   - id: bodies
-    resource: ../../../../packages/atproto/src/Xrpc.ts
+    resource: ../../../../packages/core/src/Xrpc.ts
     title: Shared JSON and byte-body descriptors
   - id: streaming-tests
-    resource: ../../../../packages/atproto/test/XrpcStreaming.test.ts
+    resource: ../../../../packages/core/test/XrpcStreaming.test.ts
     title: In-process HTTP streaming and cancellation tests
   - id: loopback
-    resource: ../../../../packages/atproto/test/integration/HttpStreaming.test.ts
+    resource: ../../../../packages/core/test/integration/HttpStreaming.test.ts
     title: HTTP upload and download cancellation over a loopback connection
   - id: frames
-    resource: ../../../../packages/atproto/src/internal/eventStream.ts
+    resource: ../../../../packages/core/src/internal/eventStream.ts
     title: Event stream framing with the SDK's CBOR codec
   - id: subscription-tests
-    resource: ../../../../packages/atproto/test/XrpcSubscription.test.ts
+    resource: ../../../../packages/core/test/XrpcSubscription.test.ts
     title: In-process WebSocket cancellation, framing, and cursor replay tests
   - id: relay-tests
     resource: ../../../../apps/relay/test/Relay.test.ts
@@ -47,10 +47,10 @@ sources:
     resource: https://atproto.com/specs/event-stream
     title: AT Protocol WebSocket framing and cursor rules
   - id: tests
-    resource: ../../../../packages/atproto/test/XrpcClient.test.ts
+    resource: ../../../../packages/core/test/XrpcClient.test.ts
     title: AppView and PDS destinations, response failures, and schema scopes
   - id: usage
-    resource: ../../../../packages/atproto/GUIDE.md#develop
+    resource: ../../../../packages/core/GUIDE.md#develop
     title: Package checks and compiled example
   - id: xrpc
     resource: https://atproto.com/specs/xrpc
@@ -59,7 +59,7 @@ sources:
 
 # First end-to-end Effect XRPC slice
 
-The [XRPC design](xrpc-api-design.md) defines how clients and servers share descriptors. The checks below distinguish behavior observed in process from behavior verified over a connection. Run the in-process tests with `bun run --cwd packages/atproto test`.[^usage]
+The [XRPC design](xrpc-api-design.md) defines how clients and servers share descriptors. The checks below distinguish behavior observed in process from behavior verified over a connection. Run the in-process tests with `bun run --cwd packages/core test`.[^usage]
 
 ## Package boundary
 
@@ -81,7 +81,7 @@ The byte descriptor checks exact or wildcard media types. An invalid upload retu
 
 Controlled Fetch tests check headers before pulling any bytes. A failed open aborts immediately. Interrupting a pending read or upload releases the attempt, as does an early HTTP 413 for an unfinished upload. Taking one chunk releases the download even while its parent scope stays open. Leaving the scope releases an unread body.[^client][^streaming-tests]
 
-The loopback test uploads bytes over HTTP, opens the response while the server stream is active and checks that the server releases it when the reader stops. Run `bun run --cwd packages/atproto test:integration`.[^loopback]
+The loopback test uploads bytes over HTTP, opens the response while the server stream is active and checks that the server releases it when the reader stops. Run `bun run --cwd packages/core test:integration`.[^loopback]
 
 ## WebSocket subscriptions
 

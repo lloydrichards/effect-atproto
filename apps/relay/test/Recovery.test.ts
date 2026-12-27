@@ -1,7 +1,7 @@
 // https://atproto.com/specs/sync — resets and recovery at the provider cursor.
 import { withTestLog } from "./support/server.js";
 import { signingKeypair } from "./support/signing.js";
-import { SignedRepo, XrpcServer } from "effect-atproto";
+import { SignedRepo, XrpcServer } from "@effect-atproto/core";
 import { PostCollection } from "@repo/domain/Post";
 import {
   Array as Arr,

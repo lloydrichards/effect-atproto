@@ -8,7 +8,7 @@
     "clean": "git clean -xdf .cache .turbo dist node_modules tsconfig.tsbuildinfo"
   },
   "dependencies": {
-    "effect-atproto": "workspace:*",
+    "@effect-atproto/core": "workspace:*",
     "effect": "4.2.1"
   },
   "devDependencies": {

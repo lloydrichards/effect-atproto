@@ -14,7 +14,7 @@
  *
  * ```ts
  * import { Effect, Option } from "effect";
- * import { SignedRepo } from "effect-atproto";
+ * import { SignedRepo } from "@effect-atproto/core";
  *
  * const posts = (did: string, bytes: Uint8Array, head: string) =>
  *   Effect.gen(function* () {
@@ -91,7 +91,7 @@ export interface RecordInput extends Readonly<
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon, SignedRepo } from "effect-atproto";
+ * import { Lexicon, SignedRepo } from "@effect-atproto/core";
  *
  * const note = Lexicon.collection("com.example.note", {
  *   key: "tid",
@@ -148,7 +148,7 @@ export interface Head {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { LexCbor, type SignedRepo } from "effect-atproto";
+ * import { LexCbor, type SignedRepo } from "@effect-atproto/core";
  *
  * const post = LexCbor.from(Schema.Struct({
  *   $type: Schema.Literal("app.bsky.feed.post"),
@@ -181,7 +181,7 @@ export interface RecordPage {
  * **Example** (Read the CID of the affected record)
  *
  * ```ts
- * import type { SignedRepo } from "effect-atproto";
+ * import type { SignedRepo } from "@effect-atproto/core";
  *
  * const affectedCid = (op: SignedRepo.RecordOperation) =>
  *   op.action === "delete" ? op.prev?.toString() : op.cid.toString();
@@ -293,7 +293,7 @@ export interface RecoveredSnapshot extends StagedWrite {}
  *
  * ```ts
  * import { Effect, Option } from "effect";
- * import { SignedRepo } from "effect-atproto";
+ * import { SignedRepo } from "@effect-atproto/core";
  *
  * const firstProfile = (did: string, key: SignedRepo.SigningKey) =>
  *   Effect.gen(function* () {
@@ -384,7 +384,7 @@ export class Repository extends Context.Service<
      *
      * ```ts
      * import { Effect, Option } from "effect";
-     * import { SignedRepo } from "effect-atproto";
+     * import { SignedRepo } from "@effect-atproto/core";
      *
      * const profile = (did: string, bytes: Uint8Array, recordCid: string) =>
      *   Effect.gen(function* () {
@@ -422,7 +422,7 @@ export class Repository extends Context.Service<
      *
      * ```ts
      * import { Option } from "effect";
-     * import { SignedRepo } from "effect-atproto";
+     * import { SignedRepo } from "@effect-atproto/core";
      *
      * const advance = (
      *   did: string,
@@ -463,7 +463,7 @@ export class Repository extends Context.Service<
      *
      * ```ts
      * import { Effect, Option } from "effect";
-     * import { SignedRepo } from "effect-atproto";
+     * import { SignedRepo } from "@effect-atproto/core";
      *
      * const recoverAt = (
      *   did: string,

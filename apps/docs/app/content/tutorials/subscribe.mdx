@@ -16,7 +16,7 @@ mkdir bluesky-profile
 cd bluesky-profile
 npm init -y
 npm pkg set type=module
-npm install --save-exact effect-atproto@latest effect@4.2.1
+npm install --save-exact @effect-atproto/core@latest effect@4.2.1
 ```
 
 ## Read one event
@@ -29,7 +29,7 @@ Save this program as `subscribe.mts`. The first argument selects the server. The
 import { Console, Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Sync, XrpcClient } from "effect-atproto";
+import { Sync, XrpcClient } from "@effect-atproto/core";
 
 const [origin = "http://127.0.0.1:13013", did] = process.argv.slice(2);
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));

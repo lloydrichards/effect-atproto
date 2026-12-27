@@ -5,13 +5,13 @@ description: Write or review public TypeScript JSDoc, module quickstarts, search
 
 # Public API JSDoc
 
-Start with the workspace README and the owning package's `package.json` exports. For the SDK, follow [the public entry point](../../../packages/atproto/src/index.ts) to each declaration. Compare the implementation, public tests and a call site. Check defaults, errors, layer requirements, resource lifetimes and protocol guarantees. Distinguish the checkout API from the version published on npm.
+Start with the workspace README and the owning package's `package.json` exports. For the SDK, follow [the public entry point](../../../packages/core/src/index.ts) to each declaration. Compare the implementation, public tests and a call site. Check defaults, errors, layer requirements, resource lifetimes and protocol guarantees. Distinguish the checkout API from the version published on npm.
 
 ## Write a module overview
 
 Put the overview before the imports in each public concept module. Leave a blank line after the closing comment so TypeScript preserves the overview in the emitted declarations even when it removes the first import. Describe the task in the first paragraph and link the main entry points. Explain what the caller supplies and what the module owns. Keep setup instructions in guides.
 
-For each SDK reference module, follow [XrpcClient](../../../packages/atproto/src/XrpcClient.ts) for services, [Repo](../../../packages/atproto/src/Repo.ts) for operations or [Syntax](../../../packages/atproto/src/Syntax.ts) for schemas. Include a `## Quickstart` with one small example of a common task. The generator supplies the module heading and import list.
+For each SDK reference module, follow [XrpcClient](../../../packages/core/src/XrpcClient.ts) for services, [Repo](../../../packages/core/src/Repo.ts) for operations or [Syntax](../../../packages/core/src/Syntax.ts) for schemas. Include a `## Quickstart` with one small example of a common task. The generator supplies the module heading and import list.
 
 ````ts
 /**
@@ -24,7 +24,7 @@ For each SDK reference module, follow [XrpcClient](../../../packages/atproto/src
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "effect-atproto";
+ * import { Syntax } from "@effect-atproto/core";
  *
  * const handle = Schema.decodeUnknownSync(Syntax.Handle)("bsky.app");
  * ```
@@ -50,7 +50,7 @@ Use each bold label at most once per entry, in this order. Leave blank lines bet
 - **Gotchas** describes a verified constraint, its consequence and a way to handle it. The site displays the following paragraph as a callout.
 - **Example** shows one meaningful use. Put the task on the label line in parentheses and follow it directly with a fenced `ts` block as in the quickstart. The site uses the label as the code header.
 
-Every example must compile independently as a TypeScript ES module. Use a function declaration for a generic helper so the example also parses in a `.mts` file. Import SDK APIs from `effect-atproto`. Use real descriptors, valid identifiers and concrete input. For a schema, show the value passed to the decoder. Accept a runtime dependency as a typed function argument when the example depends on an application service. Use controlled data for local examples. Avoid unguarded live writes and examples that require real credentials.
+Every example must compile independently as a TypeScript ES module. Use a function declaration for a generic helper so the example also parses in a `.mts` file. Import SDK APIs from `@effect-atproto/core`. Use real descriptors, valid identifiers and concrete input. For a schema, show the value passed to the decoder. Accept a runtime dependency as a typed function argument when the example depends on an application service. Use controlled data for local examples. Avoid unguarded live writes and examples that require real credentials.
 
 ## Generate and verify
 

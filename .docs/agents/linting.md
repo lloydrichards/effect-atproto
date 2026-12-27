@@ -8,7 +8,7 @@ Run `bun run check` before considering a change complete. It runs the adapter fi
 - Extend the `recommended`, `effectNative`, and `strict` presets; retain correctness, suspicious, and performance categories.
 - Warnings fail lint, and unused disable directives are errors. Keep the existing bans on explicit `any`, non-null assertions, deep nesting, and unassigned non-CSS imports.
 - The compiler plugin has `diagnostics: false`, as in the workshop. Oxlint is the single Effect diagnostic authority; `bun run type-check` alone is not the complete safety gate.
-- Unstable and experimental APIs remain checked. The [shared TypeScript config](../../packages/config-typescript/base.json) lists the workspace defaults. The [AT Protocol package](../../packages/atproto/tsconfig.json) lists individual Effect exports used by its source, tests and compiled example.
+- Unstable and experimental APIs remain checked. The [shared TypeScript config](../../packages/config-typescript/base.json) lists the workspace defaults. The [AT Protocol package](../../packages/core/tsconfig.json) lists individual Effect exports used by its source, tests and compiled example.
 - Install test layers at the runner. Keep `strict-effect-provide` enabled throughout the workspace. When a test needs to reopen a database or flush an exporter before an assertion, bind the specific layer to a named fixture. The [operation list](../../tools/oxlint/runtime.ts) records its name, input and reason. Avoid generic helpers that accept arbitrary layers.
 - Built output, coverage, and reference checkouts are excluded. Application source is not excluded.
 
@@ -23,7 +23,7 @@ bun run lint:jev --base origin/main
 bun run lint:jev --file apps/appview/src/Store.ts --file apps/appview/src/AppView.ts
 bun run lint:jev --calibrate
 bun run lint:jev --benchmark 1
-bun run lint:jev --file packages/atproto/src/XrpcClient.ts --rule anti-slop-effect-jev/error-as-value
+bun run lint:jev --file packages/core/src/XrpcClient.ts --rule anti-slop-effect-jev/error-as-value
 ```
 
 Use `--base` to compare the working tree with the merge base of that ref and `HEAD`. Repeat `--file` to inspect up to ten distinct whole files, including non-ignored untracked files. Duplicate paths are reviewed once. Both modes cover TypeScript under `apps/`, `examples/`, `packages/`, `infra/` and `test/`. File rules see the entire file. Function rules target functions that overlap changed lines, or all functions with `--file`. Tests get only the `test-cannot-fail` question. See [all 23 rules](../../tools/jev/Rules.ts) for their prompts and probability thresholds.
@@ -128,7 +128,7 @@ Compare the report before and after a change by file, rule and permission. A low
 - For a type mismatch, identify the exact external contract and the test that exercises it. The optional repository peer must remain absent from client-only bundles. The mixed replay and packed consumer checks exercise the dynamic import paths. Revisit the record assertion when the peer's LexMap type accepts signed 64-bit integers.
 - For a test scope, check whether moving the layer changes when resources open, flush or close. A layer needed only by a test should normally be the final provision before the runner. A narrower lifetime can be essential for restart, cancellation and telemetry tests.
 
-The SDK checks the [Bun generator commands](../../packages/atproto/scripts/tsconfig.json) separately with the shared platform configuration. This keeps Bun types out of the public SDK project. The package verification command runs the fixture generator from the temporary consumer's directory.
+The SDK checks the [Bun generator commands](../../packages/core/scripts/tsconfig.json) separately with the shared platform configuration. This keeps Bun types out of the public SDK project. The package verification command runs the fixture generator from the temporary consumer's directory.
 
 ## Effect boundaries
 
@@ -143,8 +143,8 @@ The [boundary plugin](../../tools/oxlint/boundaries.ts) resolves Effect imports,
 Declare each adapter by exact file, enclosing binding and operation. Review changes to the callback body separately. Three contracts deserve particular care.
 
 - The OAuth provider and store callbacks throw only the provider exceptions specified for each adapter.
-- Synchronous SDK constructors reject invalid definitions with `TypeError` through [one definition helper](../../packages/atproto/src/internal/definition.ts). Invalid handler bindings and duplicate mounts are `XrpcBindingError` defects during layer construction. Malformed wire data belongs in the typed failure channel.
-- The optional repository peer calls [SigningKey.sign](../../packages/atproto/src/SigningKey.ts) directly. Its type-only module preserves the native callback signature without importing the peer. Runtime Promise APIs remain restricted there.
+- Synchronous SDK constructors reject invalid definitions with `TypeError` through [one definition helper](../../packages/core/src/internal/definition.ts). Invalid handler bindings and duplicate mounts are `XrpcBindingError` defects during layer construction. Malformed wire data belongs in the typed failure channel.
+- The optional repository peer calls [SigningKey.sign](../../packages/core/src/SigningKey.ts) directly. Its type-only module preserves the native callback signature without importing the peer. Runtime Promise APIs remain restricted there.
 
 [Policy fixtures](../../tools/oxlint/fixtures) run in the same Oxlint invocation. Register each fixture in the [check script](../../tools/oxlint/check-policy.mjs). Put expected diagnostic codes on the offending line after `// expect `. Passing lines need no marker. An unexpected diagnostic or a missing expected code fails the check. Review inferred return types, indirect aliases and failure semantics separately.
 
@@ -318,7 +318,7 @@ export const unhandledPromise = () => {
 export const redundantAssertion = (value: string) => value as string;
 ```
 
-Temporarily save it as `packages/atproto/src/lint-probe.ts`, run `bun run lint`, and require a nonzero exit with each corresponding diagnostic. Remove it and require the clean command to pass. These were manual qualification probes, not new permanent CI tests.
+Temporarily save it as `packages/core/src/lint-probe.ts`, run `bun run lint`, and require a nonzero exit with each corresponding diagnostic. Remove it and require the clean command to pass. These were manual qualification probes, not new permanent CI tests.
 
 ## Stack Effect follow-up
 

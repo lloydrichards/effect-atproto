@@ -37,7 +37,7 @@ Save the program as `list.mts`. `Layer.merge` gives the program both an identity
 ```ts file="list.mts"
 import { Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Identity, Repo, XrpcClient } from "effect-atproto";
+import { Identity, Repo, XrpcClient } from "@effect-atproto/core";
 
 const repo = "did:plc:z72i7hdynmk6r22z27h6tvur";
 const collection = "app.bsky.feed.post";

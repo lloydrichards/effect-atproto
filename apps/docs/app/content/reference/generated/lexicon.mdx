@@ -7,7 +7,7 @@ Define a record and its key rule with [`collection`](#collection). Validate
 JSON wire values with [`JsonObject`](#jsonobject) or [`JsonValue`](#jsonvalue).
 
 ```ts
-import { Lexicon } from "effect-atproto";
+import { Lexicon } from "@effect-atproto/core";
 ```
 
 ## Quickstart
@@ -16,7 +16,7 @@ import { Lexicon } from "effect-atproto";
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "effect-atproto"
+import { Lexicon } from "@effect-atproto/core"
 
 const Image = Lexicon.typedObject("com.example.embed#image", {
   alt: Schema.String
@@ -58,7 +58,7 @@ record. The JSON or CBOR transport validates the surrounding AT data model.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon, Repo } from "effect-atproto"
+import { Lexicon, Repo } from "@effect-atproto/core"
 
 const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
@@ -76,7 +76,7 @@ declare const collection: <const Id extends string, Key extends KeyRule, const F
 ) => Collection<Id, Key, Fields>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L255)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L255)
 
 ### Collection (interface)
 
@@ -100,7 +100,7 @@ export interface Collection<
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L195)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L195)
 
 ### openUnion
 
@@ -118,7 +118,7 @@ Duplicate tags throw when constructing the union.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "effect-atproto"
+import { Lexicon } from "@effect-atproto/core"
 
 const Embed = Lexicon.openUnion([Lexicon.typedObject("com.example.embed#image", { alt: Schema.String })])
 const accepts = Schema.is(Embed)
@@ -142,7 +142,7 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L143)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L143)
 
 ### typedObject
 
@@ -161,7 +161,7 @@ as the first argument.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "effect-atproto"
+import { Lexicon } from "@effect-atproto/core"
 
 const Link = Lexicon.typedObject("com.example.link", { url: Schema.String })
 const link = Schema.decodeUnknownSync(Link)({
@@ -182,7 +182,7 @@ declare const typedObject: <const Tag extends string, const Fields extends Schem
 ) => TypedObject<Tag, Fields>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L99)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L99)
 
 ### TypedObject (type alias)
 
@@ -199,7 +199,7 @@ type TypedObject<Tag extends string, Fields extends Schema.Struct.Fields> = Sche
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L63)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L63)
 
 ## JSON values
 
@@ -218,7 +218,7 @@ inside that map but fails validation on its own.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "effect-atproto"
+import { Lexicon } from "@effect-atproto/core"
 
 const accepts = Schema.is(Lexicon.JsonObject)
 const bytes = { $bytes: "AP8=" }
@@ -232,7 +232,7 @@ console.log(accepts(bytes)) // false
 declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L438)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L438)
 
 ### JsonObject (type alias)
 
@@ -245,7 +245,7 @@ need with a more specific schema before using them.
 type JsonObject = Schema.JsonObject
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L453)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L453)
 
 ### JsonValue
 
@@ -264,7 +264,7 @@ a nonempty `mimeType` and a nonnegative integer `size`.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "effect-atproto"
+import { Lexicon } from "@effect-atproto/core"
 
 const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
   $type: "blob",
@@ -280,7 +280,7 @@ const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
 declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L403)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L403)
 
 ### JsonValue (type alias)
 
@@ -294,7 +294,7 @@ its `$link` field with [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cid
 type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Lexicon.ts#L414)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L414)
 
 ## Related guides
 

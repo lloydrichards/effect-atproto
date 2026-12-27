@@ -46,7 +46,7 @@ Fetching leaves the working files at `HEAD`. For a current comparison, inspect `
 
 Run `bun run test:fixtures` for pinned syntax and data-model cases. With `atproto-interop-tests` checked out, add `--reference` to compare its fixtures. See the [interop guide](test/interop/README.md) for the update procedure.
 
-For installed behavior, check the lockfile and read the matching release. For example, to inspect the optional repository peer without changing the checkout, run the following commands with the version from `packages/atproto/package.json`.
+For installed behavior, check the lockfile and read the matching release. For example, to inspect the optional repository peer without changing the checkout, run the following commands with the version from `packages/core/package.json`.
 
 ```sh
 tag='@atproto/repo@0.13.0'

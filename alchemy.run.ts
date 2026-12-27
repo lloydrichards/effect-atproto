@@ -133,7 +133,7 @@ export default Alchemy.Stack(
 
     yield* Command.Dev("Atproto", {
       command: "bun run dev",
-      cwd: "packages/atproto",
+      cwd: "packages/core",
     });
 
     yield* Command.Dev("PdsA", {

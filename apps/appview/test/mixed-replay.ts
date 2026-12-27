@@ -6,7 +6,13 @@ import { decodeEventTip } from "../../../infra/RepoEventRows.js";
 import assert from "node:assert/strict";
 import { BunFileSystem, BunRuntime, BunStdio } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Repo, SignedRepo, Sync, Syntax, XrpcClient } from "effect-atproto";
+import {
+  Repo,
+  SignedRepo,
+  Sync,
+  Syntax,
+  XrpcClient,
+} from "@effect-atproto/core";
 import { FeedPost, PostCollection, putRecord } from "@repo/domain/Post";
 import { getRepo } from "@repo/domain/RepoStream";
 import {

@@ -1,23 +1,23 @@
 # Public API decisions for effect-atproto
 
-The [SDK guide](../packages/atproto/GUIDE.md) covers usage. This audit records why the SDK separates its modules and how those choices affect libraries that publish inferred TypeScript declarations.
+The [SDK guide](../packages/core/GUIDE.md) covers usage. This audit records why the SDK separates its modules and how those choices affect libraries that publish inferred TypeScript declarations.
 
 ## Module boundaries
 
-The [root](../packages/atproto/src/index.ts) exports ES module namespaces. Each has a matching [package subpath](../packages/atproto/package.json). Without public paths for procedures and subscriptions, TypeScript failed to emit declarations for aliases of `Repo.applyWrites`, `Repo.deleteRecord` and `Sync.subscribeRepos` (TS2883).
+The [root](../packages/core/src/index.ts) exports ES module namespaces. Each has a matching [package subpath](../packages/core/package.json). Without public paths for procedures and subscriptions, TypeScript failed to emit declarations for aliases of `Repo.applyWrites`, `Repo.deleteRecord` and `Sync.subscribeRepos` (TS2883).
 
 - `Xrpc` owns descriptors and body constructors so defining an endpoint requires no transport. Following Effect's [HTTP client accessors](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http/HttpClient.ts#L170-L202), `XrpcClient` adds the service requirement at the call site.
-- `Lexicon.collection` works independently of `Repo.endpoints`. The [demo post](../packages/domain/src/Post.ts) needs only the schema. Generated collections can import `Lexicon` without a dependency cycle through `Repo` and the [generated registry](../packages/atproto/src/internal/RepoLexicons.ts).
+- `Lexicon.collection` works independently of `Repo.endpoints`. The [demo post](../packages/domain/src/Post.ts) needs only the schema. Generated collections can import `Lexicon` without a dependency cycle through `Repo` and the [generated registry](../packages/core/src/internal/RepoLexicons.ts).
 - `Lexicon` validates JSON, where a link uses a `$link` wrapper. `LexCbor` handles native CID links.
 - `Syntax` validates identifiers, including TIDs. `Tid` parses components and generates monotonic sequences. `Identity` separates provider lookup from verification against a DID document.
-- `XrpcServer.layer` checks handlers and mounts routes together. This keeps the handler registry private. The [server tests](../packages/atproto/test/XrpcServer.test.ts) check that protected groups require a verifier and reject substitute descriptors with the same NSID.
+- `XrpcServer.layer` checks handlers and mounts routes together. This keeps the handler registry private. The [server tests](../packages/core/test/XrpcServer.test.ts) check that protected groups require a verifier and reject substitute descriptors with the same NSID.
 - `Car` lets the [AppView](../apps/appview/src/Projection.ts) read blocks independently of signature verification. Only `SignedRepo.Repository.layer` loads the optional repository backend.
 
 ## Portable declarations
 
-[Named client methods](../packages/atproto/src/XrpcClient.ts) follow Effect's [HttpApiClient.Client.Method](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http-api/HttpApiClient.ts#L290-L325). Separate session signatures preserve the fixed origin and buffered body restrictions.
+[Named client methods](../packages/core/src/XrpcClient.ts) follow Effect's [HttpApiClient.Client.Method](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http-api/HttpApiClient.ts#L290-L325). Separate session signatures preserve the fixed origin and buffered body restrictions.
 
-Naming a generic call result made TypeScript expand the entire schema for a concrete handle lookup. Referencing private helpers directly caused TS2883 in generic wrappers. [XrpcTypes](../packages/atproto/src/XrpcTypes.ts) uses indexed access on each operation's options and result instead. The result preserves the codec's service requirements even when the caller already holds a client.
+Naming a generic call result made TypeScript expand the entire schema for a concrete handle lookup. Referencing private helpers directly caused TS2883 in generic wrappers. [XrpcTypes](../packages/core/src/XrpcTypes.ts) uses indexed access on each operation's options and result instead. The result preserves the codec's service requirements even when the caller already holds a client.
 
 `Lexicon.Collection`, `Lexicon.TypedObject`, `Repo.Endpoints` and `Repo.Endpoint` keep collection types short in server groups. A union of operations narrows by `_tag`. Binding a union of collections could pair one NSID with another record, so `Repo.endpoints` requires a single definition.
 
@@ -51,4 +51,4 @@ The profile library exported get, put and list descriptors, a group protecting w
 
 ## Consumer checks
 
-From the workspace root, `bun run --cwd packages/atproto pack:check` installs the archive, checks root and subpath exports, and compiles a library and its downstream consumer with both compilers. The [script](../packages/atproto/scripts/check-package.sh) checks inferred names and invalid calls. The byte counts above are historical measurements. A separate browser build checks that importing `Syntax.Handle` excludes both XRPC transports and the signed repository implementation.
+From the workspace root, `bun run --cwd packages/core pack:check` installs the archive, checks root and subpath exports, and compiles a library and its downstream consumer with both compilers. The [script](../packages/core/scripts/check-package.sh) checks inferred names and invalid calls. The byte counts above are historical measurements. A separate browser build checks that importing `Syntax.Handle` excludes both XRPC transports and the signed repository implementation.

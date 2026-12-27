@@ -6,7 +6,7 @@ import {
   Syntax,
   type Xrpc,
   XrpcServer,
-} from "effect-atproto";
+} from "@effect-atproto/core";
 import { subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Array as Arr,

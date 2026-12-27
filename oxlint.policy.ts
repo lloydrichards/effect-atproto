@@ -81,7 +81,7 @@ export const adapters = [
   {
     reason:
       "The test oracle uses Web Crypto directly to check CIDs independently of the SDK digest implementation. The native digest can reject.",
-    files: ["packages/atproto/test/support/properties.ts"],
+    files: ["packages/core/test/support/properties.ts"],
     rules: {
       "boundary/interop": [
         "error",
@@ -92,7 +92,7 @@ export const adapters = [
   {
     reason:
       "Synchronous descriptor constructors reject invalid definitions before any Effect runs.",
-    files: ["packages/atproto/src/internal/definition.ts"],
+    files: ["packages/core/src/internal/definition.ts"],
     rules: {
       "boundary/typed-failure": [
         "error",
@@ -104,7 +104,7 @@ export const adapters = [
   {
     reason:
       "CBOR reads user getters, fatal UTF-8 and bounded DataViews, and allocates byte buffers.",
-    files: ["packages/atproto/src/internal/cbor.ts"],
+    files: ["packages/core/src/internal/cbor.ts"],
     rules: {
       "boundary/interop": [
         "error",
@@ -114,7 +114,7 @@ export const adapters = [
   },
   {
     reason: "ArrayBuffer allocation can fail for a large archive.",
-    files: ["packages/atproto/src/Car.ts"],
+    files: ["packages/core/src/Car.ts"],
     rules: {
       "boundary/interop": ["error", { operations: ["write: try(allocate)"] }],
     },
@@ -122,7 +122,7 @@ export const adapters = [
   {
     reason:
       "The portable CID codec uses the host Web Crypto digest. A rejected digest must become a typed codec failure.",
-    files: ["packages/atproto/src/internal/cid.ts"],
+    files: ["packages/core/src/internal/cid.ts"],
     rules: {
       "boundary/interop": [
         "error",
@@ -133,7 +133,7 @@ export const adapters = [
   {
     reason:
       "The repository layer loads its optional implementation only on demand. A rejected dynamic import must fail layer acquisition.",
-    files: ["packages/atproto/src/SignedRepo.ts"],
+    files: ["packages/core/src/SignedRepo.ts"],
     rules: {
       "boundary/interop": [
         "error",
@@ -187,7 +187,7 @@ export const adapters = [
   {
     reason:
       "The optional repository peer reads, signs and verifies asynchronously. Its rejected operations become typed repository errors.",
-    files: ["packages/atproto/src/internal/signedRepo.ts"],
+    files: ["packages/core/src/internal/signedRepo.ts"],
     rules: {
       "boundary/interop": [
         "error",
@@ -209,7 +209,7 @@ export const adapters = [
   {
     reason:
       "The test creates a fresh key through the asynchronous reference SDK before signing and reopening the repository.",
-    files: ["packages/atproto/test/SignedRepo.test.ts"],
+    files: ["packages/core/test/SignedRepo.test.ts"],
     rules: {
       "boundary/interop": [
         "error",
