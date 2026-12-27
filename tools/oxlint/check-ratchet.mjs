@@ -274,6 +274,18 @@ export type Item = typeof Item.Type;`,
     'import { Effect, Layer } from "effect"; import * as HttpClient from "effect/http/HttpClient"; Layer.effect(Store, Effect.gen(function*(){ const client = yield* HttpClient.HttpClient; return { run: () => task.pipe(Effect.provideService(HttpClient.HttpClient, client)) } }))',
     "Layer.effect(Store, Effect.gen(function*(){ const db = yield* Db; return { read: () => db.get() } }))",
   ],
+  "anti-slop-effect/prefer-byte-size": [
+    "const maxBytesPerFrame = 8 * 1024 * 1024",
+    "const maxFrameBytes = ByteSize.mebibytes(8); const nanos = 1_000_000",
+  ],
+  "anti-slop-effect/prefer-effect-match": [
+    'function read(x) { if (x.$type === "a") { const a = get(x); return a } const b = 2; if (x.$type === "b") return b; return 3 }',
+    'function read(x,y) { if (x.kind === "a") return 1; const next = refresh(x); if (x.kind === "b") return next; if (y.kind === "c") return 2 }',
+  ],
+  "anti-slop-effect/no-manual-tagged-union": [
+    'type Write = { action: "create" } | { action: "delete" }',
+    'type Wire = { action: "create" } | { action: "delete" }; export type { Wire as Request }',
+  ],
   "anti-slop-effect/no-manual-tagged-type": [
     'type Read = { _tag: "Read" }',
     'type Read = Extract<Message, { _tag: "Read" }>; type Other = Exclude<Message, { readonly _tag: "Read" }>',
@@ -455,6 +467,24 @@ function checkCases(rule, invalid, valid) {
     })),
   );
 }
+
+checkCases(
+  "anti-slop-effect/prefer-byte-size",
+  ["const maxUploadBytes = 2_000_000"],
+  ["const maxUploadBytes = ByteSize.megabytes(2)"],
+);
+
+checkCases(
+  "anti-slop-effect/prefer-effect-match",
+  [
+    "function read(x) { if (x.action === WriteOpAction.Create) return 1; if (x.action === WriteOpAction.Update) return 2 }",
+    'function read(xs) { for (const x of xs) { if (x.kind === "a") { const id = x.id; return id } if (x.kind === "b") return 0 } }',
+  ],
+  [
+    'function read(xs) { for (const x of xs) { if (x.kind === "a") { if (!x.ready) continue; return x.id } if (x.kind === "b") return 0 } }',
+    'function read(xs) { for (const x of xs) { if (x.kind === "a") return 0; if (x.kind === "b") { if (!x.ready) break; return x.id } } }',
+  ],
+);
 
 checkCases(
   "effect/noUnboundedConcurrency",

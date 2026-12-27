@@ -6,6 +6,8 @@ The copy includes both MIT licenses and the provenance of the bundled Stylistic 
 
 Stack Effect [`8563589`](https://github.com/lloydrichards/stack-effect/tree/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint) supplied this copy with its local Effect rules and ES module package metadata. This repository registers the plugins in [`oxlint.config.ts`](../../../oxlint.config.ts) and uses the same severities and options in [`../anti-slop.ts`](../anti-slop.ts).
 
+The local Effect rules cover early-return dispatch and private unions keyed by `action`, `kind` or `$type`. Dispatch checks skip only intervening literal constants. Named exports keep their wire types. The byte-size rule checks limits such as `maxFrameBytes` and `maxBytesPerFrame` for decimal and binary unit arithmetic.
+
 The local [Effect method resolver](effect/shared/effect-method.ts) recognizes XRPC client and server imports from the scoped SDK root and its public subpaths.
 
 The service-constructor import rule adds a local `protectedModules` option. Each entry pairs a repository-relative implementation module with its Layer owner. The option checks relative imports, re-exports, and string-literal dynamic imports by path. The upstream name-based heuristic still applies when the option is absent.
