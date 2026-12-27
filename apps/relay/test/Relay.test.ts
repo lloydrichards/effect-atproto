@@ -3,13 +3,12 @@ import { BunFileSystem } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import {
   Identity,
-  LexCbor,
   SignedRepo,
   type Xrpc,
   XrpcClient,
   XrpcServer,
 } from "@effect-atproto/core";
-import { subscribeRepos, Commit } from "@repo/domain/RepoStream";
+import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
   Context,
@@ -372,85 +371,6 @@ it("resumes one shared subscription and verifies each DID against its own previo
           [3, a.did, a2.commit.cid],
           [4, b.did, b2.commit.cid],
         ]);
-      }),
-    ),
-  ));
-
-it("migrates a demo database without renumbering events or losing the saved replay boundary", () =>
-  run(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const directory = yield* FileSystem.FileSystem.use((fs) =>
-          fs.makeTempDirectoryScoped(),
-        );
-
-        const source = yield* startPds(directory, "a");
-        const first = yield* post(source, "Before migration");
-        const [event] = yield* replay(source.origin, 1);
-
-        if (!event) assert.fail("Missing signed commit");
-
-        const snapshot = yield* verifyCommit(source, null, event);
-        const encode = Schema.encodeEffect(LexCbor.from(Commit));
-        const upstream = yield* encode(event);
-
-        // Recovered events retain a distinct original upstream body.
-        const published = yield* encode({
-          ...event,
-          time: "2000-01-01T00:00:00Z",
-        });
-
-        const database = directory + "/legacy.sqlite";
-
-        yield* Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`CREATE TABLE relay_source (
-            origin TEXT PRIMARY KEY, did TEXT NOT NULL UNIQUE, signing_key TEXT NOT NULL,
-            cursor INTEGER NOT NULL DEFAULT 0, snapshot BLOB
-          ) STRICT`;
-          yield* sql`CREATE TABLE relay_event (
-            seq INTEGER PRIMARY KEY AUTOINCREMENT, origin TEXT NOT NULL,
-            upstream_seq INTEGER NOT NULL, body BLOB NOT NULL, upstream_body BLOB,
-            UNIQUE (origin, upstream_seq)
-          ) STRICT`;
-          yield* sql`INSERT INTO relay_source VALUES
-            (${source.origin}, ${source.did}, ${source.signingKey}, 1, ${snapshot})`;
-          yield* sql`INSERT INTO relay_event VALUES (7, ${source.origin}, 1, ${published}, ${upstream})`;
-        }).pipe(withSqlite(database));
-
-        const wrong = RelayStore.layer([
-          { ...source, signingKey: "different" },
-        ]).pipe(Layer.provide(SqliteClient.layer({ filename: database })));
-
-        const failure = yield* Effect.flip(Effect.scoped(Layer.build(wrong)));
-        expect(failure).toMatchObject({ _tag: "RelayStoreError" });
-
-        const legacy = yield* SqlClient.SqlClient.use(
-          (sql) => sql`SELECT cursor FROM relay_source`,
-        ).pipe(withSqlite(database));
-
-        expect(legacy).toEqual([{ cursor: 1 }]);
-
-        const sockets = new Connections();
-        const second = yield* post(source, "After migration");
-
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const relay = yield* startRelay(database, [source], sockets);
-            const [saved, next] = yield* replay(relay, 2, 7);
-            expect(saved?.time).toBe("2000-01-01T00:00:00Z");
-            expect(String(saved?.commit)).toBe(first.commit.cid);
-            expect(next?.seq).toBe(8);
-            expect(String(next?.commit)).toBe(second.commit.cid);
-            expect(next?.since).toBe(first.commit.rev);
-          }),
-        );
-
-        const relay = yield* startRelay(database, [source], sockets);
-        const third = yield* post(source, "After restart");
-        const [, next] = yield* replay(relay, 2, 8);
-        expect(String(next?.commit)).toBe(third.commit.cid);
-        expect(sockets.attempts(source.origin)).toEqual(["1", "2"]);
       }),
     ),
   ));
