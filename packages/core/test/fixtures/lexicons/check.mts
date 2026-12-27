@@ -39,6 +39,18 @@ check(
   "JSON bytes require valid base64 and count decoded bytes",
 );
 
+const tree = Schema.decodeUnknownResult(query.output.schema)({
+  label: null,
+  children: [{ label: "child", children: [{ label: "leaf" }] }],
+});
+
+check(
+  Result.isSuccess(tree) &&
+    tree.success.children?.[0]?.children?.[0]?.label === "leaf" &&
+    !accepts({ label: null, children: [{ label: "child", children: [{}] }] }),
+  "Recursive children require a label at every depth",
+);
+
 const procedure = bodyless["com.example.nothing"];
 
 check(

@@ -35,6 +35,10 @@
               "type": "bytes",
               "minLength": 1,
               "maxLength": 2
+            },
+            "children": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "com.example.object" }
             }
           }
         }
