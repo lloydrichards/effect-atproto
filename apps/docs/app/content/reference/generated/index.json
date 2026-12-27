@@ -314,6 +314,12 @@
         "description": "Send creates, updates, and deletes in one repository transaction. The PDS must support com.atproto.repo.applyWrites. The optional swapCommit field requires a specific repository head."
       },
       {
+        "title": "uploadBlob",
+        "id": "uploadblob",
+        "category": "Write records",
+        "description": "Upload a file to the account's PDS and receive a Lexicon.BlobRef. Provide an authenticated transport and a concrete contentType."
+      },
+      {
         "title": "RepeatedCursor (class)",
         "id": "repeatedcursor-class",
         "category": "Errors",

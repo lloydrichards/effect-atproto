@@ -355,7 +355,7 @@ declare const endpoints: <const C extends Definition<C>>(
 ) => Endpoints<C>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L527)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L552)
 
 ### Endpoints (type alias)
 
@@ -371,7 +371,7 @@ type Endpoints<C extends Definition<C>> = {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L478)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L503)
 
 ### Endpoint (type alias)
 
@@ -386,7 +386,7 @@ With a union of operation names, narrow on `_tag` or `nsid`.
 type Endpoint<C extends Definition<C>, K extends keyof Bound<C>> = Bound<C>[K] & object
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L468)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L493)
 
 ## Write records
 
@@ -731,6 +731,46 @@ declare const applyWrites: Xrpc.Procedure<
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L429)
+
+### uploadBlob
+
+Upload a file to the account's PDS and receive a [`Lexicon.BlobRef`](/docs/reference/lexicon#blobref-type-alias).
+Provide an authenticated transport and a concrete `contentType`.
+
+**Details**
+
+Save the returned `blob` in a record before the temporary upload expires.
+The PDS controls storage, publication and cleanup. Use [`Sync.getBlob`](/docs/reference/sync#getblob)
+to download a published file by DID and `blob.ref.$link`.
+
+**Example** (Upload an image with an authenticated client)
+
+```ts
+import { Stream } from "effect"
+import { Repo, type XrpcClient } from "@effect-atproto/core"
+
+const upload = (client: XrpcClient.Client, origin: string, png: Uint8Array) =>
+  client.procedure(Repo.uploadBlob, {
+    origin,
+    input: { contentType: "image/png", body: Stream.make(png) }
+  })
+```
+
+**Signature**
+
+```ts
+declare const uploadBlob: Xrpc.Procedure<
+  "com.atproto.repo.uploadBlob",
+  {
+    readonly input: Xrpc.Bytes<"*/*">
+    readonly output: Xrpc.Json<
+      Schema.Struct<{ readonly blob: Schema.refine<BlobRef, Schema.Codec<Schema.Json, Schema.Json, never, never>> }>
+    >
+  }
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L454)
 
 ## Errors
 

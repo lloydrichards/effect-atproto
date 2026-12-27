@@ -308,6 +308,10 @@ export const endpoints = {
     ),
     errors: ["InvalidSwap"],
   }),
+  "com.atproto.repo.uploadBlob": Xrpc.procedure("com.atproto.repo.uploadBlob", {
+    input: Xrpc.bytes("*/*"),
+    output: Xrpc.json(Schema.Struct({ blob: Lexicon.blob({}) })),
+  }),
   "com.atproto.sync.getBlob": Xrpc.query("com.atproto.sync.getBlob", {
     params: Schema.Struct({ did: Syntax.Did, cid: Syntax.Cid }),
     output: Xrpc.bytes("*/*"),

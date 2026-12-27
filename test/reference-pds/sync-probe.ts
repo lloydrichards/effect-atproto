@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { Client, getBlobCidString } from "@atproto/lex";
 import {
   Array as Arr,
   Data,
@@ -195,53 +194,81 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
   return inactiveDid;
 });
 
-const checkBlobRead = Effect.fn("ReferencePds.checkBlobRead")(function* (
+// https://atproto.com/specs/blob#blob-lifecycle
+const checkBlob = Effect.fn("ReferencePds.checkBlob")(function* (
   origin: string,
   did: Syntax.Did,
   accessJwt: string,
 ) {
-  const writer = new Client(origin);
-  const headers = { authorization: `Bearer ${accessJwt}` };
+  const xrpc = yield* XrpcClient.Client;
+
+  const auth = Effect.provideService(FetchHttpClient.RequestInit, {
+    headers: { authorization: `Bearer ${accessJwt}` },
+  });
+
   const bytes = Uint8Array.of(1, 2, 3);
-  const encoding = "application/octet-stream";
+  const contentType = "application/octet-stream";
 
-  const {
-    body: { blob },
-  } = yield* fixtureCall((signal) =>
-    writer.uploadBlob(bytes, { encoding, headers, signal }),
-  );
+  const { blob } = yield* xrpc
+    .procedure(Repo.uploadBlob, {
+      origin,
+      input: { body: Stream.make(bytes), contentType },
+    })
+    .pipe(auth);
 
-  const cid = getBlobCidString(blob);
+  const cid = blob.ref.$link;
   assert.equal(
     cid,
     "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
   );
+  assert.equal(blob.mimeType, contentType);
+  assert.equal(blob.size, bytes.length);
 
-  const xrpc = yield* XrpcClient.Client;
   const read = xrpc.query(Sync.getBlob, { origin, params: { did, cid } });
-  // The stock PDS only serves a blob once a repository record references it.
-  const missing = yield* Effect.flip(read);
-  assert.ok(Predicate.isTagged(missing, "XrpcRemoteError"));
-  assert.equal(missing.reason._tag, "Declared");
-  assert.equal(missing.reason.code, "BlobNotFound");
 
-  yield* fixtureCall((signal) =>
-    writer.createRecord({ $type: "com.example.file", file: blob }, "self", {
-      repo: did,
-      headers,
-      signal,
-      validate: false,
-    }),
-  );
+  const unavailable = Effect.gen(function* () {
+    const error = yield* Effect.flip(read);
+    assert.ok(Predicate.isTagged(error, "XrpcRemoteError"));
+    assert.equal(error.reason._tag, "Declared");
+    assert.equal(error.reason.code, "BlobNotFound");
+  });
+
+  yield* unavailable;
+
+  const files = Lexicon.collection("com.example.file", {
+    key: Schema.Literal("self"),
+    fields: {
+      file: Lexicon.blob({ accept: [contentType], maxSize: bytes.length }),
+    },
+  });
+
+  const records = Repo.endpoints(files);
+  const target = { repo: did, collection: files.nsid, rkey: "self" } as const;
+
+  yield* xrpc
+    .procedure(records.createRecord, {
+      origin,
+      input: {
+        ...target,
+        validate: false,
+        record: { $type: files.nsid, file: blob },
+      },
+    })
+    .pipe(auth);
+
   const download = yield* read;
-  assert.equal(download.contentType, encoding);
+  assert.equal(download.contentType, contentType);
   assert.equal(download.contentLength, bytes.length);
   assert.deepEqual(
     Buffer.concat(yield* Stream.runCollect(download.body)),
     Buffer.from(bytes),
   );
 
-  return cid;
+  const remove = xrpc
+    .procedure(records.deleteRecord, { origin, input: target })
+    .pipe(auth, Effect.andThen(unavailable));
+
+  return { cid, remove };
 });
 
 // Node owns the stock PDS and its native SQLite driver. The demo uses Bun.
@@ -546,7 +573,7 @@ const program = Effect.gen(function* () {
   assert.equal(missing.reason._tag, "Declared");
   assert.equal(missing.reason.code, "RecordNotFound");
 
-  const cid = yield* checkBlobRead(origin, did, accessJwt);
+  const { cid, remove } = yield* checkBlob(origin, did, accessJwt);
 
   // Only the public fixture identifiers cross into the isolated npm install.
   const consumerDir = process.argv[2];
@@ -561,6 +588,8 @@ const program = Effect.gen(function* () {
     );
     yield* Effect.log("Packed SDK guide passed all six public reads");
   }
+
+  yield* remove;
 
   return yield* Effect.log(
     "Effect client → reference PDS passed discovery, CRUD, pagination, stale write, extension, stream, snapshot, batch and blob checks",

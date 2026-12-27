@@ -428,6 +428,31 @@ export const deleteRecord = registry["com.atproto.repo.deleteRecord"];
  */
 export const applyWrites = registry["com.atproto.repo.applyWrites"];
 
+/**
+ * Upload a file to the account's PDS and receive a {@link Lexicon.BlobRef}.
+ * Provide an authenticated transport and a concrete `contentType`.
+ *
+ * **Details**
+ *
+ * Save the returned `blob` in a record before the temporary upload expires.
+ * The PDS controls storage, publication and cleanup. Use {@link Sync.getBlob}
+ * to download a published file by DID and `blob.ref.$link`.
+ *
+ * **Example** (Upload an image with an authenticated client)
+ *
+ * ```ts
+ * import { Stream } from "effect";
+ * import { Repo, type XrpcClient } from "@effect-atproto/core";
+ *
+ * const upload = (client: XrpcClient.Client, origin: string, png: Uint8Array) =>
+ *   client.procedure(Repo.uploadBlob, {
+ *     origin,
+ *     input: { contentType: "image/png", body: Stream.make(png) },
+ *   });
+ * ```
+ */
+export const uploadBlob = registry["com.atproto.repo.uploadBlob"];
+
 function collectionUri(nsid: string, rkey: Schema.Codec<string, string>) {
   const decodeKey = Schema.decodeUnknownEffect(rkey);
 
