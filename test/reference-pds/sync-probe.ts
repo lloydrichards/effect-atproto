@@ -196,7 +196,7 @@ const checkSyncReads = Effect.fn("ReferencePds.checkSyncReads")(function* (
 
 // https://atproto.com/specs/blob#blob-lifecycle
 const checkBlob = Effect.fn("ReferencePds.checkBlob")(function* (
-  origin: string,
+  { origin, pds }: Awaited<ReturnType<typeof startReferencePds>>,
   did: Syntax.Did,
   accessJwt: string,
 ) {
@@ -235,6 +235,24 @@ const checkBlob = Effect.fn("ReferencePds.checkBlob")(function* (
 
   yield* unavailable;
 
+  const { tempKey } = yield* fixtureCall(() =>
+    pds.ctx.actorStore.read(did, ({ repo }) =>
+      repo.db.db
+        .selectFrom("blob")
+        .select("tempKey")
+        .where("cid", "=", cid)
+        .executeTakeFirstOrThrow(),
+    ),
+  );
+
+  assert.ok(tempKey);
+
+  const staged = fixtureCall(() =>
+    pds.ctx.actorStore.read(did, ({ repo }) => repo.blobstore.hasTemp(tempKey)),
+  );
+
+  assert.equal(yield* staged, true);
+
   const files = Lexicon.collection("com.example.file", {
     key: Schema.Literal("self"),
     fields: {
@@ -245,16 +263,79 @@ const checkBlob = Effect.fn("ReferencePds.checkBlob")(function* (
   const records = Repo.endpoints(files);
   const target = { repo: did, collection: files.nsid, rkey: "self" } as const;
 
-  yield* xrpc
-    .procedure(records.createRecord, {
-      origin,
-      input: {
-        ...target,
-        validate: false,
-        record: { $type: files.nsid, file: blob },
-      },
-    })
-    .pipe(auth);
+  const head = xrpc.query(Sync.getLatestCommit, { origin, params: { did } });
+
+  const post = xrpc.query(getRecord, {
+    origin,
+    params: { repo: did, collection, rkey },
+  });
+
+  const before = yield* head;
+  const original = yield* post;
+  const value = { ...original.value, text: "Published with a file" };
+
+  const publish = (file: Lexicon.BlobRef) =>
+    xrpc
+      .procedure(Repo.applyWrites, {
+        origin,
+        input: {
+          repo: did,
+          validate: false,
+          swapCommit: before.cid,
+          writes: [
+            {
+              $type: "com.atproto.repo.applyWrites#update",
+              collection,
+              rkey,
+              value,
+            },
+            {
+              $type: "com.atproto.repo.applyWrites#create",
+              collection: files.nsid,
+              rkey: target.rkey,
+              value: { $type: files.nsid, file },
+            },
+          ],
+        },
+      })
+      .pipe(auth);
+
+  // The stock PDS checks stored metadata after it has indexed the post edit.
+  const reject = Effect.fnUntraced(function* (
+    file: Lexicon.BlobRef,
+    code: string,
+  ) {
+    const error = yield* Effect.flip(publish(file));
+    assert.ok(Predicate.isTagged(error, "XrpcRemoteError"));
+    assert.equal(error.reason.code, code);
+  });
+
+  yield* reject({ ...blob, mimeType: "image/png" }, "InvalidMimeType");
+  yield* reject({ ...blob, size: blob.size + 1 }, "InvalidSize");
+  assert.deepEqual(yield* head, before);
+  assert.deepEqual(yield* post, original);
+  yield* unavailable;
+
+  const published = yield* publish(blob);
+
+  assert.deepEqual(
+    Arr.map(published.results ?? [], (item) => item.$type),
+    [
+      "com.atproto.repo.applyWrites#updateResult",
+      "com.atproto.repo.applyWrites#createResult",
+    ],
+  );
+  assert.deepEqual((yield* post).value, value);
+  assert.equal(yield* staged, false);
+  yield* reject(blob, "InvalidSwap");
+  assert.deepEqual(yield* head, published.commit);
+
+  const stored = yield* xrpc.query(records.getRecord, {
+    origin,
+    params: target,
+  });
+
+  assert.deepEqual(stored.value.file, blob);
 
   const download = yield* read;
   assert.equal(download.contentType, contentType);
@@ -573,7 +654,7 @@ const program = Effect.gen(function* () {
   assert.equal(missing.reason._tag, "Declared");
   assert.equal(missing.reason.code, "RecordNotFound");
 
-  const { cid, remove } = yield* checkBlob(origin, did, accessJwt);
+  const { cid, remove } = yield* checkBlob(fixture, did, accessJwt);
 
   // Only the public fixture identifiers cross into the isolated npm install.
   const consumerDir = process.argv[2];

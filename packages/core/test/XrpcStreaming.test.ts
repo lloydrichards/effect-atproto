@@ -190,7 +190,7 @@ const withBlobs = <A, E, R>(
     }),
   );
 
-it("lets the session resend the same bytes after consuming the first request", () =>
+it("replays buffered uploads and refuses a consumed stream before dispatch", () =>
   Effect.runPromise(
     withBlobs(({ send }) =>
       Effect.gen(function* () {
@@ -206,6 +206,21 @@ it("lets the session resend the same bytes after consuming the first request", (
 
             return response;
           }),
+        });
+
+        const body = Stream.fromIteratorSucceed([data].values());
+        yield* Stream.runDrain(body);
+
+        const refused = yield* Effect.flip(
+          client.procedure(upload, {
+            // @ts-expect-error -- JavaScript callers can still pass a one-shot body.
+            input: { body, contentType: png },
+          }),
+        );
+
+        expect(refused).toMatchObject({
+          _tag: "XrpcSessionTransportError",
+          reason: "request-body",
         });
 
         const result = yield* client.procedure(upload, {
