@@ -178,7 +178,7 @@ const reference = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
   ref: string,
-  kind: "field" | "union",
+  kind: "field" | "object" | "union",
 ) {
   const [namespace, name = "main", extra] = Text.split(ref, "#");
   const id = namespace === "" ? at.document.id : namespace;
@@ -222,10 +222,13 @@ const reference = Effect.fnUntraced(function* (
     };
   }
 
-  if (definition?.["type"] !== "object")
+  if (
+    definition?.["type"] !== "object" &&
+    !(kind === "field" && definition?.["type"] === "string")
+  )
     return yield* failure(
       at,
-      `Reference ${literal(ref)} must target an object definition.`,
+      `Reference ${literal(ref)} must target an object${kind === "field" ? " or string" : ""} definition.`,
     );
 
   return {
@@ -238,10 +241,10 @@ const reference = Effect.fnUntraced(function* (
 const resolveReference = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
-  ref: string,
+  { ref, kind }: { ref: string; kind: "field" | "object" },
   mode: ObjectMode,
 ): Effect.fn.Return<string, GenerationError> {
-  const target = yield* reference(ctx, at, ref, "field");
+  const target = yield* reference(ctx, at, ref, kind);
 
   return yield* emitNode(ctx, target.position, target.definition, mode);
 });
@@ -319,7 +322,8 @@ function emitObject(
   node: Extract<Node, { readonly type: "union" | "object" | "ref" }>,
   mode: ObjectMode,
 ) {
-  if (node.type === "ref") return resolveReference(ctx, at, node.ref, mode);
+  if (node.type === "ref")
+    return resolveReference(ctx, at, { ref: node.ref, kind: "object" }, mode);
 
   return node.type === "union"
     ? emitUnion(ctx, at, node, mode)
@@ -352,9 +356,17 @@ const emit = Effect.fnUntraced(function* (
     case "array":
       if (mode !== "param-item") return yield* emitArray(ctx, at, node, mode);
       break;
+    case "ref":
+      if (mode === "json" || mode === "cbor")
+        return yield* resolveReference(
+          ctx,
+          at,
+          { ref: node.ref, kind: "field" },
+          mode,
+        );
+      break;
     case "union":
     case "object":
-    case "ref":
       if (mode === "json" || mode === "cbor")
         return yield* emitObject(ctx, at, node, mode);
       break;
@@ -623,7 +635,12 @@ const emitMessages = Effect.fnUntraced(function* (
 
       tags.add(tag);
 
-      const schema = yield* resolveReference(ctx, at, ref, "cbor");
+      const schema = yield* resolveReference(
+        ctx,
+        at,
+        { ref, kind: "object" },
+        "cbor",
+      );
 
       return `${key(tag)}: ${schema}`;
     }),
@@ -692,7 +709,7 @@ const emitOperation = Effect.fnUntraced(function* (
               "A JSON body must use an object, an object reference or a union in this generator.",
             );
 
-          const schema = yield* emit(ctx, position, node, "json");
+          const schema = yield* emitObject(ctx, position, node, "json");
 
           fields.push(`${role}: Xrpc.json(${schema})`);
 
@@ -830,7 +847,8 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
         if (
           document === undefined ||
           main === undefined ||
-          main["type"] === "object"
+          main["type"] === "object" ||
+          main["type"] === "string"
         )
           return;
 
