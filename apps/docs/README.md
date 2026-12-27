@@ -11,7 +11,7 @@ Run `bun run docs:build` to prerender all routes. Serve `apps/docs/dist/client` 
 1. Identify the reader and the decision or working result they need. Check the [existing pages](app/docs-pages.ts). If a page already covers that task, extend it. Keep advice specific to one example with that example.
 2. Create an MDX file under `app/content/`. Use one level-one heading and level-two headings for the page outline.
 3. Register the slug, title, description and section in [docs-pages.ts](app/docs-pages.ts). The sidebar groups pages by section in reading order. The slug matches the path under `app/content/` without the extension unless you specify a file. The empty slug serves [the introduction](app/content/overview.mdx) at `/docs`.
-4. Open the page under `/docs/` and check its navigation and heading links. When merging pages, update incoming links and leave a static redirect in [public/docs](public/docs) for old bookmarks. Test the redirect with JavaScript disabled.
+4. Open the page under `/docs/` and check its navigation and heading links. When moving or merging pages, update all incoming links.
 
 The [shared theme](../../packages/design-system/README.md) defines the colors and controls. The app owns article typography and layout.
 

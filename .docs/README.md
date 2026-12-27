@@ -51,4 +51,4 @@ Run `rg --files .docs` from the workspace root to find project guides. You can e
 - [Docker Compose showcase](agents/compose.md) — Run the isolated demo locally.
 - [Coolify staging](agents/coolify.md) — Rehearse the hosted stack, verify isolation and publish the viewer through Caddy.
 - [Alchemy stack](agents/alchemy.md) — Run the complete demo locally.
-- [Lint policy and evaluation](agents/linting.md) — Strict Effect linting, workshop comparison, and qualified generator gaps.
+- [Lint policy](agents/linting.md) — Run Effect checks, review JEV findings and tighten lint rules.

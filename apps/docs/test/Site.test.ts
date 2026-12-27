@@ -1661,29 +1661,3 @@ test("the signed repository tutorial starts independently and covers pagination 
       ]),
     );
 });
-
-test.describe("bookmarks to retired guides", () => {
-  test.use({ javaScriptEnabled: false });
-
-  for (const [from, to] of [
-    [
-      "explanation/timeline#why-the-timeline-can-lag",
-      "how-to/read-record#compare-the-versions",
-    ],
-    ["how-to/trace-write", "tutorials/stack#troubleshoot-the-network"],
-    [
-      "how-to/custom-timeline",
-      "tutorials/verify-update#read-the-verified-records",
-    ],
-  ]) {
-    test(`/docs/${from} reaches the corresponding section without JavaScript`, ({
-      page,
-    }) =>
-      page
-        .goto("/docs/" + from)
-        .then(() => expect(page).toHaveURL("/docs/" + to))
-        .then(() =>
-          expect(page.locator(new URL(page.url()).hash)).toBeInViewport(),
-        ));
-  }
-});
