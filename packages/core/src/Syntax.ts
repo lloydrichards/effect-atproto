@@ -1,5 +1,5 @@
 /**
- * Check AT Protocol identifiers and timestamps with Effect Schema. Decoding
+ * Check Lexicon string formats with Effect Schema. Decoding
  * preserves the original string. The checks run locally, so a valid handle
  * or record URI can still point to an account or record that does not exist.
  *
@@ -350,3 +350,69 @@ export const Datetime = Schema.String.check(
  * A timestamp string decoded by {@link Datetime} in its original wire format.
  */
 export type Datetime = typeof Datetime.Type;
+
+/**
+ * Validates a Lexicon URI with a scheme and up to 8,192 ASCII bytes.
+ * Preserves percent escapes and accepts non-web schemes such as `did:` and
+ * `ipfs:`. Use {@link AtUri} for a repository address.
+ */
+export const Uri = Schema.String.check(
+  Schema.isMaxLength(8192),
+  Schema.isPattern(
+    /^[A-Za-z][A-Za-z0-9+.-]*:(?!\/\/$)(?!.*#.*#)(?:[A-Za-z0-9._~:/?#@!$&'()*+,;=[\]-]|%[A-Fa-f0-9]{2})+$/,
+  ),
+);
+
+/**
+ * A URI string decoded by {@link Uri} in its original spelling.
+ */
+export type Uri = typeof Uri.Type;
+
+// RFC 5646 §2.1. The remaining grandfathered tags fit the regular grammar.
+const irregular =
+  /^(?:en-GB-oed|i-(?:ami|bnn|default|enochian|hak|klingon|lux|mingo|navajo|pwn|tao|tay|tsu)|sgn-(?:BE-FR|BE-NL|CH-DE))$/i;
+
+const privateUse = /^x(?:-[a-z0-9]{1,8})+$/i;
+
+// Capture variants and extensions separately for the RFC 5646 §4.1 uniqueness checks.
+const languageTag =
+  /^[a-z]{2,3}(?:-[A-Za-z]{3}){0,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?((?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*)((?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*)(?:-[xX](?:-[A-Za-z0-9]{1,8})+)?$/;
+
+function uniqueSubtags(value: string, pattern: RegExp) {
+  if (!value) return true;
+  const seen = new Set<string>();
+
+  for (const [tag] of Text.matchAll(Text.toLowerCase(value), pattern)) {
+    if (seen.has(tag)) return false;
+    seen.add(tag);
+  }
+
+  return true;
+}
+
+function isLanguage(value: string) {
+  if (privateUse.test(value) || irregular.test(value)) return true;
+  const match = languageTag.exec(value);
+
+  if (!match) return false;
+  const [, variants = "", extensions = ""] = match;
+
+  return (
+    uniqueSubtags(variants, /-[a-z0-9]+/g) &&
+    uniqueSubtags(extensions, /-[a-z0-9](?=-)/g)
+  );
+}
+
+/**
+ * Validates a language tag such as `pt-BR` or `zh-Hant`. Use a lowercase
+ * two- or three-letter primary subtag, a private-use tag or a grandfathered
+ * tag. Repeated variants or extension singletons fail validation.
+ */
+export const Language = Schema.String.check(
+  Schema.makeFilter(isLanguage, { description: "a Lexicon language tag" }),
+);
+
+/**
+ * A language tag decoded by {@link Language} without changing its case.
+ */
+export type Language = typeof Language.Type;

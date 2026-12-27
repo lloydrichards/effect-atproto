@@ -503,7 +503,7 @@
     "title": "Syntax",
     "packageName": "@effect-atproto/core",
     "slug": "reference/syntax",
-    "description": "Check AT Protocol identifiers and timestamps with Effect Schema. Decoding preserves the original string. The checks run locally, so a valid handle or record URI can still point to an account or record that does not exist.",
+    "description": "Check Lexicon string formats with Effect Schema. Decoding preserves the original string. The checks run locally, so a valid handle or record URI can still point to an account or record that does not exist.",
     "symbols": [
       {
         "title": "AtIdentifier",
@@ -542,6 +542,12 @@
         "description": "Validates an ASCII handle without a leading @. The handle has at least two dot-separated labels and at most 253 characters. Each label has up to 63 characters. The last label starts with a letter."
       },
       {
+        "title": "Language",
+        "id": "language",
+        "category": "Schemas",
+        "description": "Validates a language tag such as pt-BR or zh-Hant. Use a lowercase two- or three-letter primary subtag, a private-use tag or a grandfathered tag. Repeated variants or extension singletons fail validation."
+      },
+      {
         "title": "Nsid",
         "id": "nsid",
         "category": "Schemas",
@@ -558,6 +564,12 @@
         "id": "tid",
         "category": "Schemas",
         "description": "Check that a TID has 13 characters in the sortable base32 alphabet and a valid first digit. Decoding preserves the string. Use Tid.PartsFromString to check the reserved bit and read the timestamp."
+      },
+      {
+        "title": "Uri",
+        "id": "uri",
+        "category": "Schemas",
+        "description": "Validates a Lexicon URI with a scheme and up to 8,192 ASCII bytes. Preserves percent escapes and accepts non-web schemes such as did: and ipfs:. Use AtUri for a repository address."
       },
       {
         "title": "AtIdentifier (type alias)",
@@ -596,6 +608,12 @@
         "description": "A handle string that passed Handle, with its original casing."
       },
       {
+        "title": "Language (type alias)",
+        "id": "language-type-alias",
+        "category": "Decoded types",
+        "description": "A language tag decoded by Language without changing its case."
+      },
+      {
         "title": "Nsid (type alias)",
         "id": "nsid-type-alias",
         "category": "Decoded types",
@@ -612,6 +630,12 @@
         "id": "tid-type-alias",
         "category": "Decoded types",
         "description": "A decoded Tid string suitable for use as a record key or revision."
+      },
+      {
+        "title": "Uri (type alias)",
+        "id": "uri-type-alias",
+        "category": "Decoded types",
+        "description": "A URI string decoded by Uri in its original spelling."
       }
     ]
   },

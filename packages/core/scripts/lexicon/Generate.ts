@@ -39,9 +39,11 @@ const formats = {
   datetime: ["Syntax.Datetime", Schema.is(Syntax.Datetime)],
   did: ["Syntax.Did", Schema.is(Syntax.Did)],
   handle: ["Syntax.Handle", Schema.is(Syntax.Handle)],
+  language: ["Syntax.Language", Schema.is(Syntax.Language)],
   nsid: ["Syntax.Nsid", Schema.is(Syntax.Nsid)],
   "record-key": ["Syntax.RecordKey", Schema.is(Syntax.RecordKey)],
   tid: ["Syntax.Tid", Schema.is(Syntax.Tid)],
+  uri: ["Syntax.Uri", Schema.is(Syntax.Uri)],
 } as const;
 
 const strict = { onExcessProperty: "error" } as const;

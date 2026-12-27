@@ -1,6 +1,6 @@
 # Syntax
 
-Check AT Protocol identifiers and timestamps with Effect Schema. Decoding
+Check Lexicon string formats with Effect Schema. Decoding
 preserves the original string. The checks run locally, so a valid handle
 or record URI can still point to an account or record that does not exist.
 
@@ -203,6 +203,20 @@ declare const Handle: Schema.TemplateLiteral<readonly [Schema.String, ".", Schem
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Syntax.ts#L60)
 
+### Language
+
+Validates a language tag such as `pt-BR` or `zh-Hant`. Use a lowercase
+two- or three-letter primary subtag, a private-use tag or a grandfathered
+tag. Repeated variants or extension singletons fail validation.
+
+**Signature**
+
+```ts
+declare const Language: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Syntax.ts#L411)
+
 ### Nsid
 
 Validates a namespaced identifier (NSID) for a Lexicon. The authority
@@ -287,6 +301,20 @@ declare const Tid: Schema.String
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Syntax.ts#L162)
 
+### Uri
+
+Validates a Lexicon URI with a scheme and up to 8,192 ASCII bytes.
+Preserves percent escapes and accepts non-web schemes such as `did:` and
+`ipfs:`. Use [`AtUri`](#aturi) for a repository address.
+
+**Signature**
+
+```ts
+declare const Uri: Schema.String
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Syntax.ts#L359)
+
 ## Decoded types
 
 ### AtIdentifier (type alias)
@@ -362,6 +390,18 @@ type Handle = `${string}.${string}`
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Syntax.ts#L74)
 
+### Language (type alias)
+
+A language tag decoded by [`Language`](#language) without changing its case.
+
+**Signature**
+
+```ts
+type Language = string
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Syntax.ts#L418)
+
 ### Nsid (type alias)
 
 A Lexicon identifier accepted by [`Nsid`](#nsid), including its authority
@@ -398,6 +438,18 @@ type Tid = string
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Syntax.ts#L169)
+
+### Uri (type alias)
+
+A URI string decoded by [`Uri`](#uri) in its original spelling.
+
+**Signature**
+
+```ts
+type Uri = string
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Syntax.ts#L369)
 
 ## Related guides
 
