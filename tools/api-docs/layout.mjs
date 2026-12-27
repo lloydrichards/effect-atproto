@@ -39,6 +39,7 @@ const groups = {
     ],
     Writes: [
       "RecordInput",
+      "RecordWrite",
       "RecordValue",
       "SigningKey",
       "StagedCreate",

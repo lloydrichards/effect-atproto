@@ -406,6 +406,12 @@
         "description": "A native record checked by RecordInput before a create or update. Each field holds a RecordValue, such as a string, an integer, bytes, a CID link, an array or a nested map."
       },
       {
+        "title": "RecordWrite (type alias)",
+        "id": "recordwrite-type-alias",
+        "category": "Writes",
+        "description": "One operation for Snapshot.stageWrites. Supply a record for a creation or replacement and just the path for a deletion."
+      },
+      {
         "title": "RecordValue (type alias)",
         "id": "recordvalue-type-alias",
         "category": "Writes",
@@ -463,13 +469,13 @@
         "title": "RecordAlreadyExists (class)",
         "id": "recordalreadyexists-class",
         "category": "Errors",
-        "description": "stageCreate found an existing record at path (collection/rkey). Choose another key or use stageUpdate to replace that record."
+        "description": "A create targeted an existing record or a batch targeted the same path (collection/rkey) twice. Use one update to replace a record."
       },
       {
         "title": "RecordNotFound (class)",
         "id": "recordnotfound-class",
         "category": "Errors",
-        "description": "stageUpdate found no record at path (collection/rkey). Use stageCreate to add a new record. Deleting a missing record instead returns Option.none()."
+        "description": "An update or batch deletion found no record at path (collection/rkey). A standalone stageDelete returns Option.none() for a missing record."
       }
     ]
   },

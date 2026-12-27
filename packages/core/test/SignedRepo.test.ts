@@ -268,6 +268,24 @@ it("stages and verifies successive snapshots without changing earlier views", ()
       const repositories = yield* SignedRepo.Repository;
       const key = yield* signingKey;
       const empty = yield* repositories.open(did, Option.none());
+
+      const oversized = yield* Effect.flip(
+        empty.stageWrites(key, [
+          { action: "create", collection, rkey: firstKey, record },
+          {
+            action: "create",
+            collection,
+            rkey: secondKey,
+            record: { ...record, data: new Uint8Array(1_000_000) },
+          },
+        ]),
+      );
+
+      expect(oversized).toMatchObject({
+        operation: "stage",
+        message: "The record block exceeds the commit event size limit.",
+      });
+
       const first = yield* empty.stageCreate(key, collection, firstKey, record);
 
       expect(empty.head).toEqual(Option.none());
