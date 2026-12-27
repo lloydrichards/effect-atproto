@@ -44,7 +44,7 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@effect-atproto/core": "^0.2.0",
+    "@effect-atproto/core": "0.2.0",
     "effect": "4.2.1"
   },
   "devDependencies": {
