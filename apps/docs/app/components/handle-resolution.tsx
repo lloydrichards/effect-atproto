@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react/Hooks";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Predicate, Result } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Identity } from "@effect-atproto/core";
@@ -72,15 +72,15 @@ function Verdict({ lookup, first }: { lookup: Name; first: Name }) {
   const answer = result.value;
 
   if (Result.isFailure(answer)) {
-    if (answer.failure.reason !== "handle-mismatch") {
-      return <strong>{answer.failure.reason}</strong>;
+    if (!Predicate.isTagged(answer.failure.reason, "HandleMismatch")) {
+      return <strong>{answer.failure.reason._tag}</strong>;
     }
 
     return (
       <>
         <strong>
           <X size={20} aria-hidden="true" />
-          {answer.failure.reason}
+          {answer.failure.reason._tag}
         </strong>
         <p>
           The resolver uses {handles[first]}, the first valid handle. It ignores{" "}

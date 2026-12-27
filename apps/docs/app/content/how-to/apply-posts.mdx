@@ -34,8 +34,7 @@ Save this program as `apply-posts.mts`. The first loop collects changes in `pend
 Key the map by the full AT URI. Two accounts can use the same record key, but their decentralized identifiers (DIDs) give them distinct URIs.
 
 ```ts file="apply-posts.mts"
-import { Console, Effect, Layer, Option, Schema, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Console, Effect, Option, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Car, LexCbor, Sync, XrpcClient } from "@effect-atproto/core";
 
@@ -50,7 +49,6 @@ const decodePost = Schema.decodeEffect(
     }),
   ),
 );
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
   const posts = new Map<string, string>();
@@ -102,7 +100,6 @@ const program = Effect.gen(function* () {
 
 await Effect.runPromise(
   program.pipe(
-    Effect.provide(layer),
     Effect.provide(Socket.layerWebSocketConstructorGlobal),
     Effect.timeout("10 seconds"),
     Effect.catch((error) => {

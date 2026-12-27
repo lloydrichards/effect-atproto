@@ -88,11 +88,12 @@ Reserve a fresh `SessionId` for the attempt. Save the ready session and mark the
 
 ## Authenticate at the PDS
 
-`XrpcClient.fromSession` returns a `SessionClient` for queries and procedures with JSON or empty bodies. It fixes the destination to the verified PDS. The application transport owns credentials, refresh and replay. An anonymous AppView call uses `XrpcClient.query` with an explicit `origin`.[^session-client][^browser-binding]
+`XrpcClient.fromSession` returns a `SessionClient<E>` for queries and procedures with JSON, empty bodies or buffered `Uint8Array` uploads. It fixes the destination to the verified PDS and preserves the adapter’s send error type. For an existing OAuth session, `XrpcClient.fromOAuthSession` returns an `OAuthAccount` with a DID, origin, scope and bound client. Its send failures use `OAuthSendError`. The application transport owns credentials, refresh and replay. An anonymous AppView call uses `XrpcClient.query` with an explicit `origin`.[^session-client][^browser-binding]
 
 ```ts
 const calls = Effect.gen(function* () {
-  yield* account.procedure(createRecord, { input });
+  const account = yield* XrpcClient.fromOAuthSession(session);
+  yield* account.client.procedure(createRecord, { input });
   yield* XrpcClient.query(getProfile, {
     origin: publicAppView,
     params: { actor },

@@ -1,0 +1,148 @@
+# AtUri
+
+Build complete record addresses with [`record`](#record) and read their
+components with [`RecordPartsFromString`](#recordpartsfromstring). For repository and
+collection addresses use [`Syntax.AtUri`](/docs/reference/syntax#aturi).
+
+```ts
+import { AtUri } from "@effect-atproto/core";
+```
+
+## Quickstart
+
+**Example** (Address a profile by its repository path)
+
+```ts
+import { AtUri } from "@effect-atproto/core"
+
+const profile = AtUri.record({
+  repo: "alice.example.org",
+  path: "app.bsky.actor.profile/self"
+})
+```
+
+## Construction
+
+### record
+
+Build a record address from a repository and either a complete path
+or separate collection and key. Invalid components return a schema error.
+
+**Signature**
+
+```ts
+declare const record: (
+  options: { readonly repo: string } & (
+    | { readonly path: string; readonly collection?: never; readonly rkey?: never }
+    | { readonly collection: string; readonly rkey: string; readonly path?: never }
+  )
+) => Result.Result<Record, Schema.SchemaError>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/AtUri.ts#L98)
+
+## Schemas
+
+### Record
+
+Validate a complete record URI, preserving its original spelling.
+
+**Signature**
+
+```ts
+declare const Record: Schema.brand<Schema.String, "~effect-atproto/core/AtUri/Record">
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/AtUri.ts#L29)
+
+### Record (type alias)
+
+A complete AT URI checked by [`Record`](#record-1).
+
+**Signature**
+
+```ts
+type Record = string & Brand.Brand<"~effect-atproto/core/AtUri/Record">
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/AtUri.ts#L38)
+
+### RecordParts
+
+Validate the repository, collection and key of a record address.
+Use [`RecordPartsFromString`](#recordpartsfromstring) to parse a complete AT URI.
+
+**Signature**
+
+```ts
+declare const RecordParts: Schema.Struct<{
+  readonly repo: Schema.Union<
+    readonly [
+      Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
+      Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
+    ]
+  >
+  readonly collection: Schema.String
+  readonly rkey: Schema.String
+}>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/AtUri.ts#L44)
+
+### RecordParts (type alias)
+
+The three components decoded by [`RecordParts`](#recordparts), in their original spelling.
+
+**Signature**
+
+```ts
+type RecordParts = {
+    readonly repo: `${string}.${string}` | `did:${string}:${string}`;
+    readonly collection: string;
+    readonly rkey: string;
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/AtUri.ts#L53)
+
+### RecordPartsFromString
+
+Parse a record URI or encode its parts. Repository and collection
+addresses without a record key are accepted only by [`Syntax.AtUri`](/docs/reference/syntax#aturi).
+
+**Example** (Extract the record key from a profile URI)
+
+```ts
+import { Schema } from "effect"
+import { AtUri } from "@effect-atproto/core"
+
+const { rkey } = Schema.decodeUnknownSync(AtUri.RecordPartsFromString)(
+  "at://alice.example.org/app.bsky.actor.profile/self"
+)
+```
+
+**Signature**
+
+```ts
+declare const RecordPartsFromString: Schema.decodeTo<
+  Schema.Struct<{
+    readonly repo: Schema.Union<
+      readonly [
+        Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
+        Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
+      ]
+    >
+    readonly collection: Schema.String
+    readonly rkey: Schema.String
+  }>,
+  Schema.brand<Schema.String, "~effect-atproto/core/AtUri/Record">,
+  never,
+  never
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/AtUri.ts#L70)
+
+## Related guides
+
+- [Read a repository record](/docs/how-to/read-record)

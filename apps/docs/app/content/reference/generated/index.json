@@ -1,5 +1,49 @@
 [
   {
+    "title": "AtUri",
+    "packageName": "@effect-atproto/core",
+    "slug": "reference/aturi",
+    "description": "Build complete record addresses with record and read their components with RecordPartsFromString. For repository and collection addresses use Syntax.AtUri.",
+    "symbols": [
+      {
+        "title": "record",
+        "id": "record",
+        "category": "Construction",
+        "description": "Build a record address from a repository and either a complete path or separate collection and key. Invalid components return a schema error."
+      },
+      {
+        "title": "Record",
+        "id": "record-1",
+        "category": "Schemas",
+        "description": "Validate a complete record URI, preserving its original spelling."
+      },
+      {
+        "title": "Record (type alias)",
+        "id": "record-type-alias",
+        "category": "Schemas",
+        "description": "A complete AT URI checked by Record."
+      },
+      {
+        "title": "RecordParts",
+        "id": "recordparts",
+        "category": "Schemas",
+        "description": "Validate the repository, collection and key of a record address. Use RecordPartsFromString to parse a complete AT URI."
+      },
+      {
+        "title": "RecordParts (type alias)",
+        "id": "recordparts-type-alias",
+        "category": "Schemas",
+        "description": "The three components decoded by RecordParts, in their original spelling."
+      },
+      {
+        "title": "RecordPartsFromString",
+        "id": "recordpartsfromstring",
+        "category": "Schemas",
+        "description": "Parse a record URI or encode its parts. Repository and collection addresses without a record key are accepted only by Syntax.AtUri."
+      }
+    ]
+  },
+  {
     "title": "Car",
     "packageName": "@effect-atproto/core",
     "slug": "reference/car",
@@ -77,7 +121,7 @@
         "title": "Resolver.resolveDid",
         "id": "resolvedid",
         "category": "Resolution",
-        "description": "Verify that the first valid handle claimed by a DID document resolves back to that DID. A missing claim or a lookup that returns a different DID fails with handle-mismatch."
+        "description": "Verify that the first valid handle claimed by a DID document resolves back to that DID. A missing claim or a lookup that returns a different DID fails with HandleMismatch."
       },
       {
         "title": "ResolverOptions (interface)",
@@ -122,8 +166,8 @@
         "description": "Extract account-controlled #atproto Multikey candidates as did:key strings in document order. An empty array means no matching key was found."
       },
       {
-        "title": "resolveHandle",
-        "id": "resolvehandle-1",
+        "title": "resolveHandleQuery",
+        "id": "resolvehandlequery",
         "category": "XRPC descriptors",
         "description": "Ask an XRPC provider for the DID associated with a handle. Pass the handle without a leading @ to XrpcClient.query."
       },
@@ -131,7 +175,19 @@
         "title": "ResolutionError (class)",
         "id": "resolutionerror-class",
         "category": "Errors",
-        "description": "A handle lookup, DID document request or binding check failed. Inspect identifier and reason to distinguish a missing handle from a conflicting claim. HTTP failures can include status, and transport or decoding failures can include a cause."
+        "description": "A handle lookup, DID document request or binding check failed. Inspect identifier and the ResolutionReason in reason. Transport and decoding failures can include a cause."
+      },
+      {
+        "title": "ResolutionReason",
+        "id": "resolutionreason",
+        "category": "Errors",
+        "description": "Construct a reason for a custom handle lookup or match a resolver failure. Use ResolutionReason.Transport() for an unavailable lookup service."
+      },
+      {
+        "title": "ResolutionReason (type alias)",
+        "id": "resolutionreason-type-alias",
+        "category": "Errors",
+        "description": "The failing step in ResolutionError. A 404 becomes HandleNotFound or DocumentNotFound according to the request. Status carries any other rejected HTTP status. A custom lookup returning None produces HandleNotFound without a status."
       }
     ]
   },
@@ -148,6 +204,12 @@
         "description": "Decode one DRISL-CBOR value before applying schema. Encoding runs the schema encoder first, then serializes its wire value as DRISL-CBOR."
       },
       {
+        "title": "CidLinkInput (interface)",
+        "id": "cidlinkinput-interface",
+        "category": "CID links",
+        "description": "Structural input for native links from other libraries. Decode with CidLink to check the codec, digest and link methods."
+      },
+      {
         "title": "CidLink",
         "id": "cidlink",
         "category": "CID links",
@@ -157,13 +219,19 @@
         "title": "CidLink (interface)",
         "id": "cidlink-interface",
         "category": "CID links",
-        "description": "The native content identifier checked by CidLink. Use equals to compare links and toString to obtain the CID for a request."
+        "description": "A CIDv1 link checked by CidLink, with raw or DAG-CBOR codec and SHA-256 digest."
       },
       {
         "title": "CidLinkFromString",
         "id": "cidlinkfromstring",
         "category": "CID links",
         "description": "Decode a lowercase base32 CID string into a native CidLink. Encoding returns the canonical string derived from the link bytes. Use Syntax.Cid when you want to keep the validated string."
+      },
+      {
+        "title": "CidLinkEquivalence",
+        "id": "cidlinkequivalence",
+        "category": "CID links",
+        "description": "Compare native links by CID bytes across implementations. For hash maps, use canonical CID strings as keys because object hashing can differ."
       }
     ]
   },
@@ -177,13 +245,25 @@
         "title": "collection",
         "id": "collection",
         "category": "Schemas",
-        "description": "Bind a collection NSID to a key rule and a record with a required $type. The record schema uses typedObject to preserve extra fields when you decode and encode a record."
+        "description": "Bind a collection NSID to a key rule and a record with a required $type. Pass fields to preserve extra fields with typedObject, or pass record to supply the entire record codec."
       },
       {
-        "title": "Collection (interface)",
-        "id": "collection-interface",
+        "title": "Collection (type alias)",
+        "id": "collection-type-alias",
         "category": "Schemas",
         "description": "The definition returned by collection. The NSID is the record's literal $type. The key schema checks existing keys, while createKey lets callers omit the key when the PDS can generate it."
+      },
+      {
+        "title": "CollectionDefinition (interface)",
+        "id": "collectiondefinition-interface",
+        "category": "Schemas",
+        "description": "A collection built with collection, including definitions with a custom record codec. The key rule applies to both creates and updates."
+      },
+      {
+        "title": "isCollection",
+        "id": "iscollection",
+        "category": "Schemas",
+        "description": "Check whether a value is a definition created by collection."
       },
       {
         "title": "openUnion",
@@ -275,7 +355,7 @@
         "title": "endpoints",
         "id": "endpoints",
         "category": "Collections",
-        "description": "Build get, list, create, put, and delete descriptors for a definition from Lexicon.collection. Pass the definition's nsid in each request's collection field. The descriptors check request keys and the collection and key in returned record URIs."
+        "description": "Build get, list, create, put, and delete descriptors for a definition from Lexicon.collection. Pass the definition's nsid in each request's collection field. The descriptors check request keys and the collection and key in returned record URIs. Schema.is checks the URI and the key's wire shape. Encode or decode the response to run transformations and asynchronous key checks."
       },
       {
         "title": "Endpoints (type alias)",
@@ -311,7 +391,7 @@
         "title": "applyWrites",
         "id": "applywrites",
         "category": "Write records",
-        "description": "Send creates, updates, and deletes in one repository transaction. The PDS must support com.atproto.repo.applyWrites. The optional swapCommit field requires a specific repository head."
+        "description": "Send creates, updates, and deletes in one repository transaction. The PDS must support com.atproto.repo.applyWrites. The optional swapCommit field requires a specific repository head. Create and update results include a complete AtUri.Record address."
       },
       {
         "title": "uploadBlob",
@@ -361,7 +441,49 @@
         "title": "Repository.layer",
         "id": "layer",
         "category": "Services",
-        "description": "Load the optional @atproto/repo peer for tree changes, signing and verification. A missing backend fails with RepositoryError during layer construction. Each view uses an in-memory blockstore."
+        "description": "Load the optional @atproto/repo peer for tree changes, signing and verification. A missing backend fails with BackendUnavailable during layer construction. Each view uses an in-memory blockstore."
+      },
+      {
+        "title": "Signer (class)",
+        "id": "signer-class",
+        "category": "Services",
+        "description": "Sign canonical commit bytes for one account. Only staging requires this service. Capture provider dependencies and configuration in its layer. Supply a different signer for a later write when rotating keys."
+      },
+      {
+        "title": "Signer.accountDid",
+        "id": "accountdid",
+        "category": "Services",
+        "description": "The repository account this signer may write."
+      },
+      {
+        "title": "Signer.keyDid",
+        "id": "keydid",
+        "category": "Services",
+        "description": "The public key DID used to verify signatures."
+      },
+      {
+        "title": "Signer.jwtAlg",
+        "id": "jwtalg",
+        "category": "Services",
+        "description": "The signing algorithm identifier required by the native keypair contract."
+      },
+      {
+        "title": "Signer.sign",
+        "id": "sign",
+        "category": "Services",
+        "description": "Sign one unsigned commit. Keep provider credentials out of errors."
+      },
+      {
+        "title": "Signer.layer",
+        "id": "layer-1",
+        "category": "Services",
+        "description": "Validate an Effect signing provider's account DID and key DID syntax. Build the provider with its own dependencies before binding it here."
+      },
+      {
+        "title": "Signer.layerFromKeypair",
+        "id": "layerfromkeypair",
+        "category": "Services",
+        "description": "Bind a native AT Protocol keypair to one account. The adapter checks DID syntax and the did:key method during layer construction. A rejected signing request fails the write. Interrupting the write cannot cancel work already started by the native keypair."
       },
       {
         "title": "Snapshot (interface)",
@@ -379,7 +501,7 @@
         "title": "Head (interface)",
         "id": "head-interface",
         "category": "Snapshots",
-        "description": "The commit at the root of a Snapshot. Use cid to pin the commit when reopening the CAR. The data CID points to the root of the Merkle search tree (MST) at revision rev."
+        "description": "The commit at the root of a Snapshot. Use Syntax.Cid.make(head.cid.toString()) to pin the commit when reopening the CAR. The data CID points to the root of the Merkle search tree (MST) at revision rev."
       },
       {
         "title": "RecordPage (interface)",
@@ -418,10 +540,16 @@
         "description": "A native field of a RecordInput, including nested maps and arrays. Missing fields read as undefined. Use null for an explicit null value."
       },
       {
-        "title": "SigningKey (interface)",
-        "id": "signingkey-interface",
+        "title": "Keypair (interface)",
+        "id": "keypair-interface",
         "category": "Writes",
-        "description": "The account's repository signing key for staging writes on a SignedRepo.Snapshot. The repository peer passes the canonical unsigned commit bytes to sign and awaits the signature bytes. The key's did() identifies the key separately from the account DID."
+        "description": "Native keypair accepted by Signer.layerFromKeypair. Supply did(): string for the public key DID, jwtAlg: string for the algorithm and sign(bytes: Uint8Array): Promise<Uint8Array>."
+      },
+      {
+        "title": "StagedBatch (interface)",
+        "id": "stagedbatch-interface",
+        "category": "Writes",
+        "description": "One commit and the nonempty results of its writes in request order. Unchanged updates still have a result even when the diff has no operations."
       },
       {
         "title": "StagedCreate (interface)",
@@ -460,16 +588,52 @@
         "description": "A create, update or delete at a record path in a RepoDiff. Updates and deletes can include the previous record CID in prev. A deletion has cid: null."
       },
       {
+        "title": "BackendUnavailable (class)",
+        "id": "backendunavailable-class",
+        "category": "Errors",
+        "description": "The optional backend could not be loaded when building SignedRepo.Repository.layer. Check the installed version of @atproto/repo and inspect cause for the module loader failure."
+      },
+      {
+        "title": "SigningError (class)",
+        "id": "signingerror-class",
+        "category": "Errors",
+        "description": "The signing provider could not sign this commit. Inspect reason._tag to distinguish an account mismatch, an outage and a rejected request."
+      },
+      {
+        "title": "SigningReason",
+        "id": "signingreason",
+        "category": "Errors",
+        "description": "Construct and match a SigningReason for a custom provider."
+      },
+      {
+        "title": "SigningReason (type alias)",
+        "id": "signingreason-type-alias",
+        "category": "Errors",
+        "description": "Reasons a commit could not be signed. A mismatched account must select another signer. Retry an unavailable provider according to its policy."
+      },
+      {
+        "title": "VerificationError (class)",
+        "id": "verificationerror-class",
+        "category": "Errors",
+        "description": "An incoming repository update failed a verification check. Inspect reason._tag or use Effect.catchReason with SignedVerificationError."
+      },
+      {
+        "title": "DuplicatePath (class)",
+        "id": "duplicatepath-class",
+        "category": "Errors",
+        "description": "A batch targeted the same path (collection/rkey) twice. Combine the changes into a single write for this path."
+      },
+      {
         "title": "RepositoryError (class)",
         "id": "repositoryerror-class",
         "category": "Errors",
-        "description": "A signed repository operation failed. The operation field identifies the failing step (open, read, stage or verify). The optional cause holds the underlying failure."
+        "description": "A signed repository operation failed. The operation field identifies the failing step (open, read, stage or verify). The optional cause holds the underlying failure. Use VerificationError for a classified rejection of an incoming update."
       },
       {
         "title": "RecordAlreadyExists (class)",
         "id": "recordalreadyexists-class",
         "category": "Errors",
-        "description": "A create targeted an existing record or a batch targeted the same path (collection/rkey) twice. Use one update to replace a record."
+        "description": "A create targeted an existing record at path (collection/rkey). Use an update to replace the record."
       },
       {
         "title": "RecordNotFound (class)",
@@ -584,6 +748,12 @@
         "description": "Validates a record key of 1 to 512 ASCII characters. Keys can contain letters, digits, and the characters ., _, :, ~, and -. The keys . and .. are reserved."
       },
       {
+        "title": "RecordPath",
+        "id": "recordpath",
+        "category": "Schemas",
+        "description": "Validate the exact collection and record key of a repository path. Use AtUri.record to turn the path into a complete address."
+      },
+      {
         "title": "Tid",
         "id": "tid",
         "category": "Schemas",
@@ -650,6 +820,12 @@
         "description": "A RecordKey string that identifies a record within a collection."
       },
       {
+        "title": "RecordPath (type alias)",
+        "id": "recordpath-type-alias",
+        "category": "Decoded types",
+        "description": "A collection/rkey path validated by RecordPath."
+      },
+      {
         "title": "Tid (type alias)",
         "id": "tid-type-alias",
         "category": "Decoded types",
@@ -686,6 +862,12 @@
         "id": "layer",
         "category": "Generation",
         "description": "Initialize a Generator with an empty allocation history. Provide the layer around the whole sequence of writes to share its state."
+      },
+      {
+        "title": "Order",
+        "id": "order",
+        "category": "Generation",
+        "description": "Compare TIDs by timestamp, breaking ties by clock identifier."
       },
       {
         "title": "PartsFromString",
@@ -797,7 +979,7 @@
     "title": "XrpcClient",
     "packageName": "@effect-atproto/core",
     "slug": "reference/xrpcclient",
-    "description": "Call XRPC endpoints with query, procedure and subscribe. Provide layer once and select a server by origin on each call. Bind an existing OAuth session to its PDS with fromOAuthSession.",
+    "description": "Call XRPC endpoints with query, procedure and subscribe. Provide Client.layer for HTTP calls and a WebSocket constructor for streams. Bind an existing OAuth session to its PDS with fromOAuthSession.",
     "symbols": [
       {
         "title": "query",
@@ -815,25 +997,13 @@
         "title": "subscribe",
         "id": "subscribe",
         "category": "Operations",
-        "description": "Stream decoded events using the Client service and a WebSocket constructor. Pass origin, any declared params and an optional traceFrame callback. Each run opens a fresh socket and closes it when the stream ends."
+        "description": "Stream decoded events from a WebSocket endpoint. Supply a WebSocket constructor. The stream converts an HTTP origin to ws: and an HTTPS origin to wss:."
       },
       {
-        "title": "layer",
-        "id": "layer",
+        "title": "Client (class)",
+        "id": "client-class",
         "category": "Services",
-        "description": "Build the client with an Effect HTTP transport. The transport must return non-2xx responses so the client can decode RemoteError."
-      },
-      {
-        "title": "Client",
-        "id": "client",
-        "category": "Services",
-        "description": "Effect service for XRPC queries, procedures, and subscriptions. Use query to read data, procedure to submit a request body, or subscribe to receive events."
-      },
-      {
-        "title": "Client (interface)",
-        "id": "client-interface",
-        "category": "Services",
-        "description": "A client bound to the HTTP transport supplied by layer. Each request also requires the services used by its endpoint schemas."
+        "description": "Send HTTP queries and procedures using the transport captured by Client.layer. Use Client[\"Service\"] for a held client. Each call also requires any services used by its endpoint schemas. Use the Query and Procedure types for extracted methods."
       },
       {
         "title": "Client.query",
@@ -848,10 +1018,10 @@
         "description": "Send a POST request. Pass the request body as input and any URL parameters as params. Omit each field if the descriptor omits its schema."
       },
       {
-        "title": "Client.subscribe",
-        "id": "subscribe-1",
+        "title": "Client.layer",
+        "id": "layer",
         "category": "Services",
-        "description": "Stream decoded events from a WebSocket endpoint. The client converts an HTTP origin to ws: and an HTTPS origin to wss:."
+        "description": "Build the client with an Effect HTTP transport. The transport must return non-2xx responses so the client can decode RemoteError."
       },
       {
         "title": "Query (type alias)",
@@ -869,7 +1039,7 @@
         "title": "Subscribe (type alias)",
         "id": "subscribe-type-alias",
         "category": "Services",
-        "description": "The type of Client.subscribe. Running the stream requires a WebSocket constructor and the services used by the endpoint schemas. Each run opens its own connection."
+        "description": "The type of subscribe. Running the stream requires a WebSocket constructor and the services used by the endpoint schemas. Each run opens its own connection."
       },
       {
         "title": "fromOAuthSession",
@@ -882,6 +1052,12 @@
         "id": "oauthsession-interface",
         "category": "Sessions",
         "description": "The part of an established @atproto/oauth-client session used by fromOAuthSession. The OAuth client owns discovery, storage, refresh, DPoP proofs and sign-out."
+      },
+      {
+        "title": "OAuthAccount (interface)",
+        "id": "oauthaccount-interface",
+        "category": "Sessions",
+        "description": "A session bound by fromOAuthSession. The DID and origin identify the account and PDS. Check the granted scope string before offering writes."
       },
       {
         "title": "fromSession",
@@ -965,7 +1141,13 @@
         "title": "OAuthSessionError (class)",
         "id": "oauthsessionerror-class",
         "category": "Errors",
-        "description": "The OAuth client could not supply token information, the account changed, or the grant lacks the atproto scope. Restore the account or sign in again. A rejected fetch appears as the send cause of SessionTransportError. OAuth responses stay with the adapter."
+        "description": "The OAuth client could not supply token information, the account changed, or the grant lacks the atproto scope. Restore the account or sign in again. A later request can fail with OAuthSendError in the session transport error."
+      },
+      {
+        "title": "OAuthSendError (class)",
+        "id": "oauthsenderror-class",
+        "category": "Errors",
+        "description": "The OAuth adapter failed to send a request. The session reports this as the cause of the Send reason without exposing the provider response."
       },
       {
         "title": "SessionOriginError (class)",
@@ -1004,6 +1186,18 @@
         "id": "requireaccount-type-alias",
         "category": "Routing",
         "description": "The requireAccount method of a Group. It accepts one query or procedure registered with that group. The returned group retains earlier protections and adds the selected endpoint."
+      },
+      {
+        "title": "Request (type alias)",
+        "id": "request-type-alias",
+        "category": "Routing",
+        "description": "The decoded URL parameters and input available to a handler for descriptor D. A byte upload exposes a single-use stream for the current request."
+      },
+      {
+        "title": "Handler (type alias)",
+        "id": "handler-type-alias",
+        "category": "Routing",
+        "description": "A handler for one XRPC descriptor. A query or procedure returns an Effect, while a subscription returns a Stream. The descriptor determines the Request, success value and declared error codes."
       },
       {
         "title": "layer",
@@ -1089,8 +1283,32 @@
     "title": "Post",
     "packageName": "@effect-atproto/bsky",
     "slug": "reference/post",
-    "description": "Publish a plain-text post with create and an authenticated XRPC client.",
+    "description": "Publish a plain-text post with createWithSession for a bound account or create for an authenticated HTTP transport.",
     "symbols": [
+      {
+        "title": "Draft (interface)",
+        "id": "draft-interface",
+        "category": "",
+        "description": "Fields the caller supplies for a plain-text post. Omit createdAt to use the Effect clock when the write runs."
+      },
+      {
+        "title": "PlainTextRecord",
+        "id": "plaintextrecord",
+        "category": "",
+        "description": "Check a feed post with nonempty text and a timestamp. This subset preserves additional fields and excludes posts with only an embed."
+      },
+      {
+        "title": "PlainTextRecord (type alias)",
+        "id": "plaintextrecord-type-alias",
+        "category": "",
+        "description": "A feed post decoded by PlainTextRecord."
+      },
+      {
+        "title": "Receipt (interface)",
+        "id": "receipt-interface",
+        "category": "",
+        "description": "The record URI, CID and PDS-assigned key of an acknowledged post, together with the timestamp submitted in the record."
+      },
       {
         "title": "Text",
         "id": "text",
@@ -1107,7 +1325,13 @@
         "title": "create",
         "id": "create",
         "category": "",
-        "description": "Create one post on the author's PDS. Provide an XrpcClient.Client authenticated for the supplied origin and account DID. The Effect clock supplies an ISO timestamp unless the caller provides one. The PDS assigns the record key."
+        "description": "Create one post on the author's PDS. Provide an XrpcClient.Client authenticated for the supplied origin and account DID. Use createWithSession when the session already owns the destination."
+      },
+      {
+        "title": "createWithSession",
+        "id": "createwithsession",
+        "category": "",
+        "description": "Create one post with the account DID and the session's bound PDS. The session supplies the transport. Its send failures are preserved in XrpcSessionTransportError. Check the repository before retrying a write when the response is missing or invalid."
       }
     ]
   },
@@ -1133,7 +1357,7 @@
         "title": "get",
         "id": "get",
         "category": "",
-        "description": "Query an AppView by handle or DID using XrpcClient.Client. Public reads require no session."
+        "description": "Query an AppView by handle or DID using XrpcClient.Client. Public reads require no session. For a DID lookup the returned DID must match exactly or the call fails with XrpcResponseError. Handle lookups rely on the AppView and do not verify account ownership."
       }
     ]
   }

@@ -3,6 +3,10 @@ import { Array as Arr, Record as Rec, String as Text } from "effect";
 // Keep the site's reading order separate from the SDK's editor documentation.
 // A missing symbol should fail generation instead of silently losing an entry.
 const groups = {
+  AtUri: {
+    Construction: ["record"],
+    Schemas: ["Record", "RecordParts", "RecordPartsFromString"],
+  },
   Car: {
     Operations: ["read", "write"],
     Types: ["Archive", "Block"],
@@ -11,17 +15,24 @@ const groups = {
   Identity: {
     Resolution: ["Resolver", "ResolverOptions", "ResolvedIdentity"],
     "DID documents": ["DidDocument", "parseWebDid", "pdsOrigin", "signingKeys"],
-    "XRPC descriptors": ["resolveHandle"],
-    Errors: ["ResolutionError"],
+    "XRPC descriptors": ["resolveHandleQuery"],
+    Errors: ["ResolutionError", "ResolutionReason"],
   },
   LexCbor: {
     Codec: ["from"],
-    "CID links": ["CidLink", "CidLinkFromString"],
+    "CID links": [
+      "CidLinkInput",
+      "CidLink",
+      "CidLinkFromString",
+      "CidLinkEquivalence",
+    ],
   },
   Lexicon: {
     Schemas: [
       "collection",
       "Collection",
+      "CollectionDefinition",
+      "isCollection",
       "openUnion",
       "typedObject",
       "TypedObject",
@@ -29,7 +40,7 @@ const groups = {
     "JSON values": ["JsonObject", "JsonValue", "blob", "BlobRef"],
   },
   SignedRepo: {
-    Services: ["Repository"],
+    Services: ["Repository", "Signer"],
     Snapshots: [
       "Snapshot",
       "RecoveredSnapshot",
@@ -41,13 +52,23 @@ const groups = {
       "RecordInput",
       "RecordWrite",
       "RecordValue",
-      "SigningKey",
+      "Keypair",
+      "StagedBatch",
       "StagedCreate",
       "StagedUpdate",
       "StagedWrite",
     ],
     Diffs: ["RepoDiff", "CreateDiff", "RecordOperation"],
-    Errors: ["RepositoryError", "RecordAlreadyExists", "RecordNotFound"],
+    Errors: [
+      "BackendUnavailable",
+      "SigningError",
+      "SigningReason",
+      "VerificationError",
+      "DuplicatePath",
+      "RepositoryError",
+      "RecordAlreadyExists",
+      "RecordNotFound",
+    ],
   },
   Sync: {
     Downloads: ["getBlob", "getRepo"],
@@ -55,7 +76,7 @@ const groups = {
     Subscriptions: ["subscribeRepos"],
   },
   Tid: {
-    Generation: ["Generator"],
+    Generation: ["Generator", "Order"],
     Schemas: ["PartsFromString"],
   },
   Xrpc: {
@@ -72,7 +93,14 @@ const groups = {
     "JSON bodies": ["json", "Json"],
   },
   XrpcServer: {
-    Routing: ["group", "Group", "RequireAccount", "layer"],
+    Routing: [
+      "group",
+      "Group",
+      "RequireAccount",
+      "Request",
+      "Handler",
+      "layer",
+    ],
     Accounts: [
       "CurrentAccount",
       "AccountVerifier",
@@ -89,10 +117,11 @@ const groups = {
   },
   XrpcClient: {
     Operations: ["query", "procedure", "subscribe"],
-    Services: ["layer", "Client", "Query", "Procedure", "Subscribe"],
+    Services: ["Client", "Query", "Procedure", "Subscribe"],
     Sessions: [
       "fromOAuthSession",
       "OAuthSession",
+      "OAuthAccount",
       "fromSession",
       "SessionClient",
       "SessionQuery",
@@ -107,6 +136,7 @@ const groups = {
       "ResponseError",
       "SubscriptionError",
       "OAuthSessionError",
+      "OAuthSendError",
       "SessionOriginError",
       "SessionTransportError",
     ],
@@ -172,6 +202,7 @@ const guides = {
   Repo: [record, find],
   SignedRepo: [verify],
   Sync: [subscribe, resume],
+  AtUri: [record],
   Syntax: [resolve, record],
   Tid: [record],
   Xrpc: [descriptors, profile, feed],

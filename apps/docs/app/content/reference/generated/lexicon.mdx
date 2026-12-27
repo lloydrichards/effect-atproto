@@ -37,8 +37,8 @@ for (const embed of embeds) {
 ### collection
 
 Bind a collection NSID to a key rule and a record with a required
-`$type`. The record schema uses [`typedObject`](#typedobject) to preserve
-extra fields when you decode and encode a record.
+`$type`. Pass `fields` to preserve extra fields with [`typedObject`](#typedobject),
+or pass `record` to supply the entire record codec.
 
 **Details**
 
@@ -48,9 +48,15 @@ Pass a schema such as [`Syntax.Nsid`](/docs/reference/syntax#nsid) or `Schema.Li
 to require an explicit key. The schema runs after the record key check.
 [`Repo.endpoints`](/docs/reference/repo#endpoints) uses `createKey` for creates and `key` elsewhere.
 
+A custom codec controls how extra fields are handled. The definition
+checks the wire `$type` before decoding and after encoding, and keeps the
+services required by the codec in each direction.
+
 **Gotchas**
 
-An invalid NSID, an optional key schema or a `$type` field in `fields`
+Key and record schemas must require the field when decoding and encoding.
+Use `Schema.Union` for alternatives or select one complete definition.
+An invalid NSID, an optional key or record codec, or a `$type` in `fields`
 throws when you define the collection. Supply `$type: definition.nsid` on each
 record. The JSON or CBOR transport validates the surrounding AT data model.
 
@@ -70,15 +76,29 @@ const { getRecord } = Repo.endpoints(profile)
 **Signature**
 
 ```ts
-declare const collection: <const Id extends string, Key extends KeyRule, const Fields extends Schema.Struct.Fields>(
-  nsid: Id,
-  options: { readonly key: Key; readonly fields: Fields }
-) => Collection<Id, Key, Fields>
+declare const collection: {
+  <const Id extends string, Key extends KeyRule, const Fields extends Schema.Struct.Fields>(
+    nsid: Id & (Types.IsUnion<Id> extends true ? never : unknown),
+    options: { readonly key: Key; readonly fields: Fields; readonly record?: never }
+  ): Collection<Id, Key, Fields>
+  <
+    const Id extends string,
+    Key extends KeyRule,
+    S extends RequiredSchema & { readonly Type: { readonly $type: NoInfer<Id> } }
+  >(
+    nsid: Id & (Types.IsUnion<Id> extends true ? never : unknown),
+    options: {
+      readonly key: Key
+      readonly record: S & (Types.IsUnion<S> extends true ? never : unknown)
+      readonly fields?: never
+    }
+  ): CollectionDefinition<Id, Key, Schema.compose<S, typeof extensions>>
+}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L258)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L319)
 
-### Collection (interface)
+### Collection (type alias)
 
 The definition returned by [`collection`](#collection). The NSID is the record's
 literal `$type`. The `key` schema checks existing keys, while `createKey`
@@ -90,17 +110,47 @@ operations to this key rule and record schema.
 **Signature**
 
 ```ts
-export interface Collection<
-  Id extends string,
-  Key extends KeyRule,
-  Fields extends Schema.Struct.Fields
-> extends KeySchemas<Key> {
+type Collection<Id extends string, Key extends KeyRule, Fields extends Schema.Struct.Fields> = CollectionDefinition<
+  Id,
+  Key,
+  TypedObject<Id, Fields>
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L236)
+
+### CollectionDefinition (interface)
+
+A collection built with [`collection`](#collection), including definitions with
+a custom record codec. The key rule applies to both creates and updates.
+
+**Signature**
+
+```ts
+export interface CollectionDefinition<
+  Id extends string = string,
+  Key extends KeyRule = KeyRule,
+  S extends RequiredSchema = RequiredSchema
+>
+  extends KeySchemas<Key>, Definition {
   readonly nsid: Id
-  readonly record: TypedObject<Id, Fields>
+  readonly record: S
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L198)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L207)
+
+### isCollection
+
+Check whether a value is a definition created by [`collection`](#collection).
+
+**Signature**
+
+```ts
+declare const isCollection: (value: unknown) => value is CollectionDefinition
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L220)
 
 ### openUnion
 
@@ -112,6 +162,8 @@ their member schemas. Use [`typedObject`](#typedobject) for the members and
 
 An unknown tag must still be a valid Lexicon discriminator. Its fields
 are preserved for the enclosing JSON or CBOR codec to validate.
+Future tags are checked against this union when decoding and encoding.
+Use `Schema.is(member)` to narrow values to a specific variant.
 Duplicate tags throw when constructing the union.
 
 **Example** (Distinguish a new variant from a malformed known one)
@@ -135,14 +187,14 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
   readonly [
     ...Members,
     Schema.StructWithRest<
-      Schema.Struct<{ readonly $type: Schema.String }>,
+      Schema.Struct<{ readonly $type: Schema.brand<Schema.String, "~effect-atproto/core/Lexicon/FutureTag"> }>,
       readonly [Schema.$Record<Schema.String, Schema.Unknown>]
     >
   ]
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L146)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L148)
 
 ### typedObject
 
@@ -232,7 +284,7 @@ console.log(accepts(bytes)) // false
 declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L495)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L568)
 
 ### JsonObject (type alias)
 
@@ -245,7 +297,7 @@ need with a more specific schema before using them.
 type JsonObject = Schema.JsonObject
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L510)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L583)
 
 ### JsonValue
 
@@ -280,7 +332,7 @@ const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
 declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L460)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L533)
 
 ### JsonValue (type alias)
 
@@ -294,7 +346,7 @@ its `$link` field with [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cid
 type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L471)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L544)
 
 ### blob
 
@@ -323,7 +375,7 @@ declare const blob: ({
 }) => Schema.refine<BlobRef, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L354)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L427)
 
 ### BlobRef (type alias)
 
@@ -335,13 +387,13 @@ A JSON reference to a file stored by the PDS. Pass `ref.$link` to
 ```ts
 type BlobRef = {
   readonly $type: "blob"
-  readonly ref: { readonly $link: string }
+  readonly ref: { readonly $link: Cid }
   readonly mimeType: string
   readonly size: number
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L318)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L391)
 
 ## Related guides
 

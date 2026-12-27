@@ -111,7 +111,7 @@ it("indexes grouped service operations with their own descriptions", () => {
   expect(client).toContain("[`Query`](#query-type-alias)");
   expect(client).toContain("[`SessionQuery`](#sessionquery-type-alias)");
   expect(client).toContain("readonly query: Query;");
-  expect(client).toContain("readonly query: SessionQuery;");
+  expect(client).toContain("readonly query: SessionQuery<E>;");
 });
 
 it.each([
@@ -127,7 +127,7 @@ it.each([
     "RecordValue (type alias)",
     "recordvalue-type-alias",
   ],
-  ["Lexicon", "Schemas", "Collection (interface)", "collection-interface"],
+  ["Lexicon", "Schemas", "Collection (type alias)", "collection-type-alias"],
   ["Lexicon", "Schemas", "TypedObject (type alias)", "typedobject-type-alias"],
   ["Repo", "Collections", "Endpoints (type alias)", "endpoints-type-alias"],
   ["Repo", "Collections", "Endpoint (type alias)", "endpoint-type-alias"],
@@ -211,7 +211,7 @@ it("shows service notes, source positions, error tags and re-exported payloads",
 
   expect(operations).toContain("`Call.Query` — A query takes");
   expect(operations).toContain("`Call.Procedure` — A procedure takes");
-  expect(operations).toContain("`Call.Subscription` — A subscription takes");
+  expect(client).toContain("`Call.Subscription` — A subscription takes");
   expect(operations).toMatch(
     /### query[\s\S]*?`Call\.Query` — A query takes[\s\S]*?\[Source\]\([^)]*XrpcClient\.ts#L\d+\)\n\n### procedure/u,
   );
@@ -224,10 +224,14 @@ it("shows service notes, source positions, error tags and re-exported payloads",
   );
   expect(client).toContain("readonly retryAfter: Option.Option<string>");
   expect(repo).toContain('Data.TaggedError("SignedRepositoryError")');
+  expect(repo).toContain("#### layerFromKeypair");
+  expect(syntax).toContain(
+    'type Cid = string & Brand.Brand<"~effect-atproto/core/Syntax/Cid">',
+  );
   expect(syntax).toContain("type Handle = `${string}.${string}`");
 });
 
-it("keeps distinct anchors for an operation and a same-name descriptor", () => {
+it("keeps distinct anchors for the resolver and its query descriptor", () => {
   const identity = Option.getOrUndefined(
     Arr.findFirst(pages, (page) => page.title === "Identity"),
   );
@@ -240,8 +244,8 @@ it("keeps distinct anchors for an operation and a same-name descriptor", () => {
   );
   expect(identity?.symbols).toContainEqual(
     expect.objectContaining({
-      title: "resolveHandle",
-      id: "resolvehandle-1",
+      title: "resolveHandleQuery",
+      id: "resolvehandlequery",
     }),
   );
 });
@@ -249,14 +253,14 @@ it("keeps distinct anchors for an operation and a same-name descriptor", () => {
 it("keeps a quickstart, operation examples and related guides on the grouped pages", () => {
   expect(client).toContain("## Quickstart");
   expect(client).toContain("## Operations\n\n### query");
-  expect(client).toContain("### Client (interface)");
+  expect(client).toContain("### Client (class)");
   expect(client).toContain("### SessionClient (interface)");
   expect(client).not.toContain("{@link");
   expect(
     client.match(/Count downloaded bytes without buffering the blob/gu),
   ).toHaveLength(1);
   expect(client).toMatch(
-    /#### subscribe\n[\s\S]*?\*\*Example\*\*[\s\S]*?client\.subscribe\(Sync\.subscribeRepos/u,
+    /### subscribe\n[\s\S]*?\*\*Example\*\*[\s\S]*?XrpcClient\.subscribe\(Sync\.subscribeRepos/u,
   );
   expect(client).toContain("## Related guides");
   expect(client).toContain("](/docs/how-to/xrpc-errors)");

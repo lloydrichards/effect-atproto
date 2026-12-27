@@ -9,21 +9,23 @@ Use [`bluesky-profile`](/docs/how-to/workspace) with Node.js 24 or later. Each p
 
 ## Query a provider
 
-Save this as `resolve.mts`. Remove the display prefix `@` and lowercase the handle before sending it to the Bluesky AppView. [`Identity.resolveHandle`](/docs/reference/identity#resolvehandle-1) describes the query. The provider returns a DID for the handle it receives.
+Save this as `resolve.mts`. Remove the display prefix `@` and lowercase the handle before sending it to the Bluesky AppView. [`Identity.resolveHandleQuery`](/docs/reference/identity#resolvehandlequery) describes the query. The provider returns a DID for the handle it receives.
 
 ```ts file="resolve.mts"
 import { Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Identity, Syntax, XrpcClient } from "@effect-atproto/core";
 
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const layer = XrpcClient.Client.layer.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const lookup = Effect.gen(function* () {
   const display = process.argv[2] ?? "@Bsky.app";
   const handle = yield* Schema.decodeUnknownEffect(Syntax.Handle)(
     display.replace(/^@/, "").toLowerCase(),
   );
-  const { did } = yield* XrpcClient.query(Identity.resolveHandle, {
+  const { did } = yield* XrpcClient.query(Identity.resolveHandleQuery, {
     origin: "https://public.api.bsky.app",
     params: { handle },
   });
@@ -138,7 +140,7 @@ const result = await Effect.runPromise(
 );
 
 if (Result.isFailure(result)) {
-  console.error(result.failure._tag, result.failure.reason);
+  console.error(result.failure._tag, result.failure.reason._tag);
   process.exitCode = 1;
 } else {
   console.log(result.success.handle, result.success.did);
@@ -159,6 +161,6 @@ Change only the handle in `alsoKnownAs`.
 node claim.mts bob.example.com
 ```
 
-<Terminal>{`IdentityResolutionError handle-mismatch`}</Terminal>
+<Terminal>{`IdentityResolutionError HandleMismatch`}</Terminal>
 
 The second run exits with status 1 and prints no pair. Reject the provider's answer for this handle even if the document lists a matching alias later.

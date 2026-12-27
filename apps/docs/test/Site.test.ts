@@ -340,7 +340,9 @@ test("long signatures expand by keyboard and copy without their labels", ({
 test("reference callouts retain links and examples stay open alongside short signatures", ({
   page,
 }) => {
-  const warning = page.getByRole("note", { name: "Gotchas" }).first();
+  const warning = page
+    .getByRole("note", { name: "Gotchas" })
+    .filter({ hasText: "ResponseError" });
 
   return page
     .goto("/docs/reference/xrpcclient#query-1")
@@ -1234,15 +1236,17 @@ test("the mobile outline reaches a grouped service operation and its related gui
     .setViewportSize({ width: 375, height: 720 })
     .then(() => page.goto("/docs/reference/xrpcclient"))
     .then(() => page.getByText("On this page", { exact: true }).first().click())
-    .then(() => outline.locator('a[href="#subscribe-1"]').click())
-    .then(() => expect(page).toHaveURL(/#subscribe-1$/u))
+    .then(() => outline.locator('a[href="#procedure-1"]').click())
+    .then(() => expect(page).toHaveURL(/#procedure-1$/u))
     .then(() =>
       expect(
-        article.getByRole("heading", {
-          name: "subscribe",
-          level: 4,
-          exact: true,
-        }),
+        article
+          .getByRole("heading", {
+            name: "procedure",
+            level: 4,
+            exact: true,
+          })
+          .and(article.locator("#procedure-1")),
       ).toBeInViewport(),
     )
     .then(() =>

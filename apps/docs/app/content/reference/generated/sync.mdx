@@ -21,7 +21,7 @@ import { Console, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Sync, XrpcClient } from "@effect-atproto/core"
 
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))
+const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer))
 
 const list = Effect.gen(function* () {
   const page = yield* XrpcClient.query(Sync.listRepos, {
@@ -56,7 +56,12 @@ reading, since the reported length can be absent or inaccurate.
 import { Effect, Stream } from "effect"
 import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
 
-const download = (origin: string, did: Syntax.Did, cid: string, write: (bytes: Uint8Array) => Effect.Effect<void>) =>
+const download = (
+  origin: string,
+  did: Syntax.Did,
+  cid: Syntax.Cid,
+  write: (bytes: Uint8Array) => Effect.Effect<void>
+) =>
   Effect.gen(function* () {
     const blob = yield* XrpcClient.query(Sync.getBlob, { origin, params: { did, cid } })
     if (blob.contentType !== "image/png") {
@@ -74,7 +79,7 @@ declare const getBlob: Query<
   {
     readonly params: Struct<{
       readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
-      readonly cid: String
+      readonly cid: brand<String, "~effect-atproto/core/Syntax/Cid">
     }>
     readonly output: Bytes<"*/*">
     readonly errors: readonly ["BlobNotFound", "RepoNotFound", "RepoTakendown", "RepoSuspended", "RepoDeactivated"]
@@ -120,7 +125,7 @@ declare const getRepo: Query<
   {
     readonly params: Struct<{
       readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
-      readonly since: optionalKey<String>
+      readonly since: optionalKey<brand<String, "~effect-atproto/core/Syntax/Tid">>
     }>
     readonly output: Bytes<"application/vnd.ipld.car">
     readonly errors: readonly ["RepoNotFound", "RepoTakendown", "RepoSuspended", "RepoDeactivated"]
@@ -165,7 +170,12 @@ declare const getLatestCommit: Query<
   "com.atproto.sync.getLatestCommit",
   {
     readonly params: Struct<{ readonly did: TemplateLiteral<readonly ["did:", String, ":", String]> }>
-    readonly output: Json<Struct<{ readonly cid: String; readonly rev: String }>>
+    readonly output: Json<
+      Struct<{
+        readonly cid: brand<String, "~effect-atproto/core/Syntax/Cid">
+        readonly rev: brand<String, "~effect-atproto/core/Syntax/Tid">
+      }>
+    >
     readonly errors: readonly ["RepoNotFound", "RepoTakendown", "RepoSuspended", "RepoDeactivated"]
   }
 >
@@ -207,7 +217,7 @@ declare const getRepoStatus: Query<
         readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
         readonly active: Boolean
         readonly status: optionalKey<String>
-        readonly rev: optionalKey<String>
+        readonly rev: optionalKey<brand<String, "~effect-atproto/core/Syntax/Tid">>
       }>
     >
     readonly errors: readonly ["RepoNotFound"]
@@ -258,8 +268,8 @@ declare const listRepos: Query<
         readonly repos: $Array<
           Struct<{
             readonly did: TemplateLiteral<readonly ["did:", String, ":", String]>
-            readonly head: String
-            readonly rev: String
+            readonly head: brand<String, "~effect-atproto/core/Syntax/Cid">
+            readonly rev: brand<String, "~effect-atproto/core/Syntax/Tid">
             readonly active: optionalKey<Boolean>
             readonly status: optionalKey<String>
           }>
@@ -324,20 +334,20 @@ declare const subscribeRepos: Subscription<
         readonly rebase: Boolean
         readonly tooBig: Boolean
         readonly repo: TemplateLiteral<readonly ["did:", String, ":", String]>
-        readonly commit: Codec<CidLink, CidLink, never, never>
-        readonly rev: String
-        readonly since: NullOr<String>
+        readonly commit: Codec<CidLink, CidLinkInput, never, never>
+        readonly rev: brand<String, "~effect-atproto/core/Syntax/Tid">
+        readonly since: NullOr<brand<String, "~effect-atproto/core/Syntax/Tid">>
         readonly blocks: Uint8Array
         readonly ops: $Array<
           Struct<{
             readonly action: String
             readonly path: String
-            readonly cid: NullOr<Codec<CidLink, CidLink, never, never>>
-            readonly prev: optionalKey<Codec<CidLink, CidLink, never, never>>
+            readonly cid: NullOr<Codec<CidLink, CidLinkInput, never, never>>
+            readonly prev: optionalKey<Codec<CidLink, CidLinkInput, never, never>>
           }>
         >
-        readonly blobs: $Array<Codec<CidLink, CidLink, never, never>>
-        readonly prevData: optionalKey<Codec<CidLink, CidLink, never, never>>
+        readonly blobs: $Array<Codec<CidLink, CidLinkInput, never, never>>
+        readonly prevData: optionalKey<Codec<CidLink, CidLinkInput, never, never>>
         readonly time: String
       }>
       readonly "#sync": Struct<{

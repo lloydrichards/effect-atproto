@@ -154,6 +154,53 @@ type RequireAccount<G extends GroupPolicy> = <D extends G["endpoints"][number] &
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L152)
 
+### Request (type alias)
+
+The decoded URL parameters and input available to a handler for descriptor
+`D`. A byte upload exposes a single-use stream for the current request.
+
+**Signature**
+
+```ts
+type Request<D extends Operation> = D extends Operation ? Types.Simplify<HandlerRequest<D>> : never
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L447)
+
+### Handler (type alias)
+
+A handler for one XRPC descriptor. A query or procedure returns an Effect,
+while a subscription returns a Stream. The descriptor determines the
+[`Request`](#request-type-alias), success value and declared error codes.
+
+Use `R` for services the handler needs and `BodyR` for services used by
+a streamed byte response. Supply application services to [`layer`](#layer).
+
+**Example** (Extract a handler from a group)
+
+```ts
+import { Effect, Schema } from "effect"
+import { Xrpc, XrpcServer } from "@effect-atproto/core"
+
+const echo = Xrpc.query("com.example.demo.echo", {
+  params: Schema.Struct({ text: Schema.String }),
+  output: Xrpc.json(Schema.String)
+})
+const reply: XrpcServer.Handler<typeof echo> = ({ params }) => Effect.succeed(params.text)
+```
+
+**Signature**
+
+```ts
+type Handler<D extends Operation, R = never, BodyR = never> = D extends Xrpc.Subscription
+  ? SubscriptionHandler<D, R>
+  : D extends Endpoint
+    ? UnaryHandler<D, R, BodyR>
+    : never
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L485)
+
 ### layer
 
 Mount a group on an Effect HTTP router. Chain `.handle` once per
@@ -167,8 +214,8 @@ Return an `Effect` from a query or procedure and a `Stream` of
 [`error`](#error) for declared failures. A subscription can also take a
 `traceFrame` callback to select tracing metadata for each event.
 
-The router supplies the request, parsed search parameters and request
-scope. Supply other handler and schema dependencies to this layer.
+The router supplies the request, matched route, parsed search parameters
+and request scope. Supply other handler and schema dependencies to this layer.
 Call `.requireAccount(endpoint)` for every handler or
 codec that uses [`CurrentAccount`](#currentaccount-class). Only groups with protected routes
 require an [`AccountVerifier`](#accountverifier-class). The Layer captures it once and checks
@@ -177,8 +224,10 @@ each protected request before decoding its body.
 **Gotchas**
 
 Choose a concrete group and its protection policy before registration.
-Missing handlers, duplicate NSIDs on one router and invalid status
-mappings cause defects when the Layer builds. Subscriptions require
+Missing handlers, duplicate NSIDs on one router, invalid status mappings
+and unsupported URL parameter schemas cause defects when the Layer builds.
+The encoded parameters must be a flat struct with fixed fields as
+described by [`Xrpc.query`](/docs/reference/xrpc#query). Subscriptions require
 an HTTP adapter that supports WebSocket upgrades.
 
 **Example** (Send a ready event when a subscriber connects)
@@ -228,7 +277,7 @@ declare const layer: <G extends GroupPolicy, R>(
 ) => Layer.Layer<never, never, HttpRouter.HttpRouter | RequiredVerifier<G> | Exclude<R, Scope.Scope>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L782)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcServer.ts#L828)
 
 ## Accounts
 

@@ -121,7 +121,7 @@ The fixed cursor `after-bob` selects Alice's post on the next request. It works 
 
 ## Fetch both posts with the client
 
-Save this program as `client.ts`. It imports the same `listPosts` descriptor as the server. `XrpcClient.layer` supplies a client that encodes the parameters and checks the reply. `FetchHttpClient.layer` supplies the HTTP client that sends the request.
+Save this program as `client.ts`. It imports the same `listPosts` descriptor as the server. `XrpcClient.Client.layer` supplies a client that encodes the parameters and checks the reply. `FetchHttpClient.layer` supplies the HTTP client that sends the request.
 
 ```ts file="client.ts"
 import { Console, Effect, Layer } from "effect";
@@ -129,7 +129,9 @@ import { FetchHttpClient } from "effect/http";
 import { XrpcClient } from "@effect-atproto/core";
 import { listPosts } from "./query.ts";
 
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const layer = XrpcClient.Client.layer.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 const program = Effect.gen(function* () {
   const page = yield* XrpcClient.query(listPosts, {
     origin: "http://127.0.0.1:14005",

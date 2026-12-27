@@ -8,6 +8,10 @@ Use [`endpoints`](#endpoints) to check the collection name and record key on
 each request. Writes require an authenticated client for the account,
 such as one created by [`XrpcClient.fromSession`](/docs/reference/xrpcclient#fromsession).
 
+Supply one record schema that requires a value on both sides. Use
+`Schema.Union` for alternatives. Optional or defaulted record fields
+belong inside that schema.
+
 ```ts
 import { Repo } from "@effect-atproto/core";
 ```
@@ -21,7 +25,7 @@ import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Repo, XrpcClient, type Syntax } from "@effect-atproto/core"
 
-const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))
+const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer))
 
 const collections = (origin: string, repo: Syntax.AtIdentifier) =>
   Effect.gen(function* () {
@@ -69,7 +73,7 @@ declare const describeRepo: Xrpc.Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L53)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L59)
 
 ### getRecord
 
@@ -107,17 +111,17 @@ const displayName = (origin: string, repo: Syntax.AtIdentifier) =>
 **Signature**
 
 ```ts
-declare const getRecord: <S extends Schema.Top>(
-  record: S
+declare const getRecord: <S extends CollectionDefinition["record"]>(
+  record: S & (Types.IsUnion<S> extends true ? never : unknown)
 ) => {
   output: Xrpc.Json<
     Schema.Struct<{
-      readonly uri: Schema.String
+      readonly uri: Schema.brand<Schema.String, "~effect-atproto/core/AtUri/Record">
       readonly value: Schema.compose<
         S,
         Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
       >
-      readonly cid: Schema.optionalKey<Schema.String>
+      readonly cid: Schema.optionalKey<Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">>
     }>
   >
   params: Schema.Struct<{
@@ -129,7 +133,7 @@ declare const getRecord: <S extends Schema.Top>(
     >
     readonly collection: Schema.String
     readonly rkey: Schema.String
-    readonly cid: Schema.optionalKey<Schema.String>
+    readonly cid: Schema.optionalKey<Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">>
   }>
   errors: readonly ["RecordNotFound"]
   input?: undefined
@@ -138,7 +142,7 @@ declare const getRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L106)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L108)
 
 ### listRecords
 
@@ -176,19 +180,19 @@ const page = (cursor: string) =>
 **Signature**
 
 ```ts
-declare const listRecords: <S extends Schema.Top>(
-  record: S
+declare const listRecords: <S extends CollectionDefinition["record"]>(
+  record: S & (Types.IsUnion<S> extends true ? never : unknown)
 ) => {
   output: Xrpc.Json<
     Schema.Struct<{
       readonly records: Schema.$Array<
         Schema.Struct<{
-          readonly uri: Schema.String
+          readonly uri: Schema.brand<Schema.String, "~effect-atproto/core/AtUri/Record">
           readonly value: Schema.compose<
             S,
             Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
           >
-          readonly cid: Schema.String
+          readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
         }>
       >
       readonly cursor: Schema.optionalKey<Schema.String>
@@ -213,14 +217,14 @@ declare const listRecords: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L151)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L157)
 
 ### streamRecords
 
 Stream a collection's decoded records in the order the PDS returns
 them. Pass a query from [`listRecords`](#listrecords) or [`endpoints`](#endpoints). A bound
 query checks the collection and returned record keys on every page.
-The stream needs [`XrpcClient.Client`](/docs/reference/xrpcclient#client) and the query's schema services.
+The stream needs [`XrpcClient.Client`](/docs/reference/xrpcclient#client-class) and the query's schema services.
 
 **Details**
 
@@ -254,12 +258,18 @@ const preview = Repo.streamRecords(posts, {
 **Signature**
 
 ```ts
-declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A, R, Code extends string = never>(
+declare const streamRecords: <
+  P extends (typeof list.params)["~type.make.in"],
+  A,
+  R,
+  EncodeR,
+  Code extends string = never
+>(
   endpoint: Xrpc.Query<
     typeof list.nsid,
     {
       readonly errors?: ReadonlyArray<Code>
-      readonly params: Schema.Codec<unknown, unknown> & { readonly "~type.make.in": P }
+      readonly params: Schema.Codec<unknown, unknown, unknown, EncodeR> & { readonly "~type.make.in": P }
       readonly output: Xrpc.Json<
         Schema.Codec<
           { readonly records: ReadonlyArray<A>; readonly cursor?: NoInfer<P["cursor" & keyof P]> },
@@ -280,7 +290,7 @@ declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A
           "com.atproto.repo.listRecords",
           {
             readonly errors?: ReadonlyArray<Code>
-            readonly params: Schema.Codec<unknown, unknown> & { readonly "~type.make.in": P }
+            readonly params: Schema.Codec<unknown, unknown, unknown, EncodeR> & { readonly "~type.make.in": P }
             readonly output: Xrpc.Json<
               Schema.Codec<
                 { readonly records: ReadonlyArray<A>; readonly cursor?: NoInfer<P["cursor" & keyof P]> },
@@ -293,11 +303,28 @@ declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A
         >
       >
     >,
-  XrpcClient.Client | R
+  | XrpcClient.Client
+  | ReadServices<
+      Xrpc.Query<
+        "com.atproto.repo.listRecords",
+        {
+          readonly errors?: ReadonlyArray<Code>
+          readonly params: Schema.Codec<unknown, unknown, unknown, EncodeR> & { readonly "~type.make.in": P }
+          readonly output: Xrpc.Json<
+            Schema.Codec<
+              { readonly records: ReadonlyArray<A>; readonly cursor?: NoInfer<P["cursor" & keyof P]> },
+              unknown,
+              R,
+              unknown
+            >
+          >
+        }
+      >
+    >
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L213)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L223)
 
 ## Collections
 
@@ -306,7 +333,9 @@ declare const streamRecords: <P extends (typeof list.params)["~type.make.in"], A
 Build get, list, create, put, and delete descriptors for a definition
 from [`Lexicon.collection`](/docs/reference/lexicon#collection). Pass the definition's `nsid` in each
 request's collection field. The descriptors check request keys and
-the collection and key in returned record URIs.
+the collection and key in returned record URIs. `Schema.is` checks the
+URI and the key's wire shape. Encode or decode the response to run
+transformations and asynchronous key checks.
 
 **Gotchas**
 
@@ -350,12 +379,12 @@ const rename = (client: XrpcClient.SessionClient, displayName: string) =>
 **Signature**
 
 ```ts
-declare const endpoints: <const C extends Definition<C>>(
-  definition: C & (Types.IsUnion<C> extends true ? never : unknown)
+declare const endpoints: <const C extends CollectionDefinition>(
+  definition: C & (true extends Types.IsUnion<C> | Types.IsUnion<C["nsid"]> ? never : unknown)
 ) => Endpoints<C>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L552)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L605)
 
 ### Endpoints (type alias)
 
@@ -366,12 +395,12 @@ for one query or procedure.
 **Signature**
 
 ```ts
-type Endpoints<C extends Definition<C>> = {
+type Endpoints<C extends CollectionDefinition> = {
   [K in keyof Bound<C>]: Endpoint<C, K>
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L503)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L554)
 
 ### Endpoint (type alias)
 
@@ -383,10 +412,10 @@ With a union of operation names, narrow on `_tag` or `nsid`.
 **Signature**
 
 ```ts
-type Endpoint<C extends Definition<C>, K extends keyof Bound<C>> = Bound<C>[K] & object
+type Endpoint<C extends CollectionDefinition, K extends keyof Bound<C>> = Bound<C>[K] & object
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L493)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L544)
 
 ## Write records
 
@@ -430,8 +459,8 @@ const addNote = (client: XrpcClient.SessionClient, text: string) =>
 **Signature**
 
 ```ts
-declare const createRecord: <S extends Schema.Top>(
-  record: S
+declare const createRecord: <S extends CollectionDefinition["record"]>(
+  record: S & (Types.IsUnion<S> extends true ? never : unknown)
 ) => {
   input: Xrpc.Json<
     Schema.Struct<{
@@ -448,14 +477,19 @@ declare const createRecord: <S extends Schema.Top>(
       readonly collection: Schema.String
       readonly rkey: Schema.optionalKey<Schema.String>
       readonly validate: Schema.optionalKey<Schema.Boolean>
-      readonly swapCommit: Schema.optionalKey<Schema.String>
+      readonly swapCommit: Schema.optionalKey<Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">>
     }>
   >
   output: Xrpc.Json<
     Schema.Struct<{
-      readonly uri: Schema.String
-      readonly cid: Schema.String
-      readonly commit: Schema.optionalKey<Schema.Struct<{ readonly cid: Schema.String; readonly rev: Schema.String }>>
+      readonly uri: Schema.brand<Schema.String, "~effect-atproto/core/AtUri/Record">
+      readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
+      readonly commit: Schema.optionalKey<
+        Schema.Struct<{
+          readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
+          readonly rev: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Tid">
+        }>
+      >
       readonly validationStatus: Schema.optionalKey<Schema.String>
     }>
   >
@@ -466,7 +500,7 @@ declare const createRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L302)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L313)
 
 ### putRecord
 
@@ -509,8 +543,8 @@ const initialize = (client: XrpcClient.SessionClient) =>
 **Signature**
 
 ```ts
-declare const putRecord: <S extends Schema.Top>(
-  record: S
+declare const putRecord: <S extends CollectionDefinition["record"]>(
+  record: S & (Types.IsUnion<S> extends true ? never : unknown)
 ) => {
   input: Xrpc.Json<
     Schema.Struct<{
@@ -527,15 +561,22 @@ declare const putRecord: <S extends Schema.Top>(
       readonly collection: Schema.String
       readonly rkey: Schema.String
       readonly validate: Schema.optionalKey<Schema.Boolean>
-      readonly swapRecord: Schema.optionalKey<Schema.NullOr<Schema.String>>
-      readonly swapCommit: Schema.optionalKey<Schema.String>
+      readonly swapRecord: Schema.optionalKey<
+        Schema.NullOr<Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">>
+      >
+      readonly swapCommit: Schema.optionalKey<Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">>
     }>
   >
   output: Xrpc.Json<
     Schema.Struct<{
-      readonly uri: Schema.String
-      readonly cid: Schema.String
-      readonly commit: Schema.optionalKey<Schema.Struct<{ readonly cid: Schema.String; readonly rev: Schema.String }>>
+      readonly uri: Schema.brand<Schema.String, "~effect-atproto/core/AtUri/Record">
+      readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
+      readonly commit: Schema.optionalKey<
+        Schema.Struct<{
+          readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
+          readonly rev: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Tid">
+        }>
+      >
       readonly validationStatus: Schema.optionalKey<Schema.String>
     }>
   >
@@ -546,7 +587,7 @@ declare const putRecord: <S extends Schema.Top>(
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L355)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L370)
 
 ### deleteRecord
 
@@ -557,9 +598,9 @@ can omit `commit` when the record was already absent.
 **Example** (Delete a note only if it is unchanged)
 
 ```ts
-import { Repo, type XrpcClient } from "@effect-atproto/core"
+import { Repo, type Syntax, type XrpcClient } from "@effect-atproto/core"
 
-const remove = (client: XrpcClient.SessionClient, rkey: string, cid: string) =>
+const remove = (client: XrpcClient.SessionClient, rkey: string, cid: Syntax.Cid) =>
   client.procedure(Repo.deleteRecord, {
     input: {
       repo: "alice.example.com",
@@ -586,13 +627,18 @@ declare const deleteRecord: Xrpc.Procedure<
         >
         readonly collection: Schema.String
         readonly rkey: Schema.String
-        readonly swapRecord: Schema.optionalKey<Schema.String>
-        readonly swapCommit: Schema.optionalKey<Schema.String>
+        readonly swapRecord: Schema.optionalKey<Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">>
+        readonly swapCommit: Schema.optionalKey<Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">>
       }>
     >
     readonly output: Xrpc.Json<
       Schema.Struct<{
-        readonly commit: Schema.optionalKey<Schema.Struct<{ readonly cid: Schema.String; readonly rev: Schema.String }>>
+        readonly commit: Schema.optionalKey<
+          Schema.Struct<{
+            readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
+            readonly rev: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Tid">
+          }>
+        >
       }>
     >
     readonly errors: readonly ["InvalidSwap"]
@@ -600,13 +646,14 @@ declare const deleteRecord: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L391)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L410)
 
 ### applyWrites
 
 Send creates, updates, and deletes in one repository transaction.
 The PDS must support `com.atproto.repo.applyWrites`. The optional
-`swapCommit` field requires a specific repository head.
+`swapCommit` field requires a specific repository head. Create and
+update results include a complete [`AtUri.Record`](/docs/reference/aturi#record-1) address.
 
 **Gotchas**
 
@@ -642,95 +689,96 @@ const batch = Schema.decodeUnknownSync(Repo.applyWrites.input.schema)({
 **Signature**
 
 ```ts
-declare const applyWrites: Xrpc.Procedure<
-  "com.atproto.repo.applyWrites",
-  {
-    readonly input: Xrpc.Json<
-      Schema.Struct<{
-        readonly repo: Schema.Union<
-          readonly [
-            Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
-            Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
-          ]
-        >
-        readonly validate: Schema.optionalKey<Schema.Boolean>
-        readonly writes: Schema.$Array<
+declare const applyWrites: {
+  output: Xrpc.Json<
+    Schema.Struct<{
+      readonly results: Schema.optionalKey<
+        Schema.$Array<
           Schema.compose<
             Schema.Union<
               readonly [
-                TypedObject<
-                  "com.atproto.repo.applyWrites#create",
-                  {
-                    readonly collection: Schema.String
-                    readonly rkey: Schema.optionalKey<Schema.String>
-                    readonly value: Schema.refine<
-                      Schema.JsonObject,
-                      Schema.Codec<Schema.Json, Schema.Json, never, never>
-                    >
-                  }
+                Schema.StructWithRest<
+                  Schema.Struct<{
+                    readonly uri: Schema.brand<Schema.String, "~effect-atproto/core/AtUri/Record">
+                    readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
+                    readonly validationStatus: Schema.optionalKey<Schema.String>
+                    readonly $type: Schema.Literal<"com.atproto.repo.applyWrites#createResult">
+                  }>,
+                  readonly [Schema.$Record<Schema.String, Schema.Unknown>]
                 >,
-                TypedObject<
-                  "com.atproto.repo.applyWrites#update",
-                  {
-                    readonly collection: Schema.String
-                    readonly rkey: Schema.String
-                    readonly value: Schema.refine<
-                      Schema.JsonObject,
-                      Schema.Codec<Schema.Json, Schema.Json, never, never>
-                    >
-                  }
+                Schema.StructWithRest<
+                  Schema.Struct<{
+                    readonly uri: Schema.brand<Schema.String, "~effect-atproto/core/AtUri/Record">
+                    readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
+                    readonly validationStatus: Schema.optionalKey<Schema.String>
+                    readonly $type: Schema.Literal<"com.atproto.repo.applyWrites#updateResult">
+                  }>,
+                  readonly [Schema.$Record<Schema.String, Schema.Unknown>]
                 >,
-                TypedObject<
-                  "com.atproto.repo.applyWrites#delete",
-                  { readonly collection: Schema.String; readonly rkey: Schema.String }
-                >
+                TypedObject<"com.atproto.repo.applyWrites#deleteResult", {}>
               ]
             >,
             Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
           >
         >
-        readonly swapCommit: Schema.optionalKey<Schema.String>
-      }>
-    >
-    readonly output: Xrpc.Json<
-      Schema.Struct<{
-        readonly commit: Schema.optionalKey<Schema.Struct<{ readonly cid: Schema.String; readonly rev: Schema.String }>>
-        readonly results: Schema.optionalKey<
-          Schema.$Array<
-            Schema.compose<
-              Schema.Union<
-                readonly [
-                  TypedObject<
-                    "com.atproto.repo.applyWrites#createResult",
-                    {
-                      readonly uri: Schema.String
-                      readonly cid: Schema.String
-                      readonly validationStatus: Schema.optionalKey<Schema.String>
-                    }
-                  >,
-                  TypedObject<
-                    "com.atproto.repo.applyWrites#updateResult",
-                    {
-                      readonly uri: Schema.String
-                      readonly cid: Schema.String
-                      readonly validationStatus: Schema.optionalKey<Schema.String>
-                    }
-                  >,
-                  TypedObject<"com.atproto.repo.applyWrites#deleteResult", {}>
-                ]
+      >
+      readonly commit: Schema.optionalKey<
+        Schema.Struct<{
+          readonly cid: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">
+          readonly rev: Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Tid">
+        }>
+      >
+    }>
+  >
+  input: Xrpc.Json<
+    Schema.Struct<{
+      readonly repo: Schema.Union<
+        readonly [
+          Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>,
+          Schema.TemplateLiteral<readonly [Schema.String, ".", Schema.String]>
+        ]
+      >
+      readonly validate: Schema.optionalKey<Schema.Boolean>
+      readonly writes: Schema.$Array<
+        Schema.compose<
+          Schema.Union<
+            readonly [
+              TypedObject<
+                "com.atproto.repo.applyWrites#create",
+                {
+                  readonly collection: Schema.String
+                  readonly rkey: Schema.optionalKey<Schema.String>
+                  readonly value: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
+                }
               >,
-              Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
-            >
-          >
+              TypedObject<
+                "com.atproto.repo.applyWrites#update",
+                {
+                  readonly collection: Schema.String
+                  readonly rkey: Schema.String
+                  readonly value: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
+                }
+              >,
+              TypedObject<
+                "com.atproto.repo.applyWrites#delete",
+                { readonly collection: Schema.String; readonly rkey: Schema.String }
+              >
+            ]
+          >,
+          Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
         >
-      }>
-    >
-    readonly errors: readonly ["InvalidSwap"]
-  }
->
+      >
+      readonly swapCommit: Schema.optionalKey<Schema.brand<Schema.String, "~effect-atproto/core/Syntax/Cid">>
+    }>
+  >
+  errors: readonly ["InvalidSwap"]
+  params?: undefined
+  _tag: "Procedure"
+  nsid: "com.atproto.repo.applyWrites"
+}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L429)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L470)
 
 ### uploadBlob
 
@@ -749,7 +797,7 @@ to download a published file by DID and `blob.ref.$link`.
 import { Stream } from "effect"
 import { Repo, type XrpcClient } from "@effect-atproto/core"
 
-const upload = (client: XrpcClient.Client, origin: string, png: Uint8Array) =>
+const upload = (client: XrpcClient.Client["Service"], origin: string, png: Uint8Array) =>
   client.procedure(Repo.uploadBlob, {
     origin,
     input: { contentType: "image/png", body: Stream.make(png) }
@@ -770,7 +818,7 @@ declare const uploadBlob: Xrpc.Procedure<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L454)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L503)
 
 ## Errors
 
@@ -788,7 +836,7 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L174)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Repo.ts#L184)
 
 ## Related guides
 

@@ -32,7 +32,7 @@ Save `network.ts`. Start with `Post`. The `uri` identifies the post and the `tex
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { Layer, Schema, Stream } from "effect";
-import { FetchHttpClient, HttpRouter } from "effect/http";
+import { HttpRouter } from "effect/http";
 import { Socket } from "effect/socket";
 import { Xrpc, XrpcClient } from "@effect-atproto/core";
 
@@ -69,9 +69,7 @@ export function serve(
 
 export function follow(port: number) {
   const origin = "http://127.0.0.1:" + port;
-  const client = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
   return XrpcClient.subscribe(watch, { origin }).pipe(
-    Stream.provide(client),
     Stream.provide(Socket.layerWebSocketConstructorGlobal),
   );
 }

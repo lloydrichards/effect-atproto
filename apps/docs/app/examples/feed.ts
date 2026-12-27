@@ -27,7 +27,7 @@ export const getAuthorFeed = Xrpc.query("app.bsky.feed.getAuthorFeed", {
   ),
 });
 
-export const clientLayer = XrpcClient.layer.pipe(
+export const clientLayer = XrpcClient.Client.layer.pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
