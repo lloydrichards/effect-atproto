@@ -101,14 +101,17 @@ const entries = Arr.map(
   (path) => "packages/domain/" + Text.replace(path, /^\.\//u, ""),
 );
 
-const program = ts.createProgram([sdk, ...entries], {
-  module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler,
-  target: ts.ScriptTarget.ESNext,
-  types: [],
-  strict: true,
-  paths: { "@effect-atproto/core": ["./" + sdk] },
-});
+const program = ts.createProgram(
+  [sdk, "packages/bsky/src/index.ts", ...entries],
+  {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    target: ts.ScriptTarget.ESNext,
+    types: [],
+    strict: true,
+    paths: { "@effect-atproto/core": ["./" + sdk] },
+  },
+);
 
 for (const issue of publicApiIssues(program)) {
   process.stderr.write(issue + "\n");

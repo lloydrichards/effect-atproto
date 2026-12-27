@@ -173,6 +173,20 @@
         "@types/bun": "1.5.0",
       },
     },
+    "packages/bsky": {
+      "name": "@effect-atproto/bsky",
+      "version": "0.2.0",
+      "devDependencies": {
+        "@effect-atproto/core": "workspace:*",
+        "@repo/config-typescript": "workspace:*",
+        "effect": "4.2.1",
+        "vitest": "^5.1.2",
+      },
+      "peerDependencies": {
+        "@effect-atproto/core": "^0.2.0",
+        "effect": "4.2.1",
+      },
+    },
     "packages/config-typescript": {
       "name": "@repo/config-typescript",
       "version": "0.0.0",
@@ -402,6 +416,8 @@
     "@clack/core": ["@clack/core@1.6.0", "", { "dependencies": { "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^2.0.0" } }, "sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA=="],
 
     "@clack/prompts": ["@clack/prompts@1.9.0", "", { "dependencies": { "@clack/core": "1.6.0", "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^2.0.0" } }, "sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ=="],
+
+    "@effect-atproto/bsky": ["@effect-atproto/bsky@workspace:packages/bsky"],
 
     "@effect-atproto/core": ["@effect-atproto/core@workspace:packages/core"],
 
