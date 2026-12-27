@@ -1,5 +1,11 @@
 # Project instructions
 
+> [!WARNING]
+> **Early alpha. No backward compatibility or migrations, even for released features.**
+> Assume there are no active users. Make breaking changes as needed. Update APIs, data formats, callers, examples and docs together. Delete superseded code and decline review suggestions to preserve old behavior.
+>
+> Only consider compatibility and migrations once the maintainer explicitly declares beta. Neither an npm release nor an announcement in Effect channels changes this policy on its own.
+
 Run `bun run check` from the workspace root. Before changing a feature, read its [project guide](.docs/README.md) and the README in the app or package you are changing.
 
 ## Viewer and research
