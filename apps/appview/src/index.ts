@@ -62,8 +62,8 @@ const main = Effect.gen(function* () {
   );
 
   const worker = ingestion(url.origin).pipe(
-    Layer.provide(XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
-    Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    Layer.provide([XrpcClient.layer, Socket.layerWebSocketConstructorGlobal]),
+    Layer.provide(FetchHttpClient.layer),
   );
 
   const Cors = HttpRouter.cors({

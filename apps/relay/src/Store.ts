@@ -116,7 +116,9 @@ const toStoreError = (cause: unknown) =>
     ? cause
     : new StoreError({ reason: "StorageFailure", cause });
 
-const migrateStore = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
+const migrateStore = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
   const [legacy] =
     yield* sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'relay_source'`;
 
@@ -189,10 +191,11 @@ const migrateStore = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
 });
 
 const initializeStore = Effect.fn("RelayStore.initialize")(function* (
-  sql: SqlClient.SqlClient,
   sources: ReadonlyArray<RelaySource>,
 ) {
-  yield* migrateStore(sql);
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* migrateStore;
 
   // Keep the startup binding separate from the current DID-directed route.
   yield* sql`CREATE TABLE IF NOT EXISTS relay_authority (
@@ -325,7 +328,7 @@ export class RelayStore extends Context.Service<
     sources: ReadonlyArray<RelaySource>,
   ) {
     const sql = yield* SqlClient.SqlClient;
-    yield* initializeStore(sql, sources).pipe(
+    yield* initializeStore(sources).pipe(
       Effect.andThen(sql`INSERT OR IGNORE INTO relay_authority (did, origin)
               SELECT did, origin FROM relay_account`),
       sql.withTransaction,

@@ -100,10 +100,11 @@ const encodeCommitBody = Schema.encodeEffect(CommitBody);
 const decodePost = Schema.decodeEffect(LexCbor.from(TextPost));
 
 const initializeHead = Effect.fnUntraced(function* (
-  sql: SqlClient.SqlClient,
   did: string,
   signer: string,
 ) {
+  const sql = yield* SqlClient.SqlClient;
+
   yield* sql`CREATE TABLE IF NOT EXISTS pds_repo (
           id INTEGER PRIMARY KEY CHECK (id = 1),
           did TEXT NOT NULL,
@@ -215,7 +216,7 @@ export class PdsRepository extends Context.Service<
     const tids = yield* Tid.Generator;
     const repository = yield* SignedRepo.Repository;
     const writer = yield* Semaphore.make(1);
-    const validHead = yield* initializeHead(sql, did, key.did());
+    const validHead = yield* initializeHead(did, key.did());
 
     const readHead = Effect.gen(function* () {
       const [head] =
