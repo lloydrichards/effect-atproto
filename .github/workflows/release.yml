@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact effect-atproto version to retry from main (e.g. 0.2.0)
+        description: Shared SDK version to retry from main (e.g. 0.3.0)
         required: true
         type: string
 
@@ -14,8 +14,12 @@ permissions:
   contents: read
 
 jobs:
-  version:
-    if: github.event_name == 'push'
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
       group: changesets-main
@@ -25,41 +29,13 @@ jobs:
       pull-requests: write
     outputs:
       version: ${{ steps.release.outputs.version }}
+      plan: ${{ steps.mode.outputs.publish-plan-artifact-id }}
     steps:
       - &checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Identify a merged Changesets release PR
-        id: release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          manifest=packages/core/package.json
-          # The first push after the directory move has no previous core manifest.
-          if ! git cat-file -e "$BEFORE:$manifest"; then
-            exit 0
-          fi
-          previous=$(git show "$BEFORE:$manifest" | jq -er .version)
-          version=$(jq -er .version "$manifest")
-          if [[ "$version" == "$previous" ]]; then
-            exit 0
-          fi
-
-          pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
-          release=$(jq --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
-            any(.[]; .merged_at != null and .merge_commit_sha == $sha and
-              .base.ref == "main" and .head.repo.full_name == $repo and
-              .head.ref == "changeset-release/main" and .user.login == "github-actions[bot]")
-          ' <<< "$pulls")
-          if [[ "$release" != true ]]; then
-            echo "::notice::Skipping automatic publication outside the Changesets release PR."
-            exit 0
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
       - &node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -71,75 +47,63 @@ jobs:
           bun-version: 1.5.0
       - &install
         run: bun install --frozen-lockfile --ignore-scripts
-      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+      - id: mode
+        uses: changesets/action/select-mode@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+      - if: github.event_name == 'push' && steps.mode.outputs.mode == 'version'
+        uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
-          version-script: bun run release:version
+          script: bun run release:version
           pr-title: "chore: release effect-atproto"
           commit-message: "chore: release effect-atproto"
-
-  pack:
-    needs: version
-    if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (needs.version.result == 'success' && needs.version.outputs.version != ''))
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
-      version: ${{ inputs.version || needs.version.outputs.version }}
-    steps:
-      - *checkout
-      - name: Wait for successful CI on this main commit
-        timeout-minutes: 30
+      - name: Select a merged release or retry the same version
+        id: release
+        shell: bash
+        if: github.event_name == 'workflow_dispatch' || steps.mode.outputs.mode == 'publish'
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          RETRY: ${{ inputs.version }}
+          MODE: ${{ steps.mode.outputs.mode }}
         run: |
-          while true; do
-            result=$(gh run list --workflow ci.yml --branch main --event push \
-              --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion // ""')
-            case "$result" in
-              success) break ;;
-              "") sleep 15 ;;
-              *) echo "::error::CI on $GITHUB_SHA ended with $result."; exit 1 ;;
-            esac
-          done
+          version=$(jq -er .version packages/core/package.json)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$MODE" == publish && "$RETRY" == "$version" ]]
+          else
+            previous=$(git show "$BEFORE:packages/core/package.json" | jq -er .version)
+            [[ "$version" != "$previous" ]] || exit 0
+            gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -e 'any(.[]; .merged_at and .merge_commit_sha == env.GITHUB_SHA and
+                .base.ref == "main" and .head.repo.full_name == env.GITHUB_REPOSITORY and
+                .head.ref == "changeset-release/main" and .user.login == "github-actions[bot]")'
+          fi
+          jq -e --arg version "$version" '
+            .version == $version and .peerDependencies["@effect-atproto/core"] == $version
+          ' packages/bsky/package.json
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  pack:
+    needs: [ci, prepare]
+    if: needs.prepare.outputs.version && needs.prepare.outputs.plan
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.pack.outputs.pack-dir-artifact-id }}
+    steps:
+      - *checkout
       - *node
       - *bun
-      - run: bun install --frozen-lockfile
-      - name: Pack only the approved, unpublished SDK version
-        env:
-          VERSION: ${{ inputs.version || needs.version.outputs.version }}
-        run: |
-          bun run changeset status --output "$RUNNER_TEMP/status.json"
-          jq -e '.releases == []' "$RUNNER_TEMP/status.json" || {
-            echo "::error::Merge the Changesets release PR first."
-            exit 1
-          }
-          bun run changeset pack --out-dir "$RUNNER_TEMP/release"
-          jq -e --arg version "$VERSION" '
-            (.plan | flatten) as $packages |
-            ($packages | length) == 1 and
-            ($packages[0] | .kind == "publish" and .name == "effect-atproto" and
-              .version == $version and .access == "public" and .tag == "latest")
-          ' "$RUNNER_TEMP/release/publish-plan.json" || {
-            echo "::error::Expected only effect-atproto@$VERSION with public access and the latest tag."
-            exit 1
-          }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: upload
+      - *install
+      # Changesets packs in parallel. Build core before bsky needs its declarations.
+      - run: bun run --cwd packages/core build
+      - run: bun run --cwd packages/bsky build
+      - id: pack
+        uses: changesets/action/pack@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
-          name: effect-atproto-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/release/
-          if-no-files-found: error
-          retention-days: 1
+          publish-plan-artifact-id: ${{ needs.prepare.outputs.plan }}
+        env:
+          npm_config_ignore_scripts: "true"
 
   publish:
-    needs: pack
-    if: >-
-      !cancelled() && needs.pack.result == 'success' && needs.pack.outputs.artifact != ''
+    needs: [prepare, pack]
     runs-on: ubuntu-latest
     concurrency:
       group: npm-effect-atproto
@@ -152,21 +116,25 @@ jobs:
       - *node
       - *bun
       - *install
-      - name: Require a newer version than npm latest and existing release tags
+      - name: Prevent an older retry from moving latest backwards
         env:
-          VERSION: ${{ needs.pack.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          latest=$(npm view effect-atproto dist-tags.latest --prefer-online)
-          # A previous publish may already have a Git tag while npm caches still show the old version.
-          tags=$(git tag --list 'effect-atproto@*')
-          LATEST="$latest" TAGS="$tags" bun -e '
-            const { VERSION, LATEST, TAGS } = process.env;
-            const releases = TAGS.split("\n").filter(Boolean).map(tag => tag.split("@")[1]);
-            for (const published of [LATEST, ...releases]) {
-              if (Bun.semver.order(VERSION, published) <= 0) {
-                console.error(`::error::Release ${VERSION} must be newer than effect-atproto@${published}.`);
-                process.exit(1);
+          bun -e '
+            import assert from "node:assert/strict";
+            import { $ } from "bun";
+            const version = process.env.VERSION;
+            for (const name of ["@effect-atproto/core", "@effect-atproto/bsky"]) {
+              const response = await fetch(`https://registry.npmjs.org/${name}/latest`);
+              assert(response.ok || response.status === 404, `${name}: npm returned ${response.status}`);
+              const latest = response.ok ? (await response.json()).version : null;
+              const tags = await $`git tag --list ${name + "@*"}`.text();
+              for (const tag of tags.trim().split("\n").filter(Boolean)) {
+                const tagged = tag.slice(name.length + 1);
+                if (tagged === latest && latest === version) continue;
+                assert(Bun.semver.order(version, tagged) > 0, tag);
               }
+              assert(!latest || Bun.semver.order(version, latest) >= 0, `${name}@${latest} is newer`);
             }
           '
       - uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0

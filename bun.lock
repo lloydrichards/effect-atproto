@@ -198,7 +198,7 @@
         "vitest": "^5.1.2",
       },
       "peerDependencies": {
-        "@effect-atproto/core": "^0.2.0",
+        "@effect-atproto/core": "0.2.0",
         "effect": "4.2.1",
       },
     },
