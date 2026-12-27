@@ -1,29 +1,42 @@
-import { BunFileSystem, BunRuntime, BunStdio } from "@effect/platform-bun";
-import { Effect, FileSystem, Stdio } from "effect";
-import { fileURLToPath } from "node:url";
+import {
+  BunFileSystem,
+  BunPath,
+  BunRuntime,
+  BunStdio,
+} from "@effect/platform-bun";
+import { Effect, FileSystem, Path, Stdio, String as Text } from "effect";
 import { GenerationError, generate } from "./lexicon/Generate.ts";
 
 const run = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const args = yield* (yield* Stdio.Stdio).args;
-  const root = new URL("../", import.meta.url);
+  const path = yield* Path.Path;
+  const root = yield* path.fromFileUrl(new URL("../", import.meta.url));
 
-  const destination = fileURLToPath(
-    new URL("src/internal/RepoLexicons.ts", root),
-  );
+  const check = args.at(-1) === "--check";
+  const paths = check ? args.slice(0, -1) : args;
 
-  /** @param {string} message @param {unknown} [cause] */
-  const failed = (message, cause) =>
-    new GenerationError({ location: destination, message, cause });
+  const [
+    input = path.join(root, "lexicons"),
+    destination = path.join(root, "src", "internal", "RepoLexicons.ts"),
+  ] = paths;
 
-  if (args.length !== 0 && (args.length !== 1 || args[0] !== "--check"))
-    return yield* failed("Usage: bun run lexicon:generate [--check]");
+  /** @param {string} detail @param {unknown} [cause] */
+  const failed = (detail, cause) =>
+    new GenerationError({ location: destination, detail, cause });
 
-  const input = new URL("lexicons/", root);
-  const files = yield* fs.glob("*.json", { root: fileURLToPath(input) });
+  if (
+    paths.length !== 0 &&
+    (paths.length !== 2 || !Text.endsWith(destination, ".ts"))
+  )
+    return yield* failed(
+      "Usage: bun run lexicon:generate [directory output.ts] [--check]",
+    );
+
+  const files = yield* fs.glob("**/*.json", { root: input });
 
   const sources = yield* Effect.forEach(files, (file) => {
-    const name = fileURLToPath(input) + file;
+    const name = path.join(input, file);
 
     return fs.readFileString(name).pipe(
       Effect.mapError((cause) => failed(`Could not read ${name}.`, cause)),
@@ -31,12 +44,16 @@ const run = Effect.gen(function* () {
     );
   });
 
-  const source = yield* generate(sources, "internal");
-
-  const formatted = Bun.spawnSync(
-    ["oxfmt", `--stdin-filepath=${destination}`],
-    { cwd: fileURLToPath(root), stdin: new TextEncoder().encode(source) },
+  const source = yield* generate(
+    sources,
+    paths.length === 0 ? "internal" : "package",
   );
+
+  // The destination may be in a directory ignored by the formatter.
+  const formatted = Bun.spawnSync(["oxfmt", "--stdin-filepath=Lexicons.ts"], {
+    cwd: root,
+    stdin: new TextEncoder().encode(source),
+  });
 
   if (formatted.exitCode !== 0 || !formatted.stdout.length)
     return yield* failed(
@@ -45,7 +62,7 @@ const run = Effect.gen(function* () {
 
   const output = formatted.stdout.toString();
 
-  if (args[0] === "--check") {
+  if (check) {
     const current = yield* fs
       .readFileString(destination)
       .pipe(
@@ -72,5 +89,7 @@ const run = Effect.gen(function* () {
 });
 
 BunRuntime.runMain(
-  run.pipe(Effect.provide([BunFileSystem.layer, BunStdio.layer])),
+  run.pipe(
+    Effect.provide([BunFileSystem.layer, BunPath.layer, BunStdio.layer]),
+  ),
 );

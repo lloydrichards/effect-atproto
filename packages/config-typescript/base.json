@@ -40,6 +40,8 @@
         "barrelImportPackages": ["effect"],
         "effectFn": ["inferred-span", "untraced"],
         "allowedUnstableApis": [
+          "@effect/platform-bun/BunPath#layer",
+          "effect/Path#Path",
           "@effect/atom-react/Hooks",
           "@effect/platform-bun/BunFileSystem#layer",
           "@effect/platform-bun/BunHttpServer",

@@ -26,6 +26,8 @@ const IntegerNode = Schema.Struct({
 const StringNode = Schema.Struct({
   ...Kind("string"),
   ...Bounds,
+  minGraphemes: Schema.optionalKey(Schema.Natural),
+  maxGraphemes: Schema.optionalKey(Schema.Natural),
   format: Schema.optionalKey(
     Schema.Literals([
       "at-identifier",
