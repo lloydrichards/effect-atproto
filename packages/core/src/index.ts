@@ -1,3 +1,5 @@
+export * as AtUri from "./AtUri.js";
+
 export * as Car from "./Car.js";
 
 export * as Identity from "./Identity.js";

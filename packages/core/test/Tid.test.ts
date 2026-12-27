@@ -2,7 +2,7 @@ import { Array as Arr, BigInt as Int64, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { check } from "./support/properties.js";
-import { Tid } from "../src/index.js";
+import { Syntax, Tid } from "../src/index.js";
 
 const decode = Schema.decodeUnknownEffect(Tid.PartsFromString);
 const encode = Schema.encodeEffect(Tid.PartsFromString);
@@ -39,7 +39,8 @@ describe("Tid", () => {
           decoded.timestamp === a.timestamp &&
           decoded.clockId === a.clockId &&
           left < sameTime === earlierClock &&
-          left < right === earlier &&
+          Tid.Order(Syntax.Tid.make(left), Syntax.Tid.make(right)) < 0 ===
+            earlier &&
           (left === right) ===
             (a.timestamp === b.timestamp && a.clockId === b.clockId)
         );
@@ -62,6 +63,7 @@ describe("Tid", () => {
   it("validates the reserved bit and the clock identifier width", () =>
     Effect.runPromise(
       Effect.gen(function* () {
+        expect(Schema.is(Syntax.Tid)("c222222222222")).toBe(true);
         expect((yield* Effect.flip(decode("c222222222222")))._tag).toBe(
           "SchemaError",
         );

@@ -372,3 +372,31 @@ it("rejects unsupported native values at any depth", () => {
     expect(Schema.encodeResult(Block)({ nested: [item] })._tag).toBe("Failure");
   }
 });
+
+it("compares current link bytes and requires boolean identity from native links", () => {
+  const cid = "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4";
+  const a = parseLink(cid);
+  const b = parseLink(cid);
+  expect(LexCbor.CidLinkEquivalence(a, b)).toBe(true);
+  b.bytes.fill(0, 4);
+  expect(Schema.is(LexCbor.CidLink)(b)).toBe(true);
+  expect(a.toString()).not.toBe(b.toString());
+  expect(LexCbor.CidLinkEquivalence(a, b)).toBe(false);
+  expect(a.equals(b)).toBe(false);
+
+  const { bytes, code, multihash, version } = a;
+
+  const invalid = {
+    bytes,
+    code,
+    multihash,
+    version,
+    equals: () => "yes",
+    toString: () => cid,
+  };
+
+  expect(Schema.is(LexCbor.CidLink)(invalid)).toBe(false);
+  expect(Schema.decodeUnknownResult(LexCbor.CidLink)(invalid)._tag).toBe(
+    "Failure",
+  );
+});

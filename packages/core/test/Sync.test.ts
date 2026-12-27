@@ -1,9 +1,8 @@
 // https://atproto.com/specs/sync and the bundled com.atproto.sync Lexicons.
-import { Effect, Layer, Schema, type Scope, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Schema, type Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { assert, expect, expectTypeOf, it } from "vitest";
-import { Sync, XrpcClient } from "../src/index.js";
+import { Sync, Syntax, XrpcClient } from "../src/index.js";
 import { scriptedHttp } from "./support/http.js";
 import { parseLink } from "./support/properties.js";
 import { frame, scriptedSocket } from "./support/socket.js";
@@ -14,7 +13,9 @@ const rev = "2222222222222";
 const head = "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4";
 
 // ../lexicons/com.atproto.sync.getBlob.json
-const blobCid = "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe";
+const blobCid = Syntax.Cid.make(
+  "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
+);
 
 it("requests a public blob by DID and raw CID and streams the reported media type", () => {
   const bytes = Uint8Array.of(1, 2, 3);
@@ -61,9 +62,10 @@ it("rejects malformed blob CIDs before dispatch and reports BlobNotFound for a m
     Effect.gen(function* () {
       const client = yield* XrpcClient.Client;
 
-      const read = (cid: string) =>
+      const read = (cid: Syntax.Cid) =>
         client.query(Sync.getBlob, { origin, params: { did, cid } });
 
+      // @ts-expect-error -- Even untyped calls must reject malformed CIDs before dispatch.
       const invalid = yield* Effect.flip(read("invalid"));
       expect(invalid._tag).toBe("XrpcRequestError");
       expect(http.requests).toHaveLength(0);
@@ -263,9 +265,7 @@ it("decodes generated repo stream messages from CBOR frames", () => {
   });
 
   const program = Effect.gen(function* () {
-    const xrpc = yield* XrpcClient.Client;
-
-    const events = xrpc.subscribe(Sync.subscribeRepos, {
+    const events = XrpcClient.subscribe(Sync.subscribeRepos, {
       origin,
       params: { cursor: 0 },
     });
@@ -282,9 +282,6 @@ it("decodes generated repo stream messages from CBOR frames", () => {
   return Effect.runPromise(
     program.pipe(
       Effect.provideService(Socket.WebSocketConstructor, fixture.construct),
-      Effect.provide(
-        XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-      ),
     ),
   );
 });
