@@ -69,7 +69,7 @@ function findSourceFiles(cwd: string): Array<string> {
         if (!["dist", "build", "node_modules", "test", "tests", "__tests__"].includes(entry.name)) {
           visit(entryPath)
         }
-      } else if (entry.isFile() && isSourceFile(entryPath) && normalizePathName(entryPath).includes("/src/")) {
+      } else if (entry.isFile() && isSourceFile(entryPath)) {
         files.push(entryPath)
       }
     }
@@ -84,6 +84,8 @@ function findSourceFiles(cwd: string): Array<string> {
       if (fs.existsSync(src)) visit(src)
     }
   }
+  const examples = path.join(cwd, "examples")
+  if (fs.existsSync(examples)) visit(examples)
   return files
 }
 
@@ -189,7 +191,7 @@ function hasInternalApiJSDoc(node: ts.Node): boolean {
 }
 
 function isInternalPath(fileName: string): boolean {
-  return /\/src\/(?:.*\/)?internal\//.test(normalizePathName(fileName))
+  return /\/(?:src|examples)\/(?:.*\/)?internal\//.test(normalizePathName(fileName))
 }
 
 function collectBindingNames(name: ts.BindingName, out: Array<ts.Identifier>) {

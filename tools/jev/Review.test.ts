@@ -48,11 +48,29 @@ it("selects one rule and skips files outside that rule's scope", () => {
   expect(questions("apps/pds/test/Pds.test.ts", text, "all", rule)).toEqual([]);
 });
 
+it("reviews workspace examples and limits their tests to the test rule", () => {
+  const entry = "examples/repo-explorer/main.ts";
+  const test = "examples/repo-explorer/test/explorer.test.ts";
+
+  expect(eligible(entry)).toBe(true);
+  expect(eligible(test)).toBe(true);
+  expect(questions(entry, text, "all")).toEqual(questions(path, text, "all"));
+  expect(questions(test, text, "all")).toMatchObject([
+    { rule: { id: "anti-slop-effect-jev/test-cannot-fail" }, scope: "file" },
+  ]);
+});
+
 it("excludes generated output, declaration files and unrelated paths", () => {
   expect(eligible(path)).toBe(true);
   expect(eligible("apps/client/src/Composer.tsx")).toBe(true);
   expect(eligible("packages/atproto/dist/index.ts")).toBe(false);
   expect(eligible("apps/client/src/index.d.ts")).toBe(false);
+  expect(eligible("examples/repo-explorer/node_modules/effect/index.ts")).toBe(
+    false,
+  );
+  expect(eligible("examples/repo-explorer/generated/client.ts")).toBe(false);
+  expect(eligible("examples/repo-explorer/index.d.ts")).toBe(false);
+  expect(eligible("examples-other/main.ts")).toBe(false);
   expect(eligible("tools/jev/main.ts")).toBe(false);
   expect(eligible("apps/client/.env")).toBe(false);
 });

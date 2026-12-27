@@ -23,9 +23,12 @@ sources:
   - id: package-check
     resource: ../../../../packages/atproto/scripts/check-package.sh
     title: Clean installs and browser consumer
-  - id: published-sdk
-    resource: https://www.npmjs.com/package/effect-atproto/v/0.1.0
-    title: Published 0.1.0 baseline
+  - id: explorer
+    resource: ../../../../examples/repo-explorer/main.ts
+    title: Read public collections and records
+  - id: adapter
+    resource: ../../../../packages/atproto/src/internal/signedRepo.ts
+    title: Optional backend loading and private CID and CBOR imports
   - id: exports
     resource: ../../../../packages/atproto/src/index.ts
     title: Public Effect modules
@@ -177,29 +180,15 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 | **Relay**   | Medium for a private network. Accounts on one host share a subscription and cursor. Each DID has its own verified head. Snapshots are buffered, with a 16 MiB recovery cap, 200 operations and a 2 MB diff limit. | High for federation. Test rotation, migration and retention gaps at scale with slow consumers. Check that stalled hosts stay isolated and failed proofs leave checkpoints intact.                                                                   | Use [Indigo Relay](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/relay) for public aggregation. The TypeScript `sync` package is a consumer. Host admission, rate limits, durable fan-out and operations remain service work.                                                       |
 | **AppView** | Low for another projection on a trusted local feed. It trusts Relay verification, reads record blocks and serves `com.example.appview.getTimeline`.                                                               | Medium for a public, narrow index. Backfill and join live events after the Relay drops or replaces a checkpoint. Compare the rebuilt index with a clean replay, including edits while an account is hidden.                                         | High for Bluesky parity. Use existing Bluesky views for personalized feeds, graph hydration, moderation and search. The [open implementation](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff/packages/bsky/src) includes a test data plane. Bluesky's production data plane is private. |
 
-## Package decision and order of work
+## Package boundaries
 
-All four apps share one runtime. Effect is the only required peer. Only the signed repository Layer loads `@atproto/repo`. OAuth dependencies live in the apps.[^package]
+`effect-atproto` owns protocol schemas, repository operations and XRPC. Only the signed repository Layer loads the optional `@atproto/repo` peer. The browser client excludes that backend.[^exports][^package][^adapter][^package-check]
 
-The SDK exports twelve modules, each with its own public subpath. Explicit subpaths let TypeScript name inferred types in downstream declarations while the generated registry and transport helpers remain private.[^exports][^package][^package-check]
-
-The [XRPC design](../effect/xrpc-api-design.md) groups body constructors with operations, calls with session binding, and server groups with account policy. The collection API follows the same rule. A shared schema belongs with `Lexicon`, and its record operations belong with `Repo`.[^definitions][^repository-api]
-
-The [0.1.0 tarball](https://github.com/lloydrichards/effect-atproto/issues/25) passed clean installs with and without repository support. The [package comparison for #30](https://github.com/lloydrichards/effect-atproto/issues/30) shows that removing the two Lex dependencies eliminated six packages from a clean client install. The minified browser example shrank by 12% while the SDK's declarations grew by 14%. Keep one runtime and measure the cost of generated modules separately before splitting the package.
-
-| Clean client with Effect 4.2.0              | Published 0.1.0 | 0.1.1 candidate (`5af52e3`) |
-| ------------------------------------------- | --------------: | --------------------------: |
-| Installed packages including SDK and Effect |               8 |                           2 |
-| Minified browser bundle (bytes)             |         273,570 |                     240,068 |
-| SDK declarations (bytes)                    |         100,254 |                     114,037 |
-
-To reproduce, install each tarball in a separate empty project with npm 11.20.0 and omit the optional peer. Count installed packages in the lockfile and sum the sizes of all `dist/**/*.d.ts` files in the SDK. Use Bun 1.4.2 to run `bun build browser.mjs --target=browser --minify --outdir=dist` on the original measurement entry point, which re-exported `Collection`, `Lexicon`, `Repo`, `SignedRepo` and `XrpcClient`. Application bundles vary with the imports they use.[^package-check] [^published-sdk]
-
-1. **Verify both import forms.** Check root and subpath identity, then emit a library declaration for queries, writes, subscriptions and byte streams. Compile a downstream consumer against that declaration.[^package-check] Keep `@repo/domain` private for demo policy. Test the packed root with and without the optional backend and bundle the browser client without it.
-2. **Extract tooling first when another project generates its own Lexicons.** A proposed `@effect-atproto/codegen` can depend on installer and document tooling at build time. Generated modules should import public runtime entry points. Today's generator emits relative imports into the package itself.
-3. **Split by dependencies when justified.** A proposed `@effect-atproto/core` would own syntax, wire data and descriptors. Client and server modules would depend on core. A repository backend could own `@atproto/repo` if its peer versions or runtime needs diverge. OAuth browser and Node adapters can ship independently when reused. Keep Bluesky bindings separate if generated volume or release cadence warrants it. Retain `effect-atproto` as a compatibility entry. Measure browser bundles, clean installs and declaration size before taking on multiple releases.
+The [XRPC design](../effect/xrpc-api-design.md) explains how session binding stays separate from operation definitions.[^definitions][^repository-api]
 
 ## Assessment revisions and current checks
+
+A public read with the repository explorer resolved a handle, listed its collections and returned a like record.[^explorer]
 
 Use the reference instructions in the root contributor guide. The checkouts used here were [atproto c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff), [bsky 54361bc](https://github.com/bluesky-social/bsky/tree/54361bce6296160fee0f836b992013e9cdf40b75), [indigo 1d18feb](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92) and [interop fixtures 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b). The assessment used [repo 0.12.2](https://github.com/bluesky-social/atproto/tree/5f7d2bfb9a7e1eb7f48f13e11867163a8d627498/packages/repo). The checkout now pins the optional peer to 0.13.0, matching the scanned branch.[^package]
 
@@ -214,6 +203,10 @@ bun run test:interop
 The original workspace run and reference probes passed with the two telemetry checks skipped. The local probes leave public federation, production load, wire behavior across the full catalog and Bluesky feature parity untested.
 
 [^package]: Explicit module subpaths and required and optional peer versions.
+
+[^explorer]: Public repository reads through the core SDK.
+
+[^adapter]: Dynamic reference package import and relative imports from private modules.
 
 [^exports]: The root exposes a module namespace for each public concept.
 
@@ -240,8 +233,6 @@ The original workspace run and reference probes passed with the two telemetry ch
 [^release-checks]: The `test:interop` script checks fixtures, packed discovery reads, sync, Lex, mixed replay and rich posts.
 
 [^package-check]: The clean client check defines the browser imports and verifies that the optional backend stays out of the install.
-
-[^published-sdk]: Compare the registry tarball with the output of `npm pack` in the candidate's SDK workspace.
 
 [^stack]: [AT Protocol network architecture](https://atproto.com/guides/overview#network-architecture)
 

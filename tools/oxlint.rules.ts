@@ -34,6 +34,24 @@ export const checks = [
       "typescript/no-unsafe-return": "error",
     },
   },
+  {
+    files: ["examples/**/*.{ts,tsx,mts,cts}"],
+    rules: { "effect/no-unused-internal": "error" },
+  },
+  {
+    files: ["examples/**/*.mts"],
+    rules: {
+      "typescript/no-unsafe-argument": "error",
+      "typescript/no-unsafe-assignment": "error",
+      "typescript/no-unsafe-call": "error",
+      "typescript/no-unsafe-member-access": "error",
+      "typescript/no-unsafe-return": "error",
+    },
+  },
+  {
+    files: ["examples/**/internal/**/*.{ts,tsx,mts,cts}"],
+    rules: { "workspace/require-internal-jsdoc": "error" },
+  },
 ] satisfies Array<OxlintOverride>;
 
 // prettier-ignore
