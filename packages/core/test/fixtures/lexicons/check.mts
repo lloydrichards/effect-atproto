@@ -26,6 +26,19 @@ check(
   "Missing label or null enabled",
 );
 
+const acceptsSignature = ($bytes: string) =>
+  accepts({ label: null, signature: { $bytes } });
+
+check(
+  acceptsSignature("AQ==") &&
+    acceptsSignature("AP8") &&
+    !acceptsSignature("") &&
+    !acceptsSignature("AQID") &&
+    !acceptsSignature("**") &&
+    !accepts({ label: null, signature: { $bytes: "AQ==", extra: true } }),
+  "JSON bytes require valid base64 and count decoded bytes",
+);
+
 const procedure = bodyless["com.example.nothing"];
 
 check(

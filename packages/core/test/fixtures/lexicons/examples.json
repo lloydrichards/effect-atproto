@@ -30,6 +30,11 @@
             },
             "enabled": {
               "type": "boolean"
+            },
+            "signature": {
+              "type": "bytes",
+              "minLength": 1,
+              "maxLength": 2
             }
           }
         }
