@@ -30,7 +30,7 @@ import {
   Sync,
   Syntax,
   XrpcClient,
-} from "../../packages/atproto/dist/index.js";
+} from "../../packages/core/dist/index.js";
 import { startReferencePds } from "./reference-pds.ts";
 
 class FixtureFailure extends Data.TaggedError("ReferencePdsFailure")<{

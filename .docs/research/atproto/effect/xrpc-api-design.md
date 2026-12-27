@@ -5,13 +5,13 @@ description: Shared operation descriptors, an explicit-origin client, and typed 
 tags: [atproto, effect, xrpc, api]
 sources:
   - id: descriptors
-    resource: ../../../../packages/atproto/src/Xrpc.ts
+    resource: ../../../../packages/core/src/Xrpc.ts
     title: XRPC operations and body descriptors
   - id: client
-    resource: ../../../../packages/atproto/src/XrpcClient.ts
+    resource: ../../../../packages/core/src/XrpcClient.ts
     title: Client accessors, session binding and typed failures
   - id: server
-    resource: ../../../../packages/atproto/src/XrpcServer.ts
+    resource: ../../../../packages/core/src/XrpcServer.ts
     title: Groups, account verification and route registration
   - id: lexicon
     resource: https://atproto.com/specs/lexicon#query-and-procedure-http-api

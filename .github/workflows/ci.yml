@@ -52,7 +52,7 @@ jobs:
         run: |
           bun tools/api-docs/check.mjs
           bun run --cwd apps/docs test
-      - run: bun run --cwd packages/atproto pack:check
+      - run: bun run --cwd packages/core pack:check
 
   interop:
     runs-on: ubuntu-latest

@@ -11,7 +11,7 @@ To share fields, reuse the options object. A complete descriptor already
 has an NSID and a tag and cannot serve as options for a second endpoint.
 
 ```ts
-import { Xrpc } from "effect-atproto";
+import { Xrpc } from "@effect-atproto/core";
 ```
 
 ## Quickstart
@@ -20,7 +20,7 @@ import { Xrpc } from "effect-atproto";
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc, XrpcClient } from "effect-atproto"
+import { Xrpc, XrpcClient } from "@effect-atproto/core"
 
 const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
   params: Schema.Struct({ actor: Schema.String }),
@@ -61,7 +61,7 @@ and omit it when no filter applies.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc } from "effect-atproto"
+import { Xrpc } from "@effect-atproto/core"
 
 const options = {
   params: Schema.Struct({
@@ -83,7 +83,7 @@ declare const query: <const Nsid extends string, const Options extends Types.NoE
 ) => Query<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L371)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L371)
 
 ### Query (type alias)
 
@@ -101,7 +101,7 @@ type Query<Nsid extends string = string, Options extends QueryOptions = QueryOpt
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Query">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L230)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L230)
 
 ### QueryOptions (interface)
 
@@ -123,7 +123,7 @@ export interface QueryOptions<P extends Schema.Top = Schema.Top, O extends Schem
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L179)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L179)
 
 ## Procedures
 
@@ -143,7 +143,7 @@ client and server without a definite codec.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc } from "effect-atproto"
+import { Xrpc } from "@effect-atproto/core"
 
 const createNote = Xrpc.procedure("com.example.notes.create", {
   input: Xrpc.json(
@@ -168,7 +168,7 @@ declare const procedure: <
 ) => Procedure<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L409)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L409)
 
 ### Procedure (type alias)
 
@@ -186,7 +186,7 @@ type Procedure<Nsid extends string = string, Options extends ProcedureOptions = 
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Procedure">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L241)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L241)
 
 ### ProcedureOptions (interface)
 
@@ -207,7 +207,7 @@ export interface ProcedureOptions<
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L197)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L197)
 
 ## Subscriptions
 
@@ -228,7 +228,7 @@ between complete subscriptions.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc, XrpcClient } from "effect-atproto"
+import { Xrpc, XrpcClient } from "@effect-atproto/core"
 
 const events = Xrpc.subscription("com.example.notes.events", {
   params: Schema.Struct({ cursor: Schema.Int }),
@@ -253,7 +253,7 @@ declare const subscription: <
 ) => Subscription<Nsid, Options>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L450)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L450)
 
 ### Subscription (type alias)
 
@@ -271,7 +271,7 @@ type Subscription<Nsid extends string = string, Options extends SubscriptionOpti
   Data.TaggedEnum.Value<OperationIdentity<Nsid>, "Subscription">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L252)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L252)
 
 ### SubscriptionOptions (interface)
 
@@ -291,7 +291,7 @@ export interface SubscriptionOptions<P extends Schema.Top = Schema.Top, M extend
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L211)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L211)
 
 ### SubscriptionMessage (type alias)
 
@@ -302,7 +302,7 @@ select the matching `payload` type. The tag includes the leading `#`.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc } from "effect-atproto"
+import { Xrpc } from "@effect-atproto/core"
 
 const events = Xrpc.subscription("com.example.notes.events", {
   message: {
@@ -328,7 +328,7 @@ type SubscriptionMessage<D extends Subscription> = D extends Subscription
   : never
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L281)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L281)
 
 ## Byte streams
 
@@ -354,7 +354,7 @@ uses the descriptor's value.
 
 ```ts
 import { Effect, Stream } from "effect"
-import { Xrpc, XrpcServer } from "effect-atproto"
+import { Xrpc, XrpcServer } from "@effect-atproto/core"
 
 const avatar = Xrpc.query("com.example.images.avatar", {
   output: Xrpc.bytes("image/*")
@@ -373,7 +373,7 @@ const serveAvatar = (jpeg: Uint8Array) =>
 declare const bytes: <const MediaType extends string>(mediaType: MediaType) => Bytes<MediaType>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L139)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L139)
 
 ### Bytes (interface)
 
@@ -391,7 +391,7 @@ export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L97)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L97)
 
 ### ByteBody (interface)
 
@@ -408,7 +408,7 @@ the bytes you consume.
 
 ```ts
 import { Stream } from "effect"
-import type { Xrpc } from "effect-atproto"
+import type { Xrpc } from "@effect-atproto/core"
 
 const countBytes = <E, R>(input: Xrpc.ByteBody<E, R>) =>
   Stream.runFold(
@@ -428,7 +428,7 @@ export interface ByteBody<E = never, R = never> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L168)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L168)
 
 ## JSON bodies
 
@@ -448,7 +448,7 @@ Supply the services for the opposite directions to [`XrpcServer.layer`](/docs/re
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc } from "effect-atproto"
+import { Xrpc } from "@effect-atproto/core"
 
 const receipt = Xrpc.json(
   Schema.Struct({
@@ -466,7 +466,7 @@ const { size } = Schema.decodeUnknownSync(receipt.schema)({ size: "42" })
 declare const json: <S extends Schema.Top>(schema: S) => Json<S>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L88)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L88)
 
 ### Json (interface)
 
@@ -483,7 +483,7 @@ export interface Json<S extends Schema.Top> extends Data.TaggedEnum<{
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Xrpc.ts#L51)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Xrpc.ts#L51)
 
 ## Related guides
 

@@ -8,7 +8,7 @@ COPY apps/client/package.json apps/client/
 COPY apps/docs/package.json apps/docs/
 COPY apps/pds/package.json apps/pds/
 COPY apps/relay/package.json apps/relay/
-COPY packages/atproto/package.json packages/atproto/
+COPY packages/core/package.json packages/core/
 COPY packages/config-typescript/package.json packages/config-typescript/
 COPY packages/design-system/package.json packages/design-system/
 COPY packages/domain/package.json packages/domain/
@@ -17,7 +17,8 @@ RUN bun install --frozen-lockfile --ignore-scripts
 COPY packages/ packages/
 COPY infra/ infra/
 COPY apps/ apps/
-RUN VITE_READ_ONLY=1 bun run --cwd apps/client build && \
+RUN bun run --cwd packages/core build && \
+    VITE_READ_ONLY=1 bun run --cwd apps/client build && \
     bun run --cwd apps/pds build && bun run --cwd apps/relay build && \
     bun run --cwd apps/appview build
 

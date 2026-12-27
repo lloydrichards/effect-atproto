@@ -1,4 +1,4 @@
-import docgen from "../../packages/atproto/docgen.json" with { type: "json" };
+import docgen from "../../packages/core/docgen.json" with { type: "json" };
 import { Array as Arr, String as Text } from "effect";
 import ts from "typescript";
 

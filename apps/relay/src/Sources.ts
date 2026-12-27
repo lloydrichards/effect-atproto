@@ -1,6 +1,6 @@
 /** Decode the Relay's account bindings before opening the database or sockets. */
 import { parseDidKey } from "@atproto/crypto";
-import { Syntax } from "effect-atproto";
+import { Syntax } from "@effect-atproto/core";
 import { Array as Arr, Data, Effect, Option, Schema } from "effect";
 
 const parseKey = Option.liftThrowable(parseDidKey);

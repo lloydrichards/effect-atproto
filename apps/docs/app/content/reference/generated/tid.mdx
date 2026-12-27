@@ -5,7 +5,7 @@ Allocate sortable record keys or repository revisions with
 identifier (TID) and [`PartsFromString`](#partsfromstring) to inspect its parts.
 
 ```ts
-import { Tid } from "effect-atproto";
+import { Tid } from "@effect-atproto/core";
 ```
 
 ## Quickstart
@@ -14,7 +14,7 @@ import { Tid } from "effect-atproto";
 
 ```ts
 import { Effect } from "effect"
-import { Tid } from "effect-atproto"
+import { Tid } from "@effect-atproto/core"
 
 const keys = Effect.gen(function* () {
   const generator = yield* Tid.Generator
@@ -47,7 +47,7 @@ writes that need a common order and pass the last persisted TID to
 declare class Generator
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L128)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L128)
 
 #### next
 
@@ -64,7 +64,7 @@ schema error. A failed call leaves the last successful allocation intact.
 
 ```ts
 import { Effect } from "effect";
-import { type Syntax, Tid } from "effect-atproto";
+import { type Syntax, Tid } from "@effect-atproto/core";
 
 const resume = (previous: Syntax.Tid) =>
   Effect.gen(function* () {
@@ -83,7 +83,7 @@ const next = await Effect.runPromise(
 readonly next: (previous?: Tid) => Effect.Effect<Tid, Schema.SchemaError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L158)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L158)
 
 #### layer
 
@@ -96,7 +96,7 @@ the layer around the whole sequence of writes to share its state.
 static readonly layer: Layer.Layer<Generator, never, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L191)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L191)
 
 ## Schemas
 
@@ -114,7 +114,7 @@ is an integer from 0 to 1023. The reserved high bit must be zero.
 
 ```ts
 import { Schema } from "effect"
-import { Tid } from "effect-atproto"
+import { Tid } from "@effect-atproto/core"
 
 const parts = Schema.decodeUnknownSync(Tid.PartsFromString)("3jzfcijpj2z2a")
 console.log(parts.timestamp) // 1688137381887007n
@@ -133,7 +133,7 @@ declare const PartsFromString: Schema.decodeTo<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Tid.ts#L78)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Tid.ts#L78)
 
 ## Related guides
 

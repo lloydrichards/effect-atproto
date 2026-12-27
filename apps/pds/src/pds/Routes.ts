@@ -1,7 +1,7 @@
 /**
  * Mounts the protected post write, public reads, and repository event stream.
  */
-import { XrpcServer, Sync, type Xrpc } from "effect-atproto";
+import { XrpcServer, Sync, type Xrpc } from "@effect-atproto/core";
 import { getRepo, subscribeRepos } from "@repo/domain/RepoStream";
 import {
   Data,

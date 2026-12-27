@@ -6,6 +6,8 @@ The copy includes both MIT licenses and the provenance of the bundled Stylistic 
 
 Stack Effect [`8563589`](https://github.com/lloydrichards/stack-effect/tree/8563589d0fab78dc49336c03bf0e231a8f6712f6/tools/oxlint) supplied this copy with its local Effect rules and ES module package metadata. This repository registers the plugins in [`oxlint.config.ts`](../../../oxlint.config.ts) and uses the same severities and options in [`../anti-slop.ts`](../anti-slop.ts).
 
+The local [Effect method resolver](effect/shared/effect-method.ts) recognizes XRPC client and server imports from the scoped SDK root and its public subpaths.
+
 The service-constructor import rule adds a local `protectedModules` option. Each entry pairs a repository-relative implementation module with its Layer owner. The option checks relative imports, re-exports, and string-literal dynamic imports by path. The upstream name-based heuristic still applies when the option is absent.
 
 The local [`throw-in-effect-gen` rule](effect/rules/throw-in-effect-gen.ts) draws on the [community Effect plugin](https://github.com/mpsuesser/oxlint-plugin-effect/blob/3d2203ac73295da5a6242ec7c85c51856e87e861/src/rules/throw-in-effect-gen.ts). It resolves Effect imports and checks the nearest function body when it is passed inline, including the literal-name form of `Effect.fn`. Callbacks passed to `Effect.try` and `Effect.tryPromise` keep their own exception boundaries.

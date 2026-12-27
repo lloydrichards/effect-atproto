@@ -9,10 +9,10 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
     "paths": {
-      "effect-atproto": ["../../packages/atproto/src/index.ts"],
-      "effect-atproto/LexCbor": ["../../packages/atproto/src/LexCbor.ts"]
+      "@effect-atproto/core": ["../../packages/core/src/index.ts"],
+      "@effect-atproto/core/LexCbor": ["../../packages/core/src/LexCbor.ts"]
     }
   },
-  "include": ["src", "../atproto/src/**/*"],
+  "include": ["src", "../core/src/**/*"],
   "exclude": ["dist", "build", "node_modules"]
 }

@@ -5,7 +5,7 @@ description: Sign in to an account, persist a session, bind an XRPC client, rota
 tags: [atproto, effect, oauth, dpop, api]
 sources:
   - id: session-client
-    resource: ../../../../packages/atproto/src/XrpcClient.ts
+    resource: ../../../../packages/core/src/XrpcClient.ts
     title: Session transport contract, PDS origin and supported bodies
   - id: browser-binding
     resource: ../../../../apps/client/src/BrowserLogin.ts

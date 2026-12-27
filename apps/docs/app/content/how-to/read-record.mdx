@@ -42,7 +42,7 @@ Save this as `record.mts`.
 ```ts file="record.mts"
 import { Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Identity, Repo, Syntax, XrpcClient } from "effect-atproto";
+import { Identity, Repo, Syntax, XrpcClient } from "@effect-atproto/core";
 
 const post = Repo.getRecord(
   Schema.Struct({
@@ -150,7 +150,7 @@ Save this fixture as `compare-record.mts` in `bluesky-profile`. It replaces Fetc
 ```ts file="compare-record.mts"
 import { Console, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Identity, Repo, XrpcClient } from "effect-atproto";
+import { Identity, Repo, XrpcClient } from "@effect-atproto/core";
 
 const mode = Schema.decodeUnknownSync(
   Schema.Literals(["changed", "deleted", "no-pds", "no-cid", "same"]),

@@ -16,7 +16,7 @@
  * ```ts
  * import { Effect, Layer, Schema } from "effect";
  * import { HttpRouter, HttpServer } from "effect/http";
- * import { Xrpc, XrpcServer } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "@effect-atproto/core";
  *
  * const greet = Xrpc.query("com.example.demo.greet", {
  *   params: Schema.Struct({ name: Schema.String }),
@@ -140,7 +140,7 @@ export interface Group<
  * **Example** (Pass a group's protection method to a helper)
  *
  * ```ts
- * import { Repo, XrpcServer } from "effect-atproto";
+ * import { Repo, XrpcServer } from "@effect-atproto/core";
  *
  * const api = XrpcServer.group("records", Repo.describeRepo, Repo.deleteRecord);
  * const protectWrites = (protect: XrpcServer.RequireAccount<typeof api>) =>
@@ -207,7 +207,7 @@ function makeGroup<
  * **Example** (Group repository queries with a subscription)
  *
  * ```ts
- * import { Sync, XrpcServer } from "effect-atproto";
+ * import { Sync, XrpcServer } from "@effect-atproto/core";
  *
  * const sync = XrpcServer.group(
  *   "sync",
@@ -250,7 +250,7 @@ export interface VerifiedAccount {
  *
  * ```ts
  * import { Effect } from "effect";
- * import { XrpcServer } from "effect-atproto";
+ * import { XrpcServer } from "@effect-atproto/core";
  *
  * const caller = Effect.gen(function* () {
  *   const { did, scopes } = yield* XrpcServer.CurrentAccount;
@@ -298,7 +298,7 @@ export interface VerifiedAccountRequest {
  *
  * ```ts
  * import { Effect } from "effect";
- * import { XrpcServer } from "effect-atproto";
+ * import { XrpcServer } from "@effect-atproto/core";
  *
  * const requireNonce = (nonce: string) =>
  *   Effect.fail(new XrpcServer.AccountChallenge({ reason: "NonceRequired", nonce }));
@@ -440,7 +440,7 @@ const { XrpcDeclaredError } = Data.taggedEnum<DeclaredErrorConstructor>();
  *
  * ```ts
  * import { Effect, Schema } from "effect";
- * import { Xrpc, XrpcServer } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "@effect-atproto/core";
  *
  * const read = Xrpc.query("com.example.notes.read", {
  *   params: Schema.Struct({ id: Schema.String }),
@@ -736,7 +736,7 @@ const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
  *
  * ```ts
  * import { Schema, Stream } from "effect";
- * import { Xrpc, XrpcServer } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "@effect-atproto/core";
  *
  * const events = Xrpc.subscription("com.example.demo.events", {
  *   message: { "#ready": Schema.Struct({ version: Schema.Int }) },
@@ -756,7 +756,7 @@ const mounted = new WeakMap<HttpRouter.HttpRouter, Set<string>>();
  *
  * ```ts
  * import { Effect, Layer, Schema } from "effect";
- * import { Xrpc, XrpcServer } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "@effect-atproto/core";
  *
  * const account = Xrpc.query("com.example.account.whoAmI", {
  *   output: Xrpc.json(Schema.Struct({ did: Schema.String })),

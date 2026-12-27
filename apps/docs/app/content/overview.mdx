@@ -32,7 +32,7 @@ You can build your own AppView. The book club app could subscribe to the same st
 
 ## How the SDK fits in<span id="how-effect-helps" />
 
-`effect-atproto` is a TypeScript SDK for building AT Protocol clients and servers with [Effect](https://effect.website/). With Effect, you can combine several requests into one program. For example, look up Alice's server and then fetch her review. If the lookup fails, the program skips the second request.
+`@effect-atproto/core` is a TypeScript SDK for building AT Protocol clients and servers with [Effect](https://effect.website/). With Effect, you can combine several requests into one program. For example, look up Alice's server and then fetch her review. If the lookup fails, the program skips the second request.
 
 The SDK uses Effect Schema to check responses at runtime. For a feed query, `{"feed":[]}` means the AppView returned an empty feed. If the reply omits `feed`, decoding fails. Your program can [handle the failure](/docs/how-to/xrpc-errors) and keep the last good result on screen.
 

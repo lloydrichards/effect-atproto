@@ -43,7 +43,7 @@ const printed = Bun.spawnSync(
     "-c",
     "oxlint.config.ts",
     "--print-config",
-    "packages/atproto/src/Xrpc.ts",
+    "packages/core/src/Xrpc.ts",
   ],
   { stderr: "inherit" },
 );

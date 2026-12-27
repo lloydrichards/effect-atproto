@@ -9,7 +9,7 @@ to [`XrpcClient.subscribe`](/docs/reference/xrpcclient#subscribe). Your applicat
 stores its own checkpoints.
 
 ```ts
-import { Sync } from "effect-atproto";
+import { Sync } from "@effect-atproto/core";
 ```
 
 ## Quickstart
@@ -19,7 +19,7 @@ import { Sync } from "effect-atproto";
 ```ts
 import { Console, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Sync, XrpcClient } from "effect-atproto"
+import { Sync, XrpcClient } from "@effect-atproto/core"
 
 const layer = XrpcClient.layer.pipe(Layer.provide(FetchHttpClient.layer))
 
@@ -54,7 +54,7 @@ reading, since the reported length can be absent or inaccurate.
 
 ```ts
 import { Effect, Stream } from "effect"
-import { Sync, type Syntax, XrpcClient } from "effect-atproto"
+import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
 
 const download = (origin: string, did: Syntax.Did, cid: string, write: (bytes: Uint8Array) => Effect.Effect<void>) =>
   Effect.gen(function* () {
@@ -82,7 +82,7 @@ declare const getBlob: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L69)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Sync.ts#L69)
 
 ### getRepo
 
@@ -100,7 +100,7 @@ recover after missing events.
 
 ```ts
 import { Effect, Stream } from "effect"
-import { Sync, type Syntax, XrpcClient } from "effect-atproto"
+import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
 
 const saveSnapshot = (origin: string, did: Syntax.Did, write: (chunk: Uint8Array) => Effect.Effect<void>) =>
   Effect.gen(function* () {
@@ -128,7 +128,7 @@ declare const getRepo: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L129)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Sync.ts#L129)
 
 ## Repositories
 
@@ -146,7 +146,7 @@ for hosting status and handle changes between requests.
 
 ```ts
 import { Effect } from "effect"
-import { Sync, type Syntax, XrpcClient } from "effect-atproto"
+import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
 
 const isCurrent = (origin: string, did: Syntax.Did, saved: string) =>
   Effect.gen(function* () {
@@ -171,7 +171,7 @@ declare const getLatestCommit: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L96)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Sync.ts#L96)
 
 ### getRepoStatus
 
@@ -183,7 +183,7 @@ The result applies to that host. An inactive repository can lack a
 
 ```ts
 import { Effect } from "effect"
-import { Sync, type Syntax, XrpcClient } from "effect-atproto"
+import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
 
 const describe = (origin: string, did: Syntax.Did) =>
   Effect.gen(function* () {
@@ -215,7 +215,7 @@ declare const getRepoStatus: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L152)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Sync.ts#L152)
 
 ### listRepos
 
@@ -236,7 +236,7 @@ cursor on a single-item page even when more repositories are available.
 **Example** (Resume a listing from the previous page's cursor)
 
 ```ts
-import { Sync, XrpcClient } from "effect-atproto"
+import { Sync, XrpcClient } from "@effect-atproto/core"
 
 const nextPage = (origin: string, cursor: string) =>
   XrpcClient.query(Sync.listRepos, { origin, params: { cursor, limit: 100 } })
@@ -270,7 +270,7 @@ declare const listRepos: Query<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L178)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Sync.ts#L178)
 
 ## Subscriptions
 
@@ -297,7 +297,7 @@ each affected account.
 ```ts
 import { Console, Effect, Stream } from "effect"
 import { Socket } from "effect/socket"
-import { Sync, XrpcClient } from "effect-atproto"
+import { Sync, XrpcClient } from "@effect-atproto/core"
 
 const inspect = (origin: string, cursor: number) =>
   Effect.gen(function* () {
@@ -367,7 +367,7 @@ declare const subscribeRepos: Subscription<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/Sync.ts#L218)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Sync.ts#L218)
 
 ## Related guides
 

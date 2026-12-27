@@ -13,7 +13,7 @@ mkdir bluesky-profile
 cd bluesky-profile
 npm init -y
 npm pkg set type=module
-npm install --save-exact effect-atproto@latest effect@4.2.1
+npm install --save-exact @effect-atproto/core@latest effect@4.2.1
 ```
 
 ## Request a profile
@@ -25,7 +25,7 @@ Save this program as `profile.mts` in `bluesky-profile`. The `output` schema tel
 ```ts file="profile.mts"
 import { Console, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Xrpc, XrpcClient } from "effect-atproto";
+import { Xrpc, XrpcClient } from "@effect-atproto/core";
 
 const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
   params: Schema.Struct({ actor: Schema.String }),

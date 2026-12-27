@@ -11,7 +11,7 @@ import {
 } from "mdast-util-to-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Plugin } from "vite";
-import sdk from "../../../../packages/atproto/package.json" with { type: "json" };
+import sdk from "../../../../packages/core/package.json" with { type: "json" };
 import { docsPages, pagePath, type Page } from "../docs-pages.ts";
 import { siteUrl } from "../site-url.ts";
 
@@ -20,7 +20,7 @@ const peers = sdk.peerDependencies;
 const compatibility = Arr.join(
   [
     `These examples use ${sdk.name} ${sdk.version}, Effect ${peers.effect} and Node.js ${sdk.engines.node}.`,
-    "Import public SDK modules from `effect-atproto`. Reading a public profile requires no sign-in.",
+    "Import public SDK modules from `@effect-atproto/core`. Reading a public profile requires no sign-in.",
     `Install the optional \`@atproto/repo@${peers["@atproto/repo"]}\` peer when providing \`SignedRepo.Repository.layer\`.`,
   ],
   "\n",
@@ -54,8 +54,7 @@ const markdownIndex = () => {
       [
         `- [Guides and examples](${siteUrl("/llms-guides.txt")}): All tutorials and guides without the API reference.`,
         `- [Complete documentation](${siteUrl("/llms-full.txt")}): All guides and API modules in one file.`,
-        "- [Upgrade guide](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/GUIDE.md#upgrade-from-011): Migrate imports and calls from 0.1.1.",
-        "- [Release notes](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/CHANGELOG.md): Check which release introduced a change.",
+        "- [Release notes](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/CHANGELOG.md): Check which release introduced a change.",
       ],
       "\n",
     ),

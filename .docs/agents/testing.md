@@ -20,4 +20,4 @@ Run the [repository explorer](../../examples/repo-explorer/README.md) to check p
 
 For the [two-way SDK interoperability check](../../test/reference-pds/README.md#verify-discovery-and-sync), run `npm ci --prefix test/reference-pds` with install scripts enabled to build native SQLite bindings. Then run `bun run test:interop`.
 
-See the [SDK guide](../../packages/atproto/GUIDE.md#develop) for package checks and the [release checklist](../../.changeset/README.md) for publishing. The app templates come from [Stack Effect](https://stack-effect.lloydrichards.dev/).
+See the [SDK guide](../../packages/core/GUIDE.md#develop) for package checks and the [release checklist](../../.changeset/README.md) for publishing. The app templates come from [Stack Effect](https://stack-effect.lloydrichards.dev/).

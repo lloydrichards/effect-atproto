@@ -1,5 +1,5 @@
 ---
-effect-atproto: patch
+"@effect-atproto/core": minor
 ---
 
-Link the npm package homepage to the [effect-atproto documentation](https://effect-atproto.lloydrichards.dev/).
+**Breaking change.** Replace `effect-atproto` with `@effect-atproto/core` in dependencies and imports.

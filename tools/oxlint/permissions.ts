@@ -95,14 +95,14 @@ export const nativeSites = [
     operations: ['import { createServer } from "node:http";'],
   },
   {
-    file: "packages/atproto/scripts/clean.mjs",
+    file: "packages/core/scripts/clean.mjs",
     rule: "effecttsgo/node-builtin-import",
     reason:
       "npm prepack runs on Node without Bun. rmSync removes only the package-relative dist directory before TypeScript emits the package.",
     operations: ['import { rmSync } from "node:fs";'],
   },
   {
-    file: "packages/atproto/src/internal/signedRepo.ts",
+    file: "packages/core/src/internal/signedRepo.ts",
     rule: "typescript/no-unsafe-type-assertion",
     reason:
       "The optional peer is loaded by computed import for browser builds.",
@@ -279,14 +279,14 @@ export const hostSites = [
     operations: ["localOAuthStore.authenticateAccount: Bun.password.verify()"],
   },
   {
-    file: "packages/atproto/scripts/lexicon.mjs",
+    file: "packages/core/scripts/lexicon.mjs",
     rule: "eslint/no-restricted-globals",
     reason:
       "The generator uses Bun.spawnSync to send the entire generated source to oxfmt and capture both output and diagnostics.",
     operations: ["run.formatted: Bun.spawnSync()"],
   },
   {
-    file: "packages/atproto/src/SigningKey.ts",
+    file: "packages/core/src/SigningKey.ts",
     rule: "typescript/no-restricted-types",
     reason:
       "The peer calls sign directly. Keep its Promise return type in this type-only contract.",
@@ -295,21 +295,21 @@ export const hostSites = [
     ],
   },
   {
-    file: "packages/atproto/src/internal/cid.ts",
+    file: "packages/core/src/internal/cid.ts",
     rule: "eslint/no-restricted-globals",
     reason:
       "The portable CID codec uses the host Web Crypto digest. A rejected digest must become a typed codec failure.",
     operations: ["isCidForBytes: crypto.subtle.digest()"],
   },
   {
-    file: "packages/atproto/src/internal/definition.ts",
+    file: "packages/core/src/internal/definition.ts",
     rule: "eslint/no-restricted-globals",
     reason:
       "Synchronous descriptor constructors reject invalid definitions before any Effect runs.",
     operations: ["invalidDefinition: TypeError()"],
   },
   {
-    file: "packages/atproto/test/support/properties.ts",
+    file: "packages/core/test/support/properties.ts",
     rule: "eslint/no-restricted-globals",
     reason:
       "The test oracle uses Web Crypto directly to check CIDs independently of the SDK digest implementation. The native digest can reject.",

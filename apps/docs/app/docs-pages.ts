@@ -62,7 +62,7 @@ export const docsPages: ReadonlyArray<Page> = [
     slug: "how-to/workspace",
     title: "Set up a Node.js project",
     description:
-      "Install effect-atproto and Effect with npm, check your TypeScript configuration and run a Node.js example.",
+      "Install @effect-atproto/core and Effect with npm, check your TypeScript configuration and run a Node.js example.",
     section: "Overview",
     previous: "",
   },

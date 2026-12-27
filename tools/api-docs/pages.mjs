@@ -13,7 +13,7 @@ import ts from "typescript";
 import { layout } from "./layout.mjs";
 import { serviceMembers } from "./services.mjs";
 
-// Run in packages/atproto after compiling the SDK and running docgen.
+// Run in packages/core after compiling the SDK and running docgen.
 const output = fileURLToPath(
   new URL("../../apps/docs/app/content/reference/generated/", import.meta.url),
 );
@@ -114,7 +114,7 @@ function importsFor({ namespace, imports }) {
       ? "\n  " + Arr.join(bindings, ",\n  ") + ",\n"
       : " " + Arr.join(bindings, ", ") + " ";
 
-  return "```ts\nimport {" + names + '} from "effect-atproto";\n```';
+  return "```ts\nimport {" + names + '} from "@effect-atproto/core";\n```';
 }
 
 function page(definition, modules, types) {

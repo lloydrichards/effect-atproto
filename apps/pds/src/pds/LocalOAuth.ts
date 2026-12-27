@@ -6,7 +6,7 @@ import {
   OAuthProvider,
 } from "@atproto/oauth-provider/provider";
 import { atprotoLoopbackClientMetadata } from "@atproto/oauth-types";
-import { XrpcServer, Identity, type Syntax } from "effect-atproto";
+import { XrpcServer, Identity, type Syntax } from "@effect-atproto/core";
 import { CreatePostScope, PostWriteScope } from "@repo/domain/Post";
 import {
   Array as Arr,

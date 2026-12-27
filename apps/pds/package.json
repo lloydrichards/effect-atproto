@@ -11,7 +11,7 @@
     "start": "bun run src/index.ts",
     "dev:a": "PORT=9001 PDS_INSTANCE=a bun --watch run src/index.ts",
     "dev:b": "PORT=9002 PDS_INSTANCE=b bun --watch run src/index.ts",
-    "test": "bun run --cwd ../../packages/atproto build && bun run test:integration",
+    "test": "bun run --cwd ../../packages/core build && bun run test:integration",
     "test:integration": "bun --bun vitest run --pool=threads"
   },
   "dependencies": {
@@ -21,7 +21,7 @@
     "@atproto/repo": "0.13.0",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-sqlite-bun": "4.2.1",
-    "effect-atproto": "workspace:*",
+    "@effect-atproto/core": "workspace:*",
     "@repo/domain": "workspace:*",
     "effect": "4.2.1"
   },

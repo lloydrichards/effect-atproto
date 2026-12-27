@@ -6,7 +6,7 @@ for native links in a block and [`CidLinkFromString`](#cidlinkfromstring) to con
 between links and CID strings.
 
 ```ts
-import { LexCbor } from "effect-atproto";
+import { LexCbor } from "@effect-atproto/core";
 ```
 
 ## Quickstart
@@ -15,7 +15,7 @@ import { LexCbor } from "effect-atproto";
 
 ```ts
 import { Schema } from "effect"
-import { LexCbor } from "effect-atproto"
+import { LexCbor } from "@effect-atproto/core"
 
 const Reference = LexCbor.from(Schema.Struct({ ref: LexCbor.CidLink }))
 const ref = Schema.decodeSync(LexCbor.CidLinkFromString)("bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4")
@@ -47,7 +47,7 @@ large integer can decode successfully and fail to encode.
 
 ```ts
 import { Schema } from "effect"
-import { LexCbor } from "effect-atproto"
+import { LexCbor } from "@effect-atproto/core"
 
 const RecordBlock = LexCbor.from(Schema.Struct({ text: Schema.String }))
 const bytes = Schema.encodeSync(RecordBlock)({ text: "Hello" })
@@ -61,7 +61,7 @@ console.log(record.text) // Hello
 declare const from: <S extends Schema.Constraint>(schema: S) => Schema.decodeTo<S, Schema.Uint8Array>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L156)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L156)
 
 ## CID links
 
@@ -80,7 +80,7 @@ has the methods.
 
 ```ts
 import { Schema } from "effect"
-import { LexCbor } from "effect-atproto"
+import { LexCbor } from "@effect-atproto/core"
 
 const link = Schema.decodeSync(LexCbor.CidLinkFromString)("bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe")
 const copy = structuredClone(link)
@@ -94,7 +94,7 @@ console.log(restored.equals(link)) // true
 declare const CidLink: Schema.Codec<CidLink, CidLink, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L81)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L81)
 
 ### CidLink (interface)
 
@@ -114,7 +114,7 @@ export interface CidLink {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L41)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L41)
 
 ### CidLinkFromString
 
@@ -126,7 +126,7 @@ Use [`Syntax.Cid`](/docs/reference/syntax#cid) when you want to keep the validat
 
 ```ts
 import { Schema } from "effect"
-import { LexCbor } from "effect-atproto"
+import { LexCbor } from "@effect-atproto/core"
 
 const Link = Schema.Struct({ $link: LexCbor.CidLinkFromString })
 const { $link } = Schema.decodeUnknownSync(Link)({
@@ -146,7 +146,7 @@ declare const CidLinkFromString: Schema.decodeTo<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/atproto/src/LexCbor.ts#L116)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexCbor.ts#L116)
 
 ## Related guides
 

@@ -3,7 +3,7 @@
  */
 import { BunRuntime, BunStdio } from "@effect/platform-bun";
 import { FeedPost } from "@repo/domain/Post";
-import { Repo, Syntax, XrpcClient } from "effect-atproto";
+import { Repo, Syntax, XrpcClient } from "@effect-atproto/core";
 import {
   Config,
   Console,

@@ -7,6 +7,7 @@
       "devDependencies": {
         "@atproto/crypto": "0.5.9",
         "@changesets/cli": "3.2.0",
+        "@effect-atproto/core": "workspace:*",
         "@effect/ai-openai": "4.2.1",
         "@effect/platform-bun": "4.2.1",
         "@effect/sql-sqlite-bun": "4.2.1",
@@ -17,7 +18,6 @@
         "@types/bun": "^1.5.0",
         "alchemy": "2.0.0-beta.88",
         "effect": "4.2.1",
-        "effect-atproto": "workspace:*",
         "oxfmt": "^0.84.0",
         "oxlint": "1.98.0",
         "oxlint-tsgolint": "7.1.2000",
@@ -31,11 +31,11 @@
       "name": "@repo/appview",
       "version": "0.0.0",
       "dependencies": {
+        "@effect-atproto/core": "workspace:*",
         "@effect/platform-bun": "4.2.1",
         "@effect/sql-sqlite-bun": "4.2.1",
         "@repo/domain": "workspace:*",
         "effect": "4.2.1",
-        "effect-atproto": "workspace:*",
       },
       "devDependencies": {
         "@atproto/crypto": "0.5.9",
@@ -49,10 +49,10 @@
       "version": "0.0.0",
       "dependencies": {
         "@atproto/oauth-client-browser": "0.6.2",
+        "@effect-atproto/core": "workspace:*",
         "@repo/design-system": "workspace:*",
         "@repo/domain": "workspace:*",
         "effect": "4.2.1",
-        "effect-atproto": "workspace:*",
       },
       "devDependencies": {
         "@atproto/crypto": "0.5.9",
@@ -70,6 +70,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@base-ui/react": "1.9.0",
+        "@effect-atproto/core": "workspace:*",
         "@effect/atom-react": "4.2.1",
         "@fontsource-variable/inter": "5.3.0",
         "@mdx-js/react": "^3.1.1",
@@ -78,7 +79,6 @@
         "class-variance-authority": "0.7.1",
         "clsx": "2.1.1",
         "effect": "4.2.1",
-        "effect-atproto": "workspace:*",
         "isbot": "^5.2.3",
         "lucide-react": "^1.72.0",
         "react": "^19.3.1",
@@ -131,11 +131,11 @@
         "@atproto/oauth-provider": "0.31.0",
         "@atproto/oauth-types": "0.9.1",
         "@atproto/repo": "0.13.0",
+        "@effect-atproto/core": "workspace:*",
         "@effect/platform-bun": "4.2.1",
         "@effect/sql-sqlite-bun": "4.2.1",
         "@repo/domain": "workspace:*",
         "effect": "4.2.1",
-        "effect-atproto": "workspace:*",
       },
       "devDependencies": {
         "@repo/config-typescript": "workspace:*",
@@ -149,11 +149,11 @@
       "dependencies": {
         "@atproto/crypto": "0.5.9",
         "@atproto/repo": "0.13.0",
+        "@effect-atproto/core": "workspace:*",
         "@effect/platform-bun": "4.2.1",
         "@effect/sql-sqlite-bun": "4.2.1",
         "@repo/domain": "workspace:*",
         "effect": "4.2.1",
-        "effect-atproto": "workspace:*",
       },
       "devDependencies": {
         "@repo/config-typescript": "workspace:*",
@@ -161,8 +161,12 @@
         "vitest": "^5.1.2",
       },
     },
-    "packages/atproto": {
-      "name": "effect-atproto",
+    "packages/config-typescript": {
+      "name": "@repo/config-typescript",
+      "version": "0.0.0",
+    },
+    "packages/core": {
+      "name": "@effect-atproto/core",
       "version": "0.2.0",
       "devDependencies": {
         "@atproto/crypto": "0.5.9",
@@ -181,10 +185,6 @@
         "@atproto/repo",
       ],
     },
-    "packages/config-typescript": {
-      "name": "@repo/config-typescript",
-      "version": "0.0.0",
-    },
     "packages/design-system": {
       "name": "@repo/design-system",
       "version": "0.0.0",
@@ -196,8 +196,8 @@
       "name": "@repo/domain",
       "version": "0.0.0",
       "dependencies": {
+        "@effect-atproto/core": "workspace:*",
         "effect": "4.2.1",
-        "effect-atproto": "workspace:*",
       },
       "devDependencies": {
         "@repo/config-typescript": "workspace:*",
@@ -391,11 +391,11 @@
 
     "@clack/prompts": ["@clack/prompts@1.9.0", "", { "dependencies": { "@clack/core": "1.6.0", "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^2.0.0" } }, "sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ=="],
 
+    "@effect-atproto/core": ["@effect-atproto/core@workspace:packages/core"],
+
     "@effect/ai-openai": ["@effect/ai-openai@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1" } }, "sha512-+BIQrddpazg6lvS96MJ8jVYq832vHi3hVriRQQmXyi2IHFkkVQBl7aHe7avYFOke06YNDqglqCa9JvIDnBUnVA=="],
 
     "@effect/atom-react": ["@effect/atom-react@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1", "react": ">=19.0.0 <20.0.0", "scheduler": ">=0.25.0 <0.29.0" } }, "sha512-xM80ymZEG6ZfH3xyGnYZS+haJ2gL6ywkcF7o2bUhXb8/Buh5mGthNM8UDsH07R7L2RFixJu+rWDQtCt1QKGZjQ=="],
-
-    "@effect/docgen": ["@effect/docgen@4.2.1", "", { "dependencies": { "@babel/code-frame": "^8.0.6", "@effect/markdown-toc": "^0.1.0", "@effect/platform-node": "^4.2.1", "chalk": "^6.0.1", "doctrine": "^3.0.0", "effect": "^4.2.1", "glob": "^14.0.6", "prettier": "^3.10.1", "ts-morph": "^28.0.0", "tsconfck": "^3.1.6" }, "peerDependencies": { "tsx": ">=4.19.3 <5.0.0", "typescript": ">=5.8.2 <7.0.0" }, "bin": { "docgen": "./dist/bin.js" } }, "sha512-5FugiKEo1o8wLmILgEHp2jodEemE3qSuCPspQvpmVUVxWiU+YgqtSgEReW1goW8CLAvo7SsdftEUgc3hVUsJlQ=="],
 
     "@effect/markdown-toc": ["@effect/markdown-toc@0.1.0", "", { "dependencies": { "concat-stream": "^1.5.2", "diacritics-map": "^0.1.0", "gray-matter": "^3.1.1", "lazy-cache": "^2.0.2", "list-item": "^1.1.1", "markdown-link": "^0.1.1", "minimist": "^1.2.0", "mixin-deep": "^1.1.3", "object.pick": "^1.2.0", "remarkable": "^1.7.1", "repeat-string": "^1.6.1", "strip-color": "^0.1.0" }, "bin": { "markdown-toc": "cli.js" } }, "sha512-IRfvvwqQLabVTIw9hhIj4scOGIYPfa13QuEFv+dBWE6p47R+RR0J8jQvfDINFf0Vn80XXVjNRtZxkZpkKXLx2A=="],
 
@@ -1255,8 +1255,6 @@
 
     "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
 
-    "effect-atproto": ["effect-atproto@workspace:packages/atproto"],
-
     "electron-to-chromium": ["electron-to-chromium@1.5.511", "", {}, "sha512-QNtMvwPwR+V6o22/rK59BeKI7BQSElZysdRb1jZUEYBMZ1B+5dGm2fVU2u0t0tyteFsu9oVTI41/M37GQpAWcA=="],
 
     "elkjs": ["elkjs@0.12.2", "", {}, "sha512-YC42gyUwsOeKWB/EVTr1abEnNhDEoz+qeLshCBufNW0qrJPcxk+/s1lih4Sbke4BOgjficJGvJ2D9jL/QTC/ew=="],
@@ -2026,6 +2024,8 @@
     "@babel/types/@babel/helper-validator-identifier": ["@babel/helper-validator-identifier@7.29.20", "", {}, "sha512-k1kpe/n+l8pQW3pgxjRZQbnesfk1DSQpVV7pQ98VEe0EtK4LD79cFg576z6epzA/5WsKv5Gm866TD2tkH2+kvA=="],
 
     "@noble/curves/@noble/hashes": ["@noble/hashes@1.8.0", "", {}, "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A=="],
+
+    "@repo/api-docs/@effect/docgen": ["@effect/docgen@4.2.1", "", { "dependencies": { "@babel/code-frame": "^8.0.6", "@effect/markdown-toc": "^0.1.0", "@effect/platform-node": "^4.2.1", "chalk": "^6.0.1", "doctrine": "^3.0.0", "effect": "^4.2.1", "glob": "^14.0.6", "prettier": "^3.10.1", "ts-morph": "^28.0.0", "tsconfck": "^3.1.6" }, "peerDependencies": { "tsx": ">=4.19.3 <5.0.0", "typescript": ">=5.8.2 <7.0.0" }, "bin": { "docgen": "./dist/bin.js" } }, "sha512-5FugiKEo1o8wLmILgEHp2jodEemE3qSuCPspQvpmVUVxWiU+YgqtSgEReW1goW8CLAvo7SsdftEUgc3hVUsJlQ=="],
 
     "@repo/api-docs/typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 

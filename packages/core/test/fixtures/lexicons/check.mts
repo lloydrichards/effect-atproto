@@ -1,6 +1,6 @@
 // https://atproto.com/specs/lexicon — exercise the generated contracts in a clean installation.
 import { Predicate, Result, Schema } from "effect";
-import { LexCbor, Repo } from "effect-atproto";
+import { LexCbor, Repo } from "@effect-atproto/core";
 import { endpoints } from "./Operations.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections } from "./Collections.js";

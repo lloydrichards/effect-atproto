@@ -5,7 +5,7 @@ import {
   parseObjByDef,
   verifyCommitSig,
 } from "@atproto/repo";
-import type { Car } from "effect-atproto";
+import type { Car } from "@effect-atproto/core";
 import { Effect } from "effect";
 import { RejectedCommit } from "./Verify.js";
 

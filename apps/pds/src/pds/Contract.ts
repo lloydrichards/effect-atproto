@@ -1,7 +1,7 @@
 /**
  * XRPC descriptors for text-post writes, public reads, and repository events.
  */
-import { Sync, XrpcServer } from "effect-atproto";
+import { Sync, XrpcServer } from "@effect-atproto/core";
 import {
   createRecord,
   deleteRecord,

@@ -1,5 +1,5 @@
 import { Browser } from "./PreviewTransport";
-import { XrpcClient } from "effect-atproto";
+import { XrpcClient } from "@effect-atproto/core";
 import {
   PostTimelineReadLimit,
   type PostTimelineTrigger,

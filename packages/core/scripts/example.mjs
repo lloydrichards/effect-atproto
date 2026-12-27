@@ -2,7 +2,7 @@ import { Console, Data, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 
 /** @type {typeof import("../src/index.js")} */
-const { Xrpc, XrpcClient, XrpcServer } = await import("effect-atproto");
+const { Xrpc, XrpcClient, XrpcServer } = await import("@effect-atproto/core");
 
 class DisposalError extends Data.TaggedError("DisposalError") {}
 

@@ -4,7 +4,7 @@
     "noEmit": true,
     "types": ["bun"],
     "paths": {
-      "effect-atproto": ["../packages/atproto/src/index.ts"]
+      "@effect-atproto/core": ["../packages/core/src/index.ts"]
     }
   },
   "include": ["../alchemy.run.ts", "*.ts"]

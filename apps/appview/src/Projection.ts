@@ -1,4 +1,4 @@
-import { Car, LexCbor } from "effect-atproto";
+import { Car, LexCbor } from "@effect-atproto/core";
 import { FeedPost, PostCollection } from "@repo/domain/Post";
 import type { Commit } from "@repo/domain/RepoStream";
 import type { TimelinePost } from "@repo/domain/Timeline";

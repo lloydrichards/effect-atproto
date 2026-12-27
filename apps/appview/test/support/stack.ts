@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { XrpcClient } from "effect-atproto";
+import { XrpcClient } from "@effect-atproto/core";
 import { PostCollection, createRecord } from "@repo/domain/Post";
 import { getTimeline } from "@repo/domain/Timeline";
 import { Context, Effect, Layer } from "effect";

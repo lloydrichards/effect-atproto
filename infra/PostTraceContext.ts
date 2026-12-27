@@ -12,7 +12,7 @@ import {
   Tracer,
 } from "effect";
 import { SqlClient } from "effect/sql";
-import type { Xrpc } from "effect-atproto";
+import type { Xrpc } from "@effect-atproto/core";
 
 const decodeParents = Schema.decodeUnknownEffect(
   Schema.Array(

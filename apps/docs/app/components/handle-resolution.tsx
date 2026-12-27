@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react/Hooks";
 import { Effect, Layer, Result } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Identity } from "effect-atproto";
+import { Identity } from "@effect-atproto/core";
 import { ArrowDownUp, ArrowRight, Check, FileText, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "./atoms/button";

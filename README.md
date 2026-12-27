@@ -4,7 +4,7 @@ Build AT Protocol clients and servers with Effect and TypeScript.
 
 [![Effect × AT Protocol, a TypeScript SDK for clients and servers](.docs/social-preview.png)](https://effect-atproto.lloydrichards.dev/)
 
-**[Documentation](https://effect-atproto.lloydrichards.dev/)** · [Live demo](https://atproto.lloydrichards.dev/) · [Local documentation site](apps/docs/README.md) · [SDK guide](packages/atproto/README.md) · [Run locally](#run-locally)
+**[Documentation](https://effect-atproto.lloydrichards.dev/)** · [Live demo](https://atproto.lloydrichards.dev/) · [Local documentation site](apps/docs/README.md) · [Run locally](#run-locally)
 
 ## Live demo
 
@@ -33,6 +33,8 @@ Open the [local app](http://127.0.0.1:13000). Sign in as `alice.test` with `PDS_
 - [Run the read-only viewer with Docker Compose](.docs/agents/compose.md) and [present a live edit](apps/client/README.md#present-a-live-edit).
 - [Find local ports and data](.docs/agents/alchemy.md), [run the checks](.docs/agents/testing.md#checks) or browse the [project guides](.docs/README.md).
 
-## SDK releases
+## SDKs
 
-[npm package](https://www.npmjs.com/package/effect-atproto) · [Changelog](packages/atproto/CHANGELOG.md) · [Release checklist](.changeset/README.md)
+- [`@effect-atproto/core`](packages/core/README.md) provides AT Protocol clients and servers. [Explore a public repository](examples/repo-explorer/README.md).
+
+[Release checklist](.changeset/README.md)

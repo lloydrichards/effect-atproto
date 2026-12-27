@@ -600,7 +600,7 @@ checkCases(
 );
 
 const secretImports =
-  'import {Effect as E, Redacted as R, pipe} from "effect"; import {HttpServerResponse as Response} from "effect/http"; import {XrpcServer as Server} from "effect-atproto"; ';
+  'import {Effect as E, Redacted as R, pipe} from "effect"; import {HttpServerResponse as Response} from "effect/http"; import {XrpcServer as Server} from "@effect-atproto/core"; ';
 
 checkCases(
   "anti-slop-effect/no-redacted-telemetry",
@@ -610,8 +610,8 @@ checkCases(
     'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; pipe(Cause.fail(R.value(token)), E.failCause)',
     'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; E.fail(new Lost({cause:Error(R.value(token))}))',
     'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; class Lost extends Schema.TaggedError<Lost>()("Lost", {message:Schema.String}) {} Lost.make({message:R.value(token)})',
-    'import * as Atproto from "effect-atproto"; import {Redacted as R} from "effect"; const { XrpcServer: {error: fail} }=Atproto; fail("Bad",{message:R.value(token)})',
-    'import * as Atproto from "effect-atproto"; import {Redacted as R} from "effect"; const { XrpcServer: {error} }=Atproto; error("Bad",{message:R.value(token)})',
+    'import * as Atproto from "@effect-atproto/core"; import {Redacted as R} from "effect"; const { XrpcServer: {error: fail} }=Atproto; fail("Bad",{message:R.value(token)})',
+    'import * as Atproto from "@effect-atproto/core"; import {Redacted as R} from "effect"; const { XrpcServer: {error} }=Atproto; error("Bad",{message:R.value(token)})',
     'import {HttpServerResponse as Response} from "effect/http"; import {Redacted as R} from "effect"; Response.html`<p>${R.value(token)}</p>`',
     'import {HttpServerResponse as Response} from "effect/http"; import {Redacted as R} from "effect"; Response.htmlStream`<p>${R.value(token)}</p>`',
     'import {Data, Redacted} from "effect"; class Lost extends Data.TaggedError("Lost") {} new Lost({detail:Redacted.value(token)})',
@@ -632,7 +632,7 @@ checkCases(
     secretImports + "Response.schemaJson(schema)({key:R.value(token)})",
     'import {Schema, Redacted, Effect} from "effect"; class Lost extends Schema.TaggedError<Lost>()("Lost", {detail:Schema.String}) {} Effect.failSync(()=>Lost.make({detail:Redacted.value(token)}))',
     'import {Data, Redacted, Effect} from "effect"; class Lost extends Data.TaggedError("Lost")<{cause:unknown}> {} Effect.fail(new Lost({cause:new Error(Redacted.value(token))}))',
-    'import * as At from "effect-atproto"; import {Redacted} from "effect"; At.XrpcServer.error("Forbidden",{message:Redacted.value(token)})',
+    'import * as At from "@effect-atproto/core"; import {Redacted} from "effect"; At.XrpcServer.error("Forbidden",{message:Redacted.value(token)})',
     'import {Cause, Effect, Redacted} from "effect"; Effect.failCause(Cause.fail(Redacted.value(token)))',
     'import {Cause, Effect, Redacted} from "effect"; Effect.failCauseSync(()=>Cause.die(Redacted.value(token)))',
     secretImports + "E.die(R.value(token))",
@@ -654,7 +654,7 @@ checkCases(
     'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; class Lost extends Schema.TaggedError<Lost>()("Lost", {message:Schema.String}) { static make(input){return new Lost({message:"safe"})} } Lost.make({message:R.value(token)})',
     'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; function Error(){return "safe"} E.fail(Error(R.value(token)))',
     'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; pipe(Cause.fail(R.value(token)), sanitize, E.failCause)',
-    'import * as Atproto from "effect-atproto"; import {Redacted as R} from "effect"; function f(Atproto){const { XrpcServer: {error} }=Atproto; error("Bad",{message:R.value(token)})}',
+    'import * as Atproto from "@effect-atproto/core"; import {Redacted as R} from "effect"; function f(Atproto){const { XrpcServer: {error} }=Atproto; error("Bad",{message:R.value(token)})}',
     'import {HttpServerResponse as Response} from "effect/http"; import {Redacted as R} from "effect"; function f(Response){return Response.html`${R.value(token)}`}',
     'import {HttpServerResponse as Response} from "effect/http"; import {Redacted as R} from "effect"; Response.html`<p>${!!R.value(token)}</p>`',
     secretImports +
@@ -779,24 +779,24 @@ checkCases(
     ),
     'import * as Db from "effect/sql/SqlClient"; import {get as request} from "effect/http/HttpClient"; Db.SqlClient.use(conn => conn.withTransaction(request(url)))',
     'import {SqlClient as Db} from "effect/sql"; import {HttpClient as H} from "effect/http"; function store(sql: Db.SqlClient, http: H.HttpClient){ return sql.withTransaction(http.execute(request)) }',
-    'import { XrpcClient as X } from "effect-atproto"; ' +
+    'import { XrpcClient as X } from "@effect-atproto/core"; ' +
       sqlBody(
         "const api = yield* X.Client; yield* sql.withTransaction(api.procedure(endpoint, options))",
       ),
-    'import { XrpcClient as X } from "effect-atproto"; ' +
+    'import { XrpcClient as X } from "@effect-atproto/core"; ' +
       sqlBody("yield* sql.withTransaction(X.query(endpoint, options))"),
-    'import { procedure as send } from "effect-atproto/XrpcClient"; ' +
+    'import { procedure as send } from "@effect-atproto/core/XrpcClient"; ' +
       sqlBody("yield* sql.withTransaction(send(endpoint, options))"),
-    'import * as X from "effect-atproto/XrpcClient"; ' +
+    'import * as X from "@effect-atproto/core/XrpcClient"; ' +
       sqlBody("yield* sql.withTransaction(X.procedure(endpoint, options))"),
     sqlBody(
       "yield* pipe(job, Effect.flatMap(HttpClient.execute), sql.withTransaction)",
     ),
   ],
   [
-    'import { Xrpc as X } from "effect-atproto"; ' +
+    'import { Xrpc as X } from "@effect-atproto/core"; ' +
       sqlBody("yield* sql.withTransaction(X.query(nsid, options))"),
-    'import { XrpcClient as X } from "effect-atproto"; ' +
+    'import { XrpcClient as X } from "@effect-atproto/core"; ' +
       sqlBody(
         "const X = local; yield* sql.withTransaction(X.query(endpoint, options))",
       ),

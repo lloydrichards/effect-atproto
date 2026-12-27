@@ -15,7 +15,7 @@
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc, XrpcClient } from "effect-atproto";
+ * import { Xrpc, XrpcClient } from "@effect-atproto/core";
  *
  * const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
  *   params: Schema.Struct({ actor: Schema.String }),
@@ -75,7 +75,7 @@ const { Json: jsonBody, Bytes: byteBody } = Data.taggedEnum<BodyConstructors>();
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc } from "effect-atproto";
+ * import { Xrpc } from "@effect-atproto/core";
  *
  * const receipt = Xrpc.json(Schema.Struct({
  *   size: Schema.FiniteFromString,
@@ -121,7 +121,7 @@ export interface Bytes<MediaType extends string> extends Data.TaggedEnum<{
  *
  * ```ts
  * import { Effect, Stream } from "effect";
- * import { Xrpc, XrpcServer } from "effect-atproto";
+ * import { Xrpc, XrpcServer } from "@effect-atproto/core";
  *
  * const avatar = Xrpc.query("com.example.images.avatar", {
  *   output: Xrpc.bytes("image/*"),
@@ -159,7 +159,7 @@ export function bytes<const MediaType extends string>(
  *
  * ```ts
  * import { Stream } from "effect";
- * import type { Xrpc } from "effect-atproto";
+ * import type { Xrpc } from "@effect-atproto/core";
  *
  * const countBytes = <E, R>(input: Xrpc.ByteBody<E, R>) =>
  *   Stream.runFold(input.body, () => 0, (total, chunk) => total + chunk.byteLength);
@@ -263,7 +263,7 @@ export type Subscription<
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc } from "effect-atproto";
+ * import { Xrpc } from "@effect-atproto/core";
  *
  * const events = Xrpc.subscription("com.example.notes.events", {
  *   message: {
@@ -355,7 +355,7 @@ function checkOptions(
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc } from "effect-atproto";
+ * import { Xrpc } from "@effect-atproto/core";
  *
  * const options = {
  *   params: Schema.Struct({
@@ -395,7 +395,7 @@ export function query<
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc } from "effect-atproto";
+ * import { Xrpc } from "@effect-atproto/core";
  *
  * const createNote = Xrpc.procedure("com.example.notes.create", {
  *   input: Xrpc.json(Schema.Struct({
@@ -434,7 +434,7 @@ export function procedure<
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Xrpc, XrpcClient } from "effect-atproto";
+ * import { Xrpc, XrpcClient } from "@effect-atproto/core";
  *
  * const events = Xrpc.subscription("com.example.notes.events", {
  *   params: Schema.Struct({ cursor: Schema.Int }),

@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun run --cwd ../../packages/atproto build && vite build",
-    "dev": "bun run --cwd ../../packages/atproto build && vite",
+    "build": "vite build",
+    "dev": "bun run --cwd ../../packages/core build && vite",
     "preview": "vite preview",
-    "test": "bun run --cwd ../../packages/atproto build && bun run test:integration",
+    "test": "bun run --cwd ../../packages/core build && bun run test:integration",
     "test:integration": "bun --bun vitest run --pool=threads",
     "type-check": "tsc --noEmit && tsc --noEmit -p test/tsconfig.json"
   },
@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@atproto/oauth-client-browser": "0.6.2",
-    "effect-atproto": "workspace:*",
+    "@effect-atproto/core": "workspace:*",
     "@repo/design-system": "workspace:*",
     "@repo/domain": "workspace:*",
     "effect": "4.2.1"

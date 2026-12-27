@@ -38,7 +38,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
         run: |
-          manifest=packages/atproto/package.json
+          manifest=packages/core/package.json
+          # The first push after the directory move has no previous core manifest.
+          if ! git cat-file -e "$BEFORE:$manifest"; then
+            exit 0
+          fi
           previous=$(git show "$BEFORE:$manifest" | jq -er .version)
           version=$(jq -er .version "$manifest")
           if [[ "$version" == "$previous" ]]; then

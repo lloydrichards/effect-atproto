@@ -1,4 +1,4 @@
-import { LexCbor, XrpcClient, XrpcServer } from "effect-atproto";
+import { LexCbor, XrpcClient, XrpcServer } from "@effect-atproto/core";
 import { followSubscription } from "../../../infra/Subscription.js";
 import { PostTraceSpan } from "@repo/domain/PostTrace";
 import {
