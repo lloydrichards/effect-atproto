@@ -48,8 +48,10 @@ const main = Effect.gen(function* () {
   );
 
   const upstream = ingestion(sources).pipe(
-    Layer.provide(FetchHttpClient.layer),
-    Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    Layer.provide([
+      FetchHttpClient.layer,
+      Socket.layerWebSocketConstructorGlobal,
+    ]),
   );
 
   const routes = Layer.merge(
