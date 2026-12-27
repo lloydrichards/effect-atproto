@@ -186,9 +186,21 @@
           "type": "object",
           "required": ["url"],
           "properties": {
-            "url": { "type": "string", "format": "uri" },
-            "language": { "type": "string", "format": "language" }
+            "url": { "type": "ref", "ref": "#destination" },
+            "language": { "type": "ref", "ref": "com.example.language" }
           }
+        },
+        "destination": { "type": "string", "format": "uri" }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.language",
+      "defs": {
+        "main": {
+          "type": "string",
+          "format": "language",
+          "knownValues": ["en"]
         }
       }
     },
