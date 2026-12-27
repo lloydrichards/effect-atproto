@@ -184,11 +184,11 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 
 `@effect-atproto/core` owns protocol schemas, repository operations and XRPC. Only the signed repository Layer loads the optional `@atproto/repo` peer. The browser client excludes that backend.[^exports][^package][^adapter][^package-check]
 
-The [XRPC design](../effect/xrpc-api-design.md) explains how session binding stays separate from operation definitions.[^definitions][^repository-api]
+`@effect-atproto/bsky` uses the caller's core client for profile lookup and plain-text posts. The application owns authentication and chooses the PDS. The [XRPC design](../effect/xrpc-api-design.md) explains how session binding stays separate from operation definitions.[^definitions][^repository-api]
 
 ## Assessment revisions and current checks
 
-A public read with the repository explorer resolved a handle, listed its collections and returned a like record.[^explorer]
+A public read with the repository explorer resolved a handle, listed its collections and returned a like record. `Profile.get` returned the Bluesky profile from the public AppView.[^explorer]
 
 Use the reference instructions in the root contributor guide. The checkouts used here were [atproto c359beb](https://github.com/bluesky-social/atproto/tree/c359beb45a1565b88ccae524c5ba6215e45d2bff), [bsky 54361bc](https://github.com/bluesky-social/bsky/tree/54361bce6296160fee0f836b992013e9cdf40b75), [indigo 1d18feb](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92) and [interop fixtures 056e574](https://github.com/bluesky-social/atproto-interop-tests/tree/056e5741bb330757205d6b16db5266fffcae937b). The assessment used [repo 0.12.2](https://github.com/bluesky-social/atproto/tree/5f7d2bfb9a7e1eb7f48f13e11867163a8d627498/packages/repo). The checkout now pins the optional peer to 0.13.0, matching the scanned branch.[^package]
 
@@ -199,6 +199,8 @@ npm ci --prefix test/reference-pds
 bun run test
 bun run test:interop
 ```
+
+A clean npm consumer of both SDK tarballs shared one copy of Effect and emitted declarations that compiled downstream. Controlled XRPC responses confirmed that `Profile.get` rejects missing or invalid DIDs and handles. `Post.create` rejected missing or invalid CIDs and URIs for another account, another collection or an invalid record key. Each case sent one request.
 
 The original workspace run and reference probes passed with the two telemetry checks skipped. The local probes leave public federation, production load, wire behavior across the full catalog and Bluesky feature parity untested.
 

@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "paths": {},
+    "rootDir": "src",
+    "outDir": "dist",
+    "lib": ["ES2024", "ESNext.Disposable", "DOM", "DOM.Iterable"],
+    "skipLibCheck": false,
+    "sourceMap": false,
+    "declarationMap": false
+  },
+  "include": ["src"]
+}
