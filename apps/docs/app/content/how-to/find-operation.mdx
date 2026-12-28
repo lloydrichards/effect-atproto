@@ -22,7 +22,7 @@ To list posts stored by an account, open [`listRecords.json`](https://github.com
 
 ## Choose the client call and host
 
-Open [**Search all symbols**](/docs/reference) and search for `listRecords`. Select [`Repo.listRecords`](/docs/reference/repo#listrecords). The Lexicon leaves `value` as `unknown` because each collection stores different data. Pass a post schema to `Repo.listRecords` to build a [query descriptor](/docs/explanation/xrpc) that checks each post's type and text.
+Open the [API reference](/docs/reference) and search for `listRecords`. Select [`Repo.listRecords`](/docs/reference/repo#listrecords). The Lexicon leaves `value` as `unknown` because each collection stores different data. Pass a post schema to `Repo.listRecords` to build a [query descriptor](/docs/explanation/xrpc) that checks each post's type and text.
 
 Choose a server that offers this operation. For `listRecords`, [find the account's PDS in its DID document](/docs/how-to/read-record#locate-the-accounts-pds). An empty `records` array still confirms that the server answered the query.
 

@@ -292,7 +292,7 @@ export function SidebarContent({
         aria-label={label}
         data-slot="sidebar-content"
         data-sidebar="content"
-        className="flex min-w-0 flex-col"
+        className="flex min-h-full min-w-0 flex-col gap-1 py-3"
       >
         {children}
       </nav>
@@ -309,7 +309,7 @@ export function SidebarGroup({
       data-slot="sidebar-group"
       data-sidebar="group"
       className={cn(
-        "relative flex w-full min-w-0 flex-col border-b-2 border-border px-3 py-2 last:border-b-0",
+        "relative flex w-full min-w-0 shrink-0 flex-col px-[12px]",
         className,
       )}
       {...props}
@@ -326,7 +326,7 @@ export function SidebarGroupLabel({
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
-        "flex min-h-9 shrink-0 items-center gap-2 rounded-base px-2 text-label font-extrabold tracking-tight wrap-anywhere text-foreground [&>svg]:shrink-0",
+        "flex min-h-9 shrink-0 items-center gap-2 rounded-base px-2.5 text-sm font-semibold wrap-anywhere text-foreground [&>svg]:shrink-0",
         className,
       )}
       {...props}
@@ -357,11 +357,12 @@ export function SidebarMenuItem({ className, ...props }: ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button flex w-full scroll-my-2 items-center gap-2 rounded-base border-2 border-transparent px-2 py-1 text-left leading-[1.35] wrap-anywhere hover:border-border hover:bg-paper data-active:border-main-foreground data-active:bg-main data-active:font-heading data-active:text-main-foreground data-active:shadow-shadow forced-colors:data-active:underline [&>svg]:size-4 [&>svg]:shrink-0",
+  "peer/menu-button flex w-full scroll-my-2 items-center gap-2 rounded-base border-2 border-transparent px-2 py-1 text-left leading-[1.35] text-pretty wrap-anywhere hover:bg-paper data-active:border-main-foreground data-active:bg-main data-active:font-[650] data-active:text-main-foreground forced-colors:data-active:underline [&>svg]:size-4 [&>svg]:shrink-0",
   {
     variants: {
       size: {
-        default: "min-h-8 text-sm max-[60rem]:min-h-[44px]",
+        default:
+          "min-h-9 text-sm max-[60rem]:min-h-[44px] pointer-coarse:min-h-[44px]",
         sm: "min-h-7 text-xs max-[60rem]:min-h-[44px]",
         lg: "min-h-12 text-sm",
       },

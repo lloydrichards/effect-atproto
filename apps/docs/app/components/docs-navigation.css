@@ -51,9 +51,8 @@ html:has([data-slot="sidebar-wrapper"]) {
   color-scheme: light;
   background: var(--color-lavender);
 }
-[data-slot="sidebar-group-label"] svg {
-  color: var(--color-primary);
-  stroke-width: 2.5;
+[data-slot="sidebar-group"]:first-child {
+  margin-block-end: 0.75rem;
 }
 [data-slot="sidebar-group"] summary {
   cursor: pointer;
@@ -65,10 +64,14 @@ html:has([data-slot="sidebar-wrapper"]) {
 [data-slot="sidebar-group"] summary:hover {
   background: var(--color-paper);
 }
+[data-slot="sidebar-group"] details[open] [data-slot="sidebar-group-label"] {
+  font-weight: var(--font-weight-heading);
+}
 [data-slot="sidebar-group"] details[open] summary svg:last-child {
   transform: rotate(90deg);
 }
 [data-slot="sidebar-group"] details [data-slot="sidebar-menu"] {
+  padding-block: 0.25rem;
   padding-inline-start: 1rem;
 }
 :is([data-slot="sidebar-header"], .docs-toolbar) .wordmark {
@@ -103,6 +106,7 @@ html:has([data-slot="sidebar-wrapper"]) {
   gap: 0.25rem;
   min-height: 44px;
 }
+.docs-toolbar a[aria-current],
 .docs-toolbar a:hover,
 [data-slot="sidebar-footer"] a:hover {
   color: var(--color-primary);
