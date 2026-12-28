@@ -1,10 +1,17 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Post } from "@effect-atproto/bsky";
-import { Repo, XrpcClient } from "@effect-atproto/core";
-import { Array, Console, Effect } from "effect";
-import { Argument, CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
+import { Repo, type Syntax, XrpcClient } from "@effect-atproto/core";
+import { Array, Console, Effect, Redacted } from "effect";
+import {
+  Argument,
+  CliConfig,
+  CliError,
+  Command,
+  Flag,
+  GlobalFlag,
+} from "effect/cli";
 import { FetchHttpClient } from "effect/http";
-import { failure, login } from "./session";
+import { login } from "./session";
 
 const collection = "app.bsky.feed.post";
 
@@ -13,37 +20,84 @@ const read = Repo.getRecord(Post.PlainTextRecord);
 const verificationFailed =
   "Post returned a receipt but verification failed. Inspect the record before retrying.";
 
+const verify = Effect.fn("Bot.verify")(function* ({
+  origin,
+  repo,
+  text,
+  receipt,
+}: {
+  readonly origin: string;
+  readonly repo: Syntax.Did;
+  readonly text: string;
+  readonly receipt: Post.Receipt;
+}) {
+  const { uri, cid, rkey, createdAt } = receipt;
+
+  const record = yield* XrpcClient.query(read, {
+    origin,
+    params: { repo, collection, rkey, cid },
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new CliError.UserError({
+          cause: Redacted.make(cause),
+          userMessage: verificationFailed,
+        }),
+    ),
+  );
+
+  if (
+    record.uri !== uri ||
+    record.cid !== cid ||
+    record.value.text !== text ||
+    record.value.createdAt !== createdAt
+  )
+    return yield* new CliError.UserError({
+      cause: "RecordMismatch",
+      userMessage: verificationFailed,
+    });
+
+  return yield* Console.log("Verified.");
+});
+
+const sessionMessages = {
+  Settings:
+    "Set BSKY_PDS to an HTTPS origin and supply BSKY_TEST_HANDLE, BSKY_TEST_DID and BSKY_APP_PASSWORD (xxxx-xxxx-xxxx-xxxx).",
+  Login: "Login failed. Check the PDS, test handle and app password.",
+  AccountMismatch: "Login did not match the active test account. No post sent.",
+};
+
 const publish = Effect.fn("Bot.publish")(
   function* (text: string) {
-    const { origin, repo, client } = yield* login;
+    const { origin, repo, client } = yield* login.pipe(
+      Effect.mapError(
+        (cause) =>
+          new CliError.UserError({
+            cause,
+            userMessage: sessionMessages[cause.reason],
+          }),
+      ),
+    );
 
-    const { uri, cid, rkey, createdAt } = yield* Post.create({
+    const receipt = yield* Post.create({
       origin,
       repo,
       text,
     }).pipe(
       Effect.provideService(XrpcClient.Client, client),
-      Effect.mapError(() =>
-        failure("Write unconfirmed. Check the test account before retrying."),
+      Effect.mapError(
+        (cause) =>
+          new CliError.UserError({
+            cause: Redacted.make(cause),
+            userMessage:
+              "Write unconfirmed. Check the test account before retrying.",
+          }),
       ),
     );
 
-    yield* Console.log(uri, cid);
+    yield* Console.log(receipt.uri, receipt.cid);
 
-    const record = yield* XrpcClient.query(read, {
-      origin,
-      params: { repo, collection, rkey, cid },
-    }).pipe(Effect.mapError(() => failure(verificationFailed)));
-
-    if (
-      record.uri !== uri ||
-      record.cid !== cid ||
-      record.value.text !== text ||
-      record.value.createdAt !== createdAt
-    )
-      return yield* failure(verificationFailed);
-
-    return yield* Console.log("Verified.");
+    return yield* verify({ origin, repo, text, receipt });
   },
   Effect.scoped,
   Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),

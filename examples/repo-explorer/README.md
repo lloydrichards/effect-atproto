@@ -1,6 +1,10 @@
 # Read a public repository
 
-Start at the repository root with Bun. Build [core](../../packages/core/README.md) and run the explorer without an account or token.
+Use the same command to discover an account's collections and read records from one of them. You need a network connection and a bare handle that publishes `/.well-known/atproto-did` over HTTPS. You don't need an account or token.
+
+## Run the explorer
+
+Start at the repository root with Bun 1.5.0 and Node.js 24 or later.
 
 ```sh
 bun install --frozen-lockfile
@@ -10,8 +14,41 @@ bun start jay.bsky.social
 bun start jay.bsky.social app.bsky.feed.like --limit 3
 ```
 
-Use a bare handle that publishes `/.well-known/atproto-did` over HTTPS. The first command checks the handle against the DID document and prints the account's DID, personal data server (PDS) origin and collections.
+The first `bun start` prints one summary. The second prints up to three records, one JSON object per line. These examples abbreviate the identifiers and add line breaks for readability. Live data changes.
 
-Pass a collection from that list to stream one JSON object per record. `--limit` caps the total across pages and defaults to 50. If a later page fails, the CLI exits with a nonzero status and records already printed remain on stdout.
+```json
+{
+  "handle": "jay.bsky.social",
+  "did": "did:plc:…",
+  "origin": "https://…",
+  "collections": ["app.bsky.feed.like"]
+}
+```
 
-The JSON decoder rejects integers outside JavaScript’s safe range. A record containing one stops the stream with `Invalid PDS response`.
+```json
+{
+  "uri": "at://did:plc:…/app.bsky.feed.like/…",
+  "cid": "bafy…",
+  "value": {
+    "$type": "app.bsky.feed.like",
+    "subject": { "uri": "at://…", "cid": "bafy…" }
+  }
+}
+```
+
+The outer `uri` identifies the like record. Its `cid` identifies that version of the record. Inside `value`, the like's `subject` points to the post that someone liked.
+
+## Follow a request through main.ts
+
+1. **Read the arguments.** Start at `explorer` in [main.ts](main.ts). The CLI validates the optional collection name with `Syntax.Nsid` and accepts a positive integer for `--limit`. The default is 50.
+2. **Find the repository.** In `describeAccount`, [Identity.Resolver](../../packages/core/src/Identity.ts) resolves the handle and checks it against the DID document. `Identity.pdsOrigin` finds the personal data server (PDS). `XrpcClient.query(Repo.describeRepo, …)` asks that server for its collection list. The explorer stops if the DID in the reply differs from the resolved DID.
+3. **Choose a stream.** Back in `Explorer.run`, a missing collection gives you `Stream.succeed(summary)`, a stream with one item. With a collection, the command checks that the PDS listed it. [Repo.listRecords](../../packages/core/src/Repo.ts) describes one page and `Repo.streamRecords` follows the server's cursors as needed.
+4. **Print each result.** `writeJsonLines` encodes each object, appends a newline and writes it to stdout. The command supplies the resolver and XRPC client through Layers. `BunRuntime.runMain` runs the command with Bun's services and the Fetch HTTP client.
+
+## Try the limits
+
+Choose a large collection from the first command's output and try `--limit 120`. Each request asks for at most 100 records. `Stream.take(120)` caps the total across pages. An empty collection prints no lines.
+
+Try `bun start jay.bsky.social --limit 0` to see the CLI reject invalid input before making a request. If a later page fails, the command exits with a nonzero status and earlier lines remain on stdout. An integer outside JavaScript's safe range stops decoding with `Invalid PDS response`.
+
+Next, [preview a post](../bluesky-bot/README.md) and see how the bot reads back a specific version of a record.
