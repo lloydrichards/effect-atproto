@@ -10,7 +10,14 @@ import {
 import { FetchHttpClient } from "effect/http";
 import { Component } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
-import { Account, Action, Message, Records, interrupted } from "./Account";
+import {
+  Account,
+  Action,
+  BrowserOAuth,
+  Message,
+  Records,
+  interrupted,
+} from "./Account";
 
 const presets = ["😊", "🥹", "😴", "🫠", "🤩", "😎", "❤️‍🔥", "👩🏽‍💻"];
 
@@ -70,7 +77,7 @@ const picker = (h: Html.H<typeof Message.Type>, disabled: boolean) =>
       ),
     );
 
-const App = Html.component({
+export const App = Html.component({
   name: "Statusphere",
   model: Schema.Struct({
     handle: Schema.String,
@@ -198,4 +205,6 @@ const App = Html.component({
   );
 
 export const launch = (root: Element) =>
-  Layer.launch(BrowserHost.mount(App, {}, root));
+  Layer.launch(
+    BrowserHost.mount(App, {}, root).pipe(Layer.provide(BrowserOAuth.layer)),
+  );

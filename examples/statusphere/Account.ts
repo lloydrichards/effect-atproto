@@ -5,7 +5,7 @@ import {
   type OAuthSession,
 } from "@atproto/oauth-client-browser";
 import { Syntax, XrpcClient } from "@effect-atproto/core";
-import { Data, Effect, Predicate, Schema } from "effect";
+import { Context, Data, Effect, Layer, Predicate, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { CurrentAccount, scope, Status, syncStatuses } from "./Status";
 
@@ -51,31 +51,40 @@ export const Action = UiSchema.TaggedEnum({
   SignOut: { did: Syntax.Did },
 });
 
+export class BrowserOAuth extends Context.Service<
+  BrowserOAuth,
+  Pick<
+    BrowserOAuthClient,
+    "init" | "initRestore" | "restore" | "signInRedirect" | "revoke"
+  >
+>()("statusphere/BrowserOAuth") {
+  static readonly make = Effect.acquireRelease(
+    Effect.sync(
+      () =>
+        new BrowserOAuthClient({
+          handleResolver: "https://public.api.bsky.app",
+          clientMetadata: buildAtprotoLoopbackClientMetadata({
+            redirect_uris: [`http://127.0.0.1:${port}/`],
+            scope,
+          }),
+        }),
+    ),
+    (browser) =>
+      oauth(() => browser.dispose()).pipe(
+        Effect.catch(() => Effect.logWarning("OAuth client disposal failed")),
+      ),
+  );
+
+  static readonly layer = Layer.effect(this, this.make);
+}
+
 export class Account extends Command.Service<Account>()("statusphere/Account", {
   args: { action: Action },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* Effect.acquireRelease(
-        Effect.sync(
-          () =>
-            new BrowserOAuthClient({
-              handleResolver: "https://public.api.bsky.app",
-              clientMetadata: buildAtprotoLoopbackClientMetadata({
-                redirect_uris: [`http://127.0.0.1:${port}/`],
-                scope,
-              }),
-            }),
-        ),
-        (browser) =>
-          oauth(() => browser.dispose()).pipe(
-            Effect.catch(() =>
-              Effect.logWarning("OAuth client disposal failed"),
-            ),
-          ),
-      );
-
+      const client = yield* BrowserOAuth;
       const reader = yield* XrpcClient.Client.make;
 
       const load = (session: OAuthSession, status?: string) =>
@@ -111,7 +120,11 @@ export class Account extends Command.Service<Account>()("statusphere/Account", {
           }),
         );
 
-      const restore = Effect.fnUntraced(function* (denied: boolean) {
+      const restore = Effect.fnUntraced(function* (
+        mode: "initial" | "access-denied",
+      ) {
+        const denied = mode === "access-denied";
+
         const result = yield* oauth(() =>
           denied ? client.initRestore() : client.init(),
         );
@@ -129,12 +142,12 @@ export class Account extends Command.Service<Account>()("statusphere/Account", {
       return ({ action }) =>
         Action.match(action, {
           Restore: () =>
-            restore(false).pipe(
+            restore("initial").pipe(
               Effect.catchIf(
                 ({ cause }) =>
                   isCallbackError(cause) &&
                   cause.params.get("error") === "access_denied",
-                () => restore(true),
+                () => restore("access-denied"),
               ),
             ),
           SignIn: ({ identifier }) =>
