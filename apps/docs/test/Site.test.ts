@@ -739,6 +739,38 @@ test("the current module stays visible when the window gets shorter", ({
     .then(() => expect(current).toBeInViewport({ ratio: 1 }));
 });
 
+for (const [path, scenario] of [
+  ["/docs/reference", "on the API index"],
+  ["/docs/reference/aturi", "after collapsing the current package"],
+] as const) {
+  test(`resizing keeps the focused package visible ${scenario}`, ({ page }) => {
+    const menu = page.getByRole("navigation", {
+      name: "Documentation",
+      exact: true,
+    });
+
+    const core = menu.locator("summary", { hasText: "@effect-atproto/core" });
+    const bsky = menu.locator("summary", { hasText: "@effect-atproto/bsky" });
+
+    return page
+      .setViewportSize({ width: 1280, height: 800 })
+      .then(() => page.goto(path))
+      .then(() =>
+        expect(
+          page.getByRole("button", { name: "Toggle sidebar" }),
+        ).toBeVisible(),
+      )
+      .then(() =>
+        path === "/docs/reference" ? undefined : core.press("Enter"),
+      )
+      .then(() => core.press("Tab"))
+      .then(() => expect(bsky).toBeFocused())
+      .then(() => page.setViewportSize({ width: 1280, height: 450 }))
+      .then(() => expect(bsky).toBeInViewport({ ratio: 1 }))
+      .then(() => expect(bsky).toBeFocused());
+  });
+}
+
 test.describe("prerendered documentation navigation", () => {
   test.use({ javaScriptEnabled: false });
 

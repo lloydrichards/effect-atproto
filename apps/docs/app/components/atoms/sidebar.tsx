@@ -282,13 +282,16 @@ export function SidebarFooter({
 export function SidebarContent({
   children,
   label,
+  ref,
 }: {
   children: ReactNode;
   label: string;
+  ref?: ComponentProps<"nav">["ref"];
 }) {
   return (
     <ScrollArea className="min-h-0 flex-1" label={label}>
       <nav
+        ref={ref}
         aria-label={label}
         data-slot="sidebar-content"
         data-sidebar="content"
