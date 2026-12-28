@@ -168,8 +168,6 @@ function listenForOAuth(
   );
 }
 
-const oauthFailure = (cause: unknown) => new LocalOAuthError({ cause });
-
 function identityRoutes(config: OAuthConfig, issuer: string) {
   const { did, origin } = localIdentity(config.resourcePort);
 
@@ -249,11 +247,11 @@ export const localOAuth = Effect.fn("Pds.localOAuth")(function* (
     [
       Effect.tryPromise({
         try: () => JoseKey.generate(["ES256"], "local-oauth"),
-        catch: oauthFailure,
+        catch: (cause) => new LocalOAuthError({ cause }),
       }),
       Effect.tryPromise({
         try: () => Bun.password.hash(Redacted.value(config.password)),
-        catch: oauthFailure,
+        catch: (cause) => new LocalOAuthError({ cause }),
       }),
     ],
     { concurrency: 2 },

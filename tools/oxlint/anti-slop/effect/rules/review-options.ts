@@ -1,7 +1,8 @@
 import { memberWritten, resolveConst, wrapped } from "../shared/static-values.ts";
 import { concurrencyRule } from "../shared/concurrency.ts";
 import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins";
-import { collectEffectModuleNames, keyName, moduleCallName, resolveIdentifier, unwrapExpression, type EffectModuleNames } from "../shared/effect-modules.ts";
+import { effectMethod } from "../shared/effect-method.ts";
+import { keyName, resolveIdentifier, singleReturn, unwrapExpression } from "../shared/effect-modules.ts";
 
 // Dynamic keys and spreads can change which policy actually runs.
 function staticOptions(call: ESTree.CallExpression, source: SourceCode): ESTree.ObjectExpression | undefined {
@@ -15,16 +16,6 @@ function staticOptions(call: ESTree.CallExpression, source: SourceCode): ESTree.
 	return options;
 }
 
-function importedCall(call: ESTree.CallExpression, source: SourceCode, names: EffectModuleNames, module: "Effect" | "Schedule") {
-	const method = moduleCallName(call, names, module);
-	if (!method) return;
-	const callee = unwrapExpression(call.callee);
-	if (callee.type !== "MemberExpression" || callee.object.type !== "Identifier") return;
-	const binding = resolveIdentifier(source, callee.object);
-	if (binding?.defs[0]?.type !== "ImportBinding") return;
-	return method;
-}
-
 function option(source: SourceCode, options: ESTree.ObjectExpression, name: string) {
 	const property = options.properties.findLast(p => p.type === "Property" && keyName(p.key) === name);
 	if (property?.type !== "Property") return;
@@ -36,10 +27,10 @@ function option(source: SourceCode, options: ESTree.ObjectExpression, name: stri
 
 // An arbitrary schedule can select failures itself. A standard delay only
 // spaces out the attempts, so still inspect the error filter in that case.
-function delayOnly(schedule: ESTree.Expression, source: SourceCode, names: EffectModuleNames) {
+function delayOnly(schedule: ESTree.Expression, source: SourceCode) {
 	const value = resolveConst(source, schedule);
 	if (value.type !== "CallExpression") return false;
-	const name = importedCall(value, source, names, "Schedule");
+	const name = effectMethod(source, resolveConst(source, value.callee), "Schedule");
 	return name === "spaced" || name === "exponential" || name === "fixed" || name === "fibonacci";
 }
 
@@ -49,44 +40,57 @@ function positiveCount(expression: ESTree.Argument | undefined, source: SourceCo
 	return count.type === "Literal" && typeof count.value === "number" && count.value > 0;
 }
 
-function recurs(schedule: ESTree.Argument | undefined, source: SourceCode, names: EffectModuleNames) {
+function recurs(schedule: ESTree.Argument | undefined, source: SourceCode) {
 	if (!schedule || schedule.type === "SpreadElement") return false;
 	const value = resolveConst(source, schedule);
-	return value.type === "CallExpression" && importedCall(value, source, names, "Schedule") === "recurs" &&
+	return value.type === "CallExpression" && effectMethod(source, resolveConst(source, value.callee), "Schedule") === "recurs" &&
 		positiveCount(value.arguments[0], source);
 }
 
-function filtersFailures(predicate: ESTree.Expression | undefined, continueOn: boolean) {
-	if (!predicate) return false;
-	if (predicate.type !== "ArrowFunctionExpression" || predicate.body.type === "BlockStatement") return true;
-	const body = unwrapExpression(predicate.body);
-	return body.type !== "Literal" || body.value !== continueOn;
+function alwaysContinues(predicate: ESTree.Expression, continueOn: boolean) {
+	if (predicate.type !== "ArrowFunctionExpression" && predicate.type !== "FunctionExpression") return false;
+	const result = singleReturn(predicate);
+	if (!result) return false;
+	const body = unwrapExpression(result);
+	return body.type === "Literal" && body.value === continueOn;
 }
 
-export const reviewRetryFilter = defineRule({
-	meta: {
-		type: "suggestion",
-		messages: { check: "This attempt limit retries every error. Check that the error channel contains only transient failures or supply a while or until predicate." },
-	},
-	create(context) {
-		const names = collectEffectModuleNames(context.sourceCode.ast);
-		return {
-			CallExpression(call) {
-				if (importedCall(call, context.sourceCode, names, "Effect") !== "retry") return;
-				const source = context.sourceCode;
-				const options = staticOptions(call, source);
-				if (options && (filtersFailures(option(source, options, "while"), true) ||
-					filtersFailures(option(source, options, "until"), false))) return;
-				const schedule = options ? option(source, options, "schedule") : call.arguments.at(-1);
-				const times = options && option(source, options, "times");
-				if (times && !positiveCount(times, source)) return;
-				if (!recurs(schedule, source, names)) {
-					if (!times || (schedule && (schedule.type === "SpreadElement" || !delayOnly(schedule, source, names)))) return;
-				}
-				context.report({ node: call, messageId: "check" });
-			},
-		};
-	},
-});
+function retryFilter(mode: "constant" | "missing") {
+	return defineRule({
+		meta: {
+			type: "suggestion",
+			messages: { check: mode === "constant"
+				? "This retry predicate always continues. Remove it or select the failures to retry."
+				: "This attempt limit retries every error. Check that the error channel contains only transient failures or supply a while or until predicate." },
+		},
+		create(context) {
+			const source = context.sourceCode;
+			return {
+				CallExpression(call) {
+					if (effectMethod(source, resolveConst(source, call.callee)) !== "retry") return;
+					const options = staticOptions(call, source);
+					const keepGoing = options && option(source, options, "while");
+					const stop = options && option(source, options, "until");
+					if (mode === "constant") {
+						if ((keepGoing && alwaysContinues(keepGoing, true)) || (stop && alwaysContinues(stop, false))) {
+							context.report({ node: call, messageId: "check" });
+						}
+						return;
+					}
+					if (keepGoing || stop) return;
+					const schedule = options ? option(source, options, "schedule") : call.arguments.at(-1);
+					const times = options && option(source, options, "times");
+					if (times && !positiveCount(times, source)) return;
+					if (!recurs(schedule, source)) {
+						if (!times || (schedule && (schedule.type === "SpreadElement" || !delayOnly(schedule, source)))) return;
+					}
+					context.report({ node: call, messageId: "check" });
+				},
+			};
+		},
+	});
+}
 
+export const noConstantRetryFilter = retryFilter("constant");
+export const reviewRetryFilter = retryFilter("missing");
 export const noInputSizedConcurrency = concurrencyRule("input");

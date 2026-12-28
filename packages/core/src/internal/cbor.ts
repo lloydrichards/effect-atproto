@@ -177,15 +177,12 @@ function captureMap(node: typeof ObjectInput.Type, state: Capture) {
   return Rec.fromEntries(entries);
 }
 
-const invalidInput = (issue: SchemaIssue.InvalidValue) =>
-  new Schema.SchemaError(issue);
-
 const valueInput = (mode: Capture["mode"]) =>
   flow(
     Schema.decodeUnknownEffect(Input),
     Effect.flatMap((value) =>
       checked(() => capture(value, { ancestors: new Set(), mode })).pipe(
-        Effect.mapError(invalidInput),
+        Effect.mapError((issue) => new Schema.SchemaError(issue)),
       ),
     ),
   );
@@ -199,7 +196,7 @@ export const prepareMap = flow(
   Effect.flatMap((value) =>
     checked(() =>
       captureMap(value, { ancestors: new Set([value]), mode: "cbor" }),
-    ).pipe(Effect.mapError(invalidInput)),
+    ).pipe(Effect.mapError((issue) => new Schema.SchemaError(issue))),
   ),
 );
 

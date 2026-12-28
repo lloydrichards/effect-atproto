@@ -16,6 +16,7 @@ import {
 	moduleMemberName,
 	precedingSteps,
 	returnedExpressions,
+	singleReturn,
 	unwrapNode,
 	walk,
 	type EffectModuleNames,
@@ -107,10 +108,8 @@ function constructedErrors(handler: FunctionNode, names: EffectModuleNames): rea
 function noOp(source: SourceCode, arg: ESTree.Argument | undefined) {
 	const fn = localFunction(source, arg);
 	if (!fn?.body) return false;
-	const body = fn.body;
-	const result = body.type !== "BlockStatement" ? body :
-		body.body.length === 1 && body.body[0].type === "ReturnStatement" ? body.body[0].argument : undefined;
-	if (!result) return body.type === "BlockStatement" && !body.body.length;
+	const result = singleReturn(fn);
+	if (!result) return fn.body.type === "BlockStatement" && !fn.body.body.length;
 	const value = resolveConst(source, result);
 	if (value.type !== "CallExpression") return effectMethod(source, value) === "void";
 	if (effectMethod(source, resolveConst(source, value.callee)) !== "succeed") return false;
