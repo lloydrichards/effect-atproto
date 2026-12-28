@@ -1,6 +1,7 @@
 import { memberWritten, resolveConst, wrapped } from "../shared/static-values.ts";
 import { concurrencyRule } from "../shared/concurrency.ts";
 import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins";
+import { localFunction } from "../shared/failures.ts";
 import { effectMethod } from "../shared/effect-method.ts";
 import { keyName, resolveIdentifier, singleReturn, unwrapExpression } from "../shared/effect-modules.ts";
 
@@ -10,9 +11,10 @@ function staticOptions(call: ESTree.CallExpression, source: SourceCode): ESTree.
 	if (!last || last.type === "SpreadElement") return;
 	const options = resolveConst(source, last);
 	if (options.type !== "ObjectExpression" || options.properties.some(p => p.type !== "Property" || p.computed)) return;
+	// Effect reads the predicates on failure, so even writes after retry() matter.
 	const owner = wrapped(options).parent;
 	if (owner?.type === "VariableDeclarator" && owner.id.type === "Identifier" &&
-		memberWritten(source, owner.id, call.range[0])) return;
+		memberWritten(source, owner.id, Infinity)) return;
 	return options;
 }
 
@@ -47,9 +49,11 @@ function recurs(schedule: ESTree.Argument | undefined, source: SourceCode) {
 		positiveCount(value.arguments[0], source);
 }
 
-function alwaysContinues(predicate: ESTree.Expression, continueOn: boolean) {
-	if (predicate.type !== "ArrowFunctionExpression" && predicate.type !== "FunctionExpression") return false;
-	const result = singleReturn(predicate);
+function alwaysContinues(source: SourceCode, predicate: ESTree.Expression, continueOn: boolean) {
+	if (effectMethod(source, predicate, "Function") === (continueOn ? "constTrue" : "constFalse")) return true;
+	const fn = localFunction(source, predicate);
+	if (!fn || fn.async || fn.generator) return false;
+	const result = singleReturn(fn);
 	if (!result) return false;
 	const body = unwrapExpression(result);
 	return body.type === "Literal" && body.value === continueOn;
@@ -72,7 +76,7 @@ function retryFilter(mode: "constant" | "missing") {
 					const keepGoing = options && option(source, options, "while");
 					const stop = options && option(source, options, "until");
 					if (mode === "constant") {
-						if ((keepGoing && alwaysContinues(keepGoing, true)) || (stop && alwaysContinues(stop, false))) {
+						if ((keepGoing && alwaysContinues(source, keepGoing, true)) || (stop && alwaysContinues(source, stop, false))) {
 							context.report({ node: call, messageId: "check" });
 						}
 						return;
