@@ -27,7 +27,7 @@ const history = {
   output: Xrpc.json(Schema.Struct({ records: Schema.Array(Schema.Unknown) })),
 };
 
-class HistoryReadFailed extends Data.TaggedError("HistoryReadFailed")<{
+class HistoryUnavailable extends Data.TaggedError("HistoryUnavailable")<{
   readonly posted: boolean;
   readonly cause: unknown;
 }> {}
@@ -45,40 +45,51 @@ export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (
   const canPost = isSpaceSeparatedValue(createScope, granted);
   const collection = Status.nsid;
 
-  const posting = canPost && status !== undefined;
-
-  if (posting) {
-    yield* client.procedure(createRecord, {
-      input: {
-        repo,
-        collection,
-        record: {
-          $type: collection,
-          status,
-          createdAt: DateTime.formatIso(yield* DateTime.now),
-        },
-      },
-    });
-  }
+  const receipt =
+    canPost && status !== undefined
+      ? yield* client.procedure(createRecord, {
+          input: {
+            repo,
+            collection,
+            record: {
+              $type: collection,
+              status,
+              createdAt: DateTime.formatIso(yield* DateTime.now),
+            },
+          },
+        })
+      : undefined;
 
   const { records } = yield* XrpcClient.query(history, {
     origin,
     params: { repo, collection, limit: 10 },
   }).pipe(
     Effect.mapError(
-      (cause) => new HistoryReadFailed({ posted: posting, cause }),
+      (cause) =>
+        new HistoryUnavailable({ posted: receipt !== undefined, cause }),
     ),
   );
 
-  return {
-    canPost,
-    records: Arr.filterMap(records, (entry) => {
-      const decoded = decodeEntry(entry);
+  const valid = Arr.filterMap(records, (entry) => {
+    const decoded = decodeEntry(entry);
 
-      return Result.isSuccess(decoded) &&
-        Text.startsWith(decoded.success.uri, "at://" + repo + "/")
-        ? Result.succeed(decoded.success.value)
-        : Result.fail(undefined);
-    }),
-  };
+    return Result.isSuccess(decoded) &&
+      Text.startsWith(decoded.success.uri, "at://" + repo + "/")
+      ? Result.succeed(decoded.success)
+      : Result.fail(undefined);
+  });
+
+  if (
+    receipt &&
+    !Arr.some(
+      valid,
+      ({ uri, cid }) => uri === receipt.uri && cid === receipt.cid,
+    )
+  )
+    return yield* new HistoryUnavailable({
+      posted: true,
+      cause: "ReceiptMissingFromHistory",
+    });
+
+  return { canPost, records: Arr.map(valid, (entry) => entry.value) };
 });

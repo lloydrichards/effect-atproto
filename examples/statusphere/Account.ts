@@ -99,9 +99,16 @@ export class Account extends Command.Service<Account>()("statusphere/Account", {
           ),
           Effect.match({
             onSuccess: (result) =>
-              Message.Loaded({ did: session.did, ...result }),
+              Message.Loaded({
+                did: session.did,
+                ...result,
+                notice:
+                  status !== undefined && !result.canPost
+                    ? "Posting permission changed. Nothing was posted. Choose Allow posting to try again."
+                    : "",
+              }),
             onFailure: (error) => {
-              if (Predicate.isTagged(error, "HistoryReadFailed"))
+              if (Predicate.isTagged(error, "HistoryUnavailable"))
                 return Message.Failed({
                   did: session.did,
                   notice: error.posted
@@ -175,16 +182,23 @@ export class Account extends Command.Service<Account>()("statusphere/Account", {
               Predicate.isError(cause) ? cause.name : "OAuthError",
             ),
           ),
-          Effect.orElseSucceed(() =>
-            Predicate.isTagged(action, "SignIn") &&
-            Schema.is(Syntax.Did)(action.identifier)
+          Effect.orElseSucceed(() => {
+            if (Predicate.isTagged(action, "Publish"))
+              return Message.Failed({
+                did: action.did,
+                notice:
+                  "Couldn’t restore your account. Nothing was posted. Reload or sign out and try again.",
+              });
+
+            return Predicate.isTagged(action, "SignIn") &&
+              Schema.is(Syntax.Did)(action.identifier)
               ? Message.SignInInterrupted()
               : Message.SignedOut({
                   notice: Predicate.isTagged(action, "SignOut")
                     ? "Couldn’t confirm revocation. Check your account settings."
                     : "Couldn’t sign in. Check your handle and try again.",
-                }),
-          ),
+                });
+          }),
         );
     }),
   );

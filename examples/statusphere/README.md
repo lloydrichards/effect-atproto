@@ -11,7 +11,7 @@ bun install --frozen-lockfile
 bun run --cwd examples/statusphere dev
 ```
 
-Open [Statusphere](http://127.0.0.1:5174/) or the local URL for your forwarded port. The OAuth client switches `localhost` to `127.0.0.1` and keeps the browser’s port. Enter your handle without `@`. If you decline permission to create records in `dev.lloydrichards.statusphere.status`, you can still read your history. Choose **Allow posting** to grant permission later.
+Open [Statusphere](http://127.0.0.1:5174/) or the local URL for your forwarded port. The OAuth client switches `localhost` to `127.0.0.1` and keeps the browser’s port. Enter your handle without `@`. If you complete sign-in without granting permission to create records in `dev.lloydrichards.statusphere.status`, you can still read your history. Choose **Allow posting** to grant permission later.
 
 **Picking an emoji publishes immediately.** Each click creates a public record with a new TID. Pick two different emoji, reload the page and check that the newer one appears above the earlier one. Sign out and reload again to check that the sign-in form returns. Signing out leaves published records in place.
 
@@ -32,7 +32,15 @@ The picker emits `Message.PickedStatus`. The component checks the DID and postin
 
 The public read requests up to ten entries. `decodeEntry` checks each one separately so an invalid record cannot hide the rest of the page. The app drops invalid entries and entries for a different DID without requesting replacements.
 
-If the write succeeds but the read fails, `HistoryReadFailed` records that the PDS accepted the post. The page says “Posted. Reload to refresh your history.” Reloading runs `Restore` and reads history without repeating the write. If the write itself is unconfirmed, check your history before posting again.
+After writing, `syncStatuses` looks for the receipt’s URI and CID among the valid entries. This identifies the exact record even if another status arrived first or you picked the same emoji twice. A successful HTTP response can still contain an older view of your history.
+
+| What happened                                                                                | What to do                                                                                            |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| The session could not be restored or posting permission changed. No write was sent.          | Reload or sign in again for a session problem. Choose **Allow posting** if you have read-only access. |
+| The PDS acknowledged the write, but the read failed or the receipt is missing from the page. | Follow “Posted. Reload to refresh your history.” Reload runs `Restore` without repeating the write.   |
+| The write returned no usable receipt.                                                        | Check your history before trying again. The PDS may already have created the record.                  |
+
+`HistoryUnavailable` carries a `posted` flag so `Account.ts` can distinguish a failed initial read from a refresh after an acknowledged write.
 
 ## Change the picker or the record
 
@@ -46,7 +54,7 @@ bun run --cwd examples/statusphere lexicon:generate
 
 ## Check the behavior without posting
 
-After building core with the dev command above, run the [integration tests](test/Status.test.ts) from the repository root. They use controlled OAuth and HTTP responses to exercise read-only access, invalid history entries and recovery after a failed refresh. The recovery test mounts `App` with Effect UI’s `TestHost`, picks a status and mounts a fresh page to check that `Restore` reads the post without creating another one.
+After building core with the dev command above, run the [integration tests](test/Status.test.ts) from the repository root. They use controlled OAuth and HTTP responses to exercise read-only access, session and permission changes, invalid entries and recovery after a failed or stale refresh. The recovery test mounts `App` with Effect UI’s `TestHost`, picks a status and mounts a fresh page to check that `Restore` reads the post without creating another one.
 
 ```sh
 bun run --cwd examples/statusphere test:integration

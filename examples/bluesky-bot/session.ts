@@ -10,6 +10,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+const sessionTimeout = "15 seconds";
 const token = Schema.Redacted(Schema.NonEmptyString);
 
 // Catch accidental use of an ordinary account password before contacting the PDS.
@@ -84,6 +85,7 @@ export const login = Effect.gen(function* () {
       origin,
       input: { identifier: handle, password },
     }).pipe(
+      Effect.timeout(sessionTimeout),
       Effect.mapError(
         (cause) =>
           new SessionError({ reason: "Login", cause: Redacted.make(cause) }),
@@ -92,6 +94,7 @@ export const login = Effect.gen(function* () {
     ({ refreshJwt }) =>
       authorized(remove.nsid, refreshJwt).pipe(
         Effect.flatMap((client) => client.procedure(remove, { origin })),
+        Effect.timeout(sessionTimeout),
         Effect.catch(() =>
           Console.error(
             "Session cleanup failed. Check the test account's app password.",
