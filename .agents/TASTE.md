@@ -26,6 +26,7 @@ Use these preferences when writing or reviewing TypeScript in Effect × AT Proto
 ## Readable operations
 
 - Lay out workflows in execution order. Keep guards and recovery next to the step they cover. Apply retries, timeouts, and provisioning to the operation whose lifetime they govern.
+- Construct errors where you yield or map them so readers can see the error type and its cause. Inline helpers that only forward arguments, select a field or wrap a constructor. Look especially at helpers with one or a few callers and signatures longer than their bodies. Keep a small function when it names a domain rule, protects a type or callback contract, or owns shared behavior such as validation, redaction or recovery.
 - Use straightforward collection operations for independent transformations and `Effect.forEach` for independent effectful iteration. Use a loop when ordering, early exit, or accumulated state is part of the algorithm.
 - Use the project's Effect primitives for runtime concerns such as time, randomness, and configuration. Reuse existing codecs and services where they already own the decision. Give protocol constants and shared limits a single owner.
 - Give exported contracts explicit types where they protect callers from accidental widening. Use type-only imports, and follow each workspace's module resolution conventions. Compiled AtProto source uses `.js` on relative imports.

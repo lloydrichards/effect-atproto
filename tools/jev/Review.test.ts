@@ -250,7 +250,10 @@ it("batches the file once and includes exact cutoff hits with the correct severi
     type: "predicate",
     name: `q${index}`,
     probability:
-      index === 0 || rule.advisory || index === batch.length - 1
+      index === 0 ||
+      rule.advisory ||
+      rule.id === "anti-slop-martinfowler-jev/lazy-element" ||
+      index === batch.length - 1
         ? rule.cutoff
         : rule.cutoff - 0.01,
   }));
@@ -275,6 +278,11 @@ it("batches the file once and includes exact cutoff hits with the correct severi
         {
           rule: "anti-slop-effect-jev/repeated-layer-build",
           severity: "warning",
+        },
+        {
+          rule: "anti-slop-martinfowler-jev/lazy-element",
+          severity: "warning",
+          scope: "file",
         },
         {
           rule: "anti-slop-martinfowler-jev/primitive-obsession",

@@ -18,6 +18,8 @@ Run `bun run check` before considering a change complete. It runs the adapter fi
 
 ## JEV review
 
+The `anti-slop-martinfowler-jev/lazy-element` advisory looks for helpers that obscure a simple expression or error constructor. Review the call sites, especially when there are only a few or the type signature is longer than the body. Keep a helper that explains a domain rule, protects a callback signature or owns behavior such as redaction. For example, the repository explorer passes only the value to its JSON encoder because `Stream.mapEffect` also supplies an index and the encoder takes parse options as its second argument.
+
 The `prefer-effect-module` advisory checks byte limits, repeated discriminator branches, validation of unknown inputs and filesystem path construction. Preserve wire formats, units and error behavior when applying a suggestion.
 
 `bun run lint:jev` previews a semantic review of tracked TypeScript changes against `HEAD`, including staged and unstaged edits. It prints the selected paths, request count and question count. The preview runs locally without a key. The edit hook and `bun run check` run only the JEV type check and offline tests.
@@ -28,6 +30,7 @@ bun run lint:jev --file apps/appview/src/Store.ts --file apps/appview/src/AppVie
 bun run lint:jev --calibrate
 bun run lint:jev --benchmark 1
 bun run lint:jev --file packages/core/src/XrpcClient.ts --rule anti-slop-effect-jev/error-as-value
+bun run lint:jev --file examples/bluesky-bot/session.ts --rule anti-slop-martinfowler-jev/lazy-element
 ```
 
 Use `--base` to compare the working tree with the merge base of that ref and `HEAD`. Repeat `--file` to inspect up to ten distinct whole files, including non-ignored untracked files. Duplicate paths are reviewed once. Both modes cover TypeScript under `apps/`, `examples/`, `packages/`, `infra/` and `test/`. File rules see the entire file. Function rules target functions that overlap changed lines, or all functions with `--file`. Tests get only the `test-cannot-fail` question. See [the rules](../../tools/jev/Rules.ts) for their prompts and probability thresholds.
@@ -46,7 +49,7 @@ When reviewing a retry, check the attempt or elapsed-time bound separately from 
 
 Use `bun run lint:jev --calibrate --send` for ten paid synthetic requests. The [five pairs](../../tools/jev/Calibration.ts) exercise six rules in twelve decisions, each with a violation and a legitimate counterexample. The runner sends example code, synthetic paths and questions. Expected labels stay local. Calibration fails on any mismatch or incomplete result. Run it separately from repository reviews and compare the same paths and thresholds when tuning rules.
 
-Use `bun run lint:jev --benchmark 1` to preview up to five pairs from the [regression set](../../tools/jev/benchmark.json). Batch 7 covers service arguments and repeated layer builds. Batch 8 covers manual input validation. Add `--send --json` for one paid request per example. The CLI sends the synthetic path, source and all applicable questions. Labels and change descriptions remain local.
+Use `bun run lint:jev --benchmark 1` to preview up to five pairs from the [regression set](../../tools/jev/benchmark.json). Batch 7 covers service arguments and repeated layer builds. Batch 8 covers manual input validation and trivial helpers. Add `--send --json` for one paid request per example. The CLI sends the synthetic path, source and all applicable questions. Labels and change descriptions remain local.
 
 The JSON `metrics` object scores the labeled rule only. A missing, refused or ambiguous target counts as unanswered. Sum the batches’ TP, TN, FP and FN counts before calculating rates over answered targets. Report unanswered targets and incomplete files separately. Other alerts stay in the raw report. A mismatch or any incomplete review exits nonzero. These examples guide prompt changes. Evaluate new full-file pairs separately before changing enforcement.
 

@@ -574,5 +574,69 @@
         "text": "export const isPage = Schema.is(Schema.Struct({ title: Schema.String, next: Schema.String }))"
       }
     ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Hide the CLI error constructor behind an exported example helper.",
+    "samples": [
+      {
+        "path": "Sample403.ts",
+        "expected": true,
+        "text": "import { CliError } from 'effect/cli'\nexport const failure = (userMessage: string) => new CliError.UserError({ userMessage, cause: userMessage })\nexport const login = Effect.gen(function* () {\n  const session = yield* connect()\n  if (!session.active) return yield* failure('Account inactive')\n  return session\n})"
+      },
+      {
+        "path": "Sample418.ts",
+        "expected": false,
+        "text": "import { CliError } from 'effect/cli'\nexport const login = Effect.gen(function* () {\n  const session = yield* connect()\n  if (!session.active) return yield* new CliError.UserError({ cause: 'Inactive', userMessage: 'Account inactive' })\n  return session\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Distinguish a long signature for a field lookup from a predicate that narrows a union.",
+    "samples": [
+      {
+        "path": "Sample410.ts",
+        "expected": false,
+        "text": "type Account = { state: 'pending' } | { state: 'active', did: string }\nfunction isActive(account: Account): account is Extract<Account, { state: 'active' }> {\n  return account.state === 'active'\n}\nexport const activeDids = (accounts: Account[]) => accounts.filter(isActive).map(account => account.did)"
+      },
+      {
+        "path": "Sample407.ts",
+        "expected": true,
+        "text": "function getDid<T extends { account: { did: string } }>(row: T): T['account']['did'] {\n  return row.account.did\n}\nexport function notify(row: Row) {\n  if (row.subscribed) return send(getDid(row), row.message)\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Replace a shared failure translation with a wrapper that only constructs the error.",
+    "samples": [
+      {
+        "path": "Sample424.ts",
+        "expected": true,
+        "text": "const failed = (cause: unknown) => new OAuthError({ cause })\nexport const restore = openSession.pipe(Effect.mapError(failed))\nexport const revoke = closeSession.pipe(Effect.mapError(failed))"
+      },
+      {
+        "path": "Sample406.ts",
+        "expected": false,
+        "text": "const sessionError = (cause: ProviderError) => cause.code === 'denied'\n  ? new AccessDenied({ cause: Redacted.make(cause) })\n  : new OAuthError({ cause: Redacted.make(cause) })\nexport const restore = openSession.pipe(Effect.mapError(sessionError))\nexport const revoke = closeSession.pipe(Effect.mapError(sessionError))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Forward compatible arguments in two places or adapt a callback that supplies an extra index.",
+    "samples": [
+      {
+        "path": "Sample415.ts",
+        "expected": false,
+        "text": "declare function encode(row: Row, options?: ParseOptions): string\nconst encodeRow = (row: Row) => encode(row)\nexport const lines = (rows: Row[]) => rows.map(encodeRow).join('\\n')\nexport const preview = (rows: Row[]) => rows.slice(0, 3).map(encodeRow)"
+      },
+      {
+        "path": "Sample401.ts",
+        "expected": true,
+        "text": "declare function encode(row: Row): string\nconst encodeRow = (row: Row) => encode(row)\nexport const lines = (rows: Row[]) => rows.map(encodeRow).join('\\n')\nexport const preview = (rows: Row[]) => rows.slice(0, 3).map(encodeRow)"
+      }
+    ]
   }
 ]
