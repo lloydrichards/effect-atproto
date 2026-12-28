@@ -95,14 +95,6 @@ export const readFrame = Effect.fnUntraced(function* (
   });
 });
 
-/** @internal */
-export function messageSchema<S extends Schema.Top>(
-  schemas: Readonly<Record<`#${string}`, S>>,
-  tag: `#${string}`,
-) {
-  return Rec.get(schemas, tag);
-}
-
 class FrameEncodingError extends Data.TaggedError("XrpcFrameEncodingError")<{
   readonly message: string;
   readonly cause?: unknown;
@@ -140,7 +132,7 @@ export const writeMessage = Effect.fnUntraced(function* <S extends Schema.Top>(
   schemas: Readonly<Record<`#${string}`, S>>,
   message: Xrpc.SubscriptionMessage<Xrpc.Subscription>,
 ) {
-  const schema = messageSchema(schemas, message._tag);
+  const schema = Rec.get(schemas, message._tag);
 
   if (Option.isNone(schema))
     return yield* new FrameEncodingError({

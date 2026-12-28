@@ -228,7 +228,7 @@ The `main.subscriptionRetry` entry documents one intentional exception to the re
 
 ### Ratcheting rules
 
-`bun run check` runs `lint:rules` to type-check all eight plugin entry points and check passing and failing examples for each added rule, then runs the normal lint pass. All 65 rules currently use `"all"` and check whole files everywhere they apply. During a rollout, a new rule can check whole files in the listed areas and changed lines elsewhere. Each plugin keeps its own scope, such as skipping tests for function length.
+`bun run check` runs `lint:rules` to type-check all eight plugin entry points and check passing and failing examples for each added rule, then runs the normal lint pass. All rules in [coverage](../../tools/oxlint/ratchet.ts) currently use `"all"` and check whole files everywhere they apply. During a rollout, a new rule can check whole files in the listed areas and changed lines elsewhere. Each plugin keeps its own scope, such as skipping tests for function length.
 
 Run the following commands from the workspace root.
 
@@ -243,13 +243,23 @@ base=$(gh pr view 81 --json baseRefOid --jq .baseRefOid) &&
 
 The audit forces full-file mode for every ratcheted rule and both [audit candidates](../../oxlint.candidates.ts). The JSON report includes zeros by area and the location of each finding. The text summary lists affected areas. `lint:ratchet` adds locations and messages. Both report existing findings without failing on their count. Missing files, unclassified paths, invalid filters and malformed results need investigation. The separate [Effect boundary policy](#effect-boundaries) has its own targets.
 
+`anti-slop-effect/no-trivial-helper` checks named functions with one parameter and at most three reads in the file. It catches private identity functions used only in direct calls and simple error constructors that pass the argument through unchanged, including inside `Effect.fail`. Construct the error at the mapping or yield site so readers can see the error type and cause.
+
+```ts
+Effect.mapError((issue) => new Schema.SchemaError(issue));
+```
+
+The check skips generic functions, explicit result contracts, identity callbacks and SDK exports. It also checks directly exported error helpers in apps and examples. A helper that redacts data, adds context or chooses a recovery path still has a job to do. Use the [JEV review](#jev-review) for less mechanical decisions such as whether to inline a field selector.
+
 The concurrency rules inspect direct calls, curried calls and the first step of `pipe` or `.pipe`. Effect traversals, dynamic replication and concurrent Stream operators reject `"unbounded"` and `Infinity`. For streams created with `fromIterable` or `fromArray`, any visible growth can invalidate the original size bound, even after pipeline construction. Local option spreads respect the last known write. When a later spread could change the limit, review it manually.
 
 Normal lint rejects unbounded traversal with `effect/noUnboundedConcurrency` and input-sized limits such as `Effect.forEach(items, run, { concurrency: items.length })` or `Effect.all(items.map(run), { concurrency: items.length })` with `anti-slop-effect/no-input-sized-concurrency`. Use a fixed cap or omit concurrency for sequential work. Both rules recognize fixed arrays without spreads, static non-iterable records passed to `Effect.all`, directly annotated tuples without rest elements and `slice(0, n)` with a nonnegative integer literal or constant. A write through a binding or its aliases can invalidate the size bound. Mapping copies the bound at the time of the call. Removing elements with `shift`, `pop`, deletion-only `splice` or a length reset to zero preserves it.
 
-The inventory also runs `anti-slop-effect/review-retry-filter`. This advisory check identifies positive retry counts without an effective error selector, including `Schedule.recurs(n)`, policies with standard backoff schedules and literal arrows that always continue. Check whether the upstream error channel already contains only transient failures. A `while` or `until` predicate can filter failures. The existing `no-unbounded-retry` rule checks termination separately. Inspect the inventory with `bun run lint:ratchet --rule anti-slop-effect/review-retry-filter`.
+Normal lint rejects `while: () => true` and `until: () => false` with `anti-slop-effect/no-constant-retry-filter`. These predicates allow every attempt. Omit the predicate when the error channel already contains only retryable failures. The retry rules resolve subpath imports, destructuring and local aliases and skip shadowed names.
 
-The two local rules resolve Effect import aliases and skip shadowed bindings. They inspect direct calls with inline or constant options. Computed option keys, spreads and unknown schedule implementations require manual review.
+The inventory also runs `anti-slop-effect/review-retry-filter`. This advisory check identifies positive retry counts without an effective error selector, including `Schedule.recurs(n)` and policies with standard backoff schedules. Check whether the upstream error channel already contains only transient failures. A `while` or `until` predicate can filter failures. The existing `no-unbounded-retry` rule checks termination separately. Inspect the inventory with `bun run lint:ratchet --rule anti-slop-effect/review-retry-filter`.
+
+The retry filter checks inspect direct calls with inline or constant options. Computed option keys, spreads and unknown schedule implementations require manual review.
 
 For a rule still checking changed lines, set `ANTI_SLOP_BASE` to the immediate parent branch or SHA of the PR being reviewed. With no explicit base the local check covers staged, unstaged and new files against HEAD. CI checks the PR base SHA or the previous tip on pushes. One lint worker avoids concurrent Git processes exhausting memory. When Git cannot compute a diff, the plugin warns and checks every line.
 

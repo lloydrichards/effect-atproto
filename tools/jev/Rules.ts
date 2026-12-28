@@ -38,7 +38,7 @@ export const source: ReadonlyArray<Rule> = [
     id: "anti-slop-effect-jev/swallow-without-capture",
     target: "file",
     question:
-      "Exclude expected domain outcomes, normal peer disconnects, re-failures, explicit protocol mappings and branches with logging or earlier tapError. Showing the actual failure reason to a user counts as reporting. Follow failure events through the UI update and view. Does a catch, ignore or fallback discard an unexpected infrastructure failure or defect and silently return success, a default or a generic response? A generic response without any internal reporting of the defect still counts. Check for acknowledgments that hide a failed operation.",
+      "Exclude expected domain outcomes, normal peer disconnects, re-failures, explicit protocol mappings and branches with logging or earlier tapError. Showing the actual failure reason to a user counts as reporting. Follow failure events through the UI update and view. Does a catch, ignore or fallback discard an unexpected infrastructure failure or defect and silently return success, a default or a generic response? A generic response without any internal reporting of the defect still counts. A typed catchTag can still mask an outage. Returning empty data for a transport failure hides it unless the failure was reported or the fallback is an explicit domain outcome. Check for acknowledgments that hide a failed operation.",
     cutoff: 0.7,
     message: "Capture unexpected failures before falling back.",
   },
@@ -128,7 +128,7 @@ export const tests: ReadonlyArray<Rule> = [
     id: "anti-slop-effect-jev/test-cannot-fail",
     target: "file",
     question:
-      "Count a test that has no assertions, that asserts only on values the test itself constructed, that asserts a mock or fake returns what the test configured it to return, that asserts only facts the type system already guarantees, or whose only assertions run inside a loop over a list that may be empty; do not count tests whose assertions observe the output, error, or end state produced by the code under test, even if the expected output resembles the input. Does this file contain a test case (it, test, it.effect, it.live, it.prop, or a similar test registration) that would still pass if the behavior named in its title were broken or removed?",
+      "Trace each assertion back to the producer of the actual value. Calling the system under test with a stub and checking its returned value tests real behavior, even when it should forward a field unchanged. Calling only the stub and checking its configured value is tautological. Count a test that has no assertions, that asserts only on values the test itself constructed, that asserts a mock or fake returns what the test configured it to return, that asserts only facts the type system already guarantees, or whose only assertions run inside a loop over a list that may be empty; do not count tests whose assertions observe the output, error, or end state produced by the code under test, even if the expected output resembles the input. Does this file contain a test case (it, test, it.effect, it.live, it.prop, or a similar test registration) that would still pass if the behavior named in its title were broken or removed?",
     cutoff: 0.7,
     message:
       "Assert an observable result that would change if the behavior broke.",
@@ -149,7 +149,7 @@ export const fowler: ReadonlyArray<Rule> = [
     id: "anti-slop-martinfowler-jev/feature-envy",
     target: "function",
     question:
-      "Does this function mostly operate on another module\u2019s object in a way that belongs in that module? Exclude mapping, serialization, plain data, own parameters and service orchestration.",
+      "Does this function mostly operate on another module\u2019s object in a way that belongs in that module? Look for reaching into imported mutable state, enforcing its invariants and updating related fields or indexes directly. Exclude mapping, serialization, operations on plain input data and orchestration via service methods.",
     cutoff: 0.75,
     message:
       "Possibly Feature Envy: this function mostly reads and works on another module's data instead of its own, so changes to that data's rules have to be made here too. Consider Move Function into the module or service that owns the data (in Effect, an operation on that service, so callers yield the service and call it instead of reaching into its fields).",
@@ -239,7 +239,7 @@ export const fowler: ReadonlyArray<Rule> = [
     id: "anti-slop-martinfowler-jev/repeated-switches",
     target: "file",
     question:
-      "Ignore a single switch or match, switches over values from an external protocol that this code does not own when they appear only at one decoding boundary, and exhaustive Match.tags or Match.type handlers over a tagged union defined in one place. Does this file switch on, or chain if/else or ternaries over, the same kind or type tag of the same union in two or more places, even through differently named variables, so that adding a new case would require editing each of those places?",
+      "Count two functions that switch on the same local union discriminator with matching case labels, even if both switches are exhaustive and compute different results. Ignore a single switch or match, switches over values from an external protocol that this code does not own when they appear only at one decoding boundary, and exhaustive Match.tags or Match.type handlers over a tagged union defined in one place. Does this file switch on, or chain if/else or ternaries over, the same kind or type tag of the same union in two or more places, even through differently named variables, so that adding a new case would require editing each of those places?",
     cutoff: 0.7,
     message:
       "Possibly Repeated Switches: this file dispatches on the same union's cases in several places, so adding a case means finding and editing each one. Consider Replace Conditional with Polymorphism (in Effect, define the cases once as a `Data.TaggedEnum` or `Schema.TaggedUnion` and handle them in one exhaustive `Match` per behavior, or move each case's behavior onto its variant).",

@@ -11,7 +11,8 @@ import { noServiceConstructorImportsRule } from "./rules/no-service-constructor-
 import { noServiceParametersRule } from "./rules/no-service-parameters.ts";
 import { noStaticEffectServiceForwardersRule } from "./rules/no-static-effect-service-forwarders.ts";
 import { noTestCodeInSrcRule } from "./rules/no-test-code-in-src.ts";
-import { noInputSizedConcurrency, reviewRetryFilter } from "./rules/review-options.ts";
+import { noConstantRetryFilter, noInputSizedConcurrency, reviewRetryFilter } from "./rules/review-options.ts";
+import { noTrivialHelper } from "./rules/no-trivial-helper.ts";
 import { noUnboundedRetryRule } from "./rules/no-unbounded-retry.ts";
 import { preferByteSize } from "./rules/prefer-byte-size.ts";
 import { preferEffectMatchRule } from "./rules/prefer-effect-match.ts";
@@ -44,7 +45,9 @@ const antiSlopEffectPlugin = eslintCompatPlugin({
 		"no-static-effect-service-forwarders": noStaticEffectServiceForwardersRule,
 		"no-test-code-in-src": noTestCodeInSrcRule,
 		"no-input-sized-concurrency": noInputSizedConcurrency,
+		"no-constant-retry-filter": noConstantRetryFilter,
 		"review-retry-filter": reviewRetryFilter,
+		"no-trivial-helper": noTrivialHelper,
 		"no-unbounded-retry": noUnboundedRetryRule,
 		"prefer-effect-match": preferEffectMatchRule,
 		"prefer-byte-size": preferByteSize,

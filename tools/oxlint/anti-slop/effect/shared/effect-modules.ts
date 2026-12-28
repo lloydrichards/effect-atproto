@@ -300,6 +300,13 @@ export function ownReturns(body: ESTree.Node): readonly ESTree.ReturnStatement[]
 	return returns;
 }
 
+/** A concise arrow body or a single return with no surrounding statements. */
+export function singleReturn({ body }: FunctionNode) {
+	if (body?.type !== "BlockStatement") return body;
+	const [only] = body.body;
+	return body.body.length === 1 && only?.type === "ReturnStatement" ? only.argument : undefined;
+}
+
 /** The expressions a function produces: its expression body or the arguments of its own returns. */
 export function returnedExpressions(fn: FunctionNode): readonly ESTree.Expression[] {
 	if (fn.body === null) { return []; }

@@ -2,6 +2,22 @@
 
 Keep JEV advisory. Batching covered every eligible file revision in the four SDK PRs. Two suggestions were false positives and one was debatable. The labeled calibration missed two of six seeded defects.
 
+## Helper and retry review
+
+We ran all eight [benchmark batches](../../tools/jev/benchmark.json) with `gpt-6-luna`, starting at `e92e9cd4`. Each pass scored the same 40 positive and 40 negative samples at the original cutoffs. All requests completed and all target questions were answered.
+
+| Questions               |  TP |  TN |  FP |  FN | Accuracy | Estimated USD |
+| ----------------------- | --: | --: | --: | --: | -------: | ------------: |
+| Original                |  35 |  39 |   1 |   5 |    92.5% |     0.0479001 |
+| Six revisions           |  36 |  40 |   0 |   4 |    95.0% |     0.0491145 |
+| Four retained revisions |  38 |  40 |   0 |   2 |    97.5% |     0.0486889 |
+
+The retained questions distinguish a silent transport fallback from a handled domain outcome, observing a real function's result from testing a stub directly, ownership of mutable data from mapping inputs, and repeated switches from one decoding boundary. We dropped changes to `lazy-element` and `speculative-generality`. They left the original misses in place and the trial missed two more wrappers. The final pass still missed a private identity function and an unused default parameter. These are tuning results on known samples. They do not establish precision or recall on application code.
+
+The original questions also covered all eight TypeScript files in [#179](https://github.com/lloydrichards/effect-atproto/pull/179) at `e92e9cd4` (203 answers, estimated $0.0063496). Both positional flag warnings described the same OAuth restore decision in Statusphere. The example now names the initial and access-denied paths. The file-level helper warning did not identify a specific declaration. The OAuth adapter handles rejection, defects and cancellation, so we kept it.
+
+A separate local Oxlint scan covered 236 files in 18 areas. The new helper check found two wrappers, one in PDS key and password setup and one in SDK CBOR decoding. Both now construct errors in place. The constant retry predicate check found none. Both rules reached zero before full enforcement. Retry policies without a predicate still need review because upstream operations can already restrict the error channel.
+
 ## SDK coverage
 
 Each row compares a PR with its immediate parent. The old ten-file cutoff admitted only #118, covering 5 of 104 file revisions. The automatic runner used 13 sequential batches across the four PRs, with at most two requests in flight. There were no failed requests, incomplete files, unanswered questions, deferred files or unpriced requests.

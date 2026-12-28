@@ -311,6 +311,15 @@ export type Item = typeof Item.Type;`,
     "export const layerFake = 1",
     "export const layer = setup()",
   ],
+  "anti-slop-effect/no-constant-retry-filter": [
+    'import { Effect } from "effect"; Effect.retry({ times: 2, while: () => true })',
+    'import { Effect } from "effect"; Effect.retry({ times: 2 })',
+    'import { Effect } from "effect"; Effect.retry({ times: 2, while: () => false })',
+    'import { Effect } from "effect"; Effect.retry({ times: 2, until: () => true })',
+    'import { Effect } from "effect"; Effect.retry({ times: 2, until: e => e.terminal })',
+    'import { Effect } from "effect"; Effect.retry({ while: () => true, ...options })',
+    'import { Effect } from "effect"; function run(Effect) { Effect.retry({ while: () => true }) }',
+  ],
   "anti-slop-effect/review-retry-filter": [
     'import { Effect as E } from "effect"; request.pipe(E.retry({ times: 2 }))',
     'import { Effect } from "effect"; Effect.retry(request, { times: 2, while: transient })',
@@ -334,6 +343,18 @@ export type Item = typeof Item.Type;`,
     'import { Effect } from "effect"; Effect.forEach(items, run, { concurrency: Math.min(4, items.length) })',
     'import { Effect } from "effect"; list.map(Effect => Effect.all(items, { concurrency: items.length }))',
     'import { Effect } from "effect"; Effect.all(items, { concurrency: items.length, ...opts })',
+  ],
+  "anti-slop-effect/no-trivial-helper": [
+    "const failure = (userMessage: string) => new CliError.UserError({ userMessage, cause: userMessage }); failure(reason)",
+    "const failed = (cause: unknown) => new RequestError({ operation, cause })",
+    "const failed = (cause: unknown) => new RequestError({ cause: redact(cause) })",
+    "const failed = (cause: unknown) => new RequestError({ cause }); export { failed }",
+    "export const failed = (cause: unknown) => new RequestError({ cause })",
+    "const failed = (cause: unknown) => new RequestError({ cause }); use(failed, failed, failed, failed)",
+    "const failed = (cause: unknown) => { log(cause); return new RequestError({ cause }) }",
+    "const failed = (cause: unknown) => new Request({ cause })",
+    "request.pipe(Effect.mapError(cause => new RequestError({ cause })))",
+    "const failed = (cause: unknown) => Effect.fail(new RequestError({ cause }))",
   ],
   "anti-slop-effect/no-unbounded-retry": [
     'import { Effect as E, Schedule } from "effect"; fetchItem.pipe(E.retry(Schedule.spaced(200)))',
@@ -467,6 +488,79 @@ function checkCases(rule, invalid, valid) {
     })),
   );
 }
+
+files.push({
+  rule: "anti-slop-effect/no-trivial-helper",
+  bad: true,
+  source:
+    "export const failure = (userMessage: string) => new CliError.UserError({ userMessage, cause: userMessage })",
+  filename: `.cache/ratchet-${process.pid}/examples/cli.ts`,
+});
+
+checkCases(
+  "anti-slop-effect/no-trivial-helper",
+  [
+    "const value = (n: number) => n; export const area = (r: number) => Math.PI * value(r) ** 2",
+    "function invalid(issue: Issue) { return new Schema.SchemaError(issue) }",
+    "const failed = (cause: unknown) => new RequestError({ cause }); use(failed, failed)",
+    'import { Effect as E } from "effect"; const failed = (cause: unknown) => E.fail(new RequestError({ cause }))',
+    'import { fail as reject } from "effect/Effect"; const failed = (cause: unknown) => reject(new RequestError({ cause }))',
+  ],
+  [
+    "const identity = (n: number) => n; list.map(identity)",
+    "const identity = (n: number) => n; export default identity",
+    "const identity = <T>(value: T) => value; identity(x)",
+    "const widen = (value: string): unknown => value; widen(x)",
+    "const value = (n: number) => n; consume(value(n, log(n)))",
+    "const failed = (cause: unknown): PublicError => new RequestError({ cause })",
+    "const failed: Mapper = cause => new RequestError({ cause })",
+    "const failed = (cause = reason) => new RequestError({ cause })",
+    'import { Effect } from "effect"; function run(Effect) { const failed = cause => Effect.fail(new RequestError({ cause })); return failed(reason) }',
+  ],
+);
+
+checkCases(
+  "anti-slop-effect/no-unbounded-retry",
+  [
+    'import { retry } from "effect/Effect"; import { spaced as delay } from "effect/Schedule"; retry(delay(10))',
+    'import { Effect, Schedule } from "effect"; const { retry: again } = Effect; const { forever } = Schedule; again(job, forever)',
+    'import { Stream, Schedule } from "effect"; const retry = Stream.retry; retry(Schedule.spaced(5))',
+    'import { retryTransient } from "effect/http/HttpClient"; import { Schedule } from "effect"; retryTransient({ schedule: Schedule.forever })',
+    'import { Effect, Schedule } from "effect"; function run(timeout) { job.pipe(Effect.retry(Schedule.forever), timeout(5)) }',
+    'import { Effect, Schedule } from "effect"; job.pipe(Effect.timeout(5), Effect.retry(Schedule.forever))',
+  ],
+  [
+    'import { Effect, Schedule } from "effect"; function run(Effect) { Effect.retry(Schedule.spaced(10)) }',
+    'import { Effect, Schedule } from "effect"; function run(Schedule) { Effect.retry(Schedule.forever) }',
+    'import { Effect, Schedule } from "effect"; const { timeout: limit } = Effect; job.pipe(Effect.retry(Schedule.forever), limit(5))',
+    'import { Effect, Schedule, pipe as flow } from "effect"; const retry = Effect.retry; flow(job, retry(Schedule.forever), Effect.timeout(5))',
+    'import { retry } from "effect/Effect"; import { spaced, upTo } from "effect/Schedule"; retry(spaced(10).pipe(upTo({ times: 2 })))',
+  ],
+);
+
+checkCases(
+  "anti-slop-effect/no-constant-retry-filter",
+  [
+    'import { Effect } from "effect"; const { retry } = Effect; retry({ times: 2, while: () => { return true } })',
+    'import { Effect } from "effect"; const again = Effect.retry; again({ times: 2, until: function () { return false } })',
+    'import { Effect } from "effect"; const keep = () => true as const; Effect.retry(job, { times: 2, while: keep })',
+    'import { Effect } from "effect"; Effect.retry({ times: 2, until: () => false as const })',
+  ],
+  [
+    'import { Effect } from "effect"; Effect.retry({ times: 2, until: e => { if (e.fatal) return true; return false } })',
+  ],
+);
+
+checkCases(
+  "anti-slop-effect/review-retry-filter",
+  [
+    'import { retry } from "effect/Effect"; import { recurs } from "effect/Schedule"; retry(recurs(2))',
+  ],
+  [
+    'import { retry } from "effect/Effect"; retry({ times: 2, while: e => { return e.transient } })',
+    'import { retry } from "effect/Effect"; function run(retry) { retry({ times: 2 }) }',
+  ],
+);
 
 checkCases(
   "anti-slop-effect/prefer-byte-size",
@@ -875,14 +969,10 @@ files.push(
   ...Arr.map(
     [
       "const times = 3; const policy = { times }; Effect.retry(policy)",
-      "Effect.retry({ times: 2, while: () => true })",
-      "Effect.retry({ times: 2, until: () => false })",
       "Effect.retry(job, Schedule.recurs(2))",
       "Effect.retry(job, {schedule: Schedule.recurs(3), while: undefined})",
       "Effect.retry({schedule: Schedule.recurs(3), times: undefined})",
       "const absent = undefined; Effect.retry({times: 1, until: absent})",
-      "Effect.retry({times: 2, while: () => true as const})",
-      "Effect.retry({times: 2, until: () => false as const})",
       "const attempts = 3; Effect.retry({ schedule: Schedule.recurs(attempts) })",
       "Effect.retry(job, { schedule: Schedule.exponential(100), times: 2 })",
       "const interval = Schedule.spaced(100); Effect.retry({ times: 2, schedule: interval })",

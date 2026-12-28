@@ -67,7 +67,6 @@ import {
   decodeErrorEnvelope,
   isMessageTag,
   maxFrameBytes,
-  messageSchema,
   readFrame,
 } from "./internal/eventStream.js";
 import { encodeParams } from "./internal/queryParams.js";
@@ -757,16 +756,13 @@ export interface OAuthAccount {
   readonly scope: string;
 }
 
-const oauth = <A, E>(run: () => PromiseLike<A>, error: () => E) => {
-  const failed = () => Effect.fail(error());
-
-  return Effect.callback<A, E>((resume) => {
+const oauth = <A, E>(run: () => PromiseLike<A>, error: () => E) =>
+  Effect.callback<A, E>((resume) => {
     void run().then(
       (value) => resume(Effect.succeed(value)),
-      () => resume(failed()),
+      () => resume(Effect.fail(error())),
     );
-  }).pipe(Effect.catchDefect(failed));
-};
+  }).pipe(Effect.catchDefect(() => Effect.fail(error())));
 
 /**
  * Bind an official OAuth session to its verified PDS. Returns the
@@ -1204,7 +1200,7 @@ const decodeMessage = Effect.fnUntraced(function* <M extends Schema.Top>(
 
   if (!isMessageTag(type)) return Stream.empty;
 
-  const schema = messageSchema(endpoint.message, type);
+  const schema = Rec.get(endpoint.message, type);
 
   if (Option.isNone(schema)) return Stream.empty;
 
