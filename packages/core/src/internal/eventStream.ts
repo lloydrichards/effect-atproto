@@ -20,12 +20,12 @@ import type * as Xrpc from "../Xrpc.js";
 /** @internal */
 export const maxFrameBytes = ByteSize.toNumberUnsafe(ByteSize.mebibytes(8));
 
-const headerSchema = Schema.Struct({
-  op: Schema.Int,
-  t: Schema.optionalKey(Schema.String),
-});
-
-const decodeHeader = Schema.decodeUnknownEffect(headerSchema);
+const decodeHeader = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    op: Schema.Int,
+    t: Schema.optionalKey(Schema.String),
+  }),
+);
 
 /** @internal */
 export const isMessageTag = Schema.is(
@@ -45,9 +45,6 @@ class FrameDecodingError extends Data.TaggedError("XrpcFrameDecodingError")<{
   readonly cause?: unknown;
 }> {}
 
-const invalidFrame = (cause: unknown) =>
-  new FrameDecodingError({ message: "Invalid XRPC frame.", cause });
-
 /** @internal */
 export const readFrame = Effect.fnUntraced(function* (
   bytes: Uint8Array | string,
@@ -63,10 +60,18 @@ export const readFrame = Effect.fnUntraced(function* (
     });
 
   const [first, rest] = yield* readFirst(bytes).pipe(
-    Effect.mapError(invalidFrame),
+    Effect.mapError(
+      (cause) =>
+        new FrameDecodingError({ message: "Invalid XRPC frame.", cause }),
+    ),
   );
 
-  const payload = yield* decode(rest).pipe(Effect.mapError(invalidFrame));
+  const payload = yield* decode(rest).pipe(
+    Effect.mapError(
+      (cause) =>
+        new FrameDecodingError({ message: "Invalid XRPC frame.", cause }),
+    ),
+  );
 
   if (!isMap(first) || !isMap(payload))
     return yield* new FrameDecodingError({
@@ -100,9 +105,6 @@ class FrameEncodingError extends Data.TaggedError("XrpcFrameEncodingError")<{
   readonly cause?: unknown;
 }> {}
 
-const invalidPayload = (cause: unknown) =>
-  new FrameEncodingError({ message: "Invalid XRPC payload.", cause });
-
 const writePair = Effect.fnUntraced(function* (
   header: { readonly op: number; readonly t?: string },
   payload: Uint8Array,
@@ -112,7 +114,13 @@ const writePair = Effect.fnUntraced(function* (
       message: "Invalid XRPC message tag.",
     });
 
-  const first = yield* encode(header).pipe(Effect.mapError(invalidPayload));
+  const first = yield* encode(header).pipe(
+    Effect.mapError(
+      (cause) =>
+        new FrameEncodingError({ message: "Invalid XRPC payload.", cause }),
+    ),
+  );
+
   const size = first.byteLength + payload.byteLength;
 
   if (size > maxFrameBytes)
@@ -145,7 +153,10 @@ export const writeMessage = Effect.fnUntraced(function* <S extends Schema.Top>(
     Effect.flatMap(prepareMap),
     // Events support signed 64-bit integers and omit undefined fields.
     Effect.flatMap((value) => encode(value, "event")),
-    Effect.mapError(invalidPayload),
+    Effect.mapError(
+      (cause) =>
+        new FrameEncodingError({ message: "Invalid XRPC payload.", cause }),
+    ),
   );
 
   return yield* writePair({ op: 1, t: message._tag }, payload);
@@ -164,7 +175,12 @@ export const writeError = Effect.fnUntraced(function* (
   const payload =
     message === undefined ? { error: code } : { error: code, message };
 
-  const bytes = yield* encode(payload).pipe(Effect.mapError(invalidPayload));
+  const bytes = yield* encode(payload).pipe(
+    Effect.mapError(
+      (cause) =>
+        new FrameEncodingError({ message: "Invalid XRPC payload.", cause }),
+    ),
+  );
 
   return yield* writePair({ op: -1 }, bytes);
 });

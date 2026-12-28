@@ -497,22 +497,45 @@ it("emits informational messages and preserves a terminal remote code", () => {
 });
 
 it.each([
-  ["text frame", "not binary", "Frame"],
-  ["truncated CBOR", new Uint8Array([0xa1]), "Frame"],
+  [
+    "text frame",
+    "not binary",
+    "Frame",
+    { message: "Expected a binary XRPC WebSocket message." },
+  ],
+  [
+    "truncated CBOR header",
+    new Uint8Array([0xa1]),
+    "Frame",
+    {
+      message: "Invalid XRPC frame.",
+      cause: { annotations: { message: "Truncated CBOR item." } },
+    },
+  ],
   [
     "extra CBOR object",
     new Uint8Array([0xa1, 0x62, 0x6f, 0x70, 0x01, 0xa0, 0xa0]),
     "Frame",
+    {
+      message: "Invalid XRPC frame.",
+      cause: { annotations: { message: "Unexpected trailing CBOR data." } },
+    },
   ],
-  ["missing message tag", frame({ op: 1 }, {}), "Frame"],
+  [
+    "missing message tag",
+    frame({ op: 1 }, {}),
+    "Frame",
+    { message: "Missing XRPC message type." },
+  ],
   [
     "wrong payload for known tag",
     frame({ op: 1, t: "#commit" }, { seq: "invalid", blocks }),
     "Message",
+    {},
   ],
 ] as const)(
   "fails on %s and closes the attempt",
-  (_description, bytes, tag) => {
+  (_description, bytes, tag, detail) => {
     const fixture = scriptedSocket((socket) => {
       socket.open();
       socket.message(bytes);
@@ -525,7 +548,13 @@ it.each([
 
       expect(error).toMatchObject({
         _tag: "XrpcSubscriptionError",
-        reason: { _tag: tag },
+        reason: {
+          _tag: tag,
+          cause: {
+            _tag: tag === "Frame" ? "XrpcFrameDecodingError" : "SchemaError",
+            ...detail,
+          },
+        },
       });
       expect(fixture.connections[0]?.socket.clientCloses).toEqual([1000]);
     });
@@ -834,11 +863,11 @@ it("mounts typed subscription handlers and frames their declared failures after 
     ),
   ));
 
-function captureLogs(label: string) {
+function captureLogs(...labels: Array<string>) {
   const logs: Array<unknown> = [];
 
   const logger = Logger.make(({ message, fiber }) => {
-    if (Arr.ensure(message).includes(label))
+    if (Arr.every(labels, (label) => Arr.ensure(message).includes(label)))
       logs.push(fiber.getRef(References.CurrentLogAnnotations));
   });
 
@@ -875,38 +904,53 @@ it("logs a subscription defect without exposing its details in the frame", () =>
     ),
   ));
 
-it("sends InternalServerError when a declared error message cannot be encoded", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fixture = serverSocket();
+it.each([
+  [
+    "a declared error message",
+    Stream.fail(XrpcServer.error("FutureCursor", { message: "\uD800" })),
+    "Invalid XRPC error payload.",
+  ],
+  [
+    "an event payload",
+    Stream.make(messages["#info"]({ payload: { name: "\uD800" } })),
+    "Invalid XRPC payload.",
+  ],
+] as const)(
+  "sends InternalServerError when %s cannot be encoded",
+  (_, events, detail) =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = serverSocket();
 
-        const app = yield* withRouter(() =>
-          Stream.fail(XrpcServer.error("FutureCursor", { message: "\uD800" })),
-        );
+          const app = yield* withRouter(() => events);
 
-        const { logs, logger } = captureLogs("XRPC frame encoding failed");
+          const { logs, logger } = captureLogs(
+            "XRPC frame encoding failed",
+            detail,
+          );
 
-        yield* app.pipe(
-          Effect.provideService(
-            HttpServerRequest.HttpServerRequest,
-            request("?cursor=7", fixture.socket),
-          ),
-          Effect.withLogger(logger),
-          Effect.scoped,
-        );
+          yield* app.pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              request("?cursor=7", fixture.socket),
+            ),
+            Effect.withLogger(logger),
+            Effect.scoped,
+          );
 
-        expect(logs).toMatchObject([{ nsid: feed.nsid }]);
-        // { op: -1 } followed by { error: "InternalServerError" }.
-        expect(fixture.messages).toEqual([
-          yield* Schema.decodeEffect(Schema.Uint8ArrayFromHex)(
-            "a1626f7020a1656572726f7273496e7465726e616c5365727665724572726f72",
-          ),
-        ]);
-        yield* fixture.released.await.pipe(Effect.timeout("2 seconds"));
-      }),
+          expect(logs).toMatchObject([{ nsid: feed.nsid }]);
+          // { op: -1 } followed by { error: "InternalServerError" }.
+          expect(fixture.messages).toEqual([
+            yield* Schema.decodeEffect(Schema.Uint8ArrayFromHex)(
+              "a1626f7020a1656572726f7273496e7465726e616c5365727665724572726f72",
+            ),
+          ]);
+          yield* fixture.released.await.pipe(Effect.timeout("2 seconds"));
+        }),
+      ),
     ),
-  ));
+);
 
 it("reports a failed socket upgrade without starting the handler", () =>
   Effect.runPromise(
