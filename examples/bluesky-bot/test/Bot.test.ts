@@ -70,6 +70,15 @@ const run = Effect.fnUntraced(function* (scenario: string) {
             Schema.Struct({ identifier: Schema.Literal(handle) }),
           );
 
+          if (scenario === "failed login")
+            return Response.jsonUnsafe(
+              {
+                error: "AuthenticationRequired",
+                message: "private login detail",
+              },
+              { status: 401 },
+            );
+
           return Response.jsonUnsafe({
             did: scenario === "wrong DID" ? Text.toLowerCase(did) : did,
             handle:
@@ -106,15 +115,24 @@ const run = Effect.fnUntraced(function* (scenario: string) {
           )
             return Response.empty({ status: 404 });
 
-          return scenario === "failed readback"
-            ? Response.empty({ status: 503 })
-            : Response.jsonUnsafe({ uri, cid, value: record });
+          if (scenario === "failed readback")
+            return Response.empty({ status: 503 });
+
+          const value =
+            scenario === "wrong text" && Schema.is(Schema.JsonObject)(record)
+              ? { ...record, text: "A different post" }
+              : record;
+
+          return Response.jsonUnsafe({ uri, cid, value });
         }
 
         case logout:
           return Response.empty({
             status:
-              request.headers["authorization"] === "Bearer refresh" ? 200 : 401,
+              scenario !== "failed cleanup" &&
+              request.headers["authorization"] === "Bearer refresh"
+                ? 200
+                : 401,
           });
         default:
           return Response.empty({ status: 404 });
@@ -148,7 +166,10 @@ const rejected = [login, logout];
 it.for([
   ["preview", [], 0, "Dry run " + text],
   ["publish", publish, 0, `${uri} ${cid}\nVerified.`],
+  ["failed cleanup", publish, 0, "Session cleanup failed"],
+  ["failed login", [login], 1, "Login failed"],
   ["failed readback", publish, 1, "verification failed"],
+  ["wrong text", publish, 1, "verification failed"],
   ["wrong DID", rejected, 1, "No post sent"],
   ["wrong handle", rejected, 1, "No post sent"],
 ] as const)(
@@ -161,7 +182,16 @@ it.for([
         expect(result.calls, result.output).toEqual(calls);
         expect(result.code, result.output).toBe(code);
         expect(result.output).toContain(message);
-        expect(result.output).not.toContain("Session cleanup failed");
+        expect(Text.includes(result.output, "Session cleanup failed")).toBe(
+          scenario === "failed cleanup",
+        );
+        expect(result.output).not.toContain("private login detail");
+        expect(Text.includes(result.output, `${uri} ${cid}`)).toBe(
+          result.calls.includes(read),
+        );
+        expect(Text.includes(result.output, "Verified.")).toBe(
+          scenario === "publish" || scenario === "failed cleanup",
+        );
         expect(result.record).toEqual(
           result.calls.includes(write)
             ? expect.objectContaining({ text })

@@ -1,6 +1,13 @@
 import { Syntax, Xrpc, XrpcClient } from "@effect-atproto/core";
-import { Config, Console, Effect, Schema, String as Text } from "effect";
-import { CliError } from "effect/cli";
+import {
+  Config,
+  Console,
+  Data,
+  Effect,
+  Redacted,
+  Schema,
+  String as Text,
+} from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 const token = Schema.Redacted(Schema.NonEmptyString);
@@ -43,15 +50,16 @@ const create = Xrpc.procedure("com.atproto.server.createSession", {
 
 const remove = Xrpc.procedure("com.atproto.server.deleteSession", {});
 
-export const failure = (userMessage: string) =>
-  new CliError.UserError({ userMessage, cause: userMessage });
+class SessionError extends Data.TaggedError("SessionError")<{
+  readonly reason: "Settings" | "Login" | "AccountMismatch";
+  readonly cause?: Redacted.Redacted<unknown>;
+}> {}
 
 export const login = Effect.gen(function* () {
   const { service, handle, repo, password } = yield* settings.pipe(
-    Effect.mapError(() =>
-      failure(
-        "Set BSKY_PDS to an HTTPS origin and supply BSKY_TEST_HANDLE, BSKY_TEST_DID and BSKY_APP_PASSWORD (xxxx-xxxx-xxxx-xxxx).",
-      ),
+    Effect.mapError(
+      (cause) =>
+        new SessionError({ reason: "Settings", cause: Redacted.make(cause) }),
     ),
   );
 
@@ -76,8 +84,9 @@ export const login = Effect.gen(function* () {
       origin,
       input: { identifier: handle, password },
     }).pipe(
-      Effect.mapError(() =>
-        failure("Login failed. Check the PDS, test handle and app password."),
+      Effect.mapError(
+        (cause) =>
+          new SessionError({ reason: "Login", cause: Redacted.make(cause) }),
       ),
     ),
     ({ refreshJwt }) =>
@@ -96,9 +105,7 @@ export const login = Effect.gen(function* () {
     Text.toLowerCase(session.handle) !== handle ||
     session.active === false
   )
-    return yield* failure(
-      "Login did not match the active test account. No post sent.",
-    );
+    return yield* new SessionError({ reason: "AccountMismatch" });
 
   const client = yield* authorized(
     "com.atproto.repo.createRecord",

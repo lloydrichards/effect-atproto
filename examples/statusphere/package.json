@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun run --cwd ../../packages/core build && vite --host 127.0.0.1 --port 5174 --strictPort",
+    "test:integration": "vitest run",
     "build": "vite build",
     "lexicon:generate": "bun ../../packages/core/scripts/lexicon.mjs lexicons Lexicons.ts",
     "type-check": "bun run lexicon:generate --check && tsc --noEmit"
@@ -20,6 +21,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "1.5.0",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.5"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }

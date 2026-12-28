@@ -27,20 +27,10 @@ const history = {
   output: Xrpc.json(Schema.Struct({ records: Schema.Array(Schema.Unknown) })),
 };
 
-class OAuthError extends Data.TaggedError("OAuthError")<{
+class HistoryReadFailed extends Data.TaggedError("HistoryReadFailed")<{
+  readonly posted: boolean;
   readonly cause: unknown;
 }> {}
-
-export const oauth = <A>(request: (signal: AbortSignal) => PromiseLike<A>) => {
-  const failed = (cause: unknown) => Effect.fail(new OAuthError({ cause }));
-
-  return Effect.callback<A, OAuthError>((resume, signal) => {
-    void request(signal).then(
-      (value) => resume(Effect.succeed(value)),
-      (cause: unknown) => resume(failed(cause)),
-    );
-  }).pipe(Effect.catchDefect(failed));
-};
 
 export class CurrentAccount extends Context.Service<
   CurrentAccount,
@@ -55,7 +45,9 @@ export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (
   const canPost = isSpaceSeparatedValue(createScope, granted);
   const collection = Status.nsid;
 
-  if (canPost && status !== undefined) {
+  const posting = canPost && status !== undefined;
+
+  if (posting) {
     yield* client.procedure(createRecord, {
       input: {
         repo,
@@ -72,7 +64,11 @@ export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (
   const { records } = yield* XrpcClient.query(history, {
     origin,
     params: { repo, collection, limit: 10 },
-  });
+  }).pipe(
+    Effect.mapError(
+      (cause) => new HistoryReadFailed({ posted: posting, cause }),
+    ),
+  );
 
   return {
     canPost,
