@@ -67,33 +67,45 @@ function PageLinks({
   active: ReturnType<typeof createRef<HTMLAnchorElement>>;
 }) {
   const { mode, sheet } = useSidebar();
+  const navigation = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const link = active.current;
-    const sidebar = link?.closest('[data-sidebar="sidebar"]');
 
-    if (!link || !sidebar) return undefined;
+    if (!link) return;
 
     const group = link.closest("details");
 
     if (group) group.open = true;
 
     revealInSidebar(link);
+  }, [current, active]);
 
-    const Resize = link.ownerDocument.defaultView?.ResizeObserver;
+  useEffect(() => {
+    const menu = navigation.current;
+    const sidebar = menu?.closest('[data-sidebar="sidebar"]');
+    const Resize = menu?.ownerDocument.defaultView?.ResizeObserver;
 
-    if (!Resize) return undefined;
+    if (!menu || !sidebar || !Resize) return undefined;
 
     const observer = new Resize(() => {
-      if (group && !group.open) return;
+      const focused = menu.querySelector(":focus");
 
-      revealInSidebar(sidebar.querySelector("nav :focus") ?? link);
+      if (focused) {
+        revealInSidebar(focused);
+
+        return;
+      }
+
+      const link = active.current;
+
+      if (link && !link.closest("details:not([open])")) revealInSidebar(link);
     });
 
     observer.observe(sidebar);
 
     return () => observer.disconnect();
-  }, [current, active]);
+  }, [active]);
 
   function links(pages: ReadonlyArray<Page>) {
     return (
@@ -152,7 +164,7 @@ function PageLinks({
   }
 
   return (
-    <SidebarContent label="Documentation">
+    <SidebarContent ref={navigation} label="Documentation">
       {Arr.map(sections, ([section, pages]) => {
         if (section === "API reference") {
           return (
