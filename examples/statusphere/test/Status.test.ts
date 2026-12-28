@@ -71,21 +71,15 @@ it("keeps valid history for a read-only grant and skips invalid or foreign entri
   );
 });
 
-it("distinguishes an acknowledged post from a failed refresh and reloads without posting again", () => {
+function browser() {
   const { session, read, write } = account(scope);
-  write.mockResolvedValueOnce(
-    Response.json({ uri, cid }, { headers: { "DPoP-Nonce": "test-nonce" } }),
-  );
-  read
-    .mockResolvedValueOnce(Response.json({ records: [] }))
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(Response.json({ records: [{ uri, cid, value }] }));
+  const restore = vi.fn().mockResolvedValue(session);
 
   const layer = Layer.mergeAll(
     TestHost.layer(),
     Layer.succeed(BrowserOAuth, {
       init: vi.fn().mockResolvedValue({ session }),
-      restore: vi.fn().mockResolvedValue(session),
+      restore,
       initRestore: vi.fn(),
       signInRedirect: vi.fn(),
       revoke: vi.fn(),
@@ -93,25 +87,73 @@ it("distinguishes an acknowledged post from a failed refresh and reloads without
     Layer.succeed(FetchHttpClient.Fetch, read),
   );
 
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const page = yield* TestHost.mount(App, {});
-      yield* TestHost.settle;
-      expect(page.text()).toContain("Pick an emoji to post publicly");
+  return { layer, session, read, write, restore };
+}
 
-      page.send(Message.PickedStatus({ status: value.status }));
-      yield* TestHost.settle;
-      expect(page.text()).toContain("Posted. Reload to refresh your history.");
-      expect(write).toHaveBeenCalledTimes(1);
+it.for([
+  ["HTTP failure", new Response(null, { status: 503 })],
+  ["empty history", Response.json({ records: [] })],
+  [
+    "different URI",
+    Response.json({
+      records: [
+        { uri: `at://${did}/${Status.nsid}/3k3j5tcp4432b`, cid, value },
+      ],
+    }),
+  ],
+  [
+    "different CID",
+    Response.json({
+      records: [
+        {
+          uri,
+          cid: "bafyreidr3detefbiver6ilrfsaf7kpve3xyqmdp57nfynsseibr25lg2m4",
+          value,
+        },
+      ],
+    }),
+  ],
+  [
+    "invalid record",
+    Response.json({
+      records: [{ uri, cid, value: { ...value, status: "😊😊" } }],
+    }),
+  ],
+] as const)(
+  "keeps an acknowledged post distinct from an unavailable refresh (%s)",
+  ([, refresh]) => {
+    const { layer, read, write } = browser();
+    write.mockResolvedValueOnce(
+      Response.json({ uri, cid }, { headers: { "DPoP-Nonce": "test-nonce" } }),
+    );
+    read
+      .mockResolvedValueOnce(Response.json({ records: [] }))
+      .mockResolvedValueOnce(refresh)
+      .mockResolvedValueOnce(Response.json({ records: [{ uri, cid, value }] }));
 
-      const reloaded = yield* TestHost.mount(App, {});
-      yield* TestHost.settle;
-      expect(reloaded.model()?.records).toEqual([value]);
-      expect(write).toHaveBeenCalledTimes(1);
-      expect(read).toHaveBeenCalledTimes(3);
-    }).pipe(Effect.scoped, Effect.provide(layer)),
-  );
-});
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const page = yield* TestHost.mount(App, {});
+        yield* TestHost.settle;
+        expect(page.text()).toContain("Pick an emoji to post publicly");
+
+        page.send(Message.PickedStatus({ status: value.status }));
+        yield* TestHost.settle;
+        expect(page.text()).toContain(
+          "Posted. Reload to refresh your history.",
+        );
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(page.model()?.canPost).toBe(false);
+
+        const reloaded = yield* TestHost.mount(App, {});
+        yield* TestHost.settle;
+        expect(reloaded.model()?.records).toEqual([value]);
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(read).toHaveBeenCalledTimes(3);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    );
+  },
+);
 
 it("reports a failed initial read without suggesting a post succeeded", () => {
   const { layer, read, write } = account(scope);
@@ -122,10 +164,78 @@ it("reports a failed initial read without suggesting a post succeeded", () => {
       const failure = yield* Effect.flip(syncStatuses());
 
       expect(failure).toMatchObject({
-        _tag: "HistoryReadFailed",
+        _tag: "HistoryUnavailable",
         posted: false,
       });
       expect(write).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+it.for(["expired session", "lost permission"])(
+  "explains a skipped post after %s",
+  (reason) => {
+    const { layer, read, write, restore, session } = browser();
+    read
+      .mockResolvedValueOnce(Response.json({ records: [{ uri, cid, value }] }))
+      .mockResolvedValueOnce(Response.json({ records: [{ uri, cid, value }] }));
+
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const page = yield* TestHost.mount(App, {});
+        yield* TestHost.settle;
+        expect(page.model()?.canPost).toBe(true);
+
+        if (reason === "expired session")
+          restore.mockRejectedValueOnce({ reason: "expired" });
+        else
+          session.getTokenInfo.mockResolvedValueOnce({
+            aud: origin,
+            sub: did,
+            scope: "atproto",
+          });
+
+        page.send(Message.PickedStatus({ status: "🤩" }));
+        yield* TestHost.settle;
+        expect(page.model()).toMatchObject({ did, canPost: false });
+        expect(page.text()).toContain("Nothing was posted.");
+        expect(page.text()).toContain(
+          reason === "expired session"
+            ? "Couldn’t restore your account"
+            : "Allow posting",
+        );
+        expect(write).not.toHaveBeenCalled();
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    );
+  },
+);
+
+it("finds the acknowledged record even when another status is newer", () => {
+  const { layer, read, write } = account(scope);
+  write.mockResolvedValueOnce(
+    Response.json({ uri, cid }, { headers: { "DPoP-Nonce": "test-nonce" } }),
+  );
+
+  const newer = {
+    ...value,
+    status: "🥹",
+    createdAt: "2026-01-02T00:00:00.000Z",
+  };
+
+  read.mockResolvedValueOnce(
+    Response.json({
+      records: [
+        { uri: `at://${did}/${Status.nsid}/3k3j5tcp4432b`, cid, value: newer },
+        { uri, cid, value },
+      ],
+    }),
+  );
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const result = yield* syncStatuses(value.status);
+      expect(result).toEqual({ canPost: true, records: [newer, value] });
+      expect(write).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(layer)),
   );
 });

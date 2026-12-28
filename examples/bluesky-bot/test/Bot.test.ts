@@ -1,17 +1,29 @@
 // https://atproto.com/specs/handle#usage-and-implementation-guidelines
+import { XrpcClient } from "@effect-atproto/core";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
 import {
   Config,
+  ConfigProvider,
+  Deferred,
   Effect,
+  Fiber,
   FileSystem,
+  Result,
   Schema,
   Stream,
   String as Text,
 } from "effect";
-import { HttpServerRequest, HttpServerResponse as Response } from "effect/http";
+import {
+  HttpClient,
+  FetchHttpClient,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import { NetAddress } from "effect/net";
 import { ChildProcess } from "effect/process";
-import { expect, it } from "vitest";
+import { TestClock } from "effect/testing";
+import { expect, it, vi } from "vitest";
+import { login as openSession } from "../session";
 
 const did = "did:example:Bot";
 const handle = "bot.example.com";
@@ -71,7 +83,7 @@ const run = Effect.fnUntraced(function* (scenario: string) {
           );
 
           if (scenario === "failed login")
-            return Response.jsonUnsafe(
+            return HttpServerResponse.jsonUnsafe(
               {
                 error: "AuthenticationRequired",
                 message: "private login detail",
@@ -79,18 +91,19 @@ const run = Effect.fnUntraced(function* (scenario: string) {
               { status: 401 },
             );
 
-          return Response.jsonUnsafe({
+          return HttpServerResponse.jsonUnsafe({
             did: scenario === "wrong DID" ? Text.toLowerCase(did) : did,
             handle:
               scenario === "wrong handle"
                 ? "other.example.com"
                 : "Bot.example.com",
+            active: scenario !== "inactive",
             accessJwt: "access",
             refreshJwt: "refresh",
           });
         case write: {
           if (request.headers["authorization"] !== "Bearer access")
-            return Response.empty({ status: 401 });
+            return HttpServerResponse.empty({ status: 401 });
 
           const body = yield* HttpServerRequest.schemaBodyJson(
             Schema.Struct({ record: Schema.Unknown }),
@@ -98,12 +111,15 @@ const run = Effect.fnUntraced(function* (scenario: string) {
 
           record = body.record;
 
-          return Response.jsonUnsafe({ uri, cid });
+          if (scenario === "failed write")
+            return HttpServerResponse.empty({ status: 503 });
+
+          return HttpServerResponse.jsonUnsafe({ uri, cid });
         }
 
         case read: {
           if (request.headers["authorization"] !== undefined)
-            return Response.empty({ status: 401 });
+            return HttpServerResponse.empty({ status: 401 });
 
           const query = HttpServerRequest.searchParamsFromURL(url);
 
@@ -113,21 +129,21 @@ const run = Effect.fnUntraced(function* (scenario: string) {
             query["rkey"] !== rkey ||
             query["cid"] !== cid
           )
-            return Response.empty({ status: 404 });
+            return HttpServerResponse.empty({ status: 404 });
 
           if (scenario === "failed readback")
-            return Response.empty({ status: 503 });
+            return HttpServerResponse.empty({ status: 503 });
 
           const value =
             scenario === "wrong text" && Schema.is(Schema.JsonObject)(record)
               ? { ...record, text: "A different post" }
               : record;
 
-          return Response.jsonUnsafe({ uri, cid, value });
+          return HttpServerResponse.jsonUnsafe({ uri, cid, value });
         }
 
         case logout:
-          return Response.empty({
+          return HttpServerResponse.empty({
             status:
               scenario !== "failed cleanup" &&
               request.headers["authorization"] === "Bearer refresh"
@@ -135,7 +151,7 @@ const run = Effect.fnUntraced(function* (scenario: string) {
                 : 401,
           });
         default:
-          return Response.empty({ status: 404 });
+          return HttpServerResponse.empty({ status: 404 });
       }
     }),
   );
@@ -168,6 +184,8 @@ it.for([
   ["publish", publish, 0, `${uri} ${cid}\nVerified.`],
   ["failed cleanup", publish, 0, "Session cleanup failed"],
   ["failed login", [login], 1, "Login failed"],
+  ["failed write", [login, write, logout], 1, "Write unconfirmed"],
+  ["inactive", rejected, 1, "No post sent"],
   ["failed readback", publish, 1, "verification failed"],
   ["wrong text", publish, 1, "verification failed"],
   ["wrong DID", rejected, 1, "No post sent"],
@@ -200,4 +218,68 @@ it.for([
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
       { signal },
     ),
+);
+
+it.for([login, logout])("bounds a stalled %s request", (stalled, { signal }) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<undefined>();
+      const interrupted = yield* Deferred.make<undefined>();
+      const client = yield* HttpClient.HttpClient;
+
+      const http = HttpClient.make((request, url) => {
+        if (request.method + " " + url.pathname !== stalled)
+          return client.execute(request);
+
+        return Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Effect.never),
+          Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+        );
+      });
+
+      const session = yield* openSession.pipe(
+        Effect.asVoid,
+        Effect.scoped,
+        Effect.result,
+        Effect.provideServiceEffect(XrpcClient.Client, XrpcClient.Client.make),
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          vi.fn<typeof FetchHttpClient.Fetch.Service>().mockResolvedValueOnce(
+            Response.json({
+              did,
+              handle,
+              accessJwt: "access",
+              refreshJwt: "refresh",
+            }),
+          ),
+        ),
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(started);
+      yield* TestClock.adjust("15 seconds");
+      const outcome = yield* Fiber.join(session);
+      expect(yield* Deferred.isDone(interrupted)).toBe(true);
+      expect(outcome).toMatchObject(
+        stalled === login
+          ? { failure: { reason: "Login" } }
+          : Result.succeed(undefined),
+      );
+    }).pipe(
+      Effect.provide([
+        TestClock.layer(),
+        FetchHttpClient.layer,
+        ConfigProvider.layer(
+          ConfigProvider.fromEnvRecord({
+            BSKY_PDS: "https://pds.example.com",
+            BSKY_TEST_HANDLE: handle,
+            BSKY_TEST_DID: did,
+            BSKY_APP_PASSWORD: "xxxx-xxxx-xxxx-xxxx",
+          }),
+        ),
+      ]),
+    ),
+    { signal },
+  ),
 );

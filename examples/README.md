@@ -8,6 +8,6 @@ Start with a public read, then follow a write from the command line or the brows
 | 2. [Preview a Bluesky post](bluesky-bot/README.md)            | Validate input, scope a login to one write and check the receipt.              | Preview runs offline. Only `--publish` creates a public post.    |
 | 3. [Publish an emoji with Statusphere](statusphere/README.md) | Follow a browser event through Effect UI, OAuth and a generated record schema. | Sign in to read history. Picking an emoji publishes immediately. |
 
-Use Bun 1.5.0 and Node.js 24 or later. Start each guide at the repository root. The bot and Statusphere guides include tests that exercise writes locally without credentials.
+Use Bun 1.5.0 and Node.js 24 or later. Start each guide at the repository root. Each guide includes integration tests you can run locally without an account.
 
 For more on the client and repository operations, see the [core SDK guide](../packages/core/GUIDE.md). For Bluesky-specific operations, see the [Bluesky SDK](../packages/bsky/README.md).
