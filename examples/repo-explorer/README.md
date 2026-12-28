@@ -47,7 +47,13 @@ The outer `uri` identifies the like record. Its `cid` identifies that version of
 
 ## Try the limits
 
-Choose a large collection from the first command's output and try `--limit 120`. Each request asks for at most 100 records. `Stream.take(120)` caps the total across pages. An empty collection prints no lines.
+The first account may have too few likes to fill a page. Try a larger collection and count the JSON lines.
+
+```sh
+bun start taylorlorenz.bsky.social app.bsky.feed.post --limit 120 | wc -l
+```
+
+Each request asks for at most 100 records. If you see 120 lines, `Repo.streamRecords` followed a cursor and `Stream.take(120)` capped the total across pages. Live collections can shrink. If you get 100 lines or fewer, try another account with more than 100 public posts.
 
 Try `bun start jay.bsky.social --limit 0` to see the CLI reject invalid input before making a request. If a later page fails, the command exits with a nonzero status and earlier lines remain on stdout. An integer outside JavaScript's safe range stops decoding with `Invalid PDS response`.
 

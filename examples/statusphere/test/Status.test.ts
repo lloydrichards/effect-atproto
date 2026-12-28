@@ -2,7 +2,10 @@
 import { XrpcClient } from "@effect-atproto/core";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestHost } from "effect/ui/testing";
 import { expect, it, vi } from "vitest";
+import { BrowserOAuth, Message } from "../Account";
+import { App } from "../main";
 import { CurrentAccount, scope, Status, syncStatuses } from "../Status";
 
 const did = "did:example:alice";
@@ -20,7 +23,7 @@ function account(granted: string) {
   const write = vi.fn<XrpcClient.OAuthSession["fetchHandler"]>();
   const read = vi.fn<typeof FetchHttpClient.Fetch.Service>();
 
-  const session = XrpcClient.fromOAuthSession({
+  const session = {
     did,
     getTokenInfo: vi
       .fn<XrpcClient.OAuthSession["getTokenInfo"]>()
@@ -30,15 +33,15 @@ function account(granted: string) {
         scope: granted,
       }),
     fetchHandler: write,
-  });
+  };
 
   const layer = Layer.mergeAll(
-    Layer.effect(CurrentAccount, session),
+    Layer.effect(CurrentAccount, XrpcClient.fromOAuthSession(session)),
     XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
     Layer.succeed(FetchHttpClient.Fetch, read),
   );
 
-  return { layer, read, write };
+  return { layer, read, write, session };
 }
 
 it("keeps valid history for a read-only grant and skips invalid or foreign entries", () => {
@@ -69,27 +72,44 @@ it("keeps valid history for a read-only grant and skips invalid or foreign entri
 });
 
 it("distinguishes an acknowledged post from a failed refresh and reloads without posting again", () => {
-  const { layer, read, write } = account(scope);
+  const { session, read, write } = account(scope);
   write.mockResolvedValueOnce(
     Response.json({ uri, cid }, { headers: { "DPoP-Nonce": "test-nonce" } }),
   );
   read
+    .mockResolvedValueOnce(Response.json({ records: [] }))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ records: [{ uri, cid, value }] }));
 
+  const layer = Layer.mergeAll(
+    TestHost.layer(),
+    Layer.succeed(BrowserOAuth, {
+      init: vi.fn().mockResolvedValue({ session }),
+      restore: vi.fn().mockResolvedValue(session),
+      initRestore: vi.fn(),
+      signInRedirect: vi.fn(),
+      revoke: vi.fn(),
+    }),
+    Layer.succeed(FetchHttpClient.Fetch, read),
+  );
+
   return Effect.runPromise(
     Effect.gen(function* () {
-      const failure = yield* Effect.flip(syncStatuses(value.status));
-      expect(failure).toMatchObject({
-        _tag: "HistoryReadFailed",
-        posted: true,
-      });
+      const page = yield* TestHost.mount(App, {});
+      yield* TestHost.settle;
+      expect(page.text()).toContain("Pick an emoji to post publicly");
 
-      const refreshed = yield* syncStatuses();
-      expect(refreshed.records).toEqual([value]);
+      page.send(Message.PickedStatus({ status: value.status }));
+      yield* TestHost.settle;
+      expect(page.text()).toContain("Posted. Reload to refresh your history.");
       expect(write).toHaveBeenCalledTimes(1);
-      expect(read).toHaveBeenCalledTimes(2);
-    }).pipe(Effect.provide(layer)),
+
+      const reloaded = yield* TestHost.mount(App, {});
+      yield* TestHost.settle;
+      expect(reloaded.model()?.records).toEqual([value]);
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledTimes(3);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 });
 

@@ -18,7 +18,7 @@ Open [Statusphere](http://127.0.0.1:5174/) or the local URL for your forwarded p
 ## Follow a page load
 
 1. [index.html](index.html) starts the Effect returned by `launch` in [main.ts](main.ts). `BrowserHost.mount` mounts the `App` component. Its `init` sets the initial model and runs `Action.Restore`.
-2. In [Account.ts](Account.ts), `Account.layer` creates one browser OAuth client and registers its disposal with `Effect.acquireRelease`. The client handles redirects, DPoP proofs, token refresh and revocation. It stores sessions in IndexedDB and the selected DID in local storage.
+2. In [Account.ts](Account.ts), `BrowserOAuth.layer` creates one browser OAuth client and registers its disposal with `Effect.acquireRelease`. `Account.layer` uses that client to run the account commands. The client handles redirects, DPoP proofs, token refresh and revocation. It stores sessions in IndexedDB and the selected DID in local storage.
 3. `restore` returns `Message.SignedOut` if there's no session. Enter your handle to issue `Action.SignIn`. Enter credentials only on your provider's page. When you return, the app starts again and the OAuth client processes the redirect.
 4. With a session, `load` binds `CurrentAccount` for this operation using `XrpcClient.fromOAuthSession`. In [Status.ts](Status.ts), `syncStatuses` checks the granted scopes and reads public history with the ordinary XRPC client. The `Loaded` handler in [main.ts](main.ts) updates the model so the view can show the latest status and enable the picker if permitted.
 
@@ -46,7 +46,7 @@ bun run --cwd examples/statusphere lexicon:generate
 
 ## Check the behavior without posting
 
-After building core with the dev command above, run the [integration tests](test/Status.test.ts) from the repository root. They use controlled OAuth and HTTP responses to exercise read-only access, invalid history entries and recovery after a failed refresh.
+After building core with the dev command above, run the [integration tests](test/Status.test.ts) from the repository root. They use controlled OAuth and HTTP responses to exercise read-only access, invalid history entries and recovery after a failed refresh. The recovery test mounts `App` with Effect UI’s `TestHost`, picks a status and mounts a fresh page to check that `Restore` reads the post without creating another one.
 
 ```sh
 bun run --cwd examples/statusphere test:integration

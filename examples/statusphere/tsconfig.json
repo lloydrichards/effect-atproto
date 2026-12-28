@@ -10,7 +10,10 @@
           "effect/ui/UiSchema#TaggedEnum",
           "effect/ui/html/BrowserHost#mount",
           "effect/ui/html/Html#H",
-          "effect/ui/html/Html#component"
+          "effect/ui/html/Html#component",
+          "effect/ui/testing/TestHost#layer",
+          "effect/ui/testing/TestHost#mount",
+          "effect/ui/testing/TestHost#settle"
         ]
       }
     ]
