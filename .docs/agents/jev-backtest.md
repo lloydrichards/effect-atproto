@@ -18,6 +18,10 @@ The original questions also covered all eight TypeScript files in [#179](https:/
 
 A separate local Oxlint scan covered 236 files in 18 areas. The new helper check found two wrappers, one in PDS key and password setup and one in SDK CBOR decoding. Both now construct errors in place. The constant retry predicate check found none. Both rules reached zero before full enforcement. Retry policies without a predicate still need review because upstream operations can already restrict the error channel.
 
+### Session adapters
+
+After the eight-batch comparison, we added batch 9 to cover commands that provide an account and SDK factories that return a client. We checked the revised `service-argument` question on batches 7 and 9. The final pass classified all 14 labeled samples correctly, including all ten service-argument cases. The four passes on these batches cost an estimated $0.0371 in total. They used synthetic samples only. Automatic PR reviews use the questions on the default branch until the change merges.
+
 ## SDK coverage
 
 Each row compares a PR with its immediate parent. The old ten-file cutoff admitted only #118, covering 5 of 104 file revisions. The automatic runner used 13 sequential batches across the four PRs, with at most two requests in flight. There were no failed requests, incomplete files, unanswered questions, deferred files or unpriced requests.
