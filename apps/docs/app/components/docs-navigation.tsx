@@ -2,15 +2,10 @@ import { Array as Arr, Filter } from "effect";
 import {
   ArrowUpRight,
   BookOpen,
-  Braces,
   ChevronRight,
-  GraduationCap,
-  Lightbulb,
   Package,
-  PanelsTopLeft,
   Search,
   Terminal,
-  Wrench,
 } from "lucide-react";
 import { useEffect, useRef, type ReactNode, type createRef } from "react";
 import { Link, useLocation } from "react-router";
@@ -36,17 +31,33 @@ import "./docs-navigation.css";
 
 const repository = "https://github.com/lloydrichards/effect-atproto";
 
-const sectionIcons = new Map([
-  ["Tutorials", GraduationCap],
-  ["How-to guides", Wrench],
-  ["Explanation", Lightbulb],
-  ["Examples", PanelsTopLeft],
-]);
-
 const [sections, packages] = Arr.partition(
   docsSections,
   Filter.fromPredicate(([, pages]) => !pages[0].packageName),
 );
+
+// scrollIntoView also moves the next Tab away from a linked article heading.
+function revealInSidebar(target: Element) {
+  const viewport = target.closest('[data-slot="scroll-area-viewport"]');
+
+  if (!viewport) return;
+
+  const scroller =
+    viewport.scrollHeight > viewport.clientHeight
+      ? viewport
+      : target.closest('[data-sidebar="sidebar"]');
+
+  if (!scroller) return;
+
+  const item = target.getBoundingClientRect();
+  const bounds = scroller.getBoundingClientRect();
+
+  if (item.top < bounds.top || item.bottom > bounds.bottom) {
+    // Keep the summary in view even when its list is taller than the menu.
+    scroller.scrollTop +=
+      item.top - bounds.top - Math.max(8, (bounds.height - item.height) / 2);
+  }
+}
 
 function PageLinks({
   current,
@@ -58,30 +69,30 @@ function PageLinks({
   const { mode, sheet } = useSidebar();
 
   useEffect(() => {
-    // scrollIntoView also moves the next Tab away from a linked article heading.
     const link = active.current;
-    const viewport = link?.closest('[data-slot="scroll-area-viewport"]');
+    const sidebar = link?.closest('[data-sidebar="sidebar"]');
 
-    if (!link || !viewport) return;
+    if (!link || !sidebar) return undefined;
 
     const group = link.closest("details");
 
     if (group) group.open = true;
 
-    const scroller =
-      viewport.scrollHeight > viewport.clientHeight
-        ? viewport
-        : link.closest('[data-sidebar="sidebar"]');
+    revealInSidebar(link);
 
-    if (!scroller) return;
+    const Resize = link.ownerDocument.defaultView?.ResizeObserver;
 
-    const item = link.getBoundingClientRect();
-    const bounds = scroller.getBoundingClientRect();
+    if (!Resize) return undefined;
 
-    if (item.top < bounds.top || item.bottom > bounds.bottom) {
-      scroller.scrollTop +=
-        item.top - bounds.top - (bounds.height - item.height) / 2;
-    }
+    const observer = new Resize(() => {
+      if (group && !group.open) return;
+
+      revealInSidebar(sidebar.querySelector("nav :focus") ?? link);
+    });
+
+    observer.observe(sidebar);
+
+    return () => observer.disconnect();
   }, [current, active]);
 
   function links(pages: ReadonlyArray<Page>) {
@@ -101,14 +112,7 @@ function PageLinks({
               {slug === "how-to/workspace" && (
                 <Terminal size={16} aria-hidden="true" />
               )}
-              {slug === "reference" ? (
-                <>
-                  <Search size={16} aria-hidden="true" />
-                  Search all symbols
-                </>
-              ) : (
-                title
-              )}
+              {title}
             </SidebarMenuButton>
           </SidebarMenuItem>
         ))}
@@ -117,16 +121,29 @@ function PageLinks({
   }
 
   function disclosure(label: string, pages: ReadonlyArray<Page>) {
-    const Icon = sectionIcons.get(label);
     const expanded = Arr.some(pages, (page) => page.slug === current);
 
     return (
-      <details key={label} open={expanded}>
+      <details
+        key={label}
+        open={expanded}
+        onToggle={({ currentTarget }) => {
+          if (!currentTarget.open) return;
+
+          // Route changes already reveal the selected link inside its group.
+          if (!expanded || currentTarget.querySelector("summary:focus")) {
+            revealInSidebar(currentTarget);
+          }
+        }}
+      >
         <summary>
-          <SidebarGroupLabel className="max-[60rem]:min-h-[44px]">
-            {Icon && <Icon size={18} aria-hidden="true" />}
+          <SidebarGroupLabel className="max-[60rem]:min-h-[44px] pointer-coarse:min-h-[44px]">
             {label}
-            <ChevronRight size={16} className="ml-auto" aria-hidden="true" />
+            <ChevronRight
+              size={16}
+              className="ml-auto text-muted-foreground"
+              aria-hidden="true"
+            />
           </SidebarGroupLabel>
         </summary>
         {links(pages)}
@@ -134,30 +151,28 @@ function PageLinks({
     );
   }
 
-  function sectionLinks(section: string, pages: ReadonlyArray<Page>) {
-    if (section === "Overview") return links(pages);
-
-    if (section !== "API reference") return disclosure(section, pages);
-
-    return (
-      <>
-        <SidebarGroupLabel>
-          <Braces size={18} aria-hidden="true" />
-          {section}
-        </SidebarGroupLabel>
-        {links(pages)}
-        {Arr.map(packages, ([label, modules]) => disclosure(label, modules))}
-      </>
-    );
-  }
-
   return (
     <SidebarContent label="Documentation">
-      {Arr.map(sections, ([section, pages]) => (
-        <SidebarGroup key={section}>
-          {sectionLinks(section, pages)}
-        </SidebarGroup>
-      ))}
+      {Arr.map(sections, ([section, pages]) => {
+        if (section === "API reference") {
+          return (
+            <SidebarGroup key={section} className="mt-auto pt-5">
+              <SidebarGroupLabel className="min-h-7.5 text-meta text-muted-foreground">
+                {section}
+              </SidebarGroupLabel>
+              {Arr.map(packages, ([label, modules]) =>
+                disclosure(label, modules),
+              )}
+            </SidebarGroup>
+          );
+        }
+
+        return (
+          <SidebarGroup key={section}>
+            {section === "Overview" ? links(pages) : disclosure(section, pages)}
+          </SidebarGroup>
+        );
+      })}
     </SidebarContent>
   );
 }
@@ -173,7 +188,7 @@ function DocsSidebar({ current }: { current: string }) {
 
   return (
     <Sidebar
-      initialFocus={active}
+      initialFocus={current === "reference" ? undefined : active}
       label="Browse documentation"
       description="Tutorials, guides, explanations and API reference"
     >
@@ -211,6 +226,7 @@ export function DocsNavigation({
           <Link
             to="/docs/reference"
             className="api-shortcut"
+            aria-current={current === "reference" ? "page" : undefined}
             aria-label="API reference"
           >
             <Search size={18} aria-hidden="true" />

@@ -645,6 +645,10 @@ test("the docs and API share one sidebar across articles and direct links", ({
 
   const toggle = page.getByRole("button", { name: "Toggle sidebar" });
 
+  const reference = page
+    .getByRole("banner")
+    .getByRole("link", { name: "API reference" });
+
   const moduleLink = menu.getByRole("link", {
     name: "XrpcClient",
     exact: true,
@@ -681,8 +685,58 @@ test("the docs and API share one sidebar across articles and direct links", ({
     .then(() => menu.locator("summary", { hasText: "How-to guides" }).click())
     .then(() => guide.click())
     .then(() => expect(guide).toHaveAttribute("aria-current", "page"))
-    .then(() => menu.getByRole("link", { name: "Search all symbols" }).click())
+    .then(() => reference.click())
+    .then(() => expect(reference).toHaveAttribute("aria-current", "page"))
+    .then(() => expect(menu.locator('[aria-current="page"]')).toHaveCount(0))
     .then(() => expect(page.getByRole("searchbox")).toBeVisible());
+});
+
+test("opening the last package reveals its links without moving keyboard focus", ({
+  page,
+}) => {
+  const menu = page.getByRole("navigation", {
+    name: "Documentation",
+    exact: true,
+  });
+
+  const group = menu.locator("summary", { hasText: "@effect-atproto/bsky" });
+  const profile = menu.getByRole("link", { name: "Profile", exact: true });
+
+  return page
+    .setViewportSize({ width: 1280, height: 460 })
+    .then(() => page.goto("/docs"))
+    .then(() =>
+      expect(
+        page.getByRole("button", { name: "Toggle sidebar" }),
+      ).toBeVisible(),
+    )
+    .then(() => group.press("Enter"))
+    .then(() => expect(group).toBeFocused())
+    .then(() => expect(group).toBeInViewport({ ratio: 1 }))
+    .then(() => expect(profile).toBeInViewport({ ratio: 1 }));
+});
+
+test("the current module stays visible when the window gets shorter", ({
+  page,
+}) => {
+  const menu = page.getByRole("navigation", {
+    name: "Documentation",
+    exact: true,
+  });
+
+  const current = menu.getByRole("link", { name: "XrpcClient", exact: true });
+
+  return page
+    .setViewportSize({ width: 1280, height: 980 })
+    .then(() => page.goto("/docs/reference/xrpcclient"))
+    .then(() =>
+      expect(
+        page.getByRole("button", { name: "Toggle sidebar" }),
+      ).toBeVisible(),
+    )
+    .then(() => expect(current).toBeInViewport({ ratio: 1 }))
+    .then(() => page.setViewportSize({ width: 1280, height: 450 }))
+    .then(() => expect(current).toBeInViewport({ ratio: 1 }));
 });
 
 test.describe("prerendered documentation navigation", () => {
