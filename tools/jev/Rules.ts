@@ -185,10 +185,10 @@ export const fowler: ReadonlyArray<Rule> = [
     id: "anti-slop-martinfowler-jev/lazy-element",
     target: "file",
     question:
-      "Does a private declaration add an unnecessary level of indirection for a trivial value or expression? Look for identity functions, one-call wrappers or single-method classes used only once or twice. Exclude public APIs, shared domain types, names explaining non-obvious logic and required injection or testing seams.",
+      "Does this file contain a trivial declaration whose callers would be at least as clear after inlining it without changing behavior? Check private values, identity functions, field selectors, argument forwarding and single-method classes. Include helpers that only construct an error or wrap it in Effect.fail, hiding its type at yield or mapError, even when exported for use in an app or example. Pay particular attention to one or a few visible uses and type signatures longer than the body. Neither size nor usage alone is a finding. Do not infer the total callers of an export. Exclude public SDK contracts, shared domain types, names explaining non-obvious logic, validation, redaction, recovery, meaningful error translation and required type, callback, injection or resource boundaries. Passing a function directly must preserve its receiver and callback arguments.",
     cutoff: 0.75,
     message:
-      "Possibly Lazy Element: this declaration does almost nothing and has few users, so readers jump to it only to find one call or expression. Consider Inline Function or Inline Class: write its body at the call sites and delete it.",
+      "Inline trivial helpers when the expression is clearer at the call site. Construct errors where they are yielded or mapped and preserve the cause.",
   },
   {
     id: "anti-slop-martinfowler-jev/speculative-generality",
