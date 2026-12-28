@@ -507,6 +507,11 @@ checkCases(
     'import { fail as reject } from "effect/Effect"; const failed = (cause: unknown) => reject(new RequestError({ cause }))',
   ],
   [
+    "function value(n: 1): 1; function value(n: number): number; function value(n: number) { return n } value(1)",
+    "function callback(fn: (s: string) => string): (s: string) => string; function callback(fn: (s: string) => string) { return fn } callback(value => value.trim())",
+    "const callback = (fn: (s: string) => string) => fn; callback(value => value.trim())",
+    "type Callback = (s: string) => string; const accept = (fn: Callback) => fn; accept(value => value.trim())",
+    "const configure = (options: { parse(s: string): string }) => options; configure({parse: value => value.trim()})",
     "const identity = (n: number) => n; list.map(identity)",
     "const identity = (n: number) => n; export default identity",
     "const identity = <T>(value: T) => value; identity(x)",
@@ -541,12 +546,23 @@ checkCases(
 checkCases(
   "anti-slop-effect/no-constant-retry-filter",
   [
+    'import { Effect } from "effect"; function keepGoing() { return true } Effect.retry({ times: 2, while: keepGoing })',
+    'import { Effect } from "effect"; function neverStop() { return false } const stop = neverStop; Effect.retry(job, { until: stop })',
+    'import { Effect, Function } from "effect"; Effect.retry(job, { times: 2, while: Function.constTrue })',
+    'import { Effect } from "effect"; import { constFalse as never } from "effect/Function"; Effect.retry({ until: never })',
+    'import { Effect, Function as F } from "effect"; const { constTrue: always } = F; Effect.retry({ while: always })',
     'import { Effect } from "effect"; const { retry } = Effect; retry({ times: 2, while: () => { return true } })',
     'import { Effect } from "effect"; const again = Effect.retry; again({ times: 2, until: function () { return false } })',
     'import { Effect } from "effect"; const keep = () => true as const; Effect.retry(job, { times: 2, while: keep })',
     'import { Effect } from "effect"; Effect.retry({ times: 2, until: () => false as const })',
   ],
   [
+    'import { Effect } from "effect"; const policy = { times: 3, while: () => true }; const task = Effect.retry(job, policy); policy.while = () => false',
+    'import { Effect } from "effect"; const policy = { times: 3, until: () => false }; const alias = policy; const task = Effect.retry(policy); alias.until = terminal',
+    'import { Effect, Function } from "effect"; function run(Function) { return Effect.retry({ times: 3, while: Function.constTrue }) }',
+    'import { Effect, Function } from "effect"; Effect.retry({ times: 3, while: Function.constFalse, until: Function.constTrue })',
+    'import { Effect } from "effect"; function keepGoing() { return true } keepGoing = transient; Effect.retry({ while: keepGoing })',
+    'import { Effect } from "effect"; function retryable(error) { return error.transient } Effect.retry({ while: retryable })',
     'import { Effect } from "effect"; Effect.retry({ times: 2, until: e => { if (e.fatal) return true; return false } })',
   ],
 );

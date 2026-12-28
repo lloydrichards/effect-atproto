@@ -105,7 +105,7 @@ export const source: ReadonlyArray<Rule> = [
     id: "anti-slop-effect-jev/service-argument",
     target: "file",
     question:
-      "Does an Effect operation receive a client, live session or client method as a function parameter and call it or pass it to another operation? Include Effect.fn generators and calls inside callbacks. Calling a method on a session parameter inside a promise wrapper counts. Calling a parameter typed as a method of a client counts even if only one method is passed. No existing service key is needed. Exclude data, Effect combinators, framework callback parameters, comparisons between different sources, and adapters that install a service using the parameter.",
+      "Does an application operation take a client, live session or client method as a parameter to perform work such as reading records or sending a post? Count forwarding the capability through helpers or using it inside a promise wrapper, even without an existing service key. First exclude construction and provisioning. A command may select a session, provide a service to the operation and read the session ID for its result. An SDK adapter may validate session metadata and capture the transport in a client it returns. These are legitimate boundaries even inside Effect.fn. Exclude data, Effect combinators, framework callbacks and comparisons between sources.",
     cutoff: 0.75,
     advisory: true,
     message:

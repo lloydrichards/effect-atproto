@@ -9,6 +9,14 @@ import {
 import { resolveConst } from "../shared/static-values.ts";
 import { propertyName } from "../shared/tagged-values.ts";
 
+const primitiveTypes = new Set([
+  "TSStringKeyword",
+  "TSNumberKeyword",
+  "TSBigIntKeyword",
+  "TSBooleanKeyword",
+  "TSSymbolKeyword",
+]);
+
 function forwardsError(source: SourceCode, result: ESTree.Expression, parameter: string) {
   let error = unwrapExpression(result);
   if (error.type === "CallExpression") {
@@ -98,8 +106,15 @@ export const noTrivialHelper = defineRule({
       const parameter = fn.params[0].name;
       const identity = result.type === "Identifier" && result.name === parameter;
       if (!identity && !forwardsError(source, result, parameter)) return;
-      const uses = resolveIdentifier(source, id)?.references.filter((ref) => ref.isRead());
-      if (!uses || uses.length > 3) return;
+      const binding = resolveIdentifier(source, id);
+      if (binding?.defs.length !== 1) return;
+
+      // An overload or a parameter type can supply contextual types to the caller.
+      const annotation = fn.params[0].typeAnnotation?.typeAnnotation;
+      if (identity && annotation && !primitiveTypes.has(annotation.type)) return;
+
+      const uses = binding.references.filter((ref) => ref.isRead());
+      if (uses.length > 3) return;
       for (const { identifier } of uses) {
         const parent = identifier.parent;
         if (parent?.type === "ExportSpecifier" || parent?.type === "ExportDefaultDeclaration")

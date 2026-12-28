@@ -4,7 +4,7 @@ Keep JEV advisory. Batching covered every eligible file revision in the four SDK
 
 ## Helper and retry review
 
-We ran all eight [benchmark batches](../../tools/jev/benchmark.json) with `gpt-6-luna`, starting at `e92e9cd4`. Each pass scored the same 40 positive and 40 negative samples at the original cutoffs. All requests completed and all target questions were answered.
+We ran the first eight [benchmark batches](../../tools/jev/benchmark.json) with `gpt-6-luna`, starting at `e92e9cd4`. Each pass scored the same 40 positive and 40 negative samples at the original cutoffs. All requests completed and all target questions were answered.
 
 | Questions               |  TP |  TN |  FP |  FN | Accuracy | Estimated USD |
 | ----------------------- | --: | --: | --: | --: | -------: | ------------: |

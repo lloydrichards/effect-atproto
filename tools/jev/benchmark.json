@@ -638,5 +638,37 @@
         "text": "declare function encode(row: Row): string\nconst encodeRow = (row: Row) => encode(row)\nexport const lines = (rows: Row[]) => rows.map(encodeRow).join('\\n')\nexport const preview = (rows: Row[]) => rows.slice(0, 3).map(encodeRow)"
       }
     ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/service-argument",
+    "change": "Adapt an external session into a client or use it to perform the operation directly.",
+    "samples": [
+      {
+        "path": "Sample514.ts",
+        "expected": false,
+        "text": "export const connect = Effect.fn(\"Catalog.connect\")(function* (session: Session) {\n  const { origin } = yield* request(() => session.getTokenInfo())\n  const client = makeClient(origin, url => request(() => session.fetchHandler(url)))\n  return { client, did: session.did }\n})"
+      },
+      {
+        "path": "Sample521.ts",
+        "expected": true,
+        "text": "export const catalog = Effect.fn(\"Catalog.list\")(function* (session: Session) {\n  const { origin } = yield* request(() => session.getTokenInfo())\n  const response = yield* request(() => session.fetchHandler(origin + \"/items\"))\n  return yield* decodeItems(response)\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/service-argument",
+    "change": "Provide the selected account at the command or forward it to the history operation.",
+    "samples": [
+      {
+        "path": "Sample526.ts",
+        "expected": true,
+        "text": "export const showHistory = (session: Session) =>\n  history(session).pipe(Effect.map(records => Loaded({ did: session.did, records })))\nconst history = (session: Session) => request(() => session.listRecords())"
+      },
+      {
+        "path": "Sample506.ts",
+        "expected": false,
+        "text": "export const showHistory = (session: Session) =>\n  history.pipe(\n    Effect.provideServiceEffect(CurrentAccount, connect(session)),\n    Effect.map(records => Loaded({ did: session.did, records }))\n  )\nconst history = CurrentAccount.use(account => account.client.listRecords())"
+      }
+    ]
   }
 ]
