@@ -252,7 +252,7 @@
     },
     "packages/effect-atproto": {
       "name": "effect-atproto",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "peerDependencies": {
         "@atproto/repo": "0.13.0",
         "effect": "4.2.1",

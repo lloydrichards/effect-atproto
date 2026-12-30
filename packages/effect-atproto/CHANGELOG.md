@@ -1,5 +1,39 @@
 # effect-atproto
 
+## 0.3.0
+
+### Minor Changes
+
+- f8de1ca: **OAuth sessions.** `XrpcClient.fromOAuthSession(session)` checks the account DID and `atproto` scope, then returns an account with a client bound to the session’s PDS. Your OAuth library handles sign-in and refresh.
+
+  `XrpcClient.OAuthSendError` hides the underlying transport error. Custom `SessionClient<E>` adapters retain the typed cause in `reason.cause` for `Send` failures.
+
+- e397f7e: **Bluesky profiles and posts.** The `effect-atproto` package now exports `Profile` and `Post` from `effect-atproto/bsky`. `Profile.get` looks up a public profile by handle or DID. For DID lookups, it verifies that the returned DID matches.
+
+  Publish plain text with `Post.createWithSession(account, { text })` or use `Post.create` with an authenticated HTTP client. Both validate the text and return a `Post.Receipt` with the record URI, CID, record key and creation time.
+
+- 9c1164b: **Breaking changes to XRPC, identity and records.**
+
+  - **Clients.** Replace `XrpcClient.layer` with `XrpcClient.Client.layer`. Use `XrpcClient.Client` for the service requirement and `XrpcClient.Client["Service"]` for the client value. For subscriptions, call `XrpcClient.subscribe` directly and provide a WebSocket constructor.
+  - **Endpoints.** Choose between complete descriptors or use one schema for all alternatives. Subscription messages must encode as CBOR maps. The router supplies the matched route. Use `XrpcServer.Request` and `XrpcServer.Handler` to type handlers.
+  - **Identity.** The provider query moved from `Identity.resolveHandle` to `Identity.resolveHandleQuery`. For verified lookups, call `resolveHandle` on the `Identity.Resolver` service. Match failures on `error.reason._tag`, for example `"HandleNotFound"`. Rejected HTTP responses retain their status in `error.reason.status`.
+  - **Collections.** Pass either `fields` or a custom `record` codec to `Lexicon.collection`. Use required codecs for the key and record. Bound endpoints check the key and `$type`. `Repo.streamRecords` now tracks the services needed to encode parameters.
+  - **Identifiers.** Low-level endpoints now require validated `Syntax.Cid` and `Syntax.Tid` values. Create and update results from `Repo.applyWrites` now carry a URI of type `AtUri.Record`.
+
+- 7f65619: **Blob uploads.** `Repo.uploadBlob` returns a blob reference you can store in a record. HTTP clients can stream the file. OAuth sessions take a `Uint8Array` so they can resend it after a nonce challenge.
+
+  Use `Lexicon.blob({ accept: ["image/*"], maxSize: "2 MB" })` to check the reference’s MIME type and size.
+
+- f7b404e: **Record addresses and field validation.** Build a record URI with `AtUri.record({ repo, collection, rkey })` or parse one with `AtUri.RecordPartsFromString`. `Syntax.Uri` and `Syntax.Language` validate URIs and language tags without changing their spelling.
+
+  Use `Tid.Order` to sort revisions and `LexCbor.CidLinkEquivalence` to compare CID links across libraries.
+
+- ca98a19: **Signed repositories (breaking change).** Repository and snapshot methods now take named options, such as `repository.open({ did, bytes })`. To stage writes, provide `SignedRepo.Signer.layerFromKeypair({ accountDid, keypair })` or `SignedRepo.Signer.layer(provider)`. Reads and verification need no signer.
+
+  `snapshot.stageWrites({ writes })` stages 1–200 writes in one signed commit. Results follow request order. A repeated path rejects the entire batch with `SignedRepo.DuplicatePath`.
+
+  Handle `SignedRepo.BackendUnavailable` when loading the repository layer and `SignedRepo.SigningError` when staging writes. `SignedRepo.VerificationError` distinguishes `Continuity`, `SignatureMismatch` and `InvalidData`.
+
 ## 0.2.0
 
 ### Minor Changes
