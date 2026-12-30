@@ -5,8 +5,8 @@
   "format": "auto",
   "changelog": "@changesets/cli/changelog",
   "commit": false,
-  "ignore": ["@repo/*"],
-  "fixed": [["@effect-atproto/core", "@effect-atproto/bsky"]],
+  "ignore": ["@repo/*", "@effect-atproto/*"],
+  "fixed": [],
   "linked": [],
   "privatePackages": {
     "version": false,

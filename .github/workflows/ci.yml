@@ -40,7 +40,7 @@ jobs:
       - run: bun run test
       - name: Check generated API pages and TypeScript examples
         run: |
-          bun run --cwd tools/api-docs generate
+          bun run docs:api
           git diff --exit-code -- apps/docs/app/content/reference/generated
           test -z "$(git ls-files --others --exclude-standard -- apps/docs/app/content/reference/generated)"
           bun run --cwd tools/api-docs test
@@ -50,7 +50,7 @@ jobs:
         run: |
           bun tools/api-docs/check.mjs
           bun run --cwd apps/docs test
-      - run: bun run --cwd packages/core pack:check
+      - run: bun run --cwd packages/effect-atproto pack:check
 
   interop:
     runs-on: ubuntu-latest

@@ -1,4 +1,4 @@
-import { Syntax } from "@effect-atproto/core";
+import { Syntax } from "effect-atproto";
 import {
   Array as Arr,
   DateTime,

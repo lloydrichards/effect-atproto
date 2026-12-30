@@ -12,7 +12,7 @@ Save this function as `lookup.mts` in [your Node.js project](/docs/how-to/worksp
 
 ```ts file="lookup.mts"
 import { Console, Effect } from "effect";
-import { Identity, XrpcClient } from "@effect-atproto/core";
+import { Identity, XrpcClient } from "effect-atproto";
 
 export const lookup = (origin: string) =>
   XrpcClient.query(Identity.resolveHandleQuery, {
@@ -64,7 +64,7 @@ Save this as `test-lookup.mts` beside `lookup.mts`. `Effect.provideService` repl
 ```ts file="test-lookup.mts"
 import { Effect, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { XrpcClient } from "@effect-atproto/core";
+import { XrpcClient } from "effect-atproto";
 import { lookup } from "./lookup.mts";
 
 const scenario = process.argv[2] ?? "missing";

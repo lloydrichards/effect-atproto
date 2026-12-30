@@ -18,7 +18,7 @@
  * ```ts
  * import { Effect, Layer } from "effect";
  * import { FetchHttpClient } from "effect/http";
- * import { Repo, XrpcClient, type Syntax } from "@effect-atproto/core";
+ * import { Repo, XrpcClient, type Syntax } from "effect-atproto";
  *
  * const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
  *
@@ -87,7 +87,7 @@ const writeRecord = recordSchema.check(
  *
  * ```ts
  * import { Effect, Schema } from "effect";
- * import { Repo, XrpcClient, type Syntax } from "@effect-atproto/core";
+ * import { Repo, XrpcClient, type Syntax } from "effect-atproto";
  *
  * const collection = "app.bsky.actor.profile";
  * const profile = Repo.getRecord(Schema.Struct({
@@ -138,7 +138,7 @@ export function getRecord<S extends CollectionDefinition["record"]>(
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Repo, XrpcClient } from "@effect-atproto/core";
+ * import { Repo, XrpcClient } from "effect-atproto";
  *
  * const posts = Repo.listRecords(Schema.Struct({ text: Schema.String }));
  *
@@ -203,7 +203,7 @@ export class RepeatedCursor extends Data.TaggedError("RepoRepeatedCursor")<{
  *
  * ```ts
  * import { Schema, Stream } from "effect";
- * import { Repo } from "@effect-atproto/core";
+ * import { Repo } from "effect-atproto";
  *
  * const posts = Repo.listRecords(Schema.Struct({ text: Schema.String }));
  * const preview = Repo.streamRecords(posts, {
@@ -292,7 +292,7 @@ export function streamRecords<
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Repo, type XrpcClient } from "@effect-atproto/core";
+ * import { Repo, type XrpcClient } from "effect-atproto";
  *
  * const collection = "com.example.note";
  * const create = Repo.createRecord(Schema.Struct({
@@ -347,7 +347,7 @@ export function createRecord<S extends CollectionDefinition["record"]>(
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Repo, type XrpcClient } from "@effect-atproto/core";
+ * import { Repo, type XrpcClient } from "effect-atproto";
  *
  * const collection = "com.example.settings";
  * const put = Repo.putRecord(Schema.Struct({
@@ -394,7 +394,7 @@ export function putRecord<S extends CollectionDefinition["record"]>(
  * **Example** (Delete a note only if it is unchanged)
  *
  * ```ts
- * import { Repo, type Syntax, type XrpcClient } from "@effect-atproto/core";
+ * import { Repo, type Syntax, type XrpcClient } from "effect-atproto";
  *
  * const remove = (client: XrpcClient.SessionClient, rkey: string, cid: Syntax.Cid) =>
  *   client.procedure(Repo.deleteRecord, {
@@ -447,7 +447,7 @@ const batchResult = result.from.pipe(
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Repo } from "@effect-atproto/core";
+ * import { Repo } from "effect-atproto";
  *
  * const collection = "com.example.note";
  * const batch = Schema.decodeUnknownSync(Repo.applyWrites.input.schema)({
@@ -491,7 +491,7 @@ export const applyWrites = {
  *
  * ```ts
  * import { Stream } from "effect";
- * import { Repo, type XrpcClient } from "@effect-atproto/core";
+ * import { Repo, type XrpcClient } from "effect-atproto";
  *
  * const upload = (client: XrpcClient.Client["Service"], origin: string, png: Uint8Array) =>
  *   client.procedure(Repo.uploadBlob, {
@@ -574,7 +574,7 @@ export type Endpoints<C extends CollectionDefinition> = {
  *
  * ```ts
  * import { Effect, Schema } from "effect";
- * import { Lexicon, Repo, type XrpcClient } from "@effect-atproto/core";
+ * import { Lexicon, Repo, type XrpcClient } from "effect-atproto";
  *
  * const profile = Lexicon.collection("app.bsky.actor.profile", {
  *   key: Schema.Literal("self"),

@@ -10,7 +10,7 @@ for a trusted snapshot, [`Repository.verify`](#verify) for the next event
 and [`Repository.recover`](#recover) for a full snapshot after a gap.
 
 ```ts
-import { SignedRepo } from "@effect-atproto/core";
+import { SignedRepo } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -19,7 +19,7 @@ import { SignedRepo } from "@effect-atproto/core";
 
 ```ts
 import { Effect, Option } from "effect"
-import { SignedRepo, type Syntax } from "@effect-atproto/core"
+import { SignedRepo, type Syntax } from "effect-atproto"
 
 const posts = (did: string, bytes: Uint8Array, head: Syntax.Cid) =>
   Effect.gen(function* () {
@@ -71,7 +71,7 @@ signature before relying on it.
 
 ```ts
 import { Effect, Option } from "effect";
-import { SignedRepo } from "@effect-atproto/core";
+import { SignedRepo } from "effect-atproto";
 
 const profile = (did: string, bytes: Uint8Array, recordCid: string) =>
   Effect.gen(function* () {
@@ -116,7 +116,7 @@ state and use [`Repository.recover`](#recover) to bridge a gap.
 
 ```ts
 import { Option } from "effect";
-import { SignedRepo } from "@effect-atproto/core";
+import { SignedRepo } from "effect-atproto";
 
 const advance = (
   did: string,
@@ -164,7 +164,7 @@ its stream cursor.
 
 ```ts
 import { Effect, Option } from "effect";
-import { SignedRepo } from "@effect-atproto/core";
+import { SignedRepo } from "effect-atproto";
 
 const recoverAt = (
   did: string,
@@ -300,7 +300,7 @@ cannot cancel work already started by the native keypair.
 
 ```ts
 import { Effect } from "effect";
-import { SignedRepo } from "@effect-atproto/core";
+import { SignedRepo } from "effect-atproto";
 
 const stage = (view: SignedRepo.Snapshot, keypair: SignedRepo.Keypair) =>
   view.stageDelete({ collection: "app.bsky.actor.profile", rkey: "self" }).pipe(
@@ -347,7 +347,7 @@ values before encoding the record. The original copy stays unchanged.
 
 ```ts
 import { Effect, Option } from "effect"
-import { SignedRepo } from "@effect-atproto/core"
+import { SignedRepo } from "effect-atproto"
 
 const firstProfile = (did: string) =>
   Effect.gen(function* () {
@@ -491,7 +491,7 @@ to decode them.
 
 ```ts
 import { Schema } from "effect"
-import { LexCbor, type SignedRepo } from "@effect-atproto/core"
+import { LexCbor, type SignedRepo } from "effect-atproto"
 
 const post = LexCbor.from(
   Schema.Struct({
@@ -531,7 +531,7 @@ wrappers to native values before decoding.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon, SignedRepo } from "@effect-atproto/core"
+import { Lexicon, SignedRepo } from "effect-atproto"
 
 const note = Lexicon.collection("com.example.note", {
   key: "tid",
@@ -584,7 +584,7 @@ creation or replacement and just the path for a deletion.
 
 ```ts
 import type { Array as Arr } from "effect"
-import type { SignedRepo } from "@effect-atproto/core"
+import type { SignedRepo } from "effect-atproto"
 
 const collection = "dev.lloydrichards.statusphere.status"
 const writes: Arr.NonEmptyReadonlyArray<SignedRepo.RecordWrite> = [
@@ -765,7 +765,7 @@ A deletion has `cid: null`.
 **Example** (Read the CID of the affected record)
 
 ```ts
-import type { SignedRepo } from "@effect-atproto/core"
+import type { SignedRepo } from "effect-atproto"
 
 const affectedCid = (op: SignedRepo.RecordOperation) =>
   op.action === "delete" ? op.prev?.toString() : op.cid.toString()

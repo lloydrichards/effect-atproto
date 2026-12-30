@@ -1,7 +1,7 @@
 # Public API design for 0.3.0
 
 These decisions govern the public declarations, examples and tests for
-`@effect-atproto/core` and `@effect-atproto/bsky`. They follow the
+`effect-atproto` and `effect-atproto/bsky`. They follow the
 [API review](public-api-review-0.3.0.md). The precedents below use
 [Effect 4.2.1](https://github.com/Effect-TS/effect/tree/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src).
 
@@ -39,7 +39,7 @@ The module boundary follows the operations a caller needs. A new spelling rule b
 
 ```ts
 import { Effect, Option } from "effect";
-import { SignedRepo } from "@effect-atproto/core";
+import { SignedRepo } from "effect-atproto";
 
 const create = (did: string) =>
   Effect.gen(function* () {
@@ -73,4 +73,4 @@ The program requires both `Repository` and `Signer`. Returning the view before s
 23. A syntax brand proves syntax alone. `Tid.PartsFromString` additionally checks the numeric range. Use it before relying on numeric parts.
 24. Reserve dual forms for transformations of a domain value where both call styles help. Keep service calls and post creation direct.
 
-[String.Order](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/String.ts#L83) reuses the built-in string ordering. The [TID tests](../packages/core/test/Tid.test.ts) check its use with revisions. The [signed repository tests](../packages/core/test/SignedRepo.test.ts) cover the service requirements, interruption, failures and equivalence across native links. The [packed consumer](../packages/core/scripts/check-package.sh) checks the declarations that downstream TypeScript projects actually import.
+[String.Order](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/String.ts#L83) reuses the built-in string ordering. The [TID tests](../packages/core/test/Tid.test.ts) check its use with revisions. The [signed repository tests](../packages/core/test/SignedRepo.test.ts) cover the service requirements, interruption, failures and equivalence across native links. The [packed consumer](../packages/effect-atproto/scripts/check-package.sh) checks the declarations that downstream TypeScript projects actually import.

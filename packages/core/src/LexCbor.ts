@@ -10,7 +10,7 @@
  *
  * ```ts
  * import { Schema } from "effect";
- * import { LexCbor } from "@effect-atproto/core";
+ * import { LexCbor } from "effect-atproto";
  *
  * const Reference = LexCbor.from(Schema.Struct({ ref: LexCbor.CidLink }));
  * const ref = Schema.decodeSync(LexCbor.CidLinkFromString)(
@@ -77,7 +77,7 @@ const restoreLink = (issue: SchemaIssue.Issue) =>
  *
  * ```ts
  * import { Schema } from "effect";
- * import { LexCbor } from "@effect-atproto/core";
+ * import { LexCbor } from "effect-atproto";
  *
  * const link = Schema.decodeSync(LexCbor.CidLinkFromString)(
  *   "bafkreiadsbmmn4waznesyuz3bjgrj33xzqhxrk6mz3ksq7meugrachh3qe",
@@ -119,7 +119,7 @@ export const CidLinkEquivalence = Schema.toEquivalence(CidLink);
  *
  * ```ts
  * import { Schema } from "effect";
- * import { LexCbor } from "@effect-atproto/core";
+ * import { LexCbor } from "effect-atproto";
  *
  * const Link = Schema.Struct({ $link: LexCbor.CidLinkFromString });
  * const { $link } = Schema.decodeUnknownSync(Link)({
@@ -162,7 +162,7 @@ export const CidLinkFromString = Cid.pipe(
  *
  * ```ts
  * import { Schema } from "effect";
- * import { LexCbor } from "@effect-atproto/core";
+ * import { LexCbor } from "effect-atproto";
  *
  * const RecordBlock = LexCbor.from(Schema.Struct({ text: Schema.String }));
  * const bytes = Schema.encodeSync(RecordBlock)({ text: "Hello" });

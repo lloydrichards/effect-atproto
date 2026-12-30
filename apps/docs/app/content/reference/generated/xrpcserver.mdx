@@ -11,7 +11,7 @@ server calls your [`AccountVerifier`](#accountverifier-class) before decoding ea
 request and supplies [`CurrentAccount`](#currentaccount-class) to the handler.
 
 ```ts
-import { XrpcServer } from "@effect-atproto/core";
+import { XrpcServer } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -21,7 +21,7 @@ import { XrpcServer } from "@effect-atproto/core";
 ```ts
 import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
-import { Xrpc, XrpcServer } from "@effect-atproto/core"
+import { Xrpc, XrpcServer } from "effect-atproto"
 
 const greet = Xrpc.query("com.example.demo.greet", {
   params: Schema.Struct({ name: Schema.String }),
@@ -59,7 +59,7 @@ uses its NSID under `/xrpc/`. Register each NSID only once per router.
 **Example** (Group repository queries with a subscription)
 
 ```ts
-import { Sync, XrpcServer } from "@effect-atproto/core"
+import { Sync, XrpcServer } from "effect-atproto"
 
 const sync = XrpcServer.group("sync", Sync.getLatestCommit, Sync.getRepo, Sync.subscribeRepos)
 ```
@@ -131,7 +131,7 @@ protections and adds the selected endpoint.
 **Example** (Pass a group's protection method to a helper)
 
 ```ts
-import { Repo, XrpcServer } from "@effect-atproto/core"
+import { Repo, XrpcServer } from "effect-atproto"
 
 const api = XrpcServer.group("records", Repo.describeRepo, Repo.deleteRecord)
 const protectWrites = (protect: XrpcServer.RequireAccount<typeof api>) => protect(Repo.deleteRecord)
@@ -180,7 +180,7 @@ a streamed byte response. Supply application services to [`layer`](#layer).
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Xrpc, XrpcServer } from "@effect-atproto/core"
+import { Xrpc, XrpcServer } from "effect-atproto"
 
 const echo = Xrpc.query("com.example.demo.echo", {
   params: Schema.Struct({ text: Schema.String }),
@@ -234,7 +234,7 @@ an HTTP adapter that supports WebSocket upgrades.
 
 ```ts
 import { Schema, Stream } from "effect"
-import { Xrpc, XrpcServer } from "@effect-atproto/core"
+import { Xrpc, XrpcServer } from "effect-atproto"
 
 const events = Xrpc.subscription("com.example.demo.events", {
   message: { "#ready": Schema.Struct({ version: Schema.Int }) }
@@ -252,7 +252,7 @@ const routes = XrpcServer.layer(demo, (builder) => builder.handle(events, () => 
 
 ```ts
 import { Effect, Layer, Schema } from "effect"
-import { Xrpc, XrpcServer } from "@effect-atproto/core"
+import { Xrpc, XrpcServer } from "effect-atproto"
 
 const account = Xrpc.query("com.example.account.whoAmI", {
   output: Xrpc.json(Schema.Struct({ did: Schema.String }))
@@ -291,7 +291,7 @@ response encoding.
 
 ```ts
 import { Effect } from "effect"
-import { XrpcServer } from "@effect-atproto/core"
+import { XrpcServer } from "effect-atproto"
 
 const caller = Effect.gen(function* () {
   const { did, scopes } = yield* XrpcServer.CurrentAccount
@@ -443,7 +443,7 @@ declared code when registering the handler.
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Xrpc, XrpcServer } from "@effect-atproto/core"
+import { Xrpc, XrpcServer } from "effect-atproto"
 
 const read = Xrpc.query("com.example.notes.read", {
   params: Schema.Struct({ id: Schema.String }),
@@ -507,7 +507,7 @@ produces `invalid_token` and `NonceRequired` produces `use_dpop_nonce`.
 
 ```ts
 import { Effect } from "effect"
-import { XrpcServer } from "@effect-atproto/core"
+import { XrpcServer } from "effect-atproto"
 
 const requireNonce = (nonce: string) => Effect.fail(new XrpcServer.AccountChallenge({ reason: "NonceRequired", nonce }))
 ```

@@ -12,6 +12,7 @@ import { expandSignature } from "./signatures.mjs";
 import ts from "typescript";
 import { layout } from "./layout.mjs";
 import { serviceMembers } from "./services.mjs";
+import distribution from "../../packages/effect-atproto/package.json" with { type: "json" };
 import core from "../../packages/core/package.json" with { type: "json" };
 import bsky from "../../packages/bsky/package.json" with { type: "json" };
 import coreDocs from "../../packages/core/docgen.json" with { type: "json" };
@@ -19,11 +20,11 @@ import bskyDocs from "../../packages/bsky/docgen.json" with { type: "json" };
 
 const packages = Arr.map(
   [
-    [core, coreDocs],
-    [bsky, bskyDocs],
+    [core, coreDocs, distribution.name],
+    [bsky, bskyDocs, distribution.name + "/bsky"],
   ],
-  ([sdk, docs]) => ({
-    name: sdk.name,
+  ([sdk, docs, name]) => ({
+    name,
     root: fileURLToPath(
       new URL("../../" + sdk.repository.directory + "/", import.meta.url),
     ),

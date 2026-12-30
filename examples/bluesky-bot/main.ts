@@ -1,6 +1,6 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
-import { Post } from "@effect-atproto/bsky";
-import { Repo, type Syntax, XrpcClient } from "@effect-atproto/core";
+import { Post } from "effect-atproto/bsky";
+import { Repo, type Syntax, XrpcClient } from "effect-atproto";
 import { Array, Console, Effect, Redacted } from "effect";
 import {
   Argument,

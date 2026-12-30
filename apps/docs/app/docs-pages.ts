@@ -63,7 +63,7 @@ export const docsPages: ReadonlyArray<Page> = [
     slug: "how-to/workspace",
     title: "Set up a Node.js project",
     description:
-      "Install @effect-atproto/core and Effect with npm, check your TypeScript configuration and run a Node.js example.",
+      "Install effect-atproto and Effect with npm, check your TypeScript configuration and run a Node.js example.",
     section: "Overview",
     previous: "",
   },
@@ -181,7 +181,7 @@ export const docsPages: ReadonlyArray<Page> = [
     slug: "reference",
     title: "API reference",
     description:
-      "Search effect-atproto by package, module or symbol. Find AT Protocol operations in core and Bluesky profiles and posts in bsky.",
+      "Search effect-atproto by import path, module or symbol. Find AT Protocol operations in core and Bluesky profiles and posts in bsky.",
     section: "API reference",
     file: "content/reference/index.mdx",
   },

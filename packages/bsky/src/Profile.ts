@@ -6,7 +6,7 @@
  * **Example** (Look up a handle)
  *
  * ```ts
- * import { Profile } from "@effect-atproto/bsky";
+ * import { Profile } from "effect-atproto/bsky";
  *
  * const profile = Profile.get({
  *   origin: "https://public.api.bsky.app",
@@ -15,7 +15,7 @@
  * ```
  */
 
-import { Syntax, Xrpc, XrpcClient } from "@effect-atproto/core";
+import { Syntax, Xrpc, XrpcClient } from "#core";
 import { type Effect, Schema } from "effect";
 import { boundedString } from "./internal/text.js";
 

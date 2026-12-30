@@ -1,4 +1,4 @@
-import { Syntax, Xrpc, XrpcClient } from "@effect-atproto/core";
+import { Syntax, Xrpc, XrpcClient } from "effect-atproto";
 import {
   Config,
   Console,

@@ -8,7 +8,7 @@
  * **Example** (Address a profile by its repository path)
  *
  * ```ts
- * import { AtUri } from "@effect-atproto/core";
+ * import { AtUri } from "effect-atproto";
  *
  * const profile = AtUri.record({
  *   repo: "alice.example.org",
@@ -60,7 +60,7 @@ export type RecordParts = typeof RecordParts.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { AtUri } from "@effect-atproto/core";
+ * import { AtUri } from "effect-atproto";
  *
  * const { rkey } = Schema.decodeUnknownSync(AtUri.RecordPartsFromString)(
  *   "at://alice.example.org/app.bsky.actor.profile/self",

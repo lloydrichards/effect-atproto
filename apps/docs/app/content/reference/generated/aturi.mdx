@@ -5,7 +5,7 @@ components with [`RecordPartsFromString`](#recordpartsfromstring). For repositor
 collection addresses use [`Syntax.AtUri`](/docs/reference/syntax#aturi).
 
 ```ts
-import { AtUri } from "@effect-atproto/core";
+import { AtUri } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -13,7 +13,7 @@ import { AtUri } from "@effect-atproto/core";
 **Example** (Address a profile by its repository path)
 
 ```ts
-import { AtUri } from "@effect-atproto/core"
+import { AtUri } from "effect-atproto"
 
 const profile = AtUri.record({
   repo: "alice.example.org",
@@ -114,7 +114,7 @@ addresses without a record key are accepted only by [`Syntax.AtUri`](/docs/refer
 
 ```ts
 import { Schema } from "effect"
-import { AtUri } from "@effect-atproto/core"
+import { AtUri } from "effect-atproto"
 
 const { rkey } = Schema.decodeUnknownSync(AtUri.RecordPartsFromString)(
   "at://alice.example.org/app.bsky.actor.profile/self"

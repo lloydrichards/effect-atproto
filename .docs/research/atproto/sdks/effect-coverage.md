@@ -18,10 +18,10 @@ sources:
     resource: https://atproto.com/specs/label
     title: Labels specification
   - id: package
-    resource: ../../../../packages/core/package.json
+    resource: ../../../../packages/effect-atproto/package.json
     title: Published surface and dependency boundaries
   - id: package-check
-    resource: ../../../../packages/core/scripts/check-package.sh
+    resource: ../../../../packages/effect-atproto/scripts/check-package.sh
     title: Clean installs and browser consumer
   - id: explorer
     resource: ../../../../examples/repo-explorer/main.ts
@@ -96,7 +96,7 @@ sources:
 
 # Effect SDK coverage and migration priorities
 
-Keep one `@effect-atproto/core` runtime for shared schemas, requests and repository operations. The [package map](#what-to-own-and-what-to-reuse) distinguishes the SDK from the official libraries it reuses and the policies each application owns.
+Keep one `effect-atproto` runtime for shared schemas, requests and repository operations. The [package map](#what-to-own-and-what-to-reuse) distinguishes the SDK from the official libraries it reuses and the policies each application owns.
 
 ## What works today
 
@@ -185,9 +185,9 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 
 ## Package boundaries
 
-`@effect-atproto/core` owns protocol schemas, repository operations and XRPC. Only the signed repository Layer loads the optional `@atproto/repo` peer. The browser client excludes that backend.[^exports][^package][^adapter][^package-check]
+`effect-atproto` owns protocol schemas, repository operations and XRPC. Only the signed repository Layer loads the optional `@atproto/repo` peer. The browser client excludes that backend.[^exports][^package][^adapter][^package-check]
 
-`@effect-atproto/bsky` uses the caller's core client for profile lookup and plain-text posts. The application owns authentication and chooses the PDS. The [XRPC design](../effect/xrpc-api-design.md) explains how session binding stays separate from operation definitions.[^definitions][^repository-api]
+The `effect-atproto` package includes `effect-atproto/bsky` as a subpath. The two entry points are developed in separate private workspaces and ship together.[^package][^package-check] Bluesky uses the caller's core client for profile lookup and plain-text posts. The application owns authentication and chooses the PDS. The [XRPC design](../effect/xrpc-api-design.md) explains how session binding stays separate from operation definitions.[^definitions][^repository-api]
 
 ## Assessment revisions and current checks
 

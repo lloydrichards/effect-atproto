@@ -1,10 +1,4 @@
-import {
-  AtUri,
-  Identity,
-  Repo,
-  Syntax,
-  XrpcClient,
-} from "@effect-atproto/core";
+import { AtUri, Identity, Repo, Syntax, XrpcClient } from "effect-atproto";
 import { Effect, Match, Option, Schema, Stdio, Stream } from "effect";
 import { Argument, CliError, Command, Flag } from "effect/cli";
 

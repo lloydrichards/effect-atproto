@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import { Xrpc, XrpcClient } from "@effect-atproto/core";
+import { Xrpc, XrpcClient } from "effect-atproto";
 
 export const origin = "https://public.api.bsky.app";
 

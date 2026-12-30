@@ -9,7 +9,7 @@ Use [`Xrpc.query`](/docs/reference/xrpc#query) for GET, [`Xrpc.procedure`](/docs
 descriptors for common identity, repository, and sync operations.
 
 ```ts
-import { XrpcClient } from "@effect-atproto/core";
+import { XrpcClient } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -19,7 +19,7 @@ import { XrpcClient } from "@effect-atproto/core";
 ```ts
 import { Console, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Identity, XrpcClient } from "@effect-atproto/core"
+import { Identity, XrpcClient } from "effect-atproto"
 
 const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer))
 
@@ -102,7 +102,7 @@ reuses its original parameters.
 ```ts
 import { Effect, Stream } from "effect"
 import { Socket } from "effect/socket"
-import { Sync, XrpcClient } from "@effect-atproto/core"
+import { Sync, XrpcClient } from "effect-atproto"
 
 const firstEvent = Effect.gen(function* () {
   const events = XrpcClient.subscribe(Sync.subscribeRepos, {
@@ -163,7 +163,7 @@ only once. Reading it again or after the scope closes fails with
 
 ```ts
 import { Effect, Stream } from "effect";
-import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core";
+import { Sync, type Syntax, XrpcClient } from "effect-atproto";
 
 const blobSize = (origin: string, did: Syntax.Did, cid: Syntax.Cid) =>
   Effect.gen(function* () {
@@ -209,7 +209,7 @@ services the stream requires. A byte response needs its own caller scope.
 
 ```ts
 import { Schema } from "effect";
-import { Xrpc, XrpcClient } from "@effect-atproto/core";
+import { Xrpc, XrpcClient } from "effect-atproto";
 
 const countWords = Xrpc.procedure("com.example.text.countWords", {
   input: Xrpc.json(Schema.Struct({ text: Schema.String })),
@@ -241,7 +241,7 @@ non-2xx responses so the client can decode [`RemoteError`](#remoteerror-class).
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { XrpcClient } from "@effect-atproto/core";
+import { XrpcClient } from "effect-atproto";
 
 const clientLayer = Layer.merge(
   XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
@@ -335,7 +335,7 @@ For a custom Effect transport, use [`fromSession`](#fromsession).
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Syntax, Xrpc, XrpcClient } from "@effect-atproto/core"
+import { Syntax, Xrpc, XrpcClient } from "effect-atproto"
 
 const getSession = Xrpc.query("com.atproto.server.getSession", {
   output: Xrpc.json(Schema.Struct({ did: Syntax.Did }))
@@ -424,7 +424,7 @@ before the remote error body can be decoded.
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Xrpc, XrpcClient } from "@effect-atproto/core"
+import { Xrpc, XrpcClient } from "effect-atproto"
 
 const status = Xrpc.query("com.example.account.status", {
   output: Xrpc.json(Schema.Struct({ ready: Schema.Boolean }))
@@ -465,7 +465,7 @@ use the verified PDS origin.
 
 ```ts
 import { Context, Schema } from "effect"
-import { Xrpc, type XrpcClient } from "@effect-atproto/core"
+import { Xrpc, type XrpcClient } from "effect-atproto"
 
 class Account extends Context.Service<Account, XrpcClient.SessionClient>()("settings/Account") {}
 const setTheme = Xrpc.procedure("com.example.settings.setTheme", {
@@ -658,7 +658,7 @@ malformed error response produces a [`ResponseError`](#responseerror-class).
 
 ```ts
 import { Effect, Option } from "effect"
-import { Identity, type Syntax, XrpcClient } from "@effect-atproto/core"
+import { Identity, type Syntax, XrpcClient } from "effect-atproto"
 
 const findDid = (handle: Syntax.Handle) =>
   XrpcClient.query(Identity.resolveHandleQuery, {

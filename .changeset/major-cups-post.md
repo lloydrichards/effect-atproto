@@ -1,5 +1,5 @@
 ---
-"@effect-atproto/core": minor
+"effect-atproto": minor
 ---
 
 **Breaking changes.** Provide `XrpcClient.Client.layer` for HTTP calls. Use `XrpcClient.Client` for the service requirement and `XrpcClient.Client["Service"]` for a client value. Call `XrpcClient.subscribe` directly with a WebSocket constructor.

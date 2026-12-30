@@ -1,5 +1,5 @@
 // https://atproto.com/specs/handle#usage-and-implementation-guidelines
-import { XrpcClient } from "@effect-atproto/core";
+import { XrpcClient } from "effect-atproto";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
 import {
   Config,

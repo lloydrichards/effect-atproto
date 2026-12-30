@@ -1,5 +1,5 @@
 ---
-"@effect-atproto/core": minor
+"effect-atproto": minor
 ---
 
 Validate URI and language fields with `Syntax.Uri` and `Syntax.Language`. Both schemas preserve the original spelling.

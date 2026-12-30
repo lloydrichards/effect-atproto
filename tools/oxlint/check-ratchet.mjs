@@ -745,6 +745,8 @@ const secretImports =
 checkCases(
   "anti-slop-effect/no-redacted-telemetry",
   [
+    'import {XrpcServer as Server} from "effect-atproto"; import {Redacted as R} from "effect"; Server.error("Bad",{message:R.value(token)})',
+    'import {error as fail} from "effect-atproto/XrpcServer"; import {Redacted as R} from "effect"; fail("Bad",{message:R.value(token)})',
     'import {Data, Redacted as R} from "effect"; class Lost extends Data.TaggedError("Lost")<{cause: Error}> {} new Lost({cause:Error(R.value(token))})',
     'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; const Lost=Schema.TaggedStruct("Lost",{message:Schema.String}); E.mapError(job,()=>Lost.make({message:R.value(token)}))',
     'import { Effect as E, Schema, Cause, Redacted as R, pipe } from "effect"; pipe(Cause.fail(R.value(token)), E.failCause)',
@@ -925,6 +927,12 @@ checkCases(
       ),
     'import { XrpcClient as X } from "@effect-atproto/core"; ' +
       sqlBody("yield* sql.withTransaction(X.query(endpoint, options))"),
+    'import { XrpcClient as X } from "effect-atproto"; ' +
+      sqlBody("yield* sql.withTransaction(X.query(endpoint, options))"),
+    'import { XrpcClient as X } from "#core"; ' +
+      sqlBody("yield* sql.withTransaction(X.query(endpoint, options))"),
+    'import { procedure as send } from "effect-atproto/XrpcClient"; ' +
+      sqlBody("yield* sql.withTransaction(send(endpoint, options))"),
     'import { procedure as send } from "@effect-atproto/core/XrpcClient"; ' +
       sqlBody("yield* sql.withTransaction(send(endpoint, options))"),
     'import * as X from "@effect-atproto/core/XrpcClient"; ' +
@@ -934,6 +942,8 @@ checkCases(
     ),
   ],
   [
+    'import { Xrpc as X } from "effect-atproto"; ' +
+      sqlBody("yield* sql.withTransaction(X.query(nsid, options))"),
     'import { Xrpc as X } from "@effect-atproto/core"; ' +
       sqlBody("yield* sql.withTransaction(X.query(nsid, options))"),
     'import { XrpcClient as X } from "@effect-atproto/core"; ' +

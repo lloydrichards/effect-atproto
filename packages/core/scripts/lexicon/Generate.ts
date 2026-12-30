@@ -882,9 +882,7 @@ function moduleSource(
       Arr.filter(modules, (name) => imports.has(name)),
       (name) => {
         const path =
-          target === "internal"
-            ? `../${name}.js`
-            : `@effect-atproto/core/${name}`;
+          target === "internal" ? `../${name}.js` : `effect-atproto/${name}`;
 
         return `import * as ${name} from "${path}";`;
       },

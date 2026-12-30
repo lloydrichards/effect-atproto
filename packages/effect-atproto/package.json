@@ -1,0 +1,117 @@
+{
+  "name": "effect-atproto",
+  "description": "AT Protocol clients, servers and Bluesky profiles and posts with Effect",
+  "license": "MIT",
+  "files": [
+    "CHANGELOG.md",
+    "GUIDE.md",
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
+  ],
+  "peerDependencies": {
+    "@atproto/repo": "0.13.0",
+    "effect": "4.2.1"
+  },
+  "peerDependenciesMeta": {
+    "@atproto/repo": {
+      "optional": true
+    }
+  },
+  "version": "0.2.0",
+  "type": "module",
+  "sideEffects": false,
+  "homepage": "https://effect-atproto.lloydrichards.dev/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lloydrichards/effect-atproto.git",
+    "directory": "packages/effect-atproto"
+  },
+  "bugs": {
+    "url": "https://github.com/lloydrichards/effect-atproto/issues"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "prepack": "npm run build",
+    "pack:check": "bash scripts/check-package.sh"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./AtUri": {
+      "types": "./dist/AtUri.d.ts",
+      "import": "./dist/AtUri.js"
+    },
+    "./Car": {
+      "types": "./dist/Car.d.ts",
+      "import": "./dist/Car.js"
+    },
+    "./Identity": {
+      "types": "./dist/Identity.d.ts",
+      "import": "./dist/Identity.js"
+    },
+    "./LexCbor": {
+      "types": "./dist/LexCbor.d.ts",
+      "import": "./dist/LexCbor.js"
+    },
+    "./Lexicon": {
+      "types": "./dist/Lexicon.d.ts",
+      "import": "./dist/Lexicon.js"
+    },
+    "./Repo": {
+      "types": "./dist/Repo.d.ts",
+      "import": "./dist/Repo.js"
+    },
+    "./SignedRepo": {
+      "types": "./dist/SignedRepo.d.ts",
+      "import": "./dist/SignedRepo.js"
+    },
+    "./Sync": {
+      "types": "./dist/Sync.d.ts",
+      "import": "./dist/Sync.js"
+    },
+    "./Syntax": {
+      "types": "./dist/Syntax.d.ts",
+      "import": "./dist/Syntax.js"
+    },
+    "./Tid": {
+      "types": "./dist/Tid.d.ts",
+      "import": "./dist/Tid.js"
+    },
+    "./Xrpc": {
+      "types": "./dist/Xrpc.d.ts",
+      "import": "./dist/Xrpc.js"
+    },
+    "./XrpcClient": {
+      "types": "./dist/XrpcClient.d.ts",
+      "import": "./dist/XrpcClient.js"
+    },
+    "./XrpcServer": {
+      "types": "./dist/XrpcServer.d.ts",
+      "import": "./dist/XrpcServer.js"
+    },
+    "./bsky": {
+      "types": "./dist/bsky/index.d.ts",
+      "import": "./dist/bsky/index.js"
+    },
+    "./bsky/Profile": {
+      "types": "./dist/bsky/Profile.d.ts",
+      "import": "./dist/bsky/Profile.js"
+    },
+    "./bsky/Post": {
+      "types": "./dist/bsky/Post.d.ts",
+      "import": "./dist/bsky/Post.js"
+    }
+  },
+  "imports": {
+    "#core": "./dist/index.js"
+  }
+}

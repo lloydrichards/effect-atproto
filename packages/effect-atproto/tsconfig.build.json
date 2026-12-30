@@ -1,0 +1,9 @@
+{
+  "extends": "../bsky/tsconfig.build.json",
+  "compilerOptions": {
+    "outDir": "dist/bsky",
+    "paths": {
+      "#core": ["./dist/index.d.ts"]
+    }
+  }
+}

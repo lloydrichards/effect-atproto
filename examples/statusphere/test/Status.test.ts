@@ -1,5 +1,5 @@
 // The record schema comes from ../lexicons/status.json.
-import { XrpcClient } from "@effect-atproto/core";
+import { XrpcClient } from "effect-atproto";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestHost } from "effect/ui/testing";

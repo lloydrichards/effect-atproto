@@ -33,11 +33,24 @@ Open the [local app](http://127.0.0.1:13000). Sign in as `alice.test` with `PDS_
 - [Run the read-only viewer with Docker Compose](.docs/agents/compose.md) and [present a live edit](apps/client/README.md#present-a-live-edit).
 - [Find local ports and data](.docs/agents/alchemy.md), [run the checks](.docs/agents/testing.md#checks) or browse the [project guides](.docs/README.md).
 
-## SDKs
+## SDK
+
+For version 0.3.0, one package includes both the AT Protocol and Bluesky APIs. Use Node.js 24 or later with ES modules.
+
+```sh
+npm install --save-exact effect-atproto@0.3.0 effect@4.2.1
+```
+
+```ts
+import { Repo, XrpcClient } from "effect-atproto";
+import { Post, Profile } from "effect-atproto/bsky";
+```
+
+Before publication, run `bun run --cwd packages/effect-atproto build` after installing workspace dependencies and use the examples in this checkout.
 
 [Follow the SDK examples](examples/README.md) from a public read to an authenticated write.
 
-- [`@effect-atproto/core`](packages/core/README.md) provides AT Protocol clients and servers. [Explore a public repository](examples/repo-explorer/README.md) or [publish an emoji with Effect UI](examples/statusphere/README.md).
-- [`@effect-atproto/bsky`](packages/bsky/README.md) reads profiles and publishes text posts. [Run the Bluesky bot](examples/bluesky-bot/README.md).
+- [`effect-atproto`](packages/effect-atproto/README.md) provides AT Protocol clients and servers. [Explore a public repository](examples/repo-explorer/README.md) or [publish an emoji with Effect UI](examples/statusphere/README.md).
+- [`effect-atproto/bsky`](packages/bsky/README.md) reads profiles and publishes text posts. [Run the Bluesky bot](examples/bluesky-bot/README.md).
 
 [Release checklist](.changeset/README.md)

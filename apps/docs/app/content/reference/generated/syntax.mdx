@@ -5,7 +5,7 @@ preserves the original string. The checks run locally, so a valid handle
 or record URI can still point to an account or record that does not exist.
 
 ```ts
-import { Syntax } from "@effect-atproto/core";
+import { Syntax } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -17,7 +17,7 @@ record key. [`AtIdentifier`](#atidentifier) accepts either a handle or a DID.
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const lookup = Schema.Struct({
   repo: Syntax.AtIdentifier,
@@ -43,7 +43,7 @@ For a repository lookup, either form can supply the `repo` parameter.
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const decodeRepo = Schema.decodeUnknownSync(Syntax.AtIdentifier)
 const byHandle = decodeRepo("alice.example.com")
@@ -79,7 +79,7 @@ handles and collection authorities and uppercase hexadecimal escapes.
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const uri = Schema.decodeUnknownSync(Syntax.AtUri)("at://bsky.app/app.bsky.actor.profile/self")
 ```
@@ -102,7 +102,7 @@ digest. [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cidlinkfromstring)
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const cid = Schema.decodeUnknownSync(Syntax.Cid)("bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu")
 ```
@@ -130,7 +130,7 @@ The UTC year must be between 0000 and 9999, inclusive.
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const wire = "2024-02-29T23:59:59.9876543210-07:00"
 const createdAt = Schema.decodeUnknownSync(Syntax.Datetime)(wire)
@@ -161,7 +161,7 @@ checks whether it supports that method when it fetches the DID document.
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const did = Schema.decodeUnknownSync(Syntax.Did)("did:web:alice.example.com")
 ```
@@ -189,7 +189,7 @@ and verifies that the DID document claims the handle.
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const handle = Schema.decodeUnknownSync(Syntax.Handle)("Alice.example.com")
 console.log(handle) // Alice.example.com
@@ -230,7 +230,7 @@ and digits. Decoding preserves case.
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const method = Schema.decodeUnknownSync(Syntax.Nsid)("com.atproto.repo.getRecord")
 ```
@@ -259,7 +259,7 @@ check. A collection can require a [`Tid`](#tid) or a literal such as
 
 ```ts
 import { Schema } from "effect"
-import { Syntax } from "@effect-atproto/core"
+import { Syntax } from "effect-atproto"
 
 const key = Schema.decodeUnknownSync(Syntax.RecordKey)("self")
 const path = `app.bsky.actor.profile/${key}`
@@ -296,7 +296,7 @@ and a valid first digit. Decoding preserves the string. Use
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "@effect-atproto/core"
+import { Lexicon } from "effect-atproto"
 
 const notes = Lexicon.collection("com.example.note", {
   key: "tid",

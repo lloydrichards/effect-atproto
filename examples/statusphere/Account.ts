@@ -4,7 +4,7 @@ import {
   OAuthCallbackError,
   type OAuthSession,
 } from "@atproto/oauth-client-browser";
-import { Syntax, XrpcClient } from "@effect-atproto/core";
+import { Syntax, XrpcClient } from "effect-atproto";
 import { Context, Data, Effect, Layer, Predicate, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { CurrentAccount, scope, Status, syncStatuses } from "./Status";

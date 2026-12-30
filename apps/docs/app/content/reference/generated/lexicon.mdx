@@ -7,7 +7,7 @@ Define a record and its key rule with [`collection`](#collection). Validate
 JSON wire values with [`JsonObject`](#jsonobject) or [`JsonValue`](#jsonvalue).
 
 ```ts
-import { Lexicon } from "@effect-atproto/core";
+import { Lexicon } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -16,7 +16,7 @@ import { Lexicon } from "@effect-atproto/core";
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "@effect-atproto/core"
+import { Lexicon } from "effect-atproto"
 
 const Image = Lexicon.typedObject("com.example.embed#image", {
   alt: Schema.String
@@ -64,7 +64,7 @@ record. The JSON or CBOR transport validates the surrounding AT data model.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon, Repo } from "@effect-atproto/core"
+import { Lexicon, Repo } from "effect-atproto"
 
 const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
@@ -170,7 +170,7 @@ Duplicate tags throw when constructing the union.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "@effect-atproto/core"
+import { Lexicon } from "effect-atproto"
 
 const Embed = Lexicon.openUnion([Lexicon.typedObject("com.example.embed#image", { alt: Schema.String })])
 const accepts = Schema.is(Embed)
@@ -213,7 +213,7 @@ as the first argument.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "@effect-atproto/core"
+import { Lexicon } from "effect-atproto"
 
 const Link = Lexicon.typedObject("com.example.link", { url: Schema.String })
 const link = Schema.decodeUnknownSync(Link)({
@@ -270,7 +270,7 @@ inside that map but fails validation on its own.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "@effect-atproto/core"
+import { Lexicon } from "effect-atproto"
 
 const accepts = Schema.is(Lexicon.JsonObject)
 const bytes = { $bytes: "AP8=" }
@@ -316,7 +316,7 @@ a nonempty `mimeType` and a nonnegative integer `size`.
 
 ```ts
 import { Schema } from "effect"
-import { Lexicon } from "@effect-atproto/core"
+import { Lexicon } from "effect-atproto"
 
 const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
   $type: "blob",
@@ -358,7 +358,7 @@ is inclusive, in bytes. The PDS checks the file when a record references it.
 
 ```ts
 import { ByteSize, Schema } from "effect"
-import { Lexicon } from "@effect-atproto/core"
+import { Lexicon } from "effect-atproto"
 
 const accepts = Schema.is(Lexicon.blob({ accept: ["image/*"], maxSize: ByteSize.megabytes(2) }))
 ```

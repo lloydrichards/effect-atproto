@@ -11,8 +11,7 @@ import {
 } from "mdast-util-to-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Plugin } from "vite";
-import bsky from "../../../../packages/bsky/package.json" with { type: "json" };
-import sdk from "../../../../packages/core/package.json" with { type: "json" };
+import sdk from "../../../../packages/effect-atproto/package.json" with { type: "json" };
 import { docsPages, docsSections, pagePath, type Page } from "../docs-pages.ts";
 import { siteUrl } from "../site-url.ts";
 
@@ -20,8 +19,8 @@ const peers = sdk.peerDependencies;
 
 const compatibility = Arr.join(
   [
-    `These examples use ${sdk.name} ${sdk.version}, ${bsky.name} ${bsky.version}, Effect ${peers.effect} and Node.js ${sdk.engines.node}.`,
-    "Import Post and Profile from `@effect-atproto/bsky` and protocol modules from `@effect-atproto/core`.",
+    `These examples use ${sdk.name} ${sdk.version}, Effect ${peers.effect} and Node.js ${sdk.engines.node}.`,
+    "Import Post and Profile from `effect-atproto/bsky` and protocol modules from `effect-atproto`.",
     `Install the optional \`@atproto/repo@${peers["@atproto/repo"]}\` peer when providing \`SignedRepo.Repository.layer\`.`,
   ],
   "\n",
@@ -53,7 +52,7 @@ const markdownIndex = () => {
       [
         `- [Guides and examples](${siteUrl("/llms-guides.txt")}): All tutorials and guides without the API reference.`,
         `- [Complete documentation](${siteUrl("/llms-full.txt")}): All guides and API modules in one file.`,
-        "- [Release notes](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/CHANGELOG.md): Check which release introduced a change.",
+        "- [Release notes](https://github.com/lloydrichards/effect-atproto/blob/main/packages/effect-atproto/CHANGELOG.md): Check which release introduced a change.",
       ],
       "\n",
     ),

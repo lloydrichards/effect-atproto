@@ -9,7 +9,7 @@ to [`XrpcClient.subscribe`](/docs/reference/xrpcclient#subscribe). Your applicat
 stores its own checkpoints.
 
 ```ts
-import { Sync } from "@effect-atproto/core";
+import { Sync } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -19,7 +19,7 @@ import { Sync } from "@effect-atproto/core";
 ```ts
 import { Console, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Sync, XrpcClient } from "@effect-atproto/core"
+import { Sync, XrpcClient } from "effect-atproto"
 
 const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer))
 
@@ -54,7 +54,7 @@ reading, since the reported length can be absent or inaccurate.
 
 ```ts
 import { Effect, Stream } from "effect"
-import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
+import { Sync, type Syntax, XrpcClient } from "effect-atproto"
 
 const download = (
   origin: string,
@@ -105,7 +105,7 @@ recover after missing events.
 
 ```ts
 import { Effect, Stream } from "effect"
-import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
+import { Sync, type Syntax, XrpcClient } from "effect-atproto"
 
 const saveSnapshot = (origin: string, did: Syntax.Did, write: (chunk: Uint8Array) => Effect.Effect<void>) =>
   Effect.gen(function* () {
@@ -151,7 +151,7 @@ for hosting status and handle changes between requests.
 
 ```ts
 import { Effect } from "effect"
-import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
+import { Sync, type Syntax, XrpcClient } from "effect-atproto"
 
 const isCurrent = (origin: string, did: Syntax.Did, saved: string) =>
   Effect.gen(function* () {
@@ -193,7 +193,7 @@ The result applies to that host. An inactive repository can lack a
 
 ```ts
 import { Effect } from "effect"
-import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core"
+import { Sync, type Syntax, XrpcClient } from "effect-atproto"
 
 const describe = (origin: string, did: Syntax.Did) =>
   Effect.gen(function* () {
@@ -246,7 +246,7 @@ cursor on a single-item page even when more repositories are available.
 **Example** (Resume a listing from the previous page's cursor)
 
 ```ts
-import { Sync, XrpcClient } from "@effect-atproto/core"
+import { Sync, XrpcClient } from "effect-atproto"
 
 const nextPage = (origin: string, cursor: string) =>
   XrpcClient.query(Sync.listRepos, { origin, params: { cursor, limit: 100 } })
@@ -307,7 +307,7 @@ each affected account.
 ```ts
 import { Console, Effect, Stream } from "effect"
 import { Socket } from "effect/socket"
-import { Sync, XrpcClient } from "@effect-atproto/core"
+import { Sync, XrpcClient } from "effect-atproto"
 
 const inspect = (origin: string, cursor: number) =>
   Effect.gen(function* () {

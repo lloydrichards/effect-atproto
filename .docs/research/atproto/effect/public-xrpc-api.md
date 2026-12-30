@@ -50,7 +50,7 @@ sources:
     resource: ../../../../packages/core/test/XrpcClient.test.ts
     title: AppView and PDS destinations, response failures, and schema scopes
   - id: usage
-    resource: ../../../../packages/core/GUIDE.md#develop
+    resource: ../../../../packages/effect-atproto/GUIDE.md#develop
     title: Package checks and compiled example
   - id: xrpc
     resource: https://atproto.com/specs/xrpc

@@ -12,7 +12,7 @@ import {
   Runtime,
   Schema,
 } from "effect";
-import { Car, LexCbor } from "@effect-atproto/core";
+import { Car, LexCbor } from "effect-atproto";
 import { CID } from "multiformats/cid";
 import { sha256 } from "multiformats/hashes/sha2";
 import { WebSocketServer } from "ws";

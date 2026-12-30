@@ -1,6 +1,6 @@
-# Learn the SDKs through examples
+# Learn the SDK through examples
 
-Start with a public read, then follow a write from the command line or the browser. Each guide runs against the SDKs in this checkout. You can run each example on its own without starting the local stack.
+Start with a public read, then follow a write from the command line or the browser. Each guide runs against the SDK in this checkout. You can run each example on its own without starting the local stack.
 
 | Example                                                       | What to follow in the code                                                     | Account and network                                              |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
@@ -10,4 +10,4 @@ Start with a public read, then follow a write from the command line or the brows
 
 Use Bun 1.5.0 and Node.js 24 or later. Start each guide at the repository root. Each guide includes integration tests you can run locally without an account.
 
-For more on the client and repository operations, see the [core SDK guide](../packages/core/GUIDE.md). For Bluesky-specific operations, see the [Bluesky SDK](../packages/bsky/README.md).
+For more on the client and repository operations, see the [core SDK guide](../packages/effect-atproto/GUIDE.md). For Bluesky-specific operations, see the [Bluesky entry point](../packages/bsky/README.md).

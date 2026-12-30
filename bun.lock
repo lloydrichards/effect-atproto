@@ -70,8 +70,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@base-ui/react": "1.9.0",
-        "@effect-atproto/bsky": "workspace:*",
-        "@effect-atproto/core": "workspace:*",
         "@effect/atom-react": "4.2.1",
         "@fontsource-variable/inter": "5.3.0",
         "@mdx-js/react": "^3.1.1",
@@ -80,6 +78,7 @@
         "class-variance-authority": "0.7.1",
         "clsx": "2.1.1",
         "effect": "4.2.1",
+        "effect-atproto": "workspace:*",
         "isbot": "^5.2.3",
         "lucide-react": "^1.72.0",
         "react": "^19.3.1",
@@ -166,10 +165,9 @@
       "name": "@repo/bluesky-bot",
       "version": "0.0.0",
       "dependencies": {
-        "@effect-atproto/bsky": "workspace:*",
-        "@effect-atproto/core": "workspace:*",
         "@effect/platform-bun": "4.2.1",
         "effect": "4.2.1",
+        "effect-atproto": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.5.0",
@@ -180,9 +178,9 @@
       "name": "@repo/repo-explorer",
       "version": "0.0.0",
       "dependencies": {
-        "@effect-atproto/core": "workspace:*",
         "@effect/platform-bun": "4.2.1",
         "effect": "4.2.1",
+        "effect-atproto": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.5.0",
@@ -194,10 +192,10 @@
       "version": "0.0.0",
       "dependencies": {
         "@atproto/oauth-client-browser": "0.6.2",
-        "@effect-atproto/core": "workspace:*",
         "@fontsource-variable/inter": "5.3.0",
         "@repo/design-system": "workspace:*",
         "effect": "4.2.1",
+        "effect-atproto": "workspace:*",
       },
       "devDependencies": {
         "@tailwindcss/vite": "^4.3.5",
@@ -209,16 +207,12 @@
     },
     "packages/bsky": {
       "name": "@effect-atproto/bsky",
-      "version": "0.2.0",
+      "version": "0.0.0",
       "devDependencies": {
         "@effect-atproto/core": "workspace:*",
         "@repo/config-typescript": "workspace:*",
         "effect": "4.2.1",
         "vitest": "^5.1.2",
-      },
-      "peerDependencies": {
-        "@effect-atproto/core": "0.2.0",
-        "effect": "4.2.1",
       },
     },
     "packages/config-typescript": {
@@ -227,7 +221,7 @@
     },
     "packages/core": {
       "name": "@effect-atproto/core",
-      "version": "0.2.0",
+      "version": "0.0.0",
       "devDependencies": {
         "@atproto/crypto": "0.5.9",
         "@atproto/repo": "0.13.0",
@@ -237,13 +231,6 @@
         "effect": "4.2.1",
         "vitest": "^5.1.2",
       },
-      "peerDependencies": {
-        "@atproto/repo": "0.13.0",
-        "effect": "4.2.1",
-      },
-      "optionalPeers": [
-        "@atproto/repo",
-      ],
     },
     "packages/design-system": {
       "name": "@repo/design-system",
@@ -262,6 +249,17 @@
       "devDependencies": {
         "@repo/config-typescript": "workspace:*",
       },
+    },
+    "packages/effect-atproto": {
+      "name": "effect-atproto",
+      "version": "0.2.0",
+      "peerDependencies": {
+        "@atproto/repo": "0.13.0",
+        "effect": "4.2.1",
+      },
+      "optionalPeers": [
+        "@atproto/repo",
+      ],
     },
     "tools/api-docs": {
       "name": "@repo/api-docs",
@@ -1321,6 +1319,8 @@
     "eastasianwidth": ["eastasianwidth@0.2.0", "", {}, "sha512-I88TYZWc9XiYHRQ4/3c5rjjfgkjhLyW2luGIheGERbNQ6OY7yTybanSpDXZa8y7VUP9YmDcYa+eyq4ca7iLqWA=="],
 
     "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
+
+    "effect-atproto": ["effect-atproto@workspace:packages/effect-atproto"],
 
     "electron-to-chromium": ["electron-to-chromium@1.5.511", "", {}, "sha512-QNtMvwPwR+V6o22/rK59BeKI7BQSElZysdRb1jZUEYBMZ1B+5dGm2fVU2u0t0tyteFsu9oVTI41/M37GQpAWcA=="],
 

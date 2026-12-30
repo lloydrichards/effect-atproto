@@ -14,7 +14,7 @@
  *
  * ```ts
  * import { Effect, Option } from "effect";
- * import { SignedRepo, type Syntax } from "@effect-atproto/core";
+ * import { SignedRepo, type Syntax } from "effect-atproto";
  *
  * const posts = (did: string, bytes: Uint8Array, head: Syntax.Cid) =>
  *   Effect.gen(function* () {
@@ -177,7 +177,7 @@ export class Signer extends Context.Service<
    *
    * ```ts
    * import { Effect } from "effect";
-   * import { SignedRepo } from "@effect-atproto/core";
+   * import { SignedRepo } from "effect-atproto";
    *
    * const stage = (view: SignedRepo.Snapshot, keypair: SignedRepo.Keypair) =>
    *   view.stageDelete({ collection: "app.bsky.actor.profile", rkey: "self" }).pipe(
@@ -242,7 +242,7 @@ export interface RecordInput extends Readonly<
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon, SignedRepo } from "@effect-atproto/core";
+ * import { Lexicon, SignedRepo } from "effect-atproto";
  *
  * const note = Lexicon.collection("com.example.note", {
  *   key: "tid",
@@ -302,7 +302,7 @@ export interface Head {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { LexCbor, type SignedRepo } from "@effect-atproto/core";
+ * import { LexCbor, type SignedRepo } from "effect-atproto";
  *
  * const post = LexCbor.from(Schema.Struct({
  *   $type: Schema.Literal("app.bsky.feed.post"),
@@ -335,7 +335,7 @@ export interface RecordPage {
  *
  * ```ts
  * import type { Array as Arr } from "effect";
- * import type { SignedRepo } from "@effect-atproto/core";
+ * import type { SignedRepo } from "effect-atproto";
  *
  * const collection = "dev.lloydrichards.statusphere.status";
  * const writes: Arr.NonEmptyReadonlyArray<SignedRepo.RecordWrite> = [
@@ -365,7 +365,7 @@ export type RecordWrite = {
  * **Example** (Read the CID of the affected record)
  *
  * ```ts
- * import type { SignedRepo } from "@effect-atproto/core";
+ * import type { SignedRepo } from "effect-atproto";
  *
  * const affectedCid = (op: SignedRepo.RecordOperation) =>
  *   op.action === "delete" ? op.prev?.toString() : op.cid.toString();
@@ -486,7 +486,7 @@ export interface RecoveredSnapshot extends StagedWrite {}
  *
  * ```ts
  * import { Effect, Option } from "effect";
- * import { SignedRepo } from "@effect-atproto/core";
+ * import { SignedRepo } from "effect-atproto";
  *
  * const firstProfile = (did: string) =>
  *   Effect.gen(function* () {
@@ -607,7 +607,7 @@ export class Repository extends Context.Service<
      *
      * ```ts
      * import { Effect, Option } from "effect";
-     * import { SignedRepo } from "@effect-atproto/core";
+     * import { SignedRepo } from "effect-atproto";
      *
      * const profile = (did: string, bytes: Uint8Array, recordCid: string) =>
      *   Effect.gen(function* () {
@@ -645,7 +645,7 @@ export class Repository extends Context.Service<
      *
      * ```ts
      * import { Option } from "effect";
-     * import { SignedRepo } from "@effect-atproto/core";
+     * import { SignedRepo } from "effect-atproto";
      *
      * const advance = (
      *   did: string,
@@ -686,7 +686,7 @@ export class Repository extends Context.Service<
      *
      * ```ts
      * import { Effect, Option } from "effect";
-     * import { SignedRepo } from "@effect-atproto/core";
+     * import { SignedRepo } from "effect-atproto";
      *
      * const recoverAt = (
      *   did: string,

@@ -13,7 +13,7 @@ const operation = (body: string) =>
     `{"main":{"type":"query","output":{"encoding":"application/json","schema":${body}}}}`,
   );
 
-// scripts/check-package.sh compiles and runs the successful examples from
+// packages/effect-atproto/scripts/check-package.sh compiles and runs the successful examples from
 // test/fixtures/lexicons. Keep diagnostics and stable generation order here.
 it("generates the same module regardless of input order", () => {
   const query = operation('{"type":"ref","ref":"com.example.object"}');

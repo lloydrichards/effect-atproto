@@ -1,23 +1,9 @@
 {
+  "private": true,
   "name": "@effect-atproto/core",
   "description": "Effect-first XRPC, repository, and sync APIs for AT Protocol",
   "license": "MIT",
-  "files": [
-    "CHANGELOG.md",
-    "GUIDE.md",
-    "dist/**/*.js",
-    "dist/**/*.d.ts"
-  ],
-  "peerDependencies": {
-    "@atproto/repo": "0.13.0",
-    "effect": "4.2.1"
-  },
-  "peerDependenciesMeta": {
-    "@atproto/repo": {
-      "optional": true
-    }
-  },
-  "version": "0.2.0",
+  "version": "0.0.0",
   "type": "module",
   "sideEffects": false,
   "homepage": "https://effect-atproto.lloydrichards.dev/",
@@ -32,19 +18,12 @@
   "engines": {
     "node": ">=24"
   },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
   "scripts": {
     "type-check": "bun run lexicon:check && tsc --noEmit && tsc -p test/integration --noEmit && tsc -p scripts && bun run build",
     "test": "vitest run --exclude 'test/integration/**'",
     "test:integration": "bun --bun vitest run --pool=threads test/integration",
     "clean": "git clean -xdf .cache .turbo dist node_modules tsconfig.tsbuildinfo",
     "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
-    "pack": "npm pack",
-    "prepack": "npm run build",
-    "pack:check": "bash scripts/check-package.sh",
     "dev": "tsc -p tsconfig.build.json --watch",
     "lexicon:generate": "bun scripts/lexicon.mjs",
     "lexicon:check": "bun scripts/lexicon.mjs --check",

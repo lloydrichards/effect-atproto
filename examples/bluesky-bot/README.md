@@ -2,12 +2,11 @@
 
 ## Preview without an account
 
-Use Bun 1.5.0 and Node.js 24 or later. Build both SDKs from the repository root.
+Use Bun 1.5.0 and Node.js 24 or later. Build the SDK from the repository root.
 
 ```sh
 bun install --frozen-lockfile
-bun run --cwd packages/core build
-bun run --cwd packages/bsky build
+bun run --cwd packages/effect-atproto build
 cd examples/bluesky-bot
 bun start "Hello from Effect!"
 ```

@@ -9,7 +9,7 @@ each other. If you already have a DID, [`Resolver.resolveDidDocument`](#resolved
 fetches the document without requiring a handle.
 
 ```ts
-import { Identity } from "@effect-atproto/core";
+import { Identity } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -19,7 +19,7 @@ import { Identity } from "@effect-atproto/core";
 ```ts
 import { Console, Effect, Layer, Option } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Identity } from "@effect-atproto/core"
+import { Identity } from "effect-atproto"
 
 const layer = Identity.Resolver.layer().pipe(Layer.provide(FetchHttpClient.layer))
 
@@ -69,7 +69,7 @@ or without `HttpClient.filterStatusOk`.
 ```ts
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Identity } from "@effect-atproto/core"
+import { Identity } from "effect-atproto"
 
 const checkPair = (handle: string, did: string) => {
   const layer = Identity.Resolver.layer({
@@ -123,7 +123,7 @@ even if a later alias matches.
 
 ```ts
 import { Effect } from "effect";
-import { Identity } from "@effect-atproto/core";
+import { Identity } from "effect-atproto";
 
 const serverFor = (handle: string) =>
   Effect.gen(function* () {
@@ -153,7 +153,7 @@ DID fails with `HandleMismatch`.
 
 ```ts
 import { Effect } from "effect";
-import { Identity } from "@effect-atproto/core";
+import { Identity } from "effect-atproto";
 
 const handleFor = (did: string) =>
   Identity.Resolver.use((resolver) =>
@@ -225,7 +225,7 @@ matches the requested DID.
 
 ```ts
 import { Schema } from "effect"
-import { Identity } from "@effect-atproto/core"
+import { Identity } from "effect-atproto"
 
 const document = Schema.decodeUnknownSync(Identity.DidDocument)({
   id: "did:web:alice.example.com",
@@ -287,7 +287,7 @@ names and HTTP on `localhost` with an optional percent-encoded port.
 
 ```ts
 import { Option } from "effect"
-import { Identity } from "@effect-atproto/core"
+import { Identity } from "effect-atproto"
 
 const parsed = Identity.parseWebDid("did:web:localhost%3A9001", {
   allowDevelopment: true
@@ -322,7 +322,7 @@ also accepts HTTP on `localhost`.
 **Example** (Read an origin with a custom port)
 
 ```ts
-import { Identity } from "@effect-atproto/core"
+import { Identity } from "effect-atproto"
 
 const origin = Identity.pdsOrigin({
   id: "did:web:alice.example.com",
@@ -364,7 +364,7 @@ a signature.
 
 ```ts
 import { Effect } from "effect"
-import { Identity } from "@effect-atproto/core"
+import { Identity } from "effect-atproto"
 
 const candidates = (did: string) =>
   Identity.Resolver.use((resolver) => resolver.resolveDidDocument(did).pipe(Effect.map(Identity.signingKeys)))
@@ -395,7 +395,7 @@ through `lookupHandle` and call [`Resolver.resolveHandle`](#resolvehandle).
 **Example** (Look up a handle on the Bluesky AppView)
 
 ```ts
-import { Identity, type Syntax, XrpcClient } from "@effect-atproto/core"
+import { Identity, type Syntax, XrpcClient } from "effect-atproto"
 
 const lookup = (handle: Syntax.Handle) =>
   XrpcClient.query(Identity.resolveHandleQuery, {
@@ -435,7 +435,7 @@ Transport and decoding failures can include a `cause`.
 
 ```ts
 import { Effect } from "effect"
-import { Identity } from "@effect-atproto/core"
+import { Identity } from "effect-atproto"
 
 const findAccount = (handle: string) =>
   Identity.Resolver.use((resolver) => resolver.resolveHandle(handle)).pipe(
