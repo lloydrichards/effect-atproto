@@ -1,7 +1,7 @@
 [
   {
     "title": "AtUri",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/aturi",
     "description": "Build complete record addresses with record and read their components with RecordPartsFromString. For repository and collection addresses use Syntax.AtUri.",
     "symbols": [
@@ -45,7 +45,7 @@
   },
   {
     "title": "Car",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/car",
     "description": "Read and write complete AT Protocol CAR v1 archives in memory. Both read and write verify the block hashes and declared roots.",
     "symbols": [
@@ -89,7 +89,7 @@
   },
   {
     "title": "Identity",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/identity",
     "description": "Look up account handles, verify their binding to a DID and find the account's personal data server (PDS) in its DID document.",
     "symbols": [
@@ -193,7 +193,7 @@
   },
   {
     "title": "LexCbor",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/lexcbor",
     "description": "Encode and decode AT Protocol DRISL-CBOR blocks with Effect Schema. from turns a schema into a codec for bytes. Use CidLink for native links in a block and CidLinkFromString to convert between links and CID strings.",
     "symbols": [
@@ -237,7 +237,7 @@
   },
   {
     "title": "Lexicon",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/lexicon",
     "description": "Build Effect schemas for records and unions identified by a Lexicon $type. Use typedObject to declare a variant and openUnion to support variants that other clients may add. Define a record and its key rule with collection. Validate JSON wire values with JsonObject or JsonValue.",
     "symbols": [
@@ -323,7 +323,7 @@
   },
   {
     "title": "Repo",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/repo",
     "description": "Read and write records on an account's personal data server (PDS). getRecord and listRecords decode records with a schema you supply. streamRecords follows pages automatically.",
     "symbols": [
@@ -409,7 +409,7 @@
   },
   {
     "title": "SignedRepo",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/signedrepo",
     "description": "Read account repository snapshots, stage signed writes on a PDS and verify repository events on a Relay. Repository works with buffered CAR archives. Your application owns durable storage.",
     "symbols": [
@@ -645,7 +645,7 @@
   },
   {
     "title": "Sync",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/sync",
     "description": "Inspect repository heads, download blobs and snapshots, and follow repository events from a PDS or Relay.",
     "symbols": [
@@ -689,7 +689,7 @@
   },
   {
     "title": "Syntax",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/syntax",
     "description": "Check Lexicon string formats with Effect Schema. Decoding preserves the original string. The checks run locally, so a valid handle or record URI can still point to an account or record that does not exist.",
     "symbols": [
@@ -841,7 +841,7 @@
   },
   {
     "title": "Tid",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/tid",
     "description": "Allocate sortable record keys or repository revisions with Generator. Use Syntax.Tid to validate a timestamp identifier (TID) and PartsFromString to inspect its parts.",
     "symbols": [
@@ -879,7 +879,7 @@
   },
   {
     "title": "Xrpc",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/xrpc",
     "description": "Define an XRPC endpoint once and share its descriptor between client and server. Use query for GET, procedure for POST, and subscription for a WebSocket event stream.",
     "symbols": [
@@ -977,7 +977,7 @@
   },
   {
     "title": "XrpcClient",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/xrpcclient",
     "description": "Call XRPC endpoints with query, procedure and subscribe. Provide Client.layer for HTTP calls and a WebSocket constructor for streams. Bind an existing OAuth session to its PDS with fromOAuthSession.",
     "symbols": [
@@ -1165,7 +1165,7 @@
   },
   {
     "title": "XrpcServer",
-    "packageName": "@effect-atproto/core",
+    "packageName": "effect-atproto",
     "slug": "reference/xrpcserver",
     "description": "Serve XRPC queries, procedures and subscriptions with an Effect HTTP router. Assemble the endpoints with group and implement them together with layer.",
     "symbols": [
@@ -1281,7 +1281,7 @@
   },
   {
     "title": "Post",
-    "packageName": "@effect-atproto/bsky",
+    "packageName": "effect-atproto/bsky",
     "slug": "reference/post",
     "description": "Publish a plain-text post with createWithSession for a bound account or create for an authenticated HTTP transport.",
     "symbols": [
@@ -1337,7 +1337,7 @@
   },
   {
     "title": "Profile",
-    "packageName": "@effect-atproto/bsky",
+    "packageName": "effect-atproto/bsky",
     "slug": "reference/profile",
     "description": "Read public profile fields from a Bluesky AppView with get.",
     "symbols": [

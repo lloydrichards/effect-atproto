@@ -14,7 +14,7 @@
  * ```ts
  * import { Console, Effect, Layer } from "effect";
  * import { FetchHttpClient } from "effect/http";
- * import { Identity, XrpcClient } from "@effect-atproto/core";
+ * import { Identity, XrpcClient } from "effect-atproto";
  *
  * const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
  *
@@ -136,7 +136,7 @@ const remoteReasons = Data.taggedEnum<RemoteReason<string>>();
  *
  * ```ts
  * import { Effect, Option } from "effect";
- * import { Identity, type Syntax, XrpcClient } from "@effect-atproto/core";
+ * import { Identity, type Syntax, XrpcClient } from "effect-atproto";
  *
  * const findDid = (handle: Syntax.Handle) =>
  *   XrpcClient.query(Identity.resolveHandleQuery, {
@@ -392,7 +392,7 @@ export class Client extends Context.Service<
      *
      * ```ts
      * import { Effect, Stream } from "effect";
-     * import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core";
+     * import { Sync, type Syntax, XrpcClient } from "effect-atproto";
      *
      * const blobSize = (origin: string, did: Syntax.Did, cid: Syntax.Cid) =>
      *   Effect.gen(function* () {
@@ -431,7 +431,7 @@ export class Client extends Context.Service<
      *
      * ```ts
      * import { Schema } from "effect";
-     * import { Xrpc, XrpcClient } from "@effect-atproto/core";
+     * import { Xrpc, XrpcClient } from "effect-atproto";
      *
      * const countWords = Xrpc.procedure("com.example.text.countWords", {
      *   input: Xrpc.json(Schema.Struct({ text: Schema.String })),
@@ -459,7 +459,7 @@ export class Client extends Context.Service<
    * import { Layer } from "effect";
    * import { FetchHttpClient } from "effect/http";
    * import { Socket } from "effect/socket";
-   * import { XrpcClient } from "@effect-atproto/core";
+   * import { XrpcClient } from "effect-atproto";
    *
    * const clientLayer = Layer.merge(
    *   XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
@@ -517,7 +517,7 @@ export function procedure<D extends Xrpc.Procedure, R = never>(
  * ```ts
  * import { Effect, Stream } from "effect";
  * import { Socket } from "effect/socket";
- * import { Sync, XrpcClient } from "@effect-atproto/core";
+ * import { Sync, XrpcClient } from "effect-atproto";
  *
  * const firstEvent = Effect.gen(function* () {
  *   const events = XrpcClient.subscribe(Sync.subscribeRepos, {
@@ -581,7 +581,7 @@ export interface Session<E> {
  *
  * ```ts
  * import { Context, Schema } from "effect";
- * import { Xrpc, type XrpcClient } from "@effect-atproto/core";
+ * import { Xrpc, type XrpcClient } from "effect-atproto";
  *
  * class Account extends Context.Service<Account, XrpcClient.SessionClient>()("settings/Account") {}
  * const setTheme = Xrpc.procedure("com.example.settings.setTheme", {
@@ -641,7 +641,7 @@ export class SessionOriginError extends Data.TaggedError(
  *
  * ```ts
  * import { Effect, Schema } from "effect";
- * import { Xrpc, XrpcClient } from "@effect-atproto/core";
+ * import { Xrpc, XrpcClient } from "effect-atproto";
  *
  * const status = Xrpc.query("com.example.account.status", {
  *   output: Xrpc.json(Schema.Struct({ ready: Schema.Boolean })),
@@ -780,7 +780,7 @@ const oauth = <A, E>(run: () => PromiseLike<A>, error: () => E) =>
  *
  * ```ts
  * import { Effect, Schema } from "effect";
- * import { Syntax, Xrpc, XrpcClient } from "@effect-atproto/core";
+ * import { Syntax, Xrpc, XrpcClient } from "effect-atproto";
  *
  * const getSession = Xrpc.query("com.atproto.server.getSession", {
  *   output: Xrpc.json(Schema.Struct({ did: Syntax.Did })),

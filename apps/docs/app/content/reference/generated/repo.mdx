@@ -13,7 +13,7 @@ Supply one record schema that requires a value on both sides. Use
 belong inside that schema.
 
 ```ts
-import { Repo } from "@effect-atproto/core";
+import { Repo } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -23,7 +23,7 @@ import { Repo } from "@effect-atproto/core";
 ```ts
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Repo, XrpcClient, type Syntax } from "@effect-atproto/core"
+import { Repo, XrpcClient, type Syntax } from "effect-atproto"
 
 const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer))
 
@@ -88,7 +88,7 @@ decoded `value`. The endpoint declares `RecordNotFound`.
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Repo, XrpcClient, type Syntax } from "@effect-atproto/core"
+import { Repo, XrpcClient, type Syntax } from "effect-atproto"
 
 const collection = "app.bsky.actor.profile"
 const profile = Repo.getRecord(
@@ -161,7 +161,7 @@ the cursor until the PDS omits it.
 
 ```ts
 import { Schema } from "effect"
-import { Repo, XrpcClient } from "@effect-atproto/core"
+import { Repo, XrpcClient } from "effect-atproto"
 
 const posts = Repo.listRecords(Schema.Struct({ text: Schema.String }))
 
@@ -238,7 +238,7 @@ before it emits any records from that page.
 
 ```ts
 import { Schema, Stream } from "effect"
-import { Repo } from "@effect-atproto/core"
+import { Repo } from "effect-atproto"
 
 const posts = Repo.listRecords(Schema.Struct({ text: Schema.String }))
 const preview = Repo.streamRecords(posts, {
@@ -348,7 +348,7 @@ keys, pass a single `Schema.Union` as the key rule.
 
 ```ts
 import { Effect, Schema } from "effect"
-import { Lexicon, Repo, type XrpcClient } from "@effect-atproto/core"
+import { Lexicon, Repo, type XrpcClient } from "effect-atproto"
 
 const profile = Lexicon.collection("app.bsky.actor.profile", {
   key: Schema.Literal("self"),
@@ -439,7 +439,7 @@ another commit has changed the repository. The endpoint declares
 
 ```ts
 import { Schema } from "effect"
-import { Repo, type XrpcClient } from "@effect-atproto/core"
+import { Repo, type XrpcClient } from "effect-atproto"
 
 const collection = "com.example.note"
 const create = Repo.createRecord(
@@ -521,7 +521,7 @@ checks the repository head.
 
 ```ts
 import { Schema } from "effect"
-import { Repo, type XrpcClient } from "@effect-atproto/core"
+import { Repo, type XrpcClient } from "effect-atproto"
 
 const collection = "com.example.settings"
 const put = Repo.putRecord(
@@ -601,7 +601,7 @@ can omit `commit` when the record was already absent.
 **Example** (Delete a note only if it is unchanged)
 
 ```ts
-import { Repo, type Syntax, type XrpcClient } from "@effect-atproto/core"
+import { Repo, type Syntax, type XrpcClient } from "effect-atproto"
 
 const remove = (client: XrpcClient.SessionClient, rkey: string, cid: Syntax.Cid) =>
   client.procedure(Repo.deleteRecord, {
@@ -669,7 +669,7 @@ needed before sending the batch.
 
 ```ts
 import { Schema } from "effect"
-import { Repo } from "@effect-atproto/core"
+import { Repo } from "effect-atproto"
 
 const collection = "com.example.note"
 const batch = Schema.decodeUnknownSync(Repo.applyWrites.input.schema)({
@@ -798,7 +798,7 @@ to download a published file by DID and `blob.ref.$link`.
 
 ```ts
 import { Stream } from "effect"
-import { Repo, type XrpcClient } from "@effect-atproto/core"
+import { Repo, type XrpcClient } from "effect-atproto"
 
 const upload = (client: XrpcClient.Client["Service"], origin: string, png: Uint8Array) =>
   client.procedure(Repo.uploadBlob, {

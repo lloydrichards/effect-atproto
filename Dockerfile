@@ -11,6 +11,7 @@ COPY apps/relay/package.json apps/relay/
 COPY examples/ examples/
 COPY packages/bsky/package.json packages/bsky/
 COPY packages/core/package.json packages/core/
+COPY packages/effect-atproto/package.json packages/effect-atproto/
 COPY packages/config-typescript/package.json packages/config-typescript/
 COPY packages/design-system/package.json packages/design-system/
 COPY packages/domain/package.json packages/domain/

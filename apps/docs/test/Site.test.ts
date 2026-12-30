@@ -257,7 +257,7 @@ test("reference search ranks packages first and finds categories, descriptions a
 
   return page
     .goto("/docs/reference")
-    .then(() => search.fill("@effect-atproto/bs"))
+    .then(() => search.fill("effect-atproto/bs"))
     .then(() => expect(modules).toHaveText(["Post", "Profile"]))
     .then(() => search.fill("bs"))
     .then(() =>
@@ -670,9 +670,7 @@ test("the docs and API share one sidebar across articles and direct links", ({
       ),
     )
     .then(() =>
-      menu
-        .locator("summary", { hasText: "@effect-atproto/core" })
-        .press("Enter"),
+      menu.locator("summary", { hasText: /^effect-atproto$/u }).press("Enter"),
     )
     .then(() => moduleLink.click())
     .then(() => expect(page.locator("article h1")).toContainText("XrpcClient"))
@@ -699,7 +697,7 @@ test("opening the last package reveals its links without moving keyboard focus",
     exact: true,
   });
 
-  const group = menu.locator("summary", { hasText: "@effect-atproto/bsky" });
+  const group = menu.locator("summary", { hasText: "effect-atproto/bsky" });
   const profile = menu.getByRole("link", { name: "Profile", exact: true });
 
   return page
@@ -749,8 +747,8 @@ for (const [path, scenario] of [
       exact: true,
     });
 
-    const core = menu.locator("summary", { hasText: "@effect-atproto/core" });
-    const bsky = menu.locator("summary", { hasText: "@effect-atproto/bsky" });
+    const core = menu.locator("summary", { hasText: /^effect-atproto$/u });
+    const bsky = menu.locator("summary", { hasText: "effect-atproto/bsky" });
 
     return page
       .setViewportSize({ width: 1280, height: 800 })
@@ -832,7 +830,7 @@ test.describe("prerendered documentation navigation", () => {
       .then(() => expect(nav).toBeHidden())
       .then(() => trigger.click())
       .then(() =>
-        nav.locator("summary", { hasText: "@effect-atproto/bsky" }).click(),
+        nav.locator("summary", { hasText: "effect-atproto/bsky" }).click(),
       )
       .then(() =>
         nav.getByRole("link", { name: "Profile", exact: true }).click(),
@@ -1447,7 +1445,7 @@ test("the optional network example includes four files and its own troubleshooti
     .then(() =>
       content.getByRole("link", { name: "two-server example" }).click(),
     )
-    .then(() => expect(content).toContainText("@effect-atproto/core@latest"))
+    .then(() => expect(content).toContainText("effect-atproto@latest"))
     .then(() =>
       expect(content.locator(".code-header span.text-pretty")).toHaveText([
         "network.ts",

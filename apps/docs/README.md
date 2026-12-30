@@ -33,7 +33,7 @@ Check the [PNG](public/social-card.png) at thumbnail size and commit it with the
 
 The production build publishes `/llms.txt` as a directory of guides, examples and API modules. Append `.md` to a docs URL to read the same article as Markdown, for example `/docs.md` or `/docs/tutorials/profile.md`. The HTML links to both the directory and the article's Markdown version. Vercel points each Markdown response back to its canonical HTML page.
 
-Use `/llms-guides.txt` for the guides and examples or `/llms-full.txt` for the complete set including API signatures. The build reads versions from the [core](../../packages/core/package.json) and [Bluesky](../../packages/bsky/package.json) manifests. To inspect the files locally, run `bun run docs:build` followed by `bun run docs:preview`.
+Use `/llms-guides.txt` for the guides and examples or `/llms-full.txt` for the complete set including API signatures. The build reads versions from the [published SDK manifest](../../packages/effect-atproto/package.json). To inspect the files locally, run `bun run docs:build` followed by `bun run docs:preview`.
 
 The [Markdown exporter](app/lib/agent-docs.ts) reads the MDX tree after example expansion and before syntax highlighting. When adding an interactive component, include a text explanation of its behavior in the exporter. The build fails if it encounters an unsupported component or a diagram missing its accessible title or description. Run `bun run docs:check` to compare the exports with the prerendered code and text.
 
@@ -84,7 +84,7 @@ During the build, [rehype-reference.ts](app/lib/rehype-reference.ts) turns gener
 
 Readers start with Node.js and npm. Include the files and commands for a standalone project. Link to the repository demo only as an optional example. The optional [two-server example](app/content/tutorials/stack.mdx) uses custom XRPC operations and in-memory posts. Keep those separate from the signed repository events in the subscription tutorial.
 
-Install `@effect-atproto/core@latest` with its exact Effect peer. Add `@effect-atproto/bsky@latest` for `Profile` or `Post`. Before publication, build the packages and run `npm pack` in each package directory. Test the guide in a clean project outside the workspace, substituting the tarball paths for the package names.
+Install `effect-atproto@latest` with its exact Effect peer. Import `Profile` and `Post` from the included `effect-atproto/bsky` entry point. Before publication, run `npm pack` in `packages/effect-atproto` and install the tarball in a clean project outside the workspace.
 
 Use fenced code blocks for highlighted snippets and a `mermaid` fence for diagrams. Include an `accTitle` and a single-line `accDescr` in the diagram. The [MDX plugin](app/lib/rehype-mermaid.ts) generates compact and wide SVGs using the local Inter font. The page picks the layout and theme with CSS. Readers can choose **Read as text** to see the description. With JavaScript disabled, the description appears alongside the diagram. If the description is missing, the source serves as the fallback.
 

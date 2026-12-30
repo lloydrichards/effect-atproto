@@ -14,7 +14,7 @@
  * ```ts
  * import { Console, Effect, Layer } from "effect";
  * import { FetchHttpClient } from "effect/http";
- * import { Sync, XrpcClient } from "@effect-atproto/core";
+ * import { Sync, XrpcClient } from "effect-atproto";
  *
  * const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
  *
@@ -49,7 +49,7 @@ import { endpoints } from "./internal/RepoLexicons.js";
  *
  * ```ts
  * import { Effect, Stream } from "effect";
- * import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core";
+ * import { Sync, type Syntax, XrpcClient } from "effect-atproto";
  *
  * const download = (
  *   origin: string,
@@ -81,7 +81,7 @@ export const getBlob = endpoints["com.atproto.sync.getBlob"];
  *
  * ```ts
  * import { Effect } from "effect";
- * import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core";
+ * import { Sync, type Syntax, XrpcClient } from "effect-atproto";
  *
  * const isCurrent = (origin: string, did: Syntax.Did, saved: string) =>
  *   Effect.gen(function* () {
@@ -110,7 +110,7 @@ export const getLatestCommit = endpoints["com.atproto.sync.getLatestCommit"];
  *
  * ```ts
  * import { Effect, Stream } from "effect";
- * import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core";
+ * import { Sync, type Syntax, XrpcClient } from "effect-atproto";
  *
  * const saveSnapshot = (
  *   origin: string,
@@ -137,7 +137,7 @@ export const getRepo = endpoints["com.atproto.sync.getRepo"];
  *
  * ```ts
  * import { Effect } from "effect";
- * import { Sync, type Syntax, XrpcClient } from "@effect-atproto/core";
+ * import { Sync, type Syntax, XrpcClient } from "effect-atproto";
  *
  * const describe = (origin: string, did: Syntax.Did) =>
  *   Effect.gen(function* () {
@@ -169,7 +169,7 @@ export const getRepoStatus = endpoints["com.atproto.sync.getRepoStatus"];
  * **Example** (Resume a listing from the previous page's cursor)
  *
  * ```ts
- * import { Sync, XrpcClient } from "@effect-atproto/core";
+ * import { Sync, XrpcClient } from "effect-atproto";
  *
  * const nextPage = (origin: string, cursor: string) =>
  *   XrpcClient.query(Sync.listRepos, { origin, params: { cursor, limit: 100 } });
@@ -199,7 +199,7 @@ export const listRepos = endpoints["com.atproto.sync.listRepos"];
  * ```ts
  * import { Console, Effect, Stream } from "effect";
  * import { Socket } from "effect/socket";
- * import { Sync, XrpcClient } from "@effect-atproto/core";
+ * import { Sync, XrpcClient } from "effect-atproto";
  *
  * const inspect = (origin: string, cursor: number) =>
  *   Effect.gen(function* () {

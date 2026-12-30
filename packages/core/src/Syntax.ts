@@ -12,7 +12,7 @@
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const lookup = Schema.Struct({
  *   repo: Syntax.AtIdentifier,
@@ -52,7 +52,7 @@ import {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const handle = Schema.decodeUnknownSync(Syntax.Handle)("Alice.example.com");
  * console.log(handle); // Alice.example.com
@@ -88,7 +88,7 @@ export type Handle = typeof Handle.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const did = Schema.decodeUnknownSync(Syntax.Did)("did:web:alice.example.com");
  * ```
@@ -123,7 +123,7 @@ export type Did = typeof Did.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const key = Schema.decodeUnknownSync(Syntax.RecordKey)("self");
  * const path = `app.bsky.actor.profile/${key}`;
@@ -150,7 +150,7 @@ export type RecordKey = typeof RecordKey.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Lexicon } from "@effect-atproto/core";
+ * import { Lexicon } from "effect-atproto";
  *
  * const notes = Lexicon.collection("com.example.note", {
  *   key: "tid",
@@ -181,7 +181,7 @@ export type Tid = typeof Tid.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const method = Schema.decodeUnknownSync(Syntax.Nsid)(
  *   "com.atproto.repo.getRecord",
@@ -208,7 +208,7 @@ export type Nsid = typeof Nsid.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const decodeRepo = Schema.decodeUnknownSync(Syntax.AtIdentifier);
  * const byHandle = decodeRepo("alice.example.com");
@@ -258,7 +258,7 @@ function parseAtPath(value: string) {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const uri = Schema.decodeUnknownSync(Syntax.AtUri)(
  *   "at://bsky.app/app.bsky.actor.profile/self",
@@ -300,7 +300,7 @@ export type RecordPath = typeof RecordPath.Type;
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const cid = Schema.decodeUnknownSync(Syntax.Cid)(
  *   "bafyreif2pall7dybz7vecqka3zo24irdwabwdi4wc55jznaq75q7eaavvu",
@@ -339,7 +339,7 @@ const validCalendarDate = (value: string) => {
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Syntax } from "@effect-atproto/core";
+ * import { Syntax } from "effect-atproto";
  *
  * const wire = "2024-02-29T23:59:59.9876543210-07:00";
  * const createdAt = Schema.decodeUnknownSync(Syntax.Datetime)(wire);

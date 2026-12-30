@@ -9,7 +9,7 @@
  *
  * ```ts
  * import { Effect } from "effect";
- * import { Tid } from "@effect-atproto/core";
+ * import { Tid } from "effect-atproto";
  *
  * const keys = Effect.gen(function* () {
  *   const generator = yield* Tid.Generator;
@@ -73,7 +73,7 @@ const Parts = Schema.Struct({
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Tid } from "@effect-atproto/core";
+ * import { Tid } from "effect-atproto";
  *
  * const parts = Schema.decodeUnknownSync(Tid.PartsFromString)("3jzfcijpj2z2a");
  * console.log(parts.timestamp); // 1688137381887007n
@@ -148,7 +148,7 @@ export class Generator extends Context.Service<
      *
      * ```ts
      * import { Effect } from "effect";
-     * import { Tid } from "@effect-atproto/core";
+     * import { Tid } from "effect-atproto";
      *
      * const resume = (previous: string) =>
      *   Effect.gen(function* () {

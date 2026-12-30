@@ -8,7 +8,7 @@ signed repository, use [`SignedRepo.Repository`](/docs/reference/signedrepo#repo
 and repository tree.
 
 ```ts
-import { Car } from "@effect-atproto/core";
+import { Car } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -17,7 +17,7 @@ import { Car } from "@effect-atproto/core";
 
 ```ts
 import { Effect, Option, Schema } from "effect"
-import { Car, LexCbor } from "@effect-atproto/core"
+import { Car, LexCbor } from "effect-atproto"
 
 const Post = LexCbor.from(Schema.Struct({ text: Schema.String }))
 const bytes = Schema.encodeSync(Post)({ text: "Hello" })
@@ -52,7 +52,7 @@ an independent copy before editing it.
 
 ```ts
 import { Effect } from "effect"
-import { Car } from "@effect-atproto/core"
+import { Car } from "effect-atproto"
 
 const rootLinks = (bytes: Uint8Array) =>
   Car.read(bytes, { cborOnly: true }).pipe(Effect.map((archive) => archive.roots.map((root) => root.toString())))
@@ -85,7 +85,7 @@ missing root or a mismatched digest fails with [`EncodeError`](#encodeerror-clas
 
 ```ts
 import { Effect } from "effect"
-import { Car } from "@effect-atproto/core"
+import { Car } from "effect-atproto"
 
 const deduplicate = (bytes: Uint8Array) =>
   Car.read(bytes).pipe(Effect.flatMap(({ roots, blocks }) => Car.write(roots, blocks)))

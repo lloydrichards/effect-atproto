@@ -123,6 +123,10 @@ const program = ts.createProgram([...new Set([...api, ...operations])], {
   types: [],
   strict: true,
   paths: {
+    "effect-atproto": ["./" + sdk],
+    "effect-atproto/bsky": ["./packages/bsky/src/index.ts"],
+    "effect-atproto/*": ["./packages/core/src/*.ts"],
+    "#core": ["./" + sdk],
     "@effect-atproto/core": ["./" + sdk],
     "@effect-atproto/bsky": ["./packages/bsky/src/index.ts"],
   },

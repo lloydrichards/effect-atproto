@@ -1,5 +1,5 @@
 import { isSpaceSeparatedValue } from "@atproto/oauth-client-browser";
-import { Repo, Xrpc, XrpcClient } from "@effect-atproto/core";
+import { Repo, Xrpc, XrpcClient } from "effect-atproto";
 import {
   Array as Arr,
   Context,

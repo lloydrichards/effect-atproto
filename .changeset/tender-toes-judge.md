@@ -1,5 +1,5 @@
 ---
-"@effect-atproto/core": minor
+"effect-atproto": minor
 ---
 
 Use named options for repository and snapshot operations. Provide `SignedRepo.Signer.layerFromKeypair({ accountDid, keypair })` for native keys or `SignedRepo.Signer.layer(provider)` for an Effect signer. Both bind the signing identity for staging writes. Reads and verification require no signer. Handle account mismatches, unavailable providers and rejected requests through `SignedRepo.SigningError`.

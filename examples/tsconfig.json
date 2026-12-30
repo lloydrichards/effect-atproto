@@ -5,8 +5,10 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "noEmit": true,
     "paths": {
-      "@effect-atproto/bsky": ["../packages/bsky/src/index.ts"],
-      "@effect-atproto/core": ["../packages/core/src/index.ts"]
+      "#core": ["../packages/core/src/index.ts"],
+      "effect-atproto/bsky": ["../packages/bsky/src/index.ts"],
+      "effect-atproto/*": ["../packages/core/src/*.ts"],
+      "effect-atproto": ["../packages/core/src/index.ts"]
     },
     "skipLibCheck": false,
     "plugins": [

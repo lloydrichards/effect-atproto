@@ -7,22 +7,15 @@
  * **Example** (Prepare a write using the author's PDS)
  *
  * ```ts
- * import { Post } from "@effect-atproto/bsky";
- * import type { Syntax } from "@effect-atproto/core";
+ * import { Post } from "effect-atproto/bsky";
+ * import type { Syntax } from "effect-atproto";
  *
  * const publish = (origin: string, repo: Syntax.Did) =>
  *   Post.create({ origin, repo, text: "Hello from Effect!" });
  * ```
  */
 
-import {
-  AtUri,
-  Lexicon,
-  Repo,
-  Syntax,
-  Xrpc,
-  XrpcClient,
-} from "@effect-atproto/core";
+import { AtUri, Lexicon, Repo, Syntax, Xrpc, XrpcClient } from "#core";
 import { DateTime, Effect, Schema, SchemaGetter } from "effect";
 import { boundedString } from "./internal/text.js";
 
@@ -193,8 +186,8 @@ export const create = Effect.fn("Post.create")(function* (
  * **Example** (Post as the signed-in account)
  *
  * ```ts
- * import { Post } from "@effect-atproto/bsky";
- * import type { XrpcClient } from "@effect-atproto/core";
+ * import { Post } from "effect-atproto/bsky";
+ * import type { XrpcClient } from "effect-atproto";
  *
  * const publish = (account: XrpcClient.OAuthAccount) =>
  *   Post.createWithSession(account, { text: "Hello from Effect!" });

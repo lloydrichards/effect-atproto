@@ -12,7 +12,7 @@
  *
  * ```ts
  * import { Effect, Option, Schema } from "effect";
- * import { Car, LexCbor } from "@effect-atproto/core";
+ * import { Car, LexCbor } from "effect-atproto";
  *
  * const Post = LexCbor.from(Schema.Struct({ text: Schema.String }));
  * const bytes = Schema.encodeSync(Post)({ text: "Hello" });
@@ -153,7 +153,7 @@ const readSection = Effect.fnUntraced(function* (
  *
  * ```ts
  * import { Effect } from "effect";
- * import { Car } from "@effect-atproto/core";
+ * import { Car } from "effect-atproto";
  *
  * const rootLinks = (bytes: Uint8Array) =>
  *   Car.read(bytes, { cborOnly: true }).pipe(
@@ -273,7 +273,7 @@ const lengthPrefix = (length: number): Uint8Array => {
  *
  * ```ts
  * import { Effect } from "effect";
- * import { Car } from "@effect-atproto/core";
+ * import { Car } from "effect-atproto";
  *
  * const deduplicate = (bytes: Uint8Array) =>
  *   Car.read(bytes).pipe(

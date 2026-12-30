@@ -1,14 +1,14 @@
-# @effect-atproto/bsky
+# effect-atproto/bsky
 
-Look up a public Bluesky profile or publish a plain-text post using your application's [core](../core/README.md) XRPC client and Effect runtime.
+Look up a public Bluesky profile or publish a plain-text post using your application's XRPC client and Effect runtime. [Install effect-atproto](../effect-atproto/README.md#install) once to use both entry points.
 
 ## Read a profile
 
 Pass a handle or DID and the AppView origin. Public profiles require no login.
 
 ```ts
-import { Profile } from "@effect-atproto/bsky";
-import { XrpcClient } from "@effect-atproto/core";
+import { Profile } from "effect-atproto/bsky";
+import { XrpcClient } from "effect-atproto";
 import { Console, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 
@@ -31,8 +31,8 @@ await Effect.runPromise(profile.pipe(Effect.tap(Console.log)));
 For a bound OAuth account, use `Post.createWithSession`. It takes the DID and client from the account. Your application handles sign-in and session refresh.
 
 ```ts
-import { Post } from "@effect-atproto/bsky";
-import { XrpcClient } from "@effect-atproto/core";
+import { Post } from "effect-atproto/bsky";
+import { XrpcClient } from "effect-atproto";
 import { Effect } from "effect";
 
 export const publish = (session: XrpcClient.OAuthSession) =>
@@ -47,8 +47,8 @@ export const publish = (session: XrpcClient.OAuthSession) =>
 For an HTTP transport that authenticates requests to the author's PDS, provide the client to `Post.create`. Use the account DID for `repo` and the PDS origin for `origin`.
 
 ```ts
-import { Post } from "@effect-atproto/bsky";
-import { type Syntax, XrpcClient } from "@effect-atproto/core";
+import { Post } from "effect-atproto/bsky";
+import { type Syntax, XrpcClient } from "effect-atproto";
 import { Effect } from "effect";
 
 declare const authenticated: XrpcClient.Client["Service"];

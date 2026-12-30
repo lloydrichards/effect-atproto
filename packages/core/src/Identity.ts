@@ -14,7 +14,7 @@
  * ```ts
  * import { Console, Effect, Layer, Option } from "effect";
  * import { FetchHttpClient } from "effect/http";
- * import { Identity } from "@effect-atproto/core";
+ * import { Identity } from "effect-atproto";
  *
  * const layer = Identity.Resolver.layer().pipe(
  *   Layer.provide(FetchHttpClient.layer),
@@ -67,7 +67,7 @@ import { Did, Handle } from "./Syntax.js";
  * **Example** (Look up a handle on the Bluesky AppView)
  *
  * ```ts
- * import { Identity, type Syntax, XrpcClient } from "@effect-atproto/core";
+ * import { Identity, type Syntax, XrpcClient } from "effect-atproto";
  *
  * const lookup = (handle: Syntax.Handle) =>
  *   XrpcClient.query(Identity.resolveHandleQuery, {
@@ -88,7 +88,7 @@ export const resolveHandleQuery =
  *
  * ```ts
  * import { Schema } from "effect";
- * import { Identity } from "@effect-atproto/core";
+ * import { Identity } from "effect-atproto";
  *
  * const document = Schema.decodeUnknownSync(Identity.DidDocument)({
  *   id: "did:web:alice.example.com",
@@ -149,7 +149,7 @@ const decodeMultikey = Schema.decodeUnknownOption(
  *
  * ```ts
  * import { Effect } from "effect";
- * import { Identity } from "@effect-atproto/core";
+ * import { Identity } from "effect-atproto";
  *
  * const candidates = (did: string) =>
  *   Identity.Resolver.use((resolver) =>
@@ -207,7 +207,7 @@ export const ResolutionReason: Data.TaggedEnum.Constructor<ResolutionReason> =
  *
  * ```ts
  * import { Effect } from "effect";
- * import { Identity } from "@effect-atproto/core";
+ * import { Identity } from "effect-atproto";
  *
  * const findAccount = (handle: string) =>
  *   Identity.Resolver.use((resolver) => resolver.resolveHandle(handle)).pipe(
@@ -272,7 +272,7 @@ function isResolvableHandle(
  *
  * ```ts
  * import { Option } from "effect";
- * import { Identity } from "@effect-atproto/core";
+ * import { Identity } from "effect-atproto";
  *
  * const parsed = Identity.parseWebDid("did:web:localhost%3A9001", {
  *   allowDevelopment: true,
@@ -317,7 +317,7 @@ export function parseWebDid(
  * **Example** (Read an origin with a custom port)
  *
  * ```ts
- * import { Identity } from "@effect-atproto/core";
+ * import { Identity } from "effect-atproto";
  *
  * const origin = Identity.pdsOrigin({
  *   id: "did:web:alice.example.com",
@@ -435,7 +435,7 @@ export class Resolver extends Context.Service<
      *
      * ```ts
      * import { Effect } from "effect";
-     * import { Identity } from "@effect-atproto/core";
+     * import { Identity } from "effect-atproto";
      *
      * const serverFor = (handle: string) =>
      *   Effect.gen(function* () {
@@ -457,7 +457,7 @@ export class Resolver extends Context.Service<
      *
      * ```ts
      * import { Effect } from "effect";
-     * import { Identity } from "@effect-atproto/core";
+     * import { Identity } from "effect-atproto";
      *
      * const handleFor = (did: string) =>
      *   Identity.Resolver.use((resolver) =>
@@ -492,7 +492,7 @@ export class Resolver extends Context.Service<
    * ```ts
    * import { Effect, Layer } from "effect";
    * import { FetchHttpClient } from "effect/http";
-   * import { Identity } from "@effect-atproto/core";
+   * import { Identity } from "effect-atproto";
    *
    * const checkPair = (handle: string, did: string) => {
    *   const layer = Identity.Resolver.layer({

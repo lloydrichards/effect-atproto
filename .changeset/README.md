@@ -1,36 +1,31 @@
-# Release the SDKs
+# Release effect-atproto
 
 ## Record a change
 
-Run `bun run changeset` from the root for SDK changes. Select the packages you changed and describe what users need to do. Skip private workspaces, examples and CI changes.
+Run `bun run changeset` at the repository root. Select `effect-atproto` for changes to either entry point. Describe what users need to do. Skip private implementation details, examples and CI changes.
 
-Core and bsky share one version. Changesets applies the largest bump to both, even for a patch to just one. It updates bsky's exact core peer automatically. Preview the bumps with `bun run changeset status --verbose`.
+[Core](../packages/core) and [Bluesky](../packages/bsky) stay private. The [distribution](../packages/effect-atproto) owns the public exports, peers, version and changelog. Its build compiles core into `dist/` and Bluesky into `dist/bsky/`. The internal `#core` import resolves to the private core workspace in development and to the same root entry as `effect-atproto` in the tarball.
 
-## Before the first scoped release
+Preview the next release with `bun run changeset status --verbose`. The open [npm scope request](https://github.com/lloydrichards/effect-atproto/issues/149) is independent of this release.
 
-Confirm scope ownership and publishing rights in [#149](https://github.com/lloydrichards/effect-atproto/issues/149). [npm requires existing packages](https://docs.npmjs.com/cli/v11/commands/npm-trust/) to configure trust. Have the maintainer register both names with a public prerelease such as `0.3.0-rc.0` under `next`. Reserve `0.3.0` for the trusted workflow.
+## Review before merging
 
-For each package, configure an [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) for `lloydrichards/effect-atproto`, workflow `release.yml`, with permission for `npm publish`. The workflow uses GitHub OIDC and npm generates provenance.
+1. On the Changesets release PR, check the version and changelog in `packages/effect-atproto` and the matching `bun.lock` entry. The first combined version is 0.3.0.
+2. Run `bun run changeset publish-plan` on that checkout. Expect only `effect-atproto`, public under `latest`.
+3. Run `bun run check`, `bun run test`, `bun run docs:check` and `bun run --cwd packages/effect-atproto pack:check`. The package check installs a single tarball with npm and Bun, exercises both entry points, checks downstream declarations and tests the optional backend separately.
+4. With maintainer access, run `npm trust list effect-atproto`. Confirm that the [trusted publisher](https://docs.npmjs.com/trusted-publishers/) allows publishing from `lloydrichards/effect-atproto` through `release.yml`.
 
-## Review the release
-
-1. Check both changelogs, versions, the core peer and `bun.lock` in the Changesets PR.
-2. From that checkout, run `bun run changeset publish-plan`. Expect only `@effect-atproto/core` followed by `@effect-atproto/bsky`, both public under `latest`.
-3. Merge when CI passes and both publishers are ready. The [release workflow](../.github/workflows/release.yml) waits for CI on the merged commit before packing.
+**Merging the release PR authorizes publication.** The [release workflow](../.github/workflows/release.yml) waits for CI on the merged commit, builds the combined package and publishes it with GitHub OIDC.
 
 ## Verify publication
 
-Check both npm versions, integrity and provenance, then verify the matching GitHub releases and run the quickstarts in a clean project.
-
 ```sh
-version=$(node -p 'require("./packages/core/package.json").version')
-for sdk in @effect-atproto/core @effect-atproto/bsky; do
-  test "$(npm view "$sdk@latest" version)" = "$version" || exit 1
-  npm view "$sdk@$version" dist.integrity dist.attestations
-  gh release view "$sdk@$version"
-done
+version=$(node -p 'require("./packages/effect-atproto/package.json").version')
+test "$(npm view effect-atproto@latest version)" = "$version" || exit 1
+npm view "effect-atproto@$version" dist.integrity dist.attestations
+gh release view "effect-atproto@$version"
 ```
 
-If only core was published, wait for npm to show its expected version. On the original Release run, choose [Re-run all jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). This rebuilds the publish plan for the original commit, with only bsky left to publish.
+Run the [quickstart](../packages/effect-atproto/README.md) in a clean project and preview a [Bluesky post](../examples/bluesky-bot/README.md) offline.
 
-Use a new manual run only if `main` still has that version, no pending SDK changesets and `bun run changeset publish-plan` lists only bsky. If npm already has both versions, repair any missing tags or GitHub releases separately.
+If publication failed before npm accepted the version, rerun the original Release workflow. Use a manual retry only when `main` still has the requested version, there are no pending changesets and the publish plan contains only that release. If npm already has the version, repair any missing tag or GitHub release separately.

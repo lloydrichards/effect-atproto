@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react/Hooks";
 import { Array as Arr, Effect, Option, Schema } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Car, LexCbor } from "@effect-atproto/core";
+import { Car, LexCbor } from "effect-atproto";
 import { ArrowRight, CornerDownRight, StepForward } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "./atoms/button";

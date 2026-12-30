@@ -1,6 +1,6 @@
 # Statusphere with Effect UI
 
-Publish a one-emoji status to your personal data server (PDS). This example uses the local `@effect-atproto/core` workspace and requests up to ten recent records directly from your PDS.
+Publish a one-emoji status to your personal data server (PDS). This example uses the local `effect-atproto` workspace and requests up to ten recent records directly from your PDS.
 
 ## Run the app
 

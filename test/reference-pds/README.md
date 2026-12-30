@@ -30,18 +30,18 @@ npm ci --prefix test/reference-pds
 bun run test:interop
 ```
 
-The job checks the [offline fixtures](../interop/README.md), type-checks the sync probe and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/core/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, both account DIDs and blob CID. All six reads are anonymous.
+The job checks the [offline fixtures](../interop/README.md), type-checks the sync probe and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/effect-atproto/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, both account DIDs and blob CID. All six reads are anonymous.
 
 The packed client requests one repository per page and checks that the active account precedes the deactivated account. It also rejects the blob headers before writing any bytes, then downloads the same blob with a matching type and size.
 
-| Guide example                                                                            | Query                         | Stock PDS 0.7.3                                        | Demo PDS with OAuth            |
-| ---------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------ | ------------------------------ |
-| [describe](../../packages/core/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Identity.resolveHandleQuery` | Returns the account DID                                | Resolves its configured handle |
-| [describe](../../packages/core/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Repo.describeRepo`           | Returns the DID document and collections               | 404                            |
-| [inspect](../../packages/core/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getRepoStatus`          | Reports active and deactivated accounts                | Reports its account as active  |
-| [inspect](../../packages/core/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getLatestCommit`        | Matches the snapshot head or returns `RepoDeactivated` | 404                            |
-| [readTwoPages](../../packages/core/GUIDE.md#inspect-repository-heads-and-hosting-status) | `Sync.listRepos`              | Lists both accounts, including the inactive one        | 404                            |
-| [downloadBlob](../../packages/core/GUIDE.md#stream-a-public-blob)                        | `Sync.getBlob`                | Returns the referenced bytes or `BlobNotFound`         | 404                            |
+| Guide example                                                                                      | Query                         | Stock PDS 0.7.3                                        | Demo PDS with OAuth            |
+| -------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------ | ------------------------------ |
+| [describe](../../packages/effect-atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Identity.resolveHandleQuery` | Returns the account DID                                | Resolves its configured handle |
+| [describe](../../packages/effect-atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Repo.describeRepo`           | Returns the DID document and collections               | 404                            |
+| [inspect](../../packages/effect-atproto/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getRepoStatus`          | Reports active and deactivated accounts                | Reports its account as active  |
+| [inspect](../../packages/effect-atproto/GUIDE.md#inspect-repository-heads-and-hosting-status)      | `Sync.getLatestCommit`        | Matches the snapshot head or returns `RepoDeactivated` | 404                            |
+| [readTwoPages](../../packages/effect-atproto/GUIDE.md#inspect-repository-heads-and-hosting-status) | `Sync.listRepos`              | Lists both accounts, including the inactive one        | 404                            |
+| [downloadBlob](../../packages/effect-atproto/GUIDE.md#stream-a-public-blob)                        | `Sync.getBlob`                | Returns the referenced bytes or `BlobNotFound`         | 404                            |
 
 The [browser suite](../../apps/client/test/TwoPds.test.ts) exercises handle lookup on the OAuth-enabled PDS. The [reverse probe](lex-probe.mjs) starts the demo with a write token and checks the active account, a `RepoNotFound` error for another DID and empty HTTP 404 responses from the five unsupported routes. The demo [Relay](../../apps/relay/src/Relay.ts) and [AppView](../../apps/appview/src/AppView.ts) expose none of these queries.
 

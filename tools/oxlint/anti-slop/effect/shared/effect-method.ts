@@ -13,7 +13,10 @@ const importBinding = (sourceCode: SourceCode, node: ESTree.Expression) => {
     return undefined;
   }
 
-  return { source: binding.parent.source.value, specifier: binding.node };
+  // Resolve the private workspace and Bluesky's package import like the distributed SDK.
+  const path = binding.parent.source.value;
+  const source = path === "#core" ? "effect-atproto" : path.replace(/^@effect-atproto\/core(?=\/|$)/, "effect-atproto");
+  return { source, specifier: binding.node };
 };
 
 const importedName = (specifier: ESTree.Node) => {
@@ -81,20 +84,20 @@ export function xrpcClientMember(source: SourceCode, node: ESTree.Expression) {
   if (field) {
     const owner = resolveConst(source, field.object);
     const binding = importBinding(source, owner);
-    if (binding?.source === "@effect-atproto/core" && importedName(binding.specifier) === "XrpcClient")
+    if (binding?.source === "effect-atproto" && importedName(binding.specifier) === "XrpcClient")
       return field.key;
-    if (binding?.source === "@effect-atproto/core/XrpcClient" && binding.specifier.type === "ImportNamespaceSpecifier")
+    if (binding?.source === "effect-atproto/XrpcClient" && binding.specifier.type === "ImportNamespaceSpecifier")
       return field.key;
     const module = selection(source, owner);
     if (module?.key === "XrpcClient" && isAtprotoNamespace(source, module.object)) return field.key;
   }
   const binding = importBinding(source, node);
-  return binding?.source === "@effect-atproto/core/XrpcClient" ? importedName(binding.specifier) : undefined;
+  return binding?.source === "effect-atproto/XrpcClient" ? importedName(binding.specifier) : undefined;
 }
 
 function isAtprotoNamespace(source: SourceCode, expression: ESTree.Expression) {
   const pkg = importBinding(source, resolveConst(source, expression));
-  return pkg?.source === "@effect-atproto/core" && pkg.specifier.type === "ImportNamespaceSpecifier";
+  return pkg?.source === "effect-atproto" && pkg.specifier.type === "ImportNamespaceSpecifier";
 }
 
 // const { XrpcServer: { error: fail } } = Atproto
@@ -114,7 +117,7 @@ export function isXrpcError(source: SourceCode, callee: ESTree.Expression) {
   const field = selection(source, callee);
   if (!field) {
     const binding = importBinding(source, callee);
-    return (binding?.source === "@effect-atproto/core/XrpcServer" && importedName(binding.specifier) === "error")
+    return (binding?.source === "effect-atproto/XrpcServer" && importedName(binding.specifier) === "error")
       || nestedXrpcError(source, callee);
   }
   if (field.key !== "error") return false;
@@ -125,6 +128,6 @@ export function isXrpcError(source: SourceCode, callee: ESTree.Expression) {
   }
   const binding = importBinding(source,receiver);
   if (!binding) return false;
-  return (binding.source === "@effect-atproto/core" && importedName(binding.specifier) === "XrpcServer")
+  return (binding.source === "effect-atproto" && importedName(binding.specifier) === "XrpcServer")
     || (binding.specifier.type === "ImportNamespaceSpecifier" && /\/XrpcServer(?:\.js)?$/.test(binding.source));
 }

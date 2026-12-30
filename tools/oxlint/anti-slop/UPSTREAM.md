@@ -8,7 +8,7 @@ Stack Effect [`8563589`](https://github.com/lloydrichards/stack-effect/tree/8563
 
 The local Effect rules cover early-return dispatch and private unions keyed by `action`, `kind` or `$type`. Dispatch checks skip only intervening literal constants. Named exports keep their wire types. The byte-size rule checks limits such as `maxFrameBytes` and `maxBytesPerFrame` for decimal and binary unit arithmetic.
 
-The local [Effect method resolver](effect/shared/effect-method.ts) recognizes XRPC client and server imports from the scoped SDK root and its public subpaths.
+The local [Effect method resolver](effect/shared/effect-method.ts) recognizes XRPC client and server imports from the public `effect-atproto` root, the private `@effect-atproto/core` workspace, their subpaths and Bluesky’s `#core` package import.
 
 The service-constructor import rule adds a local `protectedModules` option. Each entry pairs a repository-relative implementation module with its Layer owner. The option checks relative imports, re-exports, and string-literal dynamic imports by path. The upstream name-based heuristic still applies when the option is absent.
 

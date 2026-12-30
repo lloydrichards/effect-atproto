@@ -1,4 +1,4 @@
-// Run in the temporary package consumer created by scripts/check-package.sh.
+// Run in the temporary package consumer created by packages/effect-atproto/scripts/check-package.sh.
 import { BunFileSystem, BunRuntime } from "@effect/platform-bun";
 import { Effect, FileSystem, Record as Rec, Schema } from "effect";
 import { generate } from "./lexicon/Generate.ts";

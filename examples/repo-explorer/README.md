@@ -8,7 +8,7 @@ Start at the repository root with Bun 1.5.0 and Node.js 24 or later.
 
 ```sh
 bun install --frozen-lockfile
-bun run --cwd packages/core build
+bun run --cwd packages/effect-atproto build
 cd examples/repo-explorer
 bun start jay.bsky.social
 bun start jay.bsky.social app.bsky.feed.like --limit 3

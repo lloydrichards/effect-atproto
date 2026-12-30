@@ -1,5 +1,5 @@
 ---
-"@effect-atproto/core": minor
+"effect-atproto": minor
 ---
 
 Bind an existing OAuth session to its verified PDS with `XrpcClient.fromOAuthSession`. The resulting `XrpcClient.OAuthAccount` contains the DID, origin, scope and bound client. OAuth send failures expose a sanitized `OAuthSendError`.

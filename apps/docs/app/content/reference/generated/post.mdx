@@ -4,7 +4,7 @@ Publish a plain-text post with [`createWithSession`](#createwithsession) for a b
 or [`create`](#create) for an authenticated HTTP transport.
 
 ```ts
-import { Post } from "@effect-atproto/bsky";
+import { Post } from "effect-atproto/bsky";
 ```
 
 ## Quickstart
@@ -12,8 +12,8 @@ import { Post } from "@effect-atproto/bsky";
 **Example** (Prepare a write using the author's PDS)
 
 ```ts
-import { Post } from "@effect-atproto/bsky"
-import type { Syntax } from "@effect-atproto/core"
+import { Post } from "effect-atproto/bsky"
+import type { Syntax } from "effect-atproto"
 
 const publish = (origin: string, repo: Syntax.Did) => Post.create({ origin, repo, text: "Hello from Effect!" })
 ```
@@ -32,7 +32,7 @@ export interface Draft {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L62)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L55)
 
 ## PlainTextRecord
 
@@ -48,7 +48,7 @@ declare const PlainTextRecord: Lexicon.TypedObject<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L51)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L44)
 
 ## PlainTextRecord (type alias)
 
@@ -65,7 +65,7 @@ type PlainTextRecord = {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L56)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L49)
 
 ## Receipt (interface)
 
@@ -83,7 +83,7 @@ export interface Receipt {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L71)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L64)
 
 ## Text
 
@@ -96,7 +96,7 @@ must be nonempty and fit both 300 graphemes and 3,000 UTF-8 bytes.
 declare const Text: Schema.brand<Schema.String, "~effect-atproto/bsky/Post/Text">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L33)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L26)
 
 ## Text (type alias)
 
@@ -108,7 +108,7 @@ The string validated by [`Text`](#text).
 type Text = string & Brand.Brand<"~effect-atproto/bsky/Post/Text">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L40)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L33)
 
 ## create
 
@@ -128,7 +128,7 @@ declare const create: (
 ) => Effect.Effect<Receipt, XrpcClient.UnaryError<"InvalidSwap">, XrpcClient.Client>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L171)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L164)
 
 ## createWithSession
 
@@ -140,8 +140,8 @@ when the response is missing or invalid.
 **Example** (Post as the signed-in account)
 
 ```ts
-import { Post } from "@effect-atproto/bsky"
-import type { XrpcClient } from "@effect-atproto/core"
+import { Post } from "effect-atproto/bsky"
+import type { XrpcClient } from "effect-atproto"
 
 const publish = (account: XrpcClient.OAuthAccount) => Post.createWithSession(account, { text: "Hello from Effect!" })
 ```
@@ -155,4 +155,4 @@ declare const createWithSession: <E>(
 ) => Effect.Effect<Receipt, XrpcClient.UnaryError<"InvalidSwap"> | XrpcClient.SessionTransportError<E>, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L203)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/bsky/src/Post.ts#L196)

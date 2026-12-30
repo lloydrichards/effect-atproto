@@ -213,7 +213,7 @@ function DocsSidebar({ current }: { current: string }) {
           lloydrichards.dev <ArrowUpRight size={14} />
         </a>
         {mode === "mobile" && <a href={repository}>GitHub</a>}
-        <a href="https://www.npmjs.com/package/@effect-atproto/core">
+        <a href="https://www.npmjs.com/package/effect-atproto">
           <Package size={16} /> npm
         </a>
       </SidebarFooter>

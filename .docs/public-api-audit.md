@@ -1,12 +1,12 @@
 # Public API decisions for effect-atproto
 
-The [SDK guide](../packages/core/GUIDE.md) covers usage. This audit records why the SDK separates its modules and how those choices affect libraries that publish inferred TypeScript declarations.
+The [SDK guide](../packages/effect-atproto/GUIDE.md) covers usage. This audit records why the SDK separates its modules and how those choices affect libraries that publish inferred TypeScript declarations.
 
 See the [0.3.0 review](public-api-review-0.3.0.md) for the subsequent changes to the client, collections and failure types.
 
 ## Module boundaries
 
-The [root](../packages/core/src/index.ts) exports ES module namespaces. Each has a matching [package subpath](../packages/core/package.json). Without public paths for procedures and subscriptions, TypeScript failed to emit declarations for aliases of `Repo.applyWrites`, `Repo.deleteRecord` and `Sync.subscribeRepos` (TS2883).
+The [root](../packages/core/src/index.ts) exports ES module namespaces. Each has a matching [package subpath](../packages/effect-atproto/package.json). Without public paths for procedures and subscriptions, TypeScript failed to emit declarations for aliases of `Repo.applyWrites`, `Repo.deleteRecord` and `Sync.subscribeRepos` (TS2883).
 
 - `Xrpc` owns descriptors and body constructors so defining an endpoint requires no transport. Following Effect's [HTTP client accessors](https://github.com/Effect-TS/effect/blob/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b/packages/effect/src/http/HttpClient.ts#L170-L202), `XrpcClient.query` and `XrpcClient.procedure` add the client service requirement at the call site. `XrpcClient.subscribe` takes its transport directly from `Socket.WebSocketConstructor`.
 - `Lexicon.collection` works independently of `Repo.endpoints`. The [demo post](../packages/domain/src/Post.ts) needs only the schema. Generated collections can import `Lexicon` without a dependency cycle through `Repo` and the [generated registry](../packages/core/src/internal/RepoLexicons.ts).
@@ -53,4 +53,4 @@ The profile library exported get, put and list descriptors, a group protecting w
 
 ## Consumer checks
 
-From the workspace root, `bun run --cwd packages/core pack:check` installs the core and Bluesky archives, checks root and subpath exports, and compiles a library and its downstream consumer with both compilers. The [script](../packages/core/scripts/check-package.sh) checks inferred names and invalid calls. The byte counts above are historical measurements. A separate browser build checks that importing `Syntax.Handle` excludes both XRPC transports and the signed repository implementation.
+From the workspace root, `bun run --cwd packages/effect-atproto pack:check` installs the combined SDK archive, checks root and subpath exports, and compiles a library and its downstream consumer with both compilers. The [script](../packages/effect-atproto/scripts/check-package.sh) checks inferred names and invalid calls. The byte counts above are historical measurements. A separate browser build checks that importing `Syntax.Handle` excludes both XRPC transports and the signed repository implementation.

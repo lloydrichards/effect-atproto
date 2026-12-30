@@ -11,7 +11,7 @@ To share fields, reuse the options object. A complete descriptor already
 has an NSID and a tag and cannot serve as options for a second endpoint.
 
 ```ts
-import { Xrpc } from "@effect-atproto/core";
+import { Xrpc } from "effect-atproto";
 ```
 
 ## Quickstart
@@ -20,7 +20,7 @@ import { Xrpc } from "@effect-atproto/core";
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc, XrpcClient } from "@effect-atproto/core"
+import { Xrpc, XrpcClient } from "effect-atproto"
 
 const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
   params: Schema.Struct({ actor: Schema.String }),
@@ -61,7 +61,7 @@ and omit it when no filter applies.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc } from "@effect-atproto/core"
+import { Xrpc } from "effect-atproto"
 
 const options = {
   params: Schema.Struct({
@@ -143,7 +143,7 @@ client and server without a definite codec.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc } from "@effect-atproto/core"
+import { Xrpc } from "effect-atproto"
 
 const createNote = Xrpc.procedure("com.example.notes.create", {
   input: Xrpc.json(
@@ -229,7 +229,7 @@ If the tag map varies at runtime, choose between complete subscriptions.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc, XrpcClient } from "@effect-atproto/core"
+import { Xrpc, XrpcClient } from "effect-atproto"
 
 const events = Xrpc.subscription("com.example.notes.events", {
   params: Schema.Struct({ cursor: Schema.Int }),
@@ -302,7 +302,7 @@ select the matching `payload` type. The tag includes the leading `#`.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc } from "@effect-atproto/core"
+import { Xrpc } from "effect-atproto"
 
 const events = Xrpc.subscription("com.example.notes.events", {
   message: {
@@ -354,7 +354,7 @@ uses the descriptor's value.
 
 ```ts
 import { Effect, Stream } from "effect"
-import { Xrpc, XrpcServer } from "@effect-atproto/core"
+import { Xrpc, XrpcServer } from "effect-atproto"
 
 const avatar = Xrpc.query("com.example.images.avatar", {
   output: Xrpc.bytes("image/*")
@@ -408,7 +408,7 @@ the bytes you consume.
 
 ```ts
 import { Stream } from "effect"
-import type { Xrpc } from "@effect-atproto/core"
+import type { Xrpc } from "effect-atproto"
 
 const countBytes = <E, R>(input: Xrpc.ByteBody<E, R>) =>
   Stream.runFold(
@@ -450,7 +450,7 @@ itself varies at runtime, choose between complete descriptors.
 
 ```ts
 import { Schema } from "effect"
-import { Xrpc } from "@effect-atproto/core"
+import { Xrpc } from "effect-atproto"
 
 const receipt = Xrpc.json(
   Schema.Struct({

@@ -13,13 +13,14 @@ mkdir bluesky-profile
 cd bluesky-profile
 npm init -y
 npm pkg set type=module
-npm install --save-exact @effect-atproto/core@latest effect@4.2.1
+npm install --save-exact effect-atproto@latest effect@4.2.1
 ```
 
-For [Bluesky profiles](/docs/reference/profile) and [posts](/docs/reference/post), install `@effect-atproto/bsky` alongside core. Replace the install command above with this one.
+The same package includes [Bluesky profiles](/docs/reference/profile) and [posts](/docs/reference/post). Import the modules you need.
 
-```sh
-npm install --save-exact @effect-atproto/bsky@latest @effect-atproto/core@latest effect@4.2.1
+```ts
+import { XrpcClient } from "effect-atproto";
+import { Post, Profile } from "effect-atproto/bsky";
 ```
 
 Keep `package-lock.json` to reproduce the same installation with `npm ci`.
@@ -29,12 +30,12 @@ Keep `package-lock.json` to reproduce the same installation with `npm ci`.
 Run this command from the directory containing `package.json`.
 
 ```sh
-node --input-type=module -e 'import { Identity } from "@effect-atproto/core"; console.log(Identity.resolveHandleQuery.nsid)'
+node --input-type=module -e 'import { Identity } from "effect-atproto"; console.log(Identity.resolveHandleQuery.nsid)'
 ```
 
 <Terminal>{`com.atproto.identity.resolveHandle`}</Terminal>
 
-This check reads the name of the operation without making a network request. If Node can't find the module, run `npm ls @effect-atproto/core effect` in the same directory to check the installed packages.
+This check reads the name of the operation without making a network request. If Node can't find the module, run `npm ls effect-atproto effect` in the same directory to check the installed packages.
 
 ## Check types
 

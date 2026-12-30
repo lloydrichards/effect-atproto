@@ -44,7 +44,7 @@ import { hash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Console, Effect, Option, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
-import { Car, LexCbor, Sync, XrpcClient } from "@effect-atproto/core";
+import { Car, LexCbor, Sync, XrpcClient } from "effect-atproto";
 
 const origin = "http://127.0.0.1:13013";
 const uri = "at://did:web:bob.example/app.bsky.feed.post/3ki5l7q2tr22b";
