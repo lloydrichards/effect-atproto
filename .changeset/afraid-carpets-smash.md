@@ -2,6 +2,6 @@
 "effect-atproto": minor
 ---
 
-Bind an existing OAuth session to its verified PDS with `XrpcClient.fromOAuthSession`. The resulting `XrpcClient.OAuthAccount` contains the DID, origin, scope and bound client. OAuth send failures expose a sanitized `OAuthSendError`.
+**OAuth sessions.** `XrpcClient.fromOAuthSession(session)` checks the account DID and `atproto` scope, then returns an account with a client bound to the session’s PDS. Your OAuth library handles sign-in and refresh.
 
-For a custom `SessionClient<E>`, use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to handle the adapter error of type `E` in `reason.cause`.
+`XrpcClient.OAuthSendError` hides the underlying transport error. Custom `SessionClient<E>` adapters retain the typed cause in `reason.cause` for `Send` failures.

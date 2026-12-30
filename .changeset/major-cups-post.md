@@ -2,12 +2,10 @@
 "effect-atproto": minor
 ---
 
-**Breaking changes.** Provide `XrpcClient.Client.layer` for HTTP calls. Use `XrpcClient.Client` for the service requirement and `XrpcClient.Client["Service"]` for a client value. Call `XrpcClient.subscribe` directly with a WebSocket constructor.
+**Breaking changes to XRPC, identity and records.**
 
-Select a complete XRPC descriptor or use one schema that accepts all alternatives. Server handlers can use `XrpcServer.Request` and `XrpcServer.Handler`. The router supplies the matched route on each request.
-
-Build custom collections with `Lexicon.collection(nsid, { key, record })`. Use a required record codec, placing optional fields inside the record. For alternatives, use `Schema.Union` or select one complete descriptor. Bound endpoints enforce the collection key and wire tag. Create and update receipts in `Repo.applyWrites` now carry an `AtUri.Record`. `Repo.streamRecords` preserves parameter encoding services. Build record addresses with `AtUri.record` and parse them with `AtUri.RecordPartsFromString`. Low-level descriptors require validated `Syntax.Cid` and `Syntax.Tid` values. Use `Tid.Order` for ordering and `LexCbor.CidLinkEquivalence` for native links across libraries.
-
-Use `Identity.resolveHandleQuery` for the provider query and `Resolver.resolveHandle` for a verified lookup.
-
-Match identity failures on `error.reason._tag`. A rejected HTTP status is available on the corresponding reason even when the HTTP client filters responses.
+- **Clients.** Replace `XrpcClient.layer` with `XrpcClient.Client.layer`. Use `XrpcClient.Client` for the service requirement and `XrpcClient.Client["Service"]` for the client value. For subscriptions, call `XrpcClient.subscribe` directly and provide a WebSocket constructor.
+- **Endpoints.** Choose between complete descriptors or use one schema for all alternatives. Subscription messages must encode as CBOR maps. The router supplies the matched route. Use `XrpcServer.Request` and `XrpcServer.Handler` to type handlers.
+- **Identity.** The provider query moved from `Identity.resolveHandle` to `Identity.resolveHandleQuery`. For verified lookups, call `resolveHandle` on the `Identity.Resolver` service. Match failures on `error.reason._tag`, for example `"HandleNotFound"`. Rejected HTTP responses retain their status in `error.reason.status`.
+- **Collections.** Pass either `fields` or a custom `record` codec to `Lexicon.collection`. Use required codecs for the key and record. Bound endpoints check the key and `$type`. `Repo.streamRecords` now tracks the services needed to encode parameters.
+- **Identifiers.** Low-level endpoints now require validated `Syntax.Cid` and `Syntax.Tid` values. Create and update results from `Repo.applyWrites` now carry a URI of type `AtUri.Record`.

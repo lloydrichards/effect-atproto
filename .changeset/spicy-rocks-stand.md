@@ -2,8 +2,6 @@
 "effect-atproto": minor
 ---
 
-Upload files with `Repo.uploadBlob` and save the returned blob reference in a record. Use `Lexicon.blob` to check the field’s MIME types and byte limit.
+**Blob uploads.** `Repo.uploadBlob` returns a blob reference you can store in a record. HTTP clients can stream the file. OAuth sessions take a `Uint8Array` so they can resend it after a nonce challenge.
 
-```ts
-const image = Lexicon.blob({ accept: ["image/*"], maxSize: "2 MB" });
-```
+Use `Lexicon.blob({ accept: ["image/*"], maxSize: "2 MB" })` to check the reference’s MIME type and size.
