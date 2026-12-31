@@ -70,11 +70,15 @@ it("lets callers recover a missing reference by its tag", () =>
         Effect.catchReason(
           "LexiconGenerationError",
           "UnresolvedReference",
-          (reason) => Effect.succeed(reason.ref),
+          (reason, error) =>
+            Effect.succeed({ ref: reason.ref, location: error.location }),
         ),
       );
 
-      expect(result).toBe("#missing");
+      expect(result).toEqual({
+        ref: "#missing",
+        location: "com.example.query#main.output",
+      });
     }),
   ));
 
