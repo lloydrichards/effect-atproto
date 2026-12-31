@@ -11,11 +11,11 @@ sources:
     resource: ../../../../apps/client/src/BrowserLogin.ts
     title: Binding an existing OAuth session to an XRPC client
   - id: sessions
-    resource: ../../../../packages/core/src/OAuth.ts
+    resource: ../../../../packages/oauth/src/OAuth.ts
     title: Sessions, adapter contract and grant validation
   - id: statusphere
-    resource: ../../../../examples/statusphere/Browser.ts
-    title: Statusphere browser Layer and single selected grant
+    resource: ../../../../packages/oauth/src/BrowserOAuth.ts
+    title: Browser Layer and single selected grant
   - id: decision
     resource: https://github.com/lloydrichards/effect-atproto/issues/28#issuecomment-8105529629
     title: OAuth adapter ownership for issue 28
@@ -23,8 +23,8 @@ sources:
     resource: https://github.com/Effect-TS/effect/blob/67212b5e812de80e2f92b2645baf1d30b21512bb/packages/effect/src/oauth/OAuth.ts
     title: Proposed Effect OAuth client, callback, PAR guard and token exchanges
   - id: lifecycle
-    resource: ../../../../test/reference-pds/oauth.ts
-    title: Node fixture with separate grant owners and durable local closure
+    resource: ../../../../packages/oauth/src/NodeOAuth.ts
+    title: Node Layer with separate grant owners and durable local closure
   - id: agent
     resource: https://unpkg.com/@atproto/oauth-client@0.12.0/dist/oauth-server-agent.js
     title: Refresh subject handling in the official agent
@@ -83,9 +83,9 @@ The [OAuth reuse audit](oauth-reuse-audit.md) compares the Effect client proposa
 
 ## Effect service for issue 28
 
-Use `Sessions.layer(acquireAdapter)` from `effect-atproto/oauth` for one application registration. The Layer owns the resources acquired by the platform adapter. Closing the Layer stops the owner. Calling `signOut` closes one authorization. The [adapter decision](https://github.com/lloydrichards/effect-atproto/issues/28#issuecomment-8105529629) gives one store authority over refresh and sign-out.[^sessions][^decision]
+Import `Sessions` from `effect-atproto/oauth`. Provide one Layer per registration from `effect-atproto/oauth/browser` or `effect-atproto/oauth/node`. Both SDK peers are optional. Use `Sessions.layer(acquireAdapter)` for a custom provider. The Layer owns the resources acquired by the platform adapter. Closing the Layer stops the owner. Calling `signOut` closes one authorization. The [adapter decision](https://github.com/lloydrichards/effect-atproto/issues/28#issuecomment-8105529629) gives one store authority over refresh and sign-out.[^sessions][^decision]
 
-The Node fixture separates attempts by state and live owners by authorization ID. Two grants for the same DID can have different permissions and proof keys. Statusphere keeps one selection and delegates credential storage to the official browser client. Its SDK suppresses issuer revocation failures, so the app reports unconfirmed cleanup after clearing its local selection.[^lifecycle][^statusphere]
+The Node Layer delegates durable attempts and grants to an application-provided `Store`. It separates attempts by state and live owners by authorization ID. The store atomically claims callbacks and compares the phase and version before replacing a grant. Two grants for the same DID can have different permissions and proof keys. Statusphere keeps one selection and delegates credential storage to the official browser client. Its SDK suppresses issuer revocation failures, so the app reports unconfirmed cleanup after clearing its local selection.[^lifecycle][^statusphere]
 
 The app checks ownership of the selected ID in its own authenticated context. The `SessionId` brand prevents passing a DID by mistake. Decoding a string cannot establish ownership. Use an app-defined lookup key for the continuation and resolve it to a local destination after login. Keep bindings, callback parameters, session IDs and tokens out of logs and spans.
 
@@ -106,7 +106,7 @@ const publish = (id: SessionId, text: string) =>
 
 Use `Option<SessionId>` for an empty account selection. A store failure, a live refresh and a required new login need different recovery actions. The composer loses this distinction when `select` applies `Effect.option` to discovery and restore.[^browser-binding]
 
-A managed `XrpcClient.OAuthAccount<E>` carries the adapter's send failure. When the grant expires between restore and dispatch, use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to inspect `reason.cause`. A `reauthorize` result can prompt a new login. An ambiguous write still needs reconciliation. For an existing official session, `fromOAuthSession` retains the opaque `OAuthSendError`.[^sessions][^session-client][^retries]
+A managed `OAuth.Account<E>` carries the adapter's send failure. When the grant expires between restore and dispatch, use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to inspect `reason.cause`. A `reauthorize` result can prompt a new login. An ambiguous write still needs reconciliation. For an existing official session, `OAuth.fromSession` retains the opaque `OAuthSendError`.[^sessions][^session-client][^retries]
 
 ### Where a future Auth package fits
 
@@ -131,11 +131,11 @@ Reserve a fresh `SessionId` for the attempt. Save the ready session and mark the
 
 ## Authenticate at the PDS
 
-`XrpcClient.fromSession` returns a `SessionClient<E>` for queries and procedures with JSON, empty bodies or buffered `Uint8Array` uploads. It fixes the destination to the verified PDS and preserves the adapter’s send error type. For an existing OAuth session, `XrpcClient.fromOAuthSession` returns an `OAuthAccount` with a DID, origin, scope and bound client. Its send failures use `OAuthSendError`. The application transport owns credentials, refresh and replay. An anonymous AppView call uses `XrpcClient.query` with an explicit `origin`.[^session-client][^browser-binding]
+`XrpcClient.fromSession` returns a `SessionClient<E>` for queries and procedures with JSON, empty bodies or buffered `Uint8Array` uploads. It fixes the destination to the verified PDS and preserves the adapter’s send error type. For an existing OAuth session, `OAuth.fromSession` returns an `OAuth.Account` with a DID, origin, scope and bound client. Its send failures use `OAuthSendError`. The application transport owns credentials, refresh and replay. An anonymous AppView call uses `XrpcClient.query` with an explicit `origin`.[^session-client][^browser-binding]
 
 ```ts
 const calls = Effect.gen(function* () {
-  const account = yield* XrpcClient.fromOAuthSession(session);
+  const account = yield* OAuth.fromSession(session);
   yield* account.client.procedure(createRecord, { input });
   yield* XrpcClient.query(getProfile, {
     origin: publicAppView,
@@ -174,7 +174,7 @@ store.commitRefresh(claim, replacementCredentials);
 
 Commit the claim durably before contacting the issuer. Keep issuer I/O outside the local transaction. Commit the replacement pair together with the new version and the attempt that produced it. Publish credentials only after acknowledgement or authoritative confirmation of that commit. A live owner that still has the validated replacement may safely retry the conditional local commit.[^oauth][^oauth-store][^sql]
 
-Validate the issuer's refresh response before the agent normalizes it. In `@atproto/oauth-client` 0.12.0, `OAuthServerAgent.refresh` copies the saved subject into its result. Both example adapters apply `matchesGrant(expectedDid)` to the raw successful token response before returning it to the SDK. A different subject requires a fresh login. The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) substitutes a different valid DID and checks that no replacement is committed or sent.[^agent][^lifecycle][^statusphere]
+Validate the issuer's refresh response before the agent normalizes it. In `@atproto/oauth-client` 0.12.0, `OAuthServerAgent.refresh` copies the saved subject into its result. Both platform adapters apply `matchesGrant(expectedDid)` to the raw successful token response before returning it to the SDK. A different subject requires a fresh login. The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) substitutes a different valid DID and checks that no replacement is committed or sent.[^agent][^lifecycle][^statusphere]
 
 | What the store can establish                                | Restore behavior                                                                                                                                                                                                                |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -32,12 +32,12 @@ For a bound OAuth account, use `Post.createWithSession`. It takes the DID and cl
 
 ```ts
 import { Post } from "effect-atproto/bsky";
-import { XrpcClient } from "effect-atproto";
+import * as OAuth from "effect-atproto/oauth";
 import { Effect } from "effect";
 
-export const publish = (session: XrpcClient.OAuthSession) =>
+export const publish = (session: OAuth.Session) =>
   Effect.gen(function* () {
-    const account = yield* XrpcClient.fromOAuthSession(session);
+    const account = yield* OAuth.fromSession(session);
     return yield* Post.createWithSession(account, {
       text: "Hello from Effect!",
     });

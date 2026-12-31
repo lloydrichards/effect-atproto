@@ -2,9 +2,9 @@
 
 ## Record a change
 
-Run `bun run changeset` at the repository root. Select `effect-atproto` for changes to either entry point. Describe what users need to do. Skip private implementation details, examples and CI changes.
+Run `bun run changeset` at the repository root. Select `effect-atproto` for changes to any entry point. Describe what users need to do. Skip private implementation details, examples and CI changes.
 
-[Core](../packages/core) and [Bluesky](../packages/bsky) stay private. The [distribution](../packages/effect-atproto) owns the public exports, peers, version and changelog. Its build compiles core into `dist/` and Bluesky into `dist/bsky/`. The internal `#core` import resolves to the private core workspace in development and to the same root entry as `effect-atproto` in the tarball.
+[Core](../packages/core), [OAuth](../packages/oauth) and [Bluesky](../packages/bsky) stay private. The [distribution](../packages/effect-atproto) owns the public exports, peers, version and changelog. Its build compiles core into `dist/`, OAuth into `dist/oauth/` and Bluesky into `dist/bsky/`. The internal `#core` import resolves to the private core workspace in development and to the same root entry as `effect-atproto` in the tarball.
 
 Preview the next release with `bun run changeset status --verbose`. The open [npm scope request](https://github.com/lloydrichards/effect-atproto/issues/149) is independent of this release.
 
@@ -12,7 +12,7 @@ Preview the next release with `bun run changeset status --verbose`. The open [np
 
 1. On the Changesets release PR, check the version and changelog in `packages/effect-atproto` and the matching `bun.lock` entry. The first combined version is 0.3.0.
 2. Run `bun run changeset publish-plan` on that checkout. Expect only `effect-atproto`, public under `latest`.
-3. Run `bun run check`, `bun run test`, `bun run docs:check` and `bun run --cwd packages/effect-atproto pack:check`. The package check installs a single tarball with npm and Bun, exercises both entry points, checks downstream declarations and tests the optional backend separately.
+3. Run `bun run check`, `bun run test`, `bun run docs:check` and `bun run --cwd packages/effect-atproto pack:check`. The package check installs a single tarball with npm and Bun, exercises the public entry points, checks downstream declarations and tests the optional backend separately.
 4. With maintainer access, run `npm trust list effect-atproto`. Confirm that the [trusted publisher](https://docs.npmjs.com/trusted-publishers/) allows publishing from `lloydrichards/effect-atproto` through `release.yml`.
 
 **Merging the release PR authorizes publication.** The [release workflow](../.github/workflows/release.yml) waits for CI on the merged commit, builds the combined package and publishes it with GitHub OIDC.

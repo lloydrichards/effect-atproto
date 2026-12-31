@@ -30,7 +30,7 @@ bun run --cwd apps/client playwright install chromium
 bun run --cwd test/reference-pds probe:oauth
 ```
 
-The [Effect adapter](oauth.ts) uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Its Layer provides `Sessions` from `effect-atproto/oauth` and creates one owner per authorization. The example starts with a handle and uses the browser to sign in and grant the `atproto` scope. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
+The [Node Layer](../../packages/oauth/src/NodeOAuth.ts) from `effect-atproto/oauth/node` uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Its Layer provides `Sessions` from `effect-atproto/oauth` and creates one owner per authorization. The example starts with a handle and uses the browser to sign in and grant the `atproto` scope. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
 
 ```ts
 const sessions = yield * Sessions;
@@ -63,7 +63,7 @@ The test expires the local copy of the access token and holds a successful refre
 
 The test also drops local save and close acknowledgements, validates the resulting rows by reading them back, and corrupts copies of the stored DID, issuer, audience and scope. [Restart checks](oauth-restart.test.ts) launch a new Node process against the same database file.
 
-This adapter is confined to the loopback fixture. The stock issuer shares the PDS origin. The fixture keeps pending login state in memory and uses a test binding. Its database contains disposable credentials in plaintext and is removed at teardown. A production adapter still needs a protected store, browser session binding and a policy for multiple live workers.
+The [fixture](oauth.ts) supplies the SQLite store and restricts HTTP to its two loopback origins. It completes login with a fresh Layer using the saved attempt and the original binding. The disposable database holds plaintext credentials until teardown. Deployed applications must protect their store and bind callbacks to the initiating web session. The probe uses `--preserve-symlinks` so the locally linked SDK uses the consumer’s Effect instance for redacted values.
 
 ## Verify discovery and sync
 

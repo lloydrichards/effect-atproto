@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "generate": "(cd ../../packages/core && docgen) && (cd ../../packages/bsky && docgen) && bun pages.mjs"
+    "generate": "(cd ../../packages/core && docgen) && (cd ../../packages/bsky && docgen) && (cd ../../packages/oauth && docgen) && bun pages.mjs"
   },
   "devDependencies": {
     "@effect/docgen": "4.2.1",

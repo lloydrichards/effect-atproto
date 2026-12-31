@@ -6,7 +6,7 @@ Define an AT Protocol endpoint once with Effect Schema and share it between Type
 
 ## Install
 
-Use Node.js 24 or later with ES modules. The package includes both the protocol modules and the Bluesky APIs.
+Use Node.js 24 or later with ES modules. The package includes the protocol modules, OAuth sessions and the Bluesky APIs.
 
 ```sh
 npm install --save-exact effect-atproto effect@4.2.1
@@ -42,6 +42,8 @@ await Effect.runPromise(
 Run `node profile.mts`. You’ll see `bsky.app` followed by the account’s decentralized identifier (DID).
 
 ## Next steps
+
+Use [`effect-atproto/oauth`](GUIDE.md#send-authenticated-requests) for sessions. Install the optional OAuth client for your platform and provide the Layer from `effect-atproto/oauth/browser` or `effect-atproto/oauth/node`.
 
 Use [`effect-atproto/lexicon-generator`](GUIDE.md#generate-a-collection) in a build script to turn local Lexicon JSON into TypeScript collections and XRPC descriptors.
 

@@ -1,0 +1,12 @@
+{
+  "extends": "@repo/config-typescript/base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "paths": {
+      "#core": ["../core/src/index.ts"],
+      "@effect-atproto/core": ["../core/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

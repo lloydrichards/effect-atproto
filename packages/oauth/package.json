@@ -1,0 +1,48 @@
+{
+  "private": true,
+  "name": "@effect-atproto/oauth",
+  "version": "0.0.0",
+  "description": "AT Protocol OAuth sessions and platform adapters for Effect",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lloydrichards/effect-atproto.git",
+    "directory": "packages/oauth"
+  },
+  "homepage": "https://effect-atproto.lloydrichards.dev/",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/BrowserOAuth.d.ts",
+      "import": "./dist/BrowserOAuth.js"
+    },
+    "./node": {
+      "types": "./dist/NodeOAuth.d.ts",
+      "import": "./dist/NodeOAuth.js"
+    }
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit && bun run build",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@effect-atproto/core": "workspace:*",
+    "@repo/config-typescript": "workspace:*",
+    "effect": "4.2.1",
+    "vitest": "^5.1.2",
+    "@atproto/oauth-client-browser": "0.6.2",
+    "@atproto/oauth-client-node": "0.7.0"
+  },
+  "imports": {
+    "#core": "@effect-atproto/core"
+  }
+}

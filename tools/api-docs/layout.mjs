@@ -39,6 +39,14 @@ const groups = {
     ],
     "JSON values": ["JsonObject", "JsonValue", "blob", "BlobRef"],
   },
+  BrowserOAuth: {
+    Services: ["layer", "BrowserSession"],
+    Configuration: ["Options"],
+  },
+  NodeOAuth: {
+    Services: ["layer", "Store"],
+    Configuration: ["Options", "Grant"],
+  },
   OAuth: {
     Sessions: [
       "Sessions",
@@ -47,8 +55,14 @@ const groups = {
       "LoginReceipt",
       "SignOutResult",
     ],
-    Adapters: ["Adapter", "matchesGrant"],
-    Errors: ["LoginError", "RestoreError", "StoreError"],
+    Adapters: ["Adapter", "matchesGrant", "fromSession", "Session", "Account"],
+    Errors: [
+      "LoginError",
+      "RestoreError",
+      "StoreError",
+      "SessionError",
+      "SendError",
+    ],
   },
   LexiconGenerator: {
     Documents: ["Document", "DocumentFromJsonString", "Source"],
@@ -135,9 +149,6 @@ const groups = {
     Operations: ["query", "procedure", "subscribe"],
     Services: ["Client", "Query", "Procedure", "Subscribe"],
     Sessions: [
-      "fromOAuthSession",
-      "OAuthSession",
-      "OAuthAccount",
       "fromSession",
       "SessionClient",
       "SessionRouting",
@@ -152,8 +163,6 @@ const groups = {
       "RemoteError",
       "ResponseError",
       "SubscriptionError",
-      "OAuthSessionError",
-      "OAuthSendError",
       "SessionOriginError",
       "SessionTransportError",
     ],

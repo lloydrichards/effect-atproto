@@ -2,6 +2,7 @@ import type {
   HandleResolver,
   OAuthSession,
 } from "@atproto/oauth-client-browser";
+import * as OAuth from "@effect-atproto/oauth";
 import { AtUri, Identity, Syntax, XrpcClient } from "@effect-atproto/core";
 import {
   createRecord,
@@ -472,11 +473,11 @@ export class BrowserLogin extends Context.Service<
     });
 
     const boundClient = (session: OAuthSession) =>
-      XrpcClient.fromOAuthSession(session).pipe(
+      OAuth.fromSession(session).pipe(
         Effect.map(({ client }) => client),
         Effect.mapError((cause) =>
           failed(
-            Predicate.isTagged(cause, "XrpcOAuthSessionError") &&
+            Predicate.isTagged(cause, "OAuthSessionError") &&
               cause.reason === "token-info"
               ? "Your session has expired. Sign in again."
               : "Couldn’t verify the signed-in account.",

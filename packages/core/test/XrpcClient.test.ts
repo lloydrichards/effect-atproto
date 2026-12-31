@@ -3,7 +3,6 @@ import { frame, scriptedSocket } from "./support/socket.js";
 import { type Fetch, web, withXrpcClient } from "./support/http.js";
 import {
   Context,
-  Inspectable,
   Effect,
   Option,
   Record as Rec,
@@ -821,58 +820,5 @@ it("leaves authorization failures visible and attempts the write once", () =>
       expect(failure).toHaveProperty("reason._tag", "Declared");
       expect(failure).toHaveProperty("reason.code", "Denied");
       expect(send).toHaveBeenCalledOnce();
-    }),
-  ));
-
-it("separates OAuth binding errors from sanitized send failures", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const rejection = { message: "private provider failure" };
-
-      const session = {
-        did,
-        getTokenInfo: vi
-          .fn<XrpcClient.OAuthSession["getTokenInfo"]>()
-          .mockResolvedValue({ aud: origin, sub: did, scope: "atproto" }),
-        fetchHandler: vi
-          .fn<XrpcClient.OAuthSession["fetchHandler"]>()
-          .mockRejectedValue(rejection),
-      };
-
-      const bind = XrpcClient.fromOAuthSession(session);
-      expectTypeOf<
-        Effect.Success<typeof bind>
-      >().toEqualTypeOf<XrpcClient.OAuthAccount>();
-      expectTypeOf<Effect.Error<typeof bind>>().toEqualTypeOf<
-        XrpcClient.OAuthSessionError | XrpcClient.SessionOriginError
-      >();
-      const account = yield* bind;
-      const attempt = account.client.query(get, { params: { key: "self" } });
-      expectTypeOf<Effect.Error<typeof attempt>>().toEqualTypeOf<
-        | XrpcClient.UnaryError<never>
-        | XrpcClient.SessionTransportError<XrpcClient.OAuthSendError>
-      >();
-      const failure = yield* Effect.flip(attempt);
-      expect(failure).toMatchObject({
-        _tag: "XrpcSessionTransportError",
-        reason: { _tag: "Send", cause: { _tag: "XrpcOAuthSendError" } },
-      });
-      expect(Inspectable.toStringUnknown(failure)).not.toContain(
-        rejection.message,
-      );
-
-      const invalid = yield* Effect.flip(
-        XrpcClient.fromOAuthSession({
-          ...session,
-          getTokenInfo: vi
-            .fn<XrpcClient.OAuthSession["getTokenInfo"]>()
-            .mockRejectedValue(rejection),
-        }),
-      );
-
-      expect(invalid).toMatchObject({
-        _tag: "XrpcOAuthSessionError",
-        reason: "token-info",
-      });
     }),
   ));

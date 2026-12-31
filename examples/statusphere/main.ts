@@ -1,4 +1,4 @@
-import { layer as browser } from "./Browser";
+import { Browser } from "./Browser";
 import { Syntax } from "effect-atproto";
 import {
   Array as Arr,
@@ -211,6 +211,6 @@ export const launch = (root: Element) => {
   }
 
   return Layer.launch(
-    BrowserHost.mount(App, {}, root).pipe(Layer.provide(browser(host))),
+    BrowserHost.mount(App, {}, root).pipe(Layer.provide(Browser.layer(host))),
   );
 };

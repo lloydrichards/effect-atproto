@@ -187,9 +187,9 @@ export const create = Effect.fn("Post.create")(function* (
  *
  * ```ts
  * import { Post } from "effect-atproto/bsky";
- * import type { XrpcClient } from "effect-atproto";
+ * import type { Account } from "effect-atproto/oauth";
  *
- * const publish = (account: XrpcClient.OAuthAccount) =>
+ * const publish = (account: Account) =>
  *   Post.createWithSession(account, { text: "Hello from Effect!" });
  * ```
  */

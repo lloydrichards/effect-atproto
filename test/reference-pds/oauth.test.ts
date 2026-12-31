@@ -267,7 +267,8 @@ try {
       const wrongIssuer = new URLSearchParams(params);
       wrongIssuer.set("iss", "https://other.example.com");
       yield* Effect.flip(oauth.completeLogin(wrongIssuer, { binding }));
-      const receipt = yield* oauth.completeLogin(params, { binding });
+      const fresh = yield* open(file);
+      const receipt = yield* fresh.completeLogin(params, { binding });
       yield* Effect.flip(oauth.completeLogin(params, { binding }));
       assert.equal(counts.exchanges, 1);
 
@@ -418,6 +419,7 @@ try {
         ChildProcess.make(
           process.execPath,
           [
+            "--preserve-symlinks",
             "--experimental-strip-types",
             new URL("./oauth-restart.test.ts", import.meta.url).pathname,
             file,
