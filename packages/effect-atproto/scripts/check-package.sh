@@ -796,9 +796,12 @@ test ! -d node_modules/@atproto/oauth-client-browser
 cd ../oauth-browser
 test ! -d node_modules/@atproto/oauth-client-node
 cat > run.mjs <<'EOF'
-import { Effect } from "effect";
-import { visit, live } from "./browser.mts";
-export const run = login => Effect.runPromise(visit(window, login).pipe(Effect.provide(live(window))));
+import { ManagedRuntime } from "effect";
+import { visit, live, write } from "./browser.mts";
+const runtime = ManagedRuntime.make(live(window));
+window.addEventListener("pagehide", () => void runtime.dispose(), { once: true });
+export const run = login => runtime.runPromise(visit(window, login));
+export const send = () => runtime.runPromise(write);
 EOF
 bun build run.mjs --target=browser --format=esm --outfile=browser.js
 cd ../oauth-node
@@ -807,8 +810,8 @@ node --input-type=module - "$package_dir" <<'EOF'
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { Effect } from "effect";
-import { did, probe } from "./node.mts";
-import { sessions, proofs, callback, authorize, respond } from "./consumer.mjs";
+import { audience, did, probe, publish } from "./node.mts";
+import { sessions, proofs, callback, authorize, respond, refreshes, writes } from "./consumer.mjs";
 assert.deepEqual(await Effect.runPromise(probe.pipe(Effect.provide(sessions))), { ok: true });
 assert.equal(proofs.length, 2);
 assert.notEqual(proofs[0], proofs[1]);
@@ -822,13 +825,41 @@ try {
     return run(account);
   }, login);
 
+  const send = () => page.evaluate(async () => {
+    const { send } = await import("/browser.js");
+    return send();
+  });
+  const login = async () => {
+    await page.goto(authorize(await visit(did)));
+    await page.reload();
+  };
+
   await page.goto(new URL(callback).origin);
-  await page.goto(authorize(await visit(did)));
+  await login();
   assert.equal(await visit(), "compose");
   await page.reload();
   assert.equal(await visit(), did);
   await page.reload();
   assert.equal(await visit(), "signed-out");
+
+  await login();
+  assert.equal(await visit(), "compose");
+  await login();
+
+  // Complete a second login for the same DID before the first nonce retry.
+  const original = audience + "/xrpc/" + publish.nsid;
+  await page.route(original, async route => {
+    assert.equal(await visit(), "compose");
+    await route.fallback();
+  }, { times: 1 });
+  assert.equal(await send(), "reauthorize");
+  assert.deepEqual(writes, [original]);
+
+  // The replacement can write. Its refresh discovers a different PDS.
+  assert.equal(await send(), "reauthorize");
+  assert.equal(refreshes, 1);
+  assert.deepEqual(writes, [original, original]);
+  assert.equal(await send(), "signed-out");
 } finally {
   await browser.close();
 }

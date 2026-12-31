@@ -1,8 +1,32 @@
 import { buildAtprotoLoopbackClientMetadata } from "@atproto/oauth-client-browser";
-import { Effect, Option } from "effect";
-import type { Syntax } from "effect-atproto";
+import { Effect, Option, Predicate, Schema } from "effect";
+import { type Syntax, Xrpc } from "effect-atproto";
 import { Sessions } from "effect-atproto/oauth";
 import { BrowserSession, layer } from "effect-atproto/oauth/browser";
+
+const publish = Xrpc.procedure("com.example.note.publish", {
+  input: Xrpc.json(Schema.String),
+});
+
+export const write = Effect.gen(function* () {
+  const browser = yield* BrowserSession;
+  const sessions = yield* Sessions;
+  const selected = yield* browser.selected;
+
+  if (Option.isNone(selected)) return "signed-out";
+
+  const account = yield* sessions.restore(selected.value);
+
+  const error = yield* Effect.flip(
+    account.client.procedure(publish, { input: "hello" }),
+  );
+
+  return Predicate.isTagged(error, "XrpcSessionTransportError") &&
+    Predicate.isTagged(error.reason, "Send") &&
+    Predicate.isTagged(error.reason.cause, "OAuthRestoreError")
+    ? error.reason.cause.reason
+    : error._tag;
+});
 
 export const visit = (
   host: NonNullable<Document["defaultView"]>,
