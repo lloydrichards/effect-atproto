@@ -110,7 +110,18 @@ const entries = Arr.map(
   (path) => "packages/domain/" + Text.replace(path, /^\.\//u, ""),
 );
 
-const api = [sdk, "packages/bsky/src/index.ts", ...entries];
+const oauth = "packages/oauth/src/index.ts";
+const browserOAuth = "packages/oauth/src/BrowserOAuth.ts";
+const nodeOAuth = "packages/oauth/src/NodeOAuth.ts";
+
+const api = [
+  sdk,
+  "packages/bsky/src/index.ts",
+  oauth,
+  browserOAuth,
+  nodeOAuth,
+  ...entries,
+];
 
 const operations = Arr.filter(
   [...sources],
@@ -130,6 +141,10 @@ const program = ts.createProgram([...new Set([...api, ...operations])], {
   paths: {
     "effect-atproto": ["./" + sdk],
     "effect-atproto/bsky": ["./packages/bsky/src/index.ts"],
+    "effect-atproto/oauth": ["./" + oauth],
+    "effect-atproto/oauth/browser": ["./" + browserOAuth],
+    "effect-atproto/oauth/node": ["./" + nodeOAuth],
+    "@effect-atproto/oauth": ["./" + oauth],
     "effect-atproto/*": ["./packages/core/src/*.ts"],
     "#core": ["./" + sdk],
     "@effect-atproto/core": ["./" + sdk],

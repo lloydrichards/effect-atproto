@@ -979,7 +979,7 @@
     "title": "XrpcClient",
     "packageName": "effect-atproto",
     "slug": "reference/xrpcclient",
-    "description": "Call XRPC endpoints with query, procedure and subscribe. Provide Client.layer for HTTP calls and a WebSocket constructor for streams. Bind an existing OAuth session to its PDS with fromOAuthSession.",
+    "description": "Call XRPC endpoints with query, procedure and subscribe. Provide Client.layer for HTTP calls and a WebSocket constructor for streams. Bind a signed transport to its PDS with fromSession.",
     "symbols": [
       {
         "title": "query",
@@ -1042,24 +1042,6 @@
         "description": "The type of subscribe. Running the stream requires a WebSocket constructor and the services used by the endpoint schemas. Each run opens its own connection."
       },
       {
-        "title": "fromOAuthSession",
-        "id": "fromoauthsession",
-        "category": "Sessions",
-        "description": "Bind an official OAuth session to its verified PDS. Returns the SessionClient, account DID, PDS origin and granted scope string. Check the grant before offering an operation that needs permission."
-      },
-      {
-        "title": "OAuthSession (interface)",
-        "id": "oauthsession-interface",
-        "category": "Sessions",
-        "description": "The part of an established @atproto/oauth-client session used by fromOAuthSession. The OAuth client owns discovery, storage, refresh, DPoP proofs and sign-out."
-      },
-      {
-        "title": "OAuthAccount (interface)",
-        "id": "oauthaccount-interface",
-        "category": "Sessions",
-        "description": "A bound account. The default send error comes from fromOAuthSession. Managed sessions preserve the adapter failure in E. The DID and origin identify the account and PDS. Check the granted scope string before offering writes."
-      },
-      {
         "title": "fromSession",
         "id": "fromsession",
         "category": "Sessions",
@@ -1111,7 +1093,7 @@
         "title": "Session (interface)",
         "id": "session-interface",
         "category": "Sessions",
-        "description": "An established OAuth session's PDS origin and request transport. The application supplies both values after sign-in."
+        "description": "A signed session's PDS origin and request transport. The application supplies both values after sign-in."
       },
       {
         "title": "UnaryError (type alias)",
@@ -1148,18 +1130,6 @@
         "id": "subscriptionerror-class",
         "category": "Errors",
         "description": "A WebSocket subscription failed. The reason._tag field distinguishes connection failures (Open, Read, Closed) from invalid frames (Frame), invalid payloads (Message), and XRPC error frames (Remote)."
-      },
-      {
-        "title": "OAuthSessionError (class)",
-        "id": "oauthsessionerror-class",
-        "category": "Errors",
-        "description": "The OAuth client could not supply token information, the account changed, or the grant lacks the atproto scope. Restore the account or sign in again. A later request can fail with OAuthSendError in the session transport error."
-      },
-      {
-        "title": "OAuthSendError (class)",
-        "id": "oauthsenderror-class",
-        "category": "Errors",
-        "description": "The OAuth adapter failed to send a request. The session reports this as the cause of the Send reason without exposing the provider response."
       },
       {
         "title": "SessionOriginError (class)",
@@ -1405,7 +1375,7 @@
         "title": "SessionId (type alias)",
         "id": "sessionid-type-alias",
         "category": "Sessions",
-        "description": "An opaque identifier for one grant. A DID can have multiple grants."
+        "description": "An opaque identifier decoded by SessionId. A DID can have multiple grants."
       },
       {
         "title": "LoginOptions (interface)",
@@ -1462,6 +1432,24 @@
         "description": "Check the subject, token type and baseline permission on the raw token response before an SDK can replace the subject with the stored DID. The provider must still validate the full grant and issuer."
       },
       {
+        "title": "fromSession",
+        "id": "fromsession",
+        "category": "Adapters",
+        "description": "Bind an official OAuth session to its verified PDS. Returns the XrpcClient.SessionClient, account DID, PDS origin and granted scope string. Check the grant before offering an operation that needs permission."
+      },
+      {
+        "title": "Session (interface)",
+        "id": "session-interface",
+        "category": "Adapters",
+        "description": "The part of an established @atproto/oauth-client session used by fromSession. The OAuth client owns discovery, storage, refresh, DPoP proofs and sign-out."
+      },
+      {
+        "title": "Account (interface)",
+        "id": "account-interface",
+        "category": "Adapters",
+        "description": "A bound account. The default send error comes from fromSession. Managed sessions preserve the adapter failure in E. The DID and origin identify the account and PDS. Check the granted scope string before offering writes."
+      },
+      {
         "title": "LoginError (class)",
         "id": "loginerror-class",
         "category": "Errors",
@@ -1478,6 +1466,136 @@
         "id": "storeerror-class",
         "category": "Errors",
         "description": "The store could not establish the durable outcome of an operation."
+      },
+      {
+        "title": "SessionError (class)",
+        "id": "sessionerror-class",
+        "category": "Errors",
+        "description": "The OAuth client could not supply token information, the account changed, or the grant lacks the atproto scope. Restore the account or sign in again. A later request can fail with SendError in the session transport error."
+      },
+      {
+        "title": "SendError (class)",
+        "id": "senderror-class",
+        "category": "Errors",
+        "description": "The OAuth adapter failed to send a request. The session reports this as the cause of the Send reason without exposing the provider response."
+      }
+    ]
+  },
+  {
+    "title": "BrowserOAuth",
+    "packageName": "effect-atproto/oauth/browser",
+    "slug": "reference/browseroauth",
+    "description": "Provide OAuth sessions with layer. Use BrowserSession to read the current tab's binding, callback and selected session ID.",
+    "symbols": [
+      {
+        "title": "layer",
+        "id": "layer",
+        "category": "Services",
+        "description": "Acquire one browser client and dispose it when the Layer closes. The browser SDK owns PKCE, DPoP and refresh. Signing out clears selection first and reports unconfirmed issuer cleanup."
+      },
+      {
+        "title": "BrowserSession (class)",
+        "id": "browsersession-class",
+        "category": "Services",
+        "description": "Browser state shared with the sessions Layer. Keep the tab binding secret and pass it to both login operations."
+      },
+      {
+        "title": "BrowserSession.binding",
+        "id": "binding",
+        "category": "Services",
+        "description": "A random value persisted across redirects in this tab."
+      },
+      {
+        "title": "BrowserSession.callback",
+        "id": "callback",
+        "category": "Services",
+        "description": "Fragment parameters at acquisition, before the app clears its history."
+      },
+      {
+        "title": "BrowserSession.selected",
+        "id": "selected",
+        "category": "Services",
+        "description": "Read the selected grant, if this page still owns it."
+      },
+      {
+        "title": "Options (interface)",
+        "id": "options-interface",
+        "category": "Configuration",
+        "description": "Use the current window and one client registration per origin. The namespace separates selection and tab keys. The SDK stores credentials by DID in the origin's shared IndexedDB."
+      }
+    ]
+  },
+  {
+    "title": "NodeOAuth",
+    "packageName": "effect-atproto/oauth/node",
+    "slug": "reference/nodeoauth",
+    "description": "Run OAuth in Node with layer. Supply a protected Store shared by all workers and a fetch transport that enforces your network policy.",
+    "symbols": [
+      {
+        "title": "layer",
+        "id": "layer",
+        "category": "Services",
+        "description": "Provide the shared sessions service using the application's Store. Each authorization has a separate client, even for grants with the same DID. A lost refresh response leaves the claim in place and requires a new login."
+      },
+      {
+        "title": "Store (class)",
+        "id": "store-class",
+        "category": "Services",
+        "description": "Durable storage for one registration. Encrypt attempts and grants and authenticate their association with the key. All readers must see committed writes. A failed operation must return an OAuth store error."
+      },
+      {
+        "title": "Store.saveAttempt",
+        "id": "saveattempt",
+        "category": "Services",
+        "description": "Insert a unique state with a protected verifier and key. Purge at expiry (Unix milliseconds)."
+      },
+      {
+        "title": "Store.loadAttempt",
+        "id": "loadattempt",
+        "category": "Services",
+        "description": "Read an attempt without consuming it on an invalid callback."
+      },
+      {
+        "title": "Store.claimAttempt",
+        "id": "claimattempt",
+        "category": "Services",
+        "description": "Atomically delete the attempt. Only the first claimant may return true."
+      },
+      {
+        "title": "Store.create",
+        "id": "create",
+        "category": "Services",
+        "description": "Insert a fresh exchange row. Reject an existing ID."
+      },
+      {
+        "title": "Store.read",
+        "id": "read",
+        "category": "Services",
+        "description": "Load one authorization, including its immutable identity binding."
+      },
+      {
+        "title": "Store.compareAndSet",
+        "id": "compareandset",
+        "category": "Services",
+        "description": "Atomically replace only the matching phase and version. Return false if another writer won."
+      },
+      {
+        "title": "Options (interface)",
+        "id": "options-interface",
+        "category": "Configuration",
+        "description": "Configure one client registration. Provide an SSRF-protected safeFetch such as createSafeFetch() from @atproto-labs/fetch-node. Its lifetime belongs to the application. Enable HTTP only for isolated development with an origin allowlist. Remote cleanup defaults to five seconds."
+      },
+      {
+        "title": "Grant",
+        "id": "grant",
+        "category": "Configuration",
+        "description": "Decode a stored grant after decryption. A missing credential is encoded as null. The credential contains tokens and the private proof key. Protect it at rest. Redaction only prevents accidental display."
+      },
+      {
+        "title": "Grant (type alias)",
+        "id": "grant-type-alias",
+        "category": "Configuration",
+        "description": "A decoded Grant with the original identity binding and credential version."
       }
     ]
   },

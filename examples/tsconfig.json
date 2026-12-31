@@ -10,7 +10,8 @@
       "effect-atproto/lexicon-generator": [
         "../packages/core/src/LexiconGenerator.ts"
       ],
-      "effect-atproto/oauth": ["../packages/core/src/OAuth.ts"],
+      "effect-atproto/oauth": ["../packages/oauth/src/index.ts"],
+      "effect-atproto/oauth/browser": ["../packages/oauth/src/BrowserOAuth.ts"],
       "effect-atproto/*": ["../packages/core/src/*.ts"],
       "effect-atproto": ["../packages/core/src/index.ts"]
     },

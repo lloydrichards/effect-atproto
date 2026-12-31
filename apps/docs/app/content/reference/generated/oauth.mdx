@@ -8,9 +8,14 @@ import {
   Sessions,
   SessionId,
   matchesGrant,
+  fromSession,
   LoginError,
   RestoreError,
   StoreError,
+  SessionError,
+  SendError,
+  type Account,
+  type Session,
   type LoginOptions,
   type LoginReceipt,
   type SignOutResult,
@@ -46,7 +51,7 @@ Keep the selected session ID in the application's authenticated context.
 declare class Sessions
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L92)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L92)
 
 #### beginLogin
 
@@ -60,7 +65,7 @@ readonly beginLogin: (
 ) => Effect.Effect<URL, LoginError | StoreError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L96)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L96)
 
 #### completeLogin
 
@@ -75,7 +80,7 @@ readonly completeLogin: (
 ) => Effect.Effect<LoginReceipt, LoginError | StoreError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L100)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L100)
 
 #### restore
 
@@ -87,12 +92,12 @@ Return a bound account. Later sends can fail with the same recovery reasons.
 readonly restore: (
   id: SessionId,
 ) => Effect.Effect<
-  XrpcClient.OAuthAccount<RestoreError | StoreError>,
+  Account<RestoreError | StoreError>,
   RestoreError | StoreError
 >;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L105)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L105)
 
 #### signOut
 
@@ -106,7 +111,7 @@ readonly signOut: (
 ) => Effect.Effect<SignOutResult, StoreError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L112)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L112)
 
 #### layer
 
@@ -118,7 +123,7 @@ Share an adapter and release its resources when the Layer closes.
 static readonly layer: <E, R>(acquire: Effect.Effect<Adapter, E, R>) => Layer.Layer<Sessions, E, Exclude<R, import("effect/Scope").Scope>>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L124)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L124)
 
 ### SessionId
 
@@ -130,11 +135,11 @@ Decode a stored authorization reference. Check ownership in the application befo
 declare const SessionId: Schema.brand<Schema.NonEmptyString, "OAuthSessionId">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L35)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L35)
 
 ### SessionId (type alias)
 
-An opaque identifier for one grant. A DID can have multiple grants.
+An opaque identifier decoded by [`SessionId`](#sessionid). A DID can have multiple grants.
 
 **Signature**
 
@@ -142,7 +147,7 @@ An opaque identifier for one grant. A DID can have multiple grants.
 type SessionId = string & Brand.Brand<"OAuthSessionId">
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L40)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L40)
 
 ### LoginOptions (interface)
 
@@ -159,7 +164,7 @@ export interface LoginOptions {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L67)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L67)
 
 ### LoginReceipt (interface)
 
@@ -175,7 +180,7 @@ export interface LoginReceipt {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L75)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L75)
 
 ### SignOutResult (type alias)
 
@@ -187,7 +192,7 @@ Local closure succeeded. Only `acknowledged` confirms an issuer response for the
 type SignOutResult = "acknowledged" | "unsupported" | "unconfirmed" | "already-closed"
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L82)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L82)
 
 ## Adapters
 
@@ -212,7 +217,7 @@ export interface Adapter {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L134)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L134)
 
 #### beginLogin
 
@@ -224,7 +229,7 @@ Discover the verified account and save a bound, expiring authorization attempt.
 readonly beginLogin: Sessions["Service"]["beginLogin"];
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L136)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L136)
 
 #### completeLogin
 
@@ -236,7 +241,7 @@ Claim the attempt and return a receipt after the grant is durably saved.
 readonly completeLogin: Sessions["Service"]["completeLogin"];
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L138)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L138)
 
 #### restore
 
@@ -254,7 +259,7 @@ readonly restore: (id: SessionId) => Effect.Effect<
 >;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L140)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L140)
 
 #### signOut
 
@@ -266,7 +271,7 @@ Prevent dispatch and replay before attempting issuer cleanup.
 readonly signOut: Sessions["Service"]["signOut"];
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L148)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L148)
 
 ### matchesGrant
 
@@ -284,7 +289,92 @@ declare const matchesGrant: (
 ) => input is I & { readonly sub: `did:${string}:${string}`; readonly scope: string; readonly token_type: "DPoP" }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L159)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L159)
+
+### fromSession
+
+Bind an official OAuth session to its verified PDS. Returns the
+[`XrpcClient.SessionClient`](/docs/reference/xrpcclient#sessionclient-interface), account DID, PDS origin and granted scope string.
+Check the grant before offering an operation that needs permission.
+
+**Details**
+
+Binding reads token metadata once and fails with [`SessionError`](#sessionerror-class)
+or [`XrpcClient.SessionOriginError`](/docs/reference/xrpcclient#sessionoriginerror-class). The client passes absolute URLs to the
+session so a refresh cannot retarget a write. Bind again after a new grant.
+For a custom Effect transport, use [`XrpcClient.fromSession`](/docs/reference/xrpcclient#fromsession).
+
+**Example** (Check the signed-in account at the PDS)
+
+```ts
+import { Effect, Schema } from "effect"
+import { Syntax, Xrpc } from "effect-atproto"
+import * as OAuth from "effect-atproto/oauth"
+
+const getSession = Xrpc.query("com.atproto.server.getSession", {
+  output: Xrpc.json(Schema.Struct({ did: Syntax.Did }))
+})
+
+const currentAccount = (session: OAuth.Session) =>
+  Effect.gen(function* () {
+    const { client } = yield* OAuth.fromSession(session)
+    return yield* client.query(getSession, {})
+  })
+```
+
+**Signature**
+
+```ts
+declare const fromSession: (
+  session: Session
+) => Effect.Effect<Account<SendError>, SessionError | XrpcClient.SessionOriginError, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L295)
+
+### Session (interface)
+
+The part of an established `@atproto/oauth-client` session used by
+[`fromSession`](#fromsession). The OAuth client owns discovery, storage,
+refresh, DPoP proofs and sign-out.
+
+**Signature**
+
+```ts
+export interface Session {
+  /** The account selected at login. */
+  readonly did: string
+  /** Read the verified PDS audience, account DID and granted scopes. */
+  getTokenInfo(): PromiseLike<{
+    readonly aud: string
+    readonly sub: string
+    readonly scope: string
+  }>
+  /** Send the absolute PDS URL with the supplied signal and redirect policy. */
+  fetchHandler(url: string, init: RequestInit): PromiseLike<Response>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L224)
+
+### Account (interface)
+
+A bound account. The default send error comes from [`fromSession`](#fromsession).
+Managed sessions preserve the adapter failure in E. The DID and origin identify
+the account and PDS. Check the granted scope string before offering writes.
+
+**Signature**
+
+```ts
+export interface Account<E = SendError> {
+  readonly client: XrpcClient.SessionClient<E>
+  readonly did: Syntax.Did
+  readonly origin: string
+  readonly scope: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L258)
 
 ## Errors
 
@@ -306,7 +396,7 @@ export class LoginError extends Data.TaggedError("OAuthLoginError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L46)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L46)
 
 ### RestoreError (class)
 
@@ -325,7 +415,7 @@ export class RestoreError extends Data.TaggedError("OAuthRestoreError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L57)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L57)
 
 ### StoreError (class)
 
@@ -337,4 +427,34 @@ The store could not establish the durable outcome of an operation.
 export class StoreError extends Data.TaggedError("OAuthStoreError") {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L43)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L43)
+
+### SessionError (class)
+
+The OAuth client could not supply token information, the account
+changed, or the grant lacks the `atproto` scope. Restore the account
+or sign in again. A later request can fail with
+[`SendError`](#senderror-class) in the session transport error.
+
+**Signature**
+
+```ts
+export class SessionError extends Data.TaggedError("OAuthSessionError")<{
+  readonly reason: "token-info" | "account" | "scope";
+}> {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L243)
+
+### SendError (class)
+
+The OAuth adapter failed to send a request. The session reports this
+as the cause of the `Send` reason without exposing the provider response.
+
+**Signature**
+
+```ts
+export class SendError extends Data.TaggedError("OAuthSendError") {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/OAuth.ts#L251)

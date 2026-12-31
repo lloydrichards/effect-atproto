@@ -5,7 +5,8 @@
   "folders": [
     "apps/docs/app/content",
     "packages/effect-atproto",
-    "packages/bsky"
+    "packages/bsky",
+    "packages/oauth"
   ],
   "excludeFolders": ["test", "src", "scripts", "dist", "node_modules"],
   "excludeFiles": ["CHANGELOG.md", "NEWS.md"],

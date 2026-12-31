@@ -1,7 +1,8 @@
 // https://atproto.com/specs/oauth — the adapter verifies issuer and grant ownership.
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, Inspectable, Redacted, Schema } from "effect";
 import { expect, expectTypeOf, it, vi } from "vitest";
-import { Syntax, Xrpc } from "../src/index.js";
+import { Syntax, Xrpc, type XrpcClient } from "#core";
+import * as OAuth from "../src/index.js";
 import {
   type Adapter,
   matchesGrant,
@@ -9,7 +10,7 @@ import {
   SessionId,
   Sessions,
   type StoreError,
-} from "../src/OAuth.js";
+} from "../src/index.js";
 
 const did = Syntax.Did.make("did:web:alice.example.com");
 const id = SessionId.make("grant");
@@ -133,3 +134,63 @@ it("checks the subject and baseline permission on an unnormalized token response
   expect(matches({ ...response, token_type: "Bearer" })).toBe(false);
   expect(matches({})).toBe(false);
 });
+
+const origin = "https://pds.example.com";
+
+const get = Xrpc.query("com.example.record.get", {
+  params: Schema.Struct({ key: Schema.String }),
+  output: Xrpc.json(Schema.Struct({ count: Schema.FiniteFromString })),
+});
+
+it("separates OAuth binding errors from sanitized send failures", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const rejection = { message: "private provider failure" };
+
+      const session = {
+        did,
+        getTokenInfo: vi
+          .fn<OAuth.Session["getTokenInfo"]>()
+          .mockResolvedValue({ aud: origin, sub: did, scope: "atproto" }),
+        fetchHandler: vi
+          .fn<OAuth.Session["fetchHandler"]>()
+          .mockRejectedValue(rejection),
+      };
+
+      const bind = OAuth.fromSession(session);
+      expectTypeOf<
+        Effect.Success<typeof bind>
+      >().toEqualTypeOf<OAuth.Account>();
+      expectTypeOf<Effect.Error<typeof bind>>().toEqualTypeOf<
+        OAuth.SessionError | XrpcClient.SessionOriginError
+      >();
+      const account = yield* bind;
+      const attempt = account.client.query(get, { params: { key: "self" } });
+      expectTypeOf<Effect.Error<typeof attempt>>().toEqualTypeOf<
+        | XrpcClient.UnaryError<never>
+        | XrpcClient.SessionTransportError<OAuth.SendError>
+      >();
+      const failure = yield* Effect.flip(attempt);
+      expect(failure).toMatchObject({
+        _tag: "XrpcSessionTransportError",
+        reason: { _tag: "Send", cause: { _tag: "OAuthSendError" } },
+      });
+      expect(Inspectable.toStringUnknown(failure)).not.toContain(
+        rejection.message,
+      );
+
+      const invalid = yield* Effect.flip(
+        OAuth.fromSession({
+          ...session,
+          getTokenInfo: vi
+            .fn<OAuth.Session["getTokenInfo"]>()
+            .mockRejectedValue(rejection),
+        }),
+      );
+
+      expect(invalid).toMatchObject({
+        _tag: "OAuthSessionError",
+        reason: "token-info",
+      });
+    }),
+  ));

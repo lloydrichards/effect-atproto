@@ -1,0 +1,211 @@
+# NodeOAuth
+
+Run OAuth in Node with [`layer`](#layer). Supply a protected [`Store`](#store-class) shared
+by all workers and a fetch transport that enforces your network policy.
+
+```ts
+import {
+  layer,
+  Store,
+  type Options,
+  Grant,
+} from "effect-atproto/oauth/node";
+```
+
+## Quickstart
+
+**Example** (Provide durable storage for a registration)
+
+```ts
+import { Layer } from "effect"
+import { layer, Store, type Options } from "effect-atproto/oauth/node"
+
+const live = (options: Options, store: Store["Service"]) =>
+  layer(options).pipe(Layer.provide(Layer.succeed(Store, store)))
+```
+
+## Services
+
+### layer
+
+Provide the shared sessions service using the application's [`Store`](#store-class).
+Each authorization has a separate client, even for grants with the same DID.
+A lost refresh response leaves the claim in place and requires a new login.
+
+**Signature**
+
+```ts
+declare const layer: (options: Options) => Layer.Layer<OAuth.Sessions, OAuth.StoreError, Store>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L773)
+
+### Store (class)
+
+Durable storage for one registration. Encrypt attempts and grants and
+authenticate their association with the key. All readers must see
+committed writes. A failed operation must return an OAuth store error.
+
+**Signature**
+
+```ts
+declare class Store
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L106)
+
+#### saveAttempt
+
+Insert a unique state with a protected verifier and key. Purge at expiry (Unix milliseconds).
+
+**Signature**
+
+```ts
+readonly saveAttempt: (
+  state: string,
+  data: Redacted.Redacted,
+  expires: number,
+) => Effect.Effect<void, OAuth.StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L110)
+
+#### loadAttempt
+
+Read an attempt without consuming it on an invalid callback.
+
+**Signature**
+
+```ts
+readonly loadAttempt: (
+  state: string,
+) => Effect.Effect<Option.Option<Redacted.Redacted>, OAuth.StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L116)
+
+#### claimAttempt
+
+Atomically delete the attempt. Only the first claimant may return true.
+
+**Signature**
+
+```ts
+readonly claimAttempt: (
+  state: string,
+) => Effect.Effect<boolean, OAuth.StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L120)
+
+#### create
+
+Insert a fresh exchange row. Reject an existing ID.
+
+**Signature**
+
+```ts
+readonly create: (
+  id: OAuth.SessionId,
+  grant: Grant,
+) => Effect.Effect<void, OAuth.StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L124)
+
+#### read
+
+Load one authorization, including its immutable identity binding.
+
+**Signature**
+
+```ts
+readonly read: (
+  id: OAuth.SessionId,
+) => Effect.Effect<Option.Option<Grant>, OAuth.StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L129)
+
+#### compareAndSet
+
+Atomically replace only the matching phase and version. Return false if another writer won.
+
+**Signature**
+
+```ts
+readonly compareAndSet: (
+  id: OAuth.SessionId,
+  expected: Grant,
+  next: Grant,
+) => Effect.Effect<boolean, OAuth.StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L133)
+
+## Configuration
+
+### Options (interface)
+
+Configure one client registration. Provide an SSRF-protected `safeFetch`
+such as `createSafeFetch()` from `@atproto-labs/fetch-node`. Its lifetime
+belongs to the application. Enable HTTP only for isolated development with
+an origin allowlist. Remote cleanup defaults to five seconds.
+
+**Signature**
+
+```ts
+export interface Options extends Pick<
+  NodeOAuthClientOptions,
+  "clientMetadata" | "keyset" | "plcDirectoryUrl" | "handleResolver" | "allowHttp" | "requestLock"
+> {
+  readonly safeFetch: Fetch
+  readonly cleanupMs?: number
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L57)
+
+### Grant
+
+Decode a stored grant after decryption. A missing credential is encoded
+as null. The credential contains tokens and the private proof key.
+Protect it at rest. Redaction only prevents accidental display.
+
+**Signature**
+
+```ts
+declare const Grant: Schema.Struct<{
+  readonly version: Schema.Int
+  readonly phase: Schema.Literals<readonly ["exchange", "ready", "rotating", "closed", "reauthorize"]>
+  readonly grant: Schema.OptionFromNullOr<Schema.RedactedFromValue<Schema.NonEmptyString>>
+  readonly did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>
+  readonly issuer: Schema.NonEmptyString
+  readonly audience: Schema.NonEmptyString
+  readonly client: Schema.NonEmptyString
+  readonly endpoint: Schema.NonEmptyString
+}>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L83)
+
+### Grant (type alias)
+
+A decoded [`Grant`](#grant) with the original identity binding and credential version.
+
+**Signature**
+
+```ts
+type Grant = {
+    readonly version: number;
+    readonly phase: "exchange" | "closed" | "reauthorize" | "ready" | "rotating";
+    readonly grant: Option.Option<Redacted.Redacted<string>>;
+    readonly did: `did:${string}:${string}`;
+    readonly issuer: string;
+    readonly audience: string;
+    readonly client: string;
+    readonly endpoint: string;
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/NodeOAuth.ts#L99)

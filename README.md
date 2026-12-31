@@ -51,6 +51,7 @@ Before publication, run `bun run --cwd packages/effect-atproto build` after inst
 [Follow the SDK examples](examples/README.md) from a public read to an authenticated write.
 
 - [`effect-atproto`](packages/effect-atproto/README.md) provides AT Protocol clients and servers. [Explore a public repository](examples/repo-explorer/README.md) or [publish an emoji with Effect UI](examples/statusphere/README.md).
+- [`effect-atproto/oauth`](packages/oauth/README.md) manages sessions with browser and Node adapters.
 - [`effect-atproto/bsky`](packages/bsky/README.md) reads profiles and publishes text posts. [Run the Bluesky bot](examples/bluesky-bot/README.md).
 
 [Release checklist](.changeset/README.md)

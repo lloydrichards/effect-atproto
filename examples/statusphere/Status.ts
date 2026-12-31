@@ -1,5 +1,4 @@
-import { isSpaceSeparatedValue } from "@atproto/oauth-client-browser";
-import type { RestoreError, StoreError } from "effect-atproto/oauth";
+import type { Account, RestoreError, StoreError } from "effect-atproto/oauth";
 import { Repo, Xrpc, XrpcClient } from "effect-atproto";
 import {
   Array as Arr,
@@ -11,7 +10,7 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import { collections } from "./Lexicons";
+import { collections } from "./Lexicons.ts";
 
 export const Status = collections["dev.lloydrichards.statusphere.status"];
 
@@ -35,7 +34,7 @@ class HistoryUnavailable extends Data.TaggedError("HistoryUnavailable")<{
 
 export class CurrentAccount extends Context.Service<
   CurrentAccount,
-  XrpcClient.OAuthAccount<RestoreError | StoreError>
+  Account<RestoreError | StoreError>
 >()("statusphere/CurrentAccount") {}
 
 export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (
@@ -43,7 +42,7 @@ export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (
 ) {
   const { client, did: repo, origin, scope: granted } = yield* CurrentAccount;
 
-  const canPost = isSpaceSeparatedValue(createScope, granted);
+  const canPost = Arr.contains(Text.split(granted, " "), createScope);
   const collection = Status.nsid;
 
   const receipt =

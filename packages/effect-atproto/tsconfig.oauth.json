@@ -1,0 +1,9 @@
+{
+  "extends": "../oauth/tsconfig.build.json",
+  "compilerOptions": {
+    "outDir": "dist/oauth",
+    "paths": {
+      "#core": ["./dist/index.d.ts"]
+    }
+  }
+}

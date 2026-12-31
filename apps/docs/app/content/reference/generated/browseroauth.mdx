@@ -1,0 +1,124 @@
+# BrowserOAuth
+
+Provide OAuth sessions with [`layer`](#layer). Use [`BrowserSession`](#browsersession-class) to read
+the current tab's binding, callback and selected session ID.
+
+```ts
+import { layer, BrowserSession, type Options } from "effect-atproto/oauth/browser";
+```
+
+## Quickstart
+
+**Example** (Check the selected account at the PDS)
+
+```ts
+import { Effect, Option, Schema } from "effect"
+import { Syntax, Xrpc } from "effect-atproto"
+import { Sessions } from "effect-atproto/oauth"
+import { BrowserSession, layer, type Options } from "effect-atproto/oauth/browser"
+
+const getSession = Xrpc.query("com.atproto.server.getSession", {
+  output: Xrpc.json(Schema.Struct({ did: Syntax.Did }))
+})
+
+const currentAccount = (options: Options) =>
+  Effect.gen(function* () {
+    const browser = yield* BrowserSession
+    const sessions = yield* Sessions
+    const id = yield* browser.selected
+    if (Option.isNone(id)) return undefined
+    const account = yield* sessions.restore(id.value)
+    return yield* account.client.query(getSession, {})
+  }).pipe(Effect.provide(layer(options)))
+```
+
+## Services
+
+### layer
+
+Acquire one browser client and dispose it when the Layer closes. The
+browser SDK owns PKCE, DPoP and refresh. Signing out clears selection
+first and reports unconfirmed issuer cleanup.
+
+**Signature**
+
+```ts
+declare const layer: (options: Options) => Layer.Layer<OAuth.Sessions | BrowserSession, OAuth.StoreError, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L525)
+
+### BrowserSession (class)
+
+Browser state shared with the sessions Layer. Keep the tab binding secret
+and pass it to both login operations.
+
+**Signature**
+
+```ts
+declare class BrowserSession
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L110)
+
+#### binding
+
+A random value persisted across redirects in this tab.
+
+**Signature**
+
+```ts
+readonly binding: Redacted.Redacted;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L114)
+
+#### callback
+
+Fragment parameters at acquisition, before the app clears its history.
+
+**Signature**
+
+```ts
+readonly callback: Option.Option<URLSearchParams>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L116)
+
+#### selected
+
+Read the selected grant, if this page still owns it.
+
+**Signature**
+
+```ts
+readonly selected: Effect.Effect<
+  Option.Option<OAuth.SessionId>,
+  OAuth.StoreError
+>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L118)
+
+## Configuration
+
+### Options (interface)
+
+Use the current window and one client registration per origin. The
+namespace separates selection and tab keys. The SDK stores credentials
+by DID in the origin's shared IndexedDB.
+
+**Signature**
+
+```ts
+export interface Options {
+  readonly host: NonNullable<Document["defaultView"]>
+  readonly clientMetadata: NonNullable<BrowserOAuthClientOptions["clientMetadata"]>
+  readonly handleResolver: NonNullable<BrowserOAuthClientOptions["handleResolver"]>
+  readonly namespace: string
+  /** Request explicit consent for a permission upgrade. */
+  readonly promptConsent?: (input: OAuth.LoginOptions) => boolean
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L93)

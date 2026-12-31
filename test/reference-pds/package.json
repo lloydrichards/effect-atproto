@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "probe:oauth": "LOG_ENABLED=false node --experimental-strip-types oauth.test.ts",
+    "probe:oauth": "LOG_ENABLED=false node --preserve-symlinks --experimental-strip-types oauth.test.ts",
     "probe:sync": "LOG_ENABLED=false node --experimental-strip-types sync-probe.ts",
     "probe:mixed": "LOG_ENABLED=false node --experimental-strip-types sync-probe.ts --mixed",
     "probe:lex": "node lex-probe.mjs"

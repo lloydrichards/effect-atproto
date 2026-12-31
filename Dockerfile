@@ -9,6 +9,7 @@ COPY apps/docs/package.json apps/docs/
 COPY apps/pds/package.json apps/pds/
 COPY apps/relay/package.json apps/relay/
 COPY examples/ examples/
+COPY packages/oauth/package.json packages/oauth/
 COPY packages/bsky/package.json packages/bsky/
 COPY packages/core/package.json packages/core/
 COPY packages/effect-atproto/package.json packages/effect-atproto/
@@ -21,6 +22,7 @@ COPY packages/ packages/
 COPY infra/ infra/
 COPY apps/ apps/
 RUN bun run --cwd packages/core build && \
+    bun run --cwd packages/oauth build && \
     VITE_READ_ONLY=1 bun run --cwd apps/client build && \
     bun run --cwd apps/pds build && bun run --cwd apps/relay build && \
     bun run --cwd apps/appview build

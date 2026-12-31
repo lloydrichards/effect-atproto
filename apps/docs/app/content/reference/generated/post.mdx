@@ -141,9 +141,9 @@ when the response is missing or invalid.
 
 ```ts
 import { Post } from "effect-atproto/bsky"
-import type { XrpcClient } from "effect-atproto"
+import type { Account } from "effect-atproto/oauth"
 
-const publish = (account: XrpcClient.OAuthAccount) => Post.createWithSession(account, { text: "Hello from Effect!" })
+const publish = (account: Account) => Post.createWithSession(account, { text: "Hello from Effect!" })
 ```
 
 **Signature**

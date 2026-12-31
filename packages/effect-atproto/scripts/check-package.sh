@@ -38,12 +38,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as sdk from "effect-atproto";
 import * as bsky from "effect-atproto/bsky";
-import * as oauth from "effect-atproto/oauth";
-assert.deepEqual(Object.keys(oauth), ["LoginError", "RestoreError", "SessionId", "Sessions", "StoreError", "matchesGrant"]);
-import * as generator from "effect-atproto/lexicon-generator";
-assert.deepEqual(Object.keys(generator), [
-  "Document", "DocumentFromJsonString", "GenerationError", "generate", "readDirectory", "readSource",
-]);
 assert.deepEqual(Object.keys(bsky), ["Post", "Profile"]);
 for (const name of Object.keys(bsky)) {
   assert.equal(await import("effect-atproto/bsky/" + name), bsky[name]);
@@ -60,7 +54,7 @@ assert.equal(pkg.peerDependenciesMeta["@atproto/repo"].optional, true);
 assert.deepEqual(Object.keys(sdk), modules);
 assert.deepEqual(Object.keys(pkg.exports).sort(), [
   ".", ...modules.map(name => "./" + name), "./bsky", "./bsky/Post", "./bsky/Profile",
-  "./lexicon-generator", "./oauth",
+  "./lexicon-generator", "./oauth", "./oauth/browser", "./oauth/node",
 ]);
 for (const name of modules) {
   assert.equal(await import("effect-atproto/" + name), sdk[name]);
@@ -426,9 +420,10 @@ export * from "./aliases.mjs";
 export * from "./methods.mjs";
 export * from "./wrappers.mjs";
 import { Post, Profile } from "effect-atproto/bsky";
+import * as OAuth from "effect-atproto/oauth";
 export const buildClient = () => XrpcClient.Client.make;
-export const bind = (session: XrpcClient.OAuthSession) => XrpcClient.fromOAuthSession(session);
-export const publish = (account: XrpcClient.OAuthAccount, text: string) =>
+export const bind = (session: OAuth.Session) => OAuth.fromSession(session);
+export const publish = (account: OAuth.Account, text: string) =>
   Post.createWithSession(account, { text });
 export const view = (origin: string, actor: Syntax.AtIdentifier) => Profile.get({ origin, actor });
 
@@ -471,6 +466,7 @@ export const readBlob = (origin: string, did: Syntax.Did, cid: Syntax.Cid) =>
 EOF
 cat > downstream.mts <<'EOF'
 import { Context, Effect, Layer, Schema, type Scope, Stream } from "effect";
+import type * as OAuth from "effect-atproto/oauth";
 import type { Post, Profile } from "effect-atproto/bsky";
 import { bind, publish, view } from "./published/library.mjs";
 import type { HttpRouter } from "effect/http";
@@ -523,9 +519,9 @@ getSessionQuery(session) satisfies SessionQuery;
 getSessionProcedure(session) satisfies SessionProcedure;
 const origin = "https://example.test";
 declare const account: Effect.Success<ReturnType<typeof bind>>;
-account satisfies XrpcClient.OAuthAccount;
+account satisfies OAuth.Account;
 publish(account, "hello") satisfies Effect.Effect<
-  Post.Receipt, XrpcClient.UnaryError<"InvalidSwap"> | XrpcClient.SessionTransportError<XrpcClient.OAuthSendError>
+  Post.Receipt, XrpcClient.UnaryError<"InvalidSwap"> | XrpcClient.SessionTransportError<OAuth.SendError>
 >;
 const Reader = Context.Service<{ readonly query: Query }>("test/Reader");
 const read = view(origin, "alice.example.org").pipe(Effect.provide(Layer.succeed(Reader, client)));
@@ -727,7 +723,7 @@ check_downstream() {
     --declaration --emitDeclarationOnly --outDir published library.mts
   expect_references methods XrpcClient.{Query,Procedure,Subscribe,SessionQuery,SessionProcedure} XrpcServer.RequireAccount
   expect_references library Lexicon.TypedObject Lexicon.Collection Repo.Endpoints Repo.Endpoint \
-    SignedRepo.Keypair SignedRepo.RecordValue Identity.DidDocument XrpcClient.OAuthAccount Post.Receipt
+    SignedRepo.Keypair SignedRepo.RecordValue Identity.DidDocument OAuth.Account Post.Receipt
   expect_references aliases "typeof Repo."{getRecord,listRecords,createRecord,putRecord} \
     "typeof Xrpc."{json,bytes,query,procedure,subscription} "typeof XrpcServer.error"
   "$@" --noEmit --allowImportingTsExtensions --strict --module NodeNext --lib esnext,dom,dom.iterable downstream.mts
@@ -781,8 +777,59 @@ EOF
 "$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable server.mts
 node server.mts
 
-mkdir "$consumer_dir/oauth"
-cd "$consumer_dir/oauth"
-cp "$package_dir/test/oauth/"{package.json,routing.test.mjs} .
-npm install --ignore-scripts --no-audit --no-fund --no-save "../$archive" "effect@$effect"
-node routing.test.mjs
+# Each platform must compile with only its own optional provider installed.
+for platform in browser node; do
+  peer="@atproto/oauth-client-$platform"
+  version=$(node -p "require('$package_dir/package.json').peerDependencies['$peer']")
+  extras=()
+  types=()
+  if [[ $platform == node ]]; then
+    extras=("@types/node@24")
+    types=(--types node)
+  fi
+  install_consumer "oauth-$platform" "effect@$effect" "$peer@$version" "${extras[@]}"
+  cp "$package_dir/test/oauth/$platform.mts" .
+  "$tsc" --strict --noEmit --module NodeNext --target es2024 --lib esnext,dom,dom.iterable "${types[@]}" "$platform.mts"
+done
+
+test ! -d node_modules/@atproto/oauth-client-browser
+cd ../oauth-browser
+test ! -d node_modules/@atproto/oauth-client-node
+cat > run.mjs <<'EOF'
+import { Effect } from "effect";
+import { visit, live } from "./browser.mts";
+export const run = login => Effect.runPromise(visit(window, login).pipe(Effect.provide(live(window))));
+EOF
+bun build run.mjs --target=browser --format=esm --outfile=browser.js
+cd ../oauth-node
+cp "$package_dir/test/oauth/consumer.mjs" .
+node --input-type=module - "$package_dir" <<'EOF'
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { Effect } from "effect";
+import { did, probe } from "./node.mts";
+import { sessions, proofs, callback, authorize, respond } from "./consumer.mjs";
+assert.deepEqual(await Effect.runPromise(probe.pipe(Effect.provide(sessions))), { ok: true });
+assert.equal(proofs.length, 2);
+assert.notEqual(proofs[0], proofs[1]);
+const { chromium } = createRequire(process.argv[2] + "/package.json")("playwright");
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage();
+  await page.route("**/*", respond);
+  const visit = login => page.evaluate(async account => {
+    const { run } = await import("/browser.js");
+    return run(account);
+  }, login);
+
+  await page.goto(new URL(callback).origin);
+  await page.goto(authorize(await visit(did)));
+  assert.equal(await visit(), "compose");
+  await page.reload();
+  assert.equal(await visit(), did);
+  await page.reload();
+  assert.equal(await visit(), "signed-out");
+} finally {
+  await browser.close();
+}
+EOF

@@ -18,7 +18,7 @@ Open [Statusphere](http://127.0.0.1:5174/) or the local URL for your forwarded p
 ## Follow a page load
 
 1. [index.html](index.html) starts the Effect returned by `launch` in [main.ts](main.ts). `BrowserHost.mount` mounts the `App` component. Its `init` sets the initial model and runs `Action.Restore`.
-2. [Browser.ts](Browser.ts) provides `Sessions` from `effect-atproto/oauth` and a browser service for navigation, callback parameters and account selection. The official OAuth client keeps credentials and proof keys in IndexedDB. The example keeps a single selected grant reference and its verified account metadata in local storage.
+2. [Browser.ts](Browser.ts) configures `effect-atproto/oauth/browser` and handles navigation and browser history. The SDK supplies `Sessions` and `BrowserSession` for the tab binding, callback parameters and selected grant. The official OAuth client keeps credentials and proof keys in IndexedDB. The example keeps a single selected grant reference and its verified account metadata in local storage.
 3. [Account.ts](Account.ts) calls `beginLogin` with a tab binding and opens the returned URL. On return, `completeLogin` checks the attempt and returns a session ID. The browser adapter checks the raw subject on exchange and refresh. Signing out clears the local selection. The browser SDK cannot confirm remote revocation.
 4. `restore` returns a bound account. The command provides it as `CurrentAccount` for one operation. In [Status.ts](Status.ts), `syncStatuses` checks the granted scopes and reads public history with the ordinary XRPC client. The `Loaded` handler in [main.ts](main.ts) updates the model so the view can show the latest status and enable the picker if permitted.
 
@@ -58,11 +58,13 @@ For a project outside this checkout, use [the SDK generator example](../../packa
 
 ## Check the behavior without posting
 
-After building core with the dev command above, run the [integration tests](test/Status.test.ts) from the repository root. They use controlled OAuth and HTTP responses to exercise read-only access, session and permission changes, invalid entries and recovery after a failed or stale refresh. The recovery test mounts `App` with Effect UI’s `TestHost`, picks a status and mounts a fresh page to check that `Restore` reads the post without creating another one.
+After building the SDK with the dev command above, run the [integration tests](test/Status.test.ts) from the repository root. They use controlled OAuth and HTTP responses to exercise read-only access, session and permission changes, invalid entries and recovery after a failed or stale refresh. The recovery test mounts `App` with Effect UI’s `TestHost`, picks a status and mounts a fresh page to check that `Restore` reads the post without creating another one.
 
 ```sh
 bun run --cwd examples/statusphere test:integration
 ```
+
+The [stock PDS test](../../test/reference-pds/README.md#check-the-oauth-session-lifecycle) runs this example’s `syncStatuses` with the Node OAuth adapter. It signs in through Chromium, posts twice, restores history and signs out. All writes stay on the disposable PDS.
 
 ## Optional extension for a shared timeline
 

@@ -14,6 +14,8 @@ import { layout } from "./layout.mjs";
 import { serviceMembers } from "./services.mjs";
 import distribution from "../../packages/effect-atproto/package.json" with { type: "json" };
 import core from "../../packages/core/package.json" with { type: "json" };
+import oauth from "../../packages/oauth/package.json" with { type: "json" };
+import oauthDocs from "../../packages/oauth/docgen.json" with { type: "json" };
 import bsky from "../../packages/bsky/package.json" with { type: "json" };
 import coreDocs from "../../packages/core/docgen.json" with { type: "json" };
 import bskyDocs from "../../packages/bsky/docgen.json" with { type: "json" };
@@ -21,6 +23,7 @@ import bskyDocs from "../../packages/bsky/docgen.json" with { type: "json" };
 const packages = Arr.map(
   [
     [core, coreDocs, distribution.name],
+    [oauth, oauthDocs, distribution.name + "/oauth"],
     [bsky, bskyDocs, distribution.name + "/bsky"],
   ],
   ([sdk, docs, name]) => ({
@@ -56,7 +59,8 @@ const program = ts.createProgram(
   [
     ...Arr.map(packages, ({ root }) => root + "src/index.ts"),
     packages[0].root + "src/LexiconGenerator.ts",
-    packages[0].root + "src/OAuth.ts",
+    packages[1].root + "src/BrowserOAuth.ts",
+    packages[1].root + "src/NodeOAuth.ts",
   ],
   {
     target: ts.ScriptTarget.ESNext,
@@ -259,23 +263,21 @@ const packagePages = Effect.fnUntraced(
 
     const entries = [...publicModules(sdk.root)];
 
-    if (sdk.name === distribution.name)
-      entries.push(generator, {
-        name: "OAuth",
-        imports: [
-          "Sessions",
-          "SessionId",
-          "matchesGrant",
-          "LoginError",
-          "RestoreError",
-          "StoreError",
-          "type LoginOptions",
-          "type LoginReceipt",
-          "type SignOutResult",
-          "type Adapter",
-        ],
-        packageName: distribution.name + "/oauth",
-      });
+    if (sdk.name === distribution.name) entries.push(generator);
+
+    if (sdk.name === distribution.name + "/oauth")
+      entries.push(
+        {
+          name: "BrowserOAuth",
+          imports: ["layer", "BrowserSession", "type Options"],
+          packageName: sdk.name + "/browser",
+        },
+        {
+          name: "NodeOAuth",
+          imports: ["layer", "Store", "type Options", "Grant"],
+          packageName: sdk.name + "/node",
+        },
+      );
 
     return yield* Effect.forEach(entries, (item) =>
       fs

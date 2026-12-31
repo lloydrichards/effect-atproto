@@ -2,11 +2,11 @@
 
 Run `bun run docs:api` from the repository root. Commit changes under [generated](../../apps/docs/app/content/reference/generated/) with the corresponding SDK changes. Do not edit generated pages by hand.
 
-The command builds the [published package](../../packages/effect-atproto/package.json) and its two private workspaces, [core](../../packages/core/docgen.json) and [Bluesky](../../packages/bsky/docgen.json), then runs `@effect/docgen` in each package. The generator checks JSDoc examples against the compiled `effect-atproto` and `effect-atproto/bsky` entry points. This workspace uses TypeScript 6 for the generator and its compiler API. The rest of the project uses TypeScript 7.
+The command builds the [published package](../../packages/effect-atproto/package.json) and its private workspaces, [core](../../packages/core/docgen.json), [OAuth](../../packages/oauth/docgen.json) and [Bluesky](../../packages/bsky/docgen.json), then runs `@effect/docgen` in each package. The generator checks JSDoc examples against the compiled `effect-atproto` and `effect-atproto/bsky` entry points. This workspace uses TypeScript 6 for the generator and its compiler API. The rest of the project uses TypeScript 7.
 
 [pages.mjs](pages.mjs) reads public re-exports in the [core](../../packages/core/src/index.ts) and [Bluesky](../../packages/bsky/src/index.ts) entry points and resolves them to the original docgen sections. [services.mjs](services.mjs) adds operations from the service type and inferred layer signatures from the emitted declarations. The module list, page links and search index come from the same headings.
 
-The standalone `effect-atproto/lexicon-generator` and `effect-atproto/oauth` subpaths have their own entries in [pages.mjs](pages.mjs). Keep their import lists in sync with the public modules. If the public exports change shape or docgen changes its Markdown format, check the resulting pages for missing symbols and update the conversion here.
+The standalone `effect-atproto/lexicon-generator`, `effect-atproto/oauth/browser` and `effect-atproto/oauth/node` subpaths have their own entries in [pages.mjs](pages.mjs). Keep their import lists in sync with the public modules. If the public exports change shape or docgen changes its Markdown format, check the resulting pages for missing symbols and update the conversion here.
 
 ## Write an entry
 
