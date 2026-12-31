@@ -12,6 +12,7 @@
     "dev:a": "PORT=9001 PDS_INSTANCE=a bun --watch run src/index.ts",
     "dev:b": "PORT=9002 PDS_INSTANCE=b bun --watch run src/index.ts",
     "test": "bun run --cwd ../../packages/core build && bun run test:integration",
+    "test:storage": "bun run --cwd ../../packages/core build && PDS_LARGE_TEST=true bun run test:integration --testTimeout=60000 --silent=false --reporter=verbose -t 'restores a host'",
     "test:integration": "bun --bun vitest run --pool=threads"
   },
   "dependencies": {

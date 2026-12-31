@@ -2,8 +2,16 @@
  * SQLite stores only blocks reachable from each account's current signed head.
  * Retain public commit diffs separately for replay on the host's sequence.
  */
-import { Car, LexCbor, Syntax } from "@effect-atproto/core";
-import { Array as Arr, Data, Effect, Result, Schema } from "effect";
+import { Car, LexCbor, SignedRepo, Syntax } from "@effect-atproto/core";
+import {
+  Array as Arr,
+  Data,
+  Effect,
+  Option,
+  Result,
+  Schema,
+  String as Text,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { rememberCommitSpan } from "../../../../infra/PostTraceContext.js";
 
@@ -33,6 +41,14 @@ const decodeBlocks = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodePage = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ path: Schema.String, cid: Syntax.Cid })),
+);
+
+const decodeBytes = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ bytes: Schema.Uint8Array })),
+);
+
 const bindAccount = Effect.fnUntraced(function* (did: string, signer: string) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE IF NOT EXISTS pds_repo (
@@ -47,6 +63,17 @@ const bindAccount = Effect.fnUntraced(function* (did: string, signer: string) {
     bytes BLOB NOT NULL,
     PRIMARY KEY (did, cid)
   ) STRICT`;
+  yield* sql`CREATE TABLE IF NOT EXISTS pds_repo_record (
+    did TEXT NOT NULL,
+    path TEXT NOT NULL,
+    cid TEXT NOT NULL,
+    PRIMARY KEY (did, path)
+  ) STRICT`;
+  yield* sql`CREATE INDEX IF NOT EXISTS pds_record_cid ON pds_repo_record (did, cid)`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS pds_block_added AFTER INSERT ON pds_repo_block
+    BEGIN UPDATE pds_repo SET block_count = block_count + 1 WHERE did = NEW.did; END`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS pds_block_removed AFTER DELETE ON pds_repo_block
+    BEGIN UPDATE pds_repo SET block_count = block_count - 1 WHERE did = OLD.did; END`;
   yield* sql`CREATE TABLE IF NOT EXISTS pds_repo_event (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     did TEXT NOT NULL,
@@ -65,6 +92,7 @@ const bindAccount = Effect.fnUntraced(function* (did: string, signer: string) {
     SELECT ${did}, ${signer}
     WHERE NOT EXISTS (SELECT 1 FROM pds_repo_event WHERE did = ${did})
       AND NOT EXISTS (SELECT 1 FROM pds_repo_block WHERE did = ${did})
+      AND NOT EXISTS (SELECT 1 FROM pds_repo_record WHERE did = ${did})
     ON CONFLICT (did) DO NOTHING`;
 });
 
@@ -82,17 +110,14 @@ export const blockStore = Effect.fnUntraced(function* (
         OR (cid IS NOT NULL AND block_count > 0 AND EXISTS (
           SELECT 1 FROM pds_repo_block WHERE did = ${did} AND cid = pds_repo.cid
         ))
-      ) AND block_count = (SELECT COUNT(*) FROM pds_repo_block WHERE did = ${did})`.pipe(
-      Effect.flatMap(decodeHeads),
-      Effect.mapError(operationFailed),
-    );
+      )`.pipe(Effect.flatMap(decodeHeads), Effect.mapError(operationFailed));
 
     if (!head) return yield* new RepositoryError({ reason: "MissingHead" });
 
     if (head.signer !== signer)
       return yield* new RepositoryError({ reason: "BindingMismatch" });
 
-    return head.cid;
+    return Option.fromNullishOr(head.cid);
   });
 
   yield* bindAccount(did, signer).pipe(
@@ -100,27 +125,62 @@ export const blockStore = Effect.fnUntraced(function* (
     sql.withTransaction,
   );
 
-  // Finish reading a consistent set of blocks before doing any hashing or signing.
-  const read = Effect.gen(function* () {
+  const get = (cid: LexCbor.CidLink) =>
+    sql`SELECT bytes FROM pds_repo_block WHERE did = ${did} AND cid = ${cid.toString()}`.pipe(
+      Effect.flatMap(decodeBytes),
+      Effect.map((rows) => Option.fromNullishOr(rows[0]?.bytes)),
+      Effect.mapError(
+        (cause) =>
+          new SignedRepo.RepositoryError({
+            operation: "read",
+            message: "Could not read a stored block.",
+            cause,
+          }),
+      ),
+    );
+
+  // Record keys are ASCII. Both directions seek from an exclusive cursor.
+  const page = (
+    collection: string,
+    limit: number,
+    cursor: Option.Option<string>,
+    ascending: boolean,
+  ) => {
+    const prefix = collection + "/";
+    const end = prefix + "\x7f";
+
+    const bound = Option.getOrUndefined(
+      Option.map(cursor, (value) => prefix + value),
+    );
+
+    const lower = ascending && bound !== undefined ? bound : prefix;
+    const upper = !ascending && bound !== undefined ? bound : end;
+    const order = ascending ? sql`ASC` : sql`DESC`;
+
+    return sql`SELECT path, cid FROM pds_repo_record
+      WHERE did = ${did} AND path > ${lower} AND path < ${upper}
+      ORDER BY path ${order} LIMIT ${limit + 1}`.pipe(
+      Effect.flatMap(decodePage),
+      Effect.map((rows) =>
+        Arr.map(rows, ({ path, cid }) => ({
+          rkey: Text.slice(path, prefix.length),
+          cid,
+        })),
+      ),
+    );
+  };
+
+  const snapshot = Effect.gen(function* () {
     const root = yield* readHead;
+
+    if (Option.isNone(root)) return Option.none();
 
     const blocks = yield* sql`SELECT cid, bytes FROM pds_repo_block
       WHERE did = ${did} ORDER BY cid`.pipe(Effect.flatMap(decodeBlocks));
 
-    return { root, blocks };
+    return Option.some(yield* Car.write([root.value], blocks));
   }).pipe(
     sql.withTransaction,
-    Effect.flatMap(
-      Effect.fnUntraced(function* ({ root, blocks }) {
-        const car = root === null ? null : yield* Car.write([root], blocks);
-
-        return {
-          cid: root === null ? null : Syntax.Cid.make(root.toString()),
-          car,
-          ids: new Set(Arr.map(blocks, (block) => block.cid.toString())),
-        };
-      }),
-    ),
     Effect.catchTags({
       SqlError: (cause) => Effect.fail(operationFailed(cause)),
       CarEncodeError: (cause) => Effect.fail(operationFailed(cause)),
@@ -128,53 +188,69 @@ export const blockStore = Effect.fnUntraced(function* (
     }),
   );
 
-  const commit = Effect.fnUntraced(function* (
-    previous: Effect.Success<typeof read>,
-    cid: string,
-    snapshot: Uint8Array,
-    event: Uint8Array,
+  const persistBlocks = Effect.fnUntraced(function* (
+    staged: SignedRepo.StagedBlocks,
   ) {
-    const archive = yield* Car.read(snapshot, { cborOnly: true }).pipe(
-      Effect.mapError(operationFailed),
+    const added = Arr.map(staged.added, ({ cid, bytes }) => ({
+      did,
+      cid: cid.toString(),
+      bytes,
+    }));
+
+    const changed = Arr.filterMap(staged.diff.ops, (op) =>
+      op.cid === null
+        ? Result.fail(undefined)
+        : Result.succeed({ did, path: op.path, cid: op.cid.toString() }),
     );
 
-    if (archive.roots.length !== 1 || archive.roots[0]?.toString() !== cid)
-      return yield* new RepositoryError({ reason: "MissingHead" });
+    const deleted = Arr.filterMap(staged.diff.ops, (op) =>
+      op.cid === null ? Result.succeed(op.path) : Result.fail(undefined),
+    );
 
-    // Compare complete reachability. Two record paths can share a block.
-    const obsolete = new Set(previous.ids);
+    yield* Effect.forEach(
+      Arr.chunksOf(added, 128),
+      (rows) =>
+        sql`INSERT INTO pds_repo_block ${sql.insert(rows)} ON CONFLICT (did, cid) DO NOTHING`,
+      { discard: true },
+    );
 
-    const added = Arr.filterMap(archive.blocks, (block) => {
-      const id = block.cid.toString();
+    if (deleted.length > 0)
+      yield* sql`DELETE FROM pds_repo_record WHERE did = ${did} AND ${sql.in("path", deleted)}`;
 
-      return obsolete.delete(id)
-        ? Result.fail(undefined)
-        : Result.succeed({ did, cid: id, bytes: block.bytes });
-    });
+    if (Arr.isArrayNonEmpty(changed))
+      yield* sql`INSERT INTO pds_repo_record ${sql.insert(changed)}
+      ON CONFLICT (did, path) DO UPDATE SET cid = excluded.cid`;
 
+    // The peer reports removed leaves per path. A move or a second path can
+    // keep a leaf alive, so consult the final index before collecting it.
+    const obsolete = Arr.map(staged.removed, (cid) => cid.toString());
+
+    yield* Effect.forEach(
+      Arr.chunksOf(obsolete, 128),
+      (
+        ids,
+      ) => sql`DELETE FROM pds_repo_block WHERE did = ${did} AND ${sql.in("cid", ids)}
+      AND NOT EXISTS (SELECT 1 FROM pds_repo_record WHERE did = ${did} AND cid = pds_repo_block.cid)`,
+      { discard: true },
+    );
+  });
+
+  const commit = Effect.fnUntraced(function* (
+    previous: Option.Option<LexCbor.CidLink>,
+    staged: SignedRepo.StagedBlocks,
+    event: Uint8Array,
+  ) {
+    const cid = staged.diff.commit.toString();
+    const prior = Option.map(previous, (root) => root.toString());
     const span = yield* Effect.option(Effect.currentSpan);
 
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const updated =
-          yield* sql`UPDATE pds_repo SET cid = ${cid}, block_count = ${archive.blocks.length}
-        WHERE did = ${did} AND signer = ${signer} AND cid IS ${previous.cid} RETURNING cid`;
+        const updated = yield* sql`UPDATE pds_repo SET cid = ${cid}
+          WHERE did = ${did} AND signer = ${signer} AND cid IS ${Option.getOrNull(prior)} RETURNING cid`;
 
         if (updated.length === 0) return false;
-
-        yield* Effect.forEach(
-          Arr.chunksOf(added, 128),
-          (rows) => sql`INSERT INTO pds_repo_block ${sql.insert(rows)}`,
-          { discard: true },
-        );
-
-        yield* Effect.forEach(
-          Arr.chunksOf([...obsolete], 128),
-          (ids) =>
-            sql`DELETE FROM pds_repo_block WHERE did = ${did} AND ${sql.in("cid", ids)}`,
-          { discard: true },
-        );
-
+        yield* persistBlocks(staged);
         yield* sql`INSERT INTO pds_repo_event (did, body) VALUES (${did}, ${event})`;
 
         // The live tail can read the event immediately after commit.
@@ -185,5 +261,5 @@ export const blockStore = Effect.fnUntraced(function* (
     );
   });
 
-  return { read, commit };
+  return { readHead, get, page, snapshot, commit };
 });

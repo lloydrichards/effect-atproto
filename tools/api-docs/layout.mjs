@@ -72,6 +72,7 @@ const groups = {
   SignedRepo: {
     Services: ["Repository", "Signer"],
     Snapshots: [
+      "BlockView",
       "Snapshot",
       "RecoveredSnapshot",
       "Head",
@@ -84,6 +85,7 @@ const groups = {
       "RecordValue",
       "Keypair",
       "StagedBatch",
+      "StagedBlocks",
       "StagedCreate",
       "StagedUpdate",
       "StagedWrite",

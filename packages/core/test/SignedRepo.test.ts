@@ -1436,3 +1436,105 @@ it("binds the specified native key once even with provider metadata", () =>
       });
     }).pipe(Effect.scoped, Effect.provide(layers)),
   ));
+
+it("reads and stages one path without loading an unrelated record block", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const repository = yield* SignedRepo.Repository;
+      const signer = yield* SignedRepo.Signer;
+      const empty = yield* repository.open({ did, bytes: Option.none() });
+
+      const initial = yield* empty.stageWrites({
+        writes: [
+          { action: "create", collection, rkey: firstKey, record },
+          {
+            action: "create",
+            collection,
+            rkey: secondKey,
+            record: { ...record, text: "unrelated" },
+          },
+        ],
+      });
+
+      const archive = yield* Car.read(initial.snapshot);
+      const other = initial.results[1]?.cid;
+      assert.isDefined(other);
+      assert.isNotNull(other);
+
+      const reads = new Set<string>();
+
+      const view = yield* repository.openBlocks({
+        did,
+        root: Option.some(initial.diff.commit),
+        get: (cid) =>
+          Effect.sync(() => {
+            reads.add(cid.toString());
+
+            return archive.get(cid);
+          }),
+      });
+
+      const found = yield* Effect.fromOption(
+        yield* view.getRecord({ collection, rkey: firstKey }),
+      );
+
+      expect(yield* decodeRecord(found.bytes)).toEqual(record);
+
+      const update = yield* view.stageWrites({
+        writes: [
+          {
+            action: "update",
+            collection,
+            rkey: firstKey,
+            record: { ...record, text: "edited" },
+          },
+        ],
+      });
+
+      expect(reads.has(other.toString())).toBe(false);
+      expect(
+        Arr.some(update.added, ({ cid }) => cid.equals(update.diff.commit)),
+      ).toBe(true);
+      expect(Arr.some(update.removed, (cid) => cid.equals(found.cid))).toBe(
+        true,
+      );
+      yield* repository.verify({
+        did,
+        signingKey: signer.keyDid,
+        previous: Option.some(initial.snapshot),
+        event: update.diff,
+      });
+    }).pipe(Effect.scoped, Effect.provide(layers)),
+  ));
+
+it("rejects a CID lookup that returns another valid commit", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { repositories, snapshot, diff } = yield* stageFirst;
+      const archive = yield* Car.read(snapshot);
+
+      const view = yield* repositories.open({
+        did,
+        bytes: Option.some(snapshot),
+      });
+
+      const next = yield* view.stageCreate({
+        collection,
+        rkey: secondKey,
+        record,
+      });
+
+      const failure = yield* Effect.flip(
+        repositories.openBlocks({
+          did,
+          root: Option.some(next.diff.commit),
+          get: () => Effect.succeed(archive.get(diff.commit)),
+        }),
+      );
+
+      expect(failure).toMatchObject({
+        _tag: "SignedRepositoryError",
+        operation: "open",
+      });
+    }).pipe(Effect.scoped, Effect.provide(layers)),
+  ));

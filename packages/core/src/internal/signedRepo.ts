@@ -1,6 +1,12 @@
 import type * as Reference from "@atproto/repo";
 import { isMap, prepareWrite } from "./cbor.js";
-import { equivalent, isCborCid, isDaslCid, type CborCid } from "./cid.js";
+import {
+  equivalent,
+  isCidForBytes,
+  isCborCid,
+  isDaslCid,
+  type CborCid,
+} from "./cid.js";
 import {
   Array as Arr,
   ByteSize,
@@ -9,6 +15,7 @@ import {
   Cause,
   Exit,
   FiberHandle,
+  FiberSet,
   Option,
   Schema,
   String as Text,
@@ -19,6 +26,7 @@ import { Did, Nsid, RecordKey, Tid } from "../Syntax.js";
 
 import { Signer, SigningReason, SigningError } from "../SignedRepo.js";
 import type {
+  BlockView,
   RecordOperation,
   RecordWrite,
   RecordInput,
@@ -105,9 +113,11 @@ const attempt = <A>(
     catch: (cause) => new RepositoryError({ operation, message, cause }),
   });
 
-const isRepoBlock = (
-  block: Car.Block,
-): block is Car.Block & { readonly cid: CborCid } => isCborCid(block.cid);
+const isRepoBlock = (block: {
+  readonly cid: LexCbor.CidLinkInput;
+  readonly bytes: Uint8Array;
+}): block is Car.Block & { readonly cid: CborCid } =>
+  isLink(block.cid) && isCborCid(block.cid);
 
 const readArchive = Effect.fnUntraced(function* (
   bytes: Uint8Array,
@@ -243,6 +253,140 @@ export const open = Effect.fn("SignedRepo.open")(function* (
   return repositoryView(did, snapshot);
 });
 
+// The peer reads the commit and MST nodes through getBytes. Cache only
+// verified blocks for this scope, never across heads or accounts.
+type PeerCid = Parameters<Reference.MemoryBlockstore["getBytes"]>[0];
+
+class LocalBlocks extends MemoryBlockstore {
+  constructor(
+    private readonly lookup: (
+      cid: PeerCid,
+    ) => ReturnType<Reference.MemoryBlockstore["getBytes"]>,
+  ) {
+    super();
+  }
+
+  override getBytes(cid: PeerCid) {
+    const cached = this.blocks.get(cid);
+
+    if (cached) return super.getBytes(cid);
+
+    return this.lookup(cid).then((bytes) => {
+      if (bytes !== null) this.blocks.set(cid, bytes);
+
+      return bytes;
+    });
+  }
+
+  override has(cid: PeerCid) {
+    return this.getBytes(cid).then((bytes) => bytes !== null);
+  }
+}
+
+const readLocal = Effect.fnUntraced(function* (
+  get: Parameters<Operations["openBlocks"]>[0]["get"],
+  cid: PeerCid,
+) {
+  if (!isLink(cid) || !isCborCid(cid)) return yield* invalidLink("read");
+  const bytes = yield* get(cid);
+
+  if (Option.isNone(bytes)) return null;
+
+  const valid = yield* isCidForBytes(cid, bytes.value).pipe(
+    Effect.mapError(
+      (cause) =>
+        new RepositoryError({
+          operation: "read",
+          message: "Could not hash a stored block.",
+          cause,
+        }),
+    ),
+  );
+
+  if (!valid)
+    return yield* new RepositoryError({
+      operation: "read",
+      message: "Stored bytes do not match their CID.",
+    });
+
+  return bytes.value;
+});
+
+/** @internal */
+export const openBlocks = Effect.fn("SignedRepo.openBlocks")(function* ({
+  did,
+  root,
+  get,
+}: Parameters<Operations["openBlocks"]>[0]) {
+  const run = yield* FiberSet.makeRuntimePromise();
+  const storage = new LocalBlocks((cid) => run(readLocal(get, cid)));
+
+  const current = yield* Option.match(root, {
+    onNone: () => Effect.succeedNone,
+    onSome: Effect.fnUntraced(function* (cid) {
+      if (!isCborCid(cid)) return yield* invalidLink("open");
+
+      const repo = yield* attempt(
+        "open",
+        "Could not load the stored commit.",
+        () => Repo.load(storage, cid),
+      );
+
+      if (repo.did !== did)
+        return yield* new RepositoryError({
+          operation: "open",
+          message: "The stored commit belongs to another account.",
+        });
+
+      return Option.some({
+        storage,
+        repo,
+        head: yield* readHead(repo, "open"),
+      });
+    }),
+  });
+
+  return {
+    head: Option.map(current, (opened) => opened.head),
+    getRecord: recordReader(current),
+    stageWrites: Effect.fn("SignedRepo.stageBlocks")(function* ({ writes }) {
+      const prepared = yield* prepareBatch(current, writes);
+
+      const update = yield* formatCommit(
+        did,
+        current,
+        Arr.map(prepared, (item) => item.write),
+      );
+
+      const blocks = new BlockMap(update.newBlocks);
+      blocks.addBlocks(update.relevantBlocks);
+
+      const repo = yield* attempt(
+        "stage",
+        "Could not load the staged proof.",
+        () => Repo.load(new MemoryBlockstore(blocks), update.cid),
+      );
+
+      const batch = yield* describeBatch({
+        did,
+        current,
+        prepared,
+        update,
+        repo,
+        blocks,
+      });
+
+      const added = Arr.fromIterable(update.newBlocks);
+      const removed = Arr.fromIterable(update.removedCids);
+
+      if (!Arr.every(added, isRepoBlock) || !Arr.every(removed, isLink))
+        return yield* invalidLink("stage");
+
+      return { ...batch, added, removed };
+    }),
+  } satisfies BlockView;
+});
+
 const maxOperations = 200;
 
 function captureWrite(input: RecordWrite): RecordWrite {
@@ -253,10 +397,8 @@ function captureWrite(input: RecordWrite): RecordWrite {
     : { action, collection, rkey, record: input.record };
 }
 
-function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
-  const head = Option.map(current, (opened) => opened.head);
-
-  const getRecord = Effect.fn("SignedRepo.getRecord")(function* ({
+const recordReader = (current: Option.Option<Opened>): Snapshot["getRecord"] =>
+  Effect.fn("SignedRepo.getRecord")(function* ({
     collection,
     rkey,
     cid: pin,
@@ -274,6 +416,51 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
 
     return Option.some(yield* readRecord(current.value.storage, path, cid));
   });
+
+const prepareBatch = Effect.fnUntraced(function* (
+  current: Option.Option<Opened>,
+  requests: Arr.NonEmptyReadonlyArray<RecordWrite>,
+) {
+  const writes = Arr.map(requests, captureWrite);
+
+  if (writes.length === 0 || writes.length > maxOperations)
+    return yield* new RepositoryError({
+      operation: "stage",
+      message: "Expected between 1 and 200 record writes.",
+    });
+
+  const paths = new Set<string>();
+
+  return yield* Effect.forEach(writes, (input) =>
+    Effect.gen(function* () {
+      const target = yield* locate(current, input.collection, input.rkey);
+      const { path, cid } = target;
+
+      if (paths.has(path)) return yield* new DuplicatePath({ path });
+
+      if (input.action === "create" && cid !== null)
+        return yield* new RecordAlreadyExists({ path });
+
+      if (input.action === "update" && cid === null)
+        return yield* new RecordNotFound({ path });
+
+      paths.add(path);
+
+      if (input.action === "delete") {
+        if (cid === null) return yield* new RecordNotFound({ path });
+
+        return deletion(target, cid);
+      }
+
+      return yield* put(target, input.record);
+    }),
+  );
+});
+
+function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
+  const head = Option.map(current, (opened) => opened.head);
+
+  const getRecord = recordReader(current);
 
   const listRecords = Effect.fn("SignedRepo.listRecords")(function* ({
     collection,
@@ -326,40 +513,7 @@ function repositoryView(did: string, current: Option.Option<Opened>): Snapshot {
     stageWrites: Effect.fn("SignedRepo.stageWrites")(function* ({
       writes: requests,
     }) {
-      const writes = Arr.map(requests, captureWrite);
-
-      if (writes.length === 0 || writes.length > maxOperations)
-        return yield* new RepositoryError({
-          operation: "stage",
-          message: "Expected between 1 and 200 record writes.",
-        });
-
-      const paths = new Set<string>();
-
-      const prepared = yield* Effect.forEach(writes, (input) =>
-        Effect.gen(function* () {
-          const target = yield* locate(current, input.collection, input.rkey);
-          const { path, cid } = target;
-
-          if (paths.has(path)) return yield* new DuplicatePath({ path });
-
-          if (input.action === "create" && cid !== null)
-            return yield* new RecordAlreadyExists({ path });
-
-          if (input.action === "update" && cid === null)
-            return yield* new RecordNotFound({ path });
-
-          paths.add(path);
-
-          if (input.action === "delete") {
-            if (cid === null) return yield* new RecordNotFound({ path });
-
-            return deletion(target, cid);
-          }
-
-          return yield* put(target, input.record);
-        }),
-      );
+      const prepared = yield* prepareBatch(current, requests);
 
       return yield* stage(did, current, prepared);
     }),
@@ -602,6 +756,33 @@ const stage = Effect.fnUntraced(function* (
     update,
   );
 
+  const batch = yield* describeBatch({
+    did,
+    current,
+    prepared,
+    update,
+    repo,
+    blocks,
+  });
+
+  return { snapshot, ...batch };
+});
+
+const describeBatch = Effect.fnUntraced(function* ({
+  did,
+  current,
+  prepared,
+  update,
+  repo,
+  blocks,
+}: {
+  readonly did: string;
+  readonly current: Option.Option<Opened>;
+  readonly prepared: Arr.NonEmptyReadonlyArray<Pending>;
+  readonly update: Reference.CommitData;
+  readonly repo: Reference.Repo;
+  readonly blocks: Reference.BlockMap;
+}) {
   const results = yield* Effect.forEach(prepared, ({ path, prev, write }) =>
     Effect.gen(function* (): Effect.fn.Return<
       RecordOperation,
@@ -631,6 +812,18 @@ const stage = Effect.fnUntraced(function* (
     (op) => op.action !== "update" || !op.prev?.equals(op.cid),
   );
 
+  // Moves within a commit can reuse an existing leaf absent from newBlocks.
+  yield* Effect.forEach(
+    ops,
+    (op) =>
+      op.cid !== null && !blocks.has(op.cid) && Option.isSome(current)
+        ? readRecord(current.value.storage, op.path, op.cid).pipe(
+            Effect.map(({ cid, bytes }) => blocks.set(cid, bytes)),
+          )
+        : Effect.void,
+    { discard: true },
+  );
+
   const car = yield* eventCar("stage", update, blocks, ops);
 
   const head = Option.getOrUndefined(current)?.head;
@@ -646,7 +839,6 @@ const stage = Effect.fnUntraced(function* (
   };
 
   return {
-    snapshot,
     results,
     diff: head === undefined ? diff : { ...diff, prevData: head.data },
   };

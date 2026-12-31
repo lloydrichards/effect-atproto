@@ -411,7 +411,7 @@
     "title": "SignedRepo",
     "packageName": "effect-atproto",
     "slug": "reference/signedrepo",
-    "description": "Read account repository snapshots, stage signed writes on a PDS and verify repository events on a Relay. Repository works with buffered CAR archives. Your application owns durable storage.",
+    "description": "Read account repository snapshots, stage signed writes on a PDS and verify repository events on a Relay. Open a CAR or read blocks by CID.",
     "symbols": [
       {
         "title": "Repository (class)",
@@ -424,6 +424,12 @@
         "id": "open",
         "category": "Services",
         "description": "Open a stored CAR for an account DID, or pass Option.none() for an empty repository. Keep the supplied bytes read-only for the lifetime of the view."
+      },
+      {
+        "title": "Repository.openBlocks",
+        "id": "openblocks",
+        "category": "Services",
+        "description": "Open a trusted local head with a CID lookup. Supply Option.none() for a new repository. Keep the blocks for this head readable until the scope closes. Each fetched block is checked against its CID. The application authenticates the stored head and owns persistence."
       },
       {
         "title": "Repository.verify",
@@ -441,7 +447,7 @@
         "title": "Repository.layer",
         "id": "layer",
         "category": "Services",
-        "description": "Load the optional @atproto/repo peer for tree changes, signing and verification. A missing backend fails with BackendUnavailable during layer construction. Each view uses an in-memory blockstore."
+        "description": "Load the optional @atproto/repo peer for tree changes, signing and verification. A missing backend fails with BackendUnavailable during layer construction. Use openBlocks for a scoped block reader."
       },
       {
         "title": "Signer (class)",
@@ -484,6 +490,12 @@
         "id": "layerfromkeypair",
         "category": "Services",
         "description": "Bind a native AT Protocol keypair to one account. The adapter checks DID syntax and the did:key method during layer construction. A rejected signing request fails the write. Interrupting the write cannot cancel work already started by the native keypair."
+      },
+      {
+        "title": "BlockView (interface)",
+        "id": "blockview-interface",
+        "category": "Snapshots",
+        "description": "A scoped view of one trusted head. Reads resolve blocks on demand. Provide Signer when staging a batch. Reopen the next head after committing the StagedBlocks to your store."
       },
       {
         "title": "Snapshot (interface)",
@@ -550,6 +562,12 @@
         "id": "stagedbatch-interface",
         "category": "Writes",
         "description": "One commit and the nonempty results of its writes in request order. Unchanged updates still have a result even when the diff has no operations."
+      },
+      {
+        "title": "StagedBlocks (interface)",
+        "id": "stagedblocks-interface",
+        "category": "Writes",
+        "description": "The changed blocks and event for a signed batch. Store added by CID, update the record index from diff.ops and remove only unreferenced candidates from removed. Multiple paths can share the same record CID. Commit those changes, the new head and the event in one transaction conditional on the original head."
       },
       {
         "title": "StagedCreate (interface)",

@@ -238,7 +238,13 @@ Each field read from `record[key]` has type `SignedRepo.RecordValue | undefined`
 
 Persist the resulting full CAR and public diff together. A Relay calls `repository.verify({ did, signingKey, previous, event })` with the trusted signing DID, its last committed snapshot and the incoming diff. Commit the returned CAR with the Relay checkpoint after verification succeeds.
 
-The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Both views use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository)
+The service checks CAR block hashes and continuity with the last verified head. The reference backend handles commit signing, signature verification, and MST changes. Snapshot staging and Relay verification use buffered CARs. The caller supplies durable storage and controls when a staged update becomes visible. [Repository specification](https://atproto.com/specs/repository)
+
+### Read and stage from local blocks
+
+When the PDS already stores blocks by CID, call `repository.openBlocks({ did, root, get })` inside `Effect.scoped`. Use `Option.none()` for a new account or `Option.some(commitCid)` for a trusted local head. Capture the storage service in `get` and return an Effect of `Option<Uint8Array>` with `SignedRepo.RepositoryError` for storage failures. Keep that head's blocks readable throughout the scope. The view checks each fetched block against its CID. Authenticate the head separately before trusting it.
+
+Use `view.getRecord({ collection, rkey })` for a point lookup or `view.stageWrites({ writes })` to sign a batch. Both follow only the required tree paths. Before saving the result, check that the stored head still matches `root`. In one transaction, insert `added` by CID, apply `diff.ops` to the record index, discard only unreferenced CIDs from `removed`, set the head to `diff.commit` and append the signed event. Multiple paths may share a record block. Open a new view for the next head.
 
 ## Subscribe to repository events and fetch a snapshot
 

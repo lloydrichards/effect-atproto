@@ -1,8 +1,7 @@
 # SignedRepo
 
 Read account repository snapshots, stage signed writes on a PDS and
-verify repository events on a Relay. [`Repository`](#repository-class) works with
-buffered CAR archives. Your application owns durable storage.
+verify repository events on a Relay. Open a CAR or read blocks by CID.
 
 Install the optional peer `@atproto/repo@0.13.0` for this checkout
 before providing [`Repository.layer`](#layer). Use [`Repository.open`](#open)
@@ -47,7 +46,7 @@ application and keep a separate [`Snapshot`](#snapshot-interface) for each accou
 declare class Repository
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L586)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L624)
 
 #### open
 
@@ -91,7 +90,28 @@ readonly open: (options: {
 }) => Effect.Effect<Snapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L620)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L658)
+
+#### openBlocks
+
+Open a trusted local head with a CID lookup. Supply `Option.none()`
+for a new repository. Keep the blocks for this head readable until
+the scope closes. Each fetched block is checked against its CID.
+The application authenticates the stored head and owns persistence.
+
+**Signature**
+
+```ts
+readonly openBlocks: (options: {
+  readonly did: string;
+  readonly root: Option.Option<LexCbor.CidLink>;
+  readonly get: (
+    cid: LexCbor.CidLink,
+  ) => Effect.Effect<Option.Option<Uint8Array>, RepositoryError>;
+}) => Effect.Effect<BlockView, RepositoryError, Scope.Scope>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L670)
 
 #### verify
 
@@ -140,7 +160,7 @@ readonly verify: (options: {
 }) => Effect.Effect<Uint8Array, RepositoryError | VerificationError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L661)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L713)
 
 #### recover
 
@@ -196,13 +216,13 @@ readonly recover: (options: {
 }) => Effect.Effect<RecoveredSnapshot, RepositoryError | VerificationError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L710)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L762)
 
 #### layer
 
 Load the optional `@atproto/repo` peer for tree changes, signing and
 verification. A missing backend fails with [`BackendUnavailable`](#backendunavailable-class)
-during layer construction. Each view uses an in-memory blockstore.
+during layer construction. Use `openBlocks` for a scoped block reader.
 
 **Signature**
 
@@ -210,7 +230,7 @@ during layer construction. Each view uses an in-memory blockstore.
 static readonly layer: Layer.Layer<Repository, BackendUnavailable, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L737)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L789)
 
 ### Signer (class)
 
@@ -323,6 +343,33 @@ static readonly layerFromKeypair: ({ accountDid, keypair, }: {
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L191)
 
 ## Snapshots
+
+### BlockView (interface)
+
+A scoped view of one trusted head. Reads resolve blocks on demand.
+Provide [`Signer`](#signer-class) when staging a batch. Reopen the next head after
+committing the [`StagedBlocks`](#stagedblocks-interface) to your store.
+
+**Signature**
+
+```ts
+export interface BlockView {
+  /** The expected signed commit, or None before the first write. */
+  readonly head: Option.Option<Head>
+  /** Follow a record path and check the optional record CID. */
+  readonly getRecord: Snapshot["getRecord"]
+  /** Stage one to 200 distinct paths without exporting a full CAR. */
+  readonly stageWrites: (options: {
+    readonly writes: Arr.NonEmptyReadonlyArray<RecordWrite>
+  }) => Effect.Effect<
+    StagedBlocks,
+    RepositoryError | DuplicatePath | RecordAlreadyExists | RecordNotFound | SigningError,
+    Signer
+  >
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L600)
 
 ### Snapshot (interface)
 
@@ -660,6 +707,27 @@ export interface StagedBatch extends StagedWrite {
 ```
 
 [Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L449)
+
+### StagedBlocks (interface)
+
+The changed blocks and event for a signed batch. Store `added` by CID,
+update the record index from `diff.ops` and remove only unreferenced
+candidates from `removed`. Multiple paths can share the same record CID.
+Commit those changes, the new head and the event in one transaction
+conditional on the original head.
+
+**Signature**
+
+```ts
+export interface StagedBlocks {
+  readonly added: ReadonlyArray<Car.Block>
+  readonly removed: ReadonlyArray<LexCbor.CidLink>
+  readonly diff: RepoDiff
+  readonly results: Arr.NonEmptyReadonlyArray<RecordOperation>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L588)
 
 ### StagedCreate (interface)
 

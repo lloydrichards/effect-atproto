@@ -3,6 +3,7 @@ import {
   Repo as ReferenceRepo,
   MemoryBlockstore,
   verifyDiffCar,
+  verifyRepoCar,
 } from "@atproto/repo";
 import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
@@ -19,6 +20,7 @@ import { getRecord, listRecords, type TextPost } from "@repo/domain/Post";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
+  Config,
   Context,
   Option,
   Data,
@@ -1157,4 +1159,194 @@ it("rejects a bearer credential shared by two accounts", () =>
         ).toMatchObject({ status: 401 });
       }),
     ),
+  ));
+
+// Linux reports process-wide resident memory, including native SQLite allocations.
+const sampleMemory = Effect.fnUntraced(function* (
+  large: boolean,
+  phase: string,
+) {
+  if (!large) return;
+
+  const fs = yield* FileSystem.FileSystem;
+
+  if (!(yield* fs.exists("/proc/self/status"))) {
+    yield* Effect.logInfo(phase, "RSS sampling requires Linux procfs.");
+
+    return;
+  }
+
+  const status = yield* fs.readFileString("/proc/self/status");
+
+  const counters = Arr.filter(
+    Text.split(status, "\n"),
+    (line) =>
+      Text.startsWith(line, "VmRSS:") || Text.startsWith(line, "VmHWM:"),
+  );
+
+  yield* Effect.logInfo(phase, counters);
+});
+
+const history = (host: PdsHost["Service"], count: number) =>
+  host.events(0).pipe(
+    Stream.take(count),
+    Stream.map(({ seq, repo, commit }) => ({ seq, repo, cid: String(commit) })),
+    Stream.runCollect,
+  );
+
+const seedPosts = (
+  repo: PdsRepository["Service"],
+  batches: number,
+  size: number,
+) => {
+  const content = Text.repeat("👨‍👩‍👧‍👦", 105);
+
+  return Effect.forEach(
+    Arr.range(1, batches),
+    (batch) =>
+      repo.applyWrites(
+        Arr.makeBy(
+          size,
+          (index) =>
+            ({
+              $type: "com.atproto.repo.applyWrites#create",
+              collection: PostCollection,
+              value: post(content + String(batch * size + index)),
+            }) as const,
+        ),
+      ),
+    { discard: true },
+  );
+};
+
+const verifyExport = Effect.fnUntraced(function* (
+  host: PdsHost["Service"],
+  account: Pick<TestPds, "did" | "key">,
+  head: string,
+  count: number,
+) {
+  const repo = yield* Effect.fromOption(host.resolve(account.did));
+  const bytes = yield* Effect.fromOption(yield* repo.snapshot);
+
+  const verified = yield* reference(() =>
+    verifyRepoCar(bytes, account.did, account.key.did()),
+  );
+
+  expect(verified.commit.cid.toString()).toBe(head);
+  expect(verified.creates).toHaveLength(count);
+
+  return bytes.length;
+});
+
+it("restores a host with both signed repositories and resumes its event sequence", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const large = yield* Config.Boolean("PDS_LARGE_TEST").pipe(
+        Config.withDefault(false),
+      );
+
+      const batches = large ? 35 : 1;
+      const size = large ? 200 : 3;
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const backup = directory + "/backup.sqlite";
+      const restored = directory + "/restored.sqlite";
+      const alice = { did: aliceDid, key: yield* signingKey };
+      const bob = { did: bobDid, key: yield* signingKey };
+
+      const openHost = Effect.fnUntraced(function* (filename: string) {
+        const context = yield* Layer.build(
+          PdsHost.layer([alice, bob]).pipe(
+            Layer.provide(SqliteClient.layer({ filename })),
+          ),
+        );
+
+        return Context.get(context, PdsHost);
+      });
+
+      const rkey = "3jui7kd2z2y2e";
+
+      const saved = yield* Effect.gen(function* () {
+        const host = yield* openHost(directory + "/source.sqlite");
+        const first = yield* Effect.fromOption(host.resolve(aliceDid));
+        const second = yield* Effect.fromOption(host.resolve(bobDid));
+
+        yield* sampleMemory(large, "empty");
+        yield* seedPosts(first, batches, size);
+
+        const a = yield* first.create(post("Alice"), rkey);
+        const b = yield* second.create(post("Bob"), rkey);
+        yield* sampleMemory(large, "populated");
+        const events = yield* history(host, batches + 2);
+        yield* host.backup(backup);
+        yield* sampleMemory(large, "backup");
+        yield* Effect.flip(host.backup(backup));
+        yield* first.remove({ rkey });
+
+        return { a, b, events };
+      }).pipe(Effect.scoped);
+
+      yield* fs.copyFile(backup, restored);
+
+      const latest = yield* Effect.gen(function* () {
+        const host = yield* openHost(restored);
+        const first = yield* Effect.fromOption(host.resolve(aliceDid));
+        const second = yield* Effect.fromOption(host.resolve(bobDid));
+
+        yield* sampleMemory(large, "reopened");
+        expect(yield* first.getRecord(rkey)).toMatchObject(
+          Option.some({ cid: saved.a.cid, value: post("Alice") }),
+        );
+        expect(yield* second.getRecord(rkey)).toMatchObject(
+          Option.some({ cid: saved.b.cid, value: post("Bob") }),
+        );
+        const page = yield* first.listRecords(2);
+        expect(page.records).toHaveLength(2);
+        expect(page.cursor).toBeDefined();
+        const next = yield* first.listRecords(2, page.cursor);
+        expect(next.records).toHaveLength(2);
+        expect(next.records[0]?.uri).not.toBe(page.records[1]?.uri);
+        yield* sampleMemory(large, "point and page reads");
+
+        const removed = yield* first.remove({
+          rkey,
+          swapCommit: saved.a.commit.cid,
+          swapRecord: saved.a.cid,
+        });
+
+        yield* sampleMemory(large, "delete");
+        expect(yield* first.getRecord(rkey)).toEqual(Option.none());
+        const replay = yield* history(host, batches + 3);
+        expect(Arr.dropRight(replay, 1)).toEqual(saved.events);
+        expect(Arr.last(replay)).toEqual(
+          Option.some({
+            seq: batches + 3,
+            repo: aliceDid,
+            cid: removed.commit?.cid,
+          }),
+        );
+
+        assert.isDefined(removed.commit);
+
+        return removed.commit;
+      }).pipe(Effect.scoped);
+
+      yield* Effect.gen(function* () {
+        const host = yield* openHost(restored);
+
+        const bytes = yield* verifyExport(
+          host,
+          alice,
+          latest.cid,
+          batches * size,
+        );
+
+        yield* verifyExport(host, bob, saved.b.commit.cid, 1);
+        expect(bytes).toBeGreaterThan(large ? 16 * 1024 * 1024 : 0);
+
+        if (large) yield* Effect.logInfo("export", { bytes });
+
+        yield* sampleMemory(large, "full exports and verification");
+      }).pipe(Effect.scoped);
+    }).pipe(Effect.scoped, Effect.provide(BunFileSystem.layer)),
   ));
