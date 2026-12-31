@@ -36,6 +36,13 @@ class SessionError extends Data.TaggedError("SessionError")<{
 const call = <A>(stage: SessionError["stage"], run: () => PromiseLike<A>) =>
   Effect.tryPromise({ try: run, catch: () => new SessionError({ stage }) });
 
+// A failed forced refresh can resolve with the original resource response.
+const invalidToken = (response: Response) =>
+  response.status === 401 &&
+  /^(Bearer|DPoP) .*error="invalid_token"/u.test(
+    response.headers.get("www-authenticate") ?? "",
+  );
+
 const Grant = Schema.fromJsonString(
   Schema.Struct({
     dpopJwk: Schema.Unknown,
@@ -267,7 +274,16 @@ function owner(options: Options, db: Database.Database, id: OAuth.SessionId) {
       return;
     }
 
-    const encoded = encode({ dpopJwk: value.dpopJwk, tokenSet });
+    // The SDK includes undefined keys even when the issuer omits these fields.
+    const { refresh_token, expires_at, ...required } = tokenSet;
+
+    const stored: typeof tokenSet = required;
+
+    if (refresh_token !== undefined) stored.refresh_token = refresh_token;
+
+    if (expires_at !== undefined) stored.expires_at = expires_at;
+
+    const encoded = encode({ dpopJwk: value.dpopJwk, tokenSet: stored });
 
     if (Result.isFailure(encoded)) throw new SessionError({ stage: "storage" });
     const version = current?.version ?? 0;
@@ -573,10 +589,19 @@ function owner(options: Options, db: Database.Database, id: OAuth.SessionId) {
       did: row.did,
       origin: info.aud,
       scope: info.scope,
-      send: (url: string, init: RequestInit) =>
-        call("restore", () => transport.fetchHandler(url, init)).pipe(
-          Effect.catch(failure),
-        ),
+      send: Effect.fnUntraced(function* (url: string, init: RequestInit) {
+        const response = yield* call("restore", () =>
+          transport.fetchHandler(url, init),
+        ).pipe(Effect.catch(failure));
+
+        if (invalidToken(response)) {
+          void response.body?.cancel();
+
+          return yield* failure();
+        }
+
+        return response;
+      }),
     };
   });
 

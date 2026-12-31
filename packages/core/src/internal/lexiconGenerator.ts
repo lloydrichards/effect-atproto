@@ -635,7 +635,9 @@ function withPresence(
 
   if (mode === "params" && defaultValue !== undefined) {
     ctx.imports.add("Effect");
-    const value = literal(defaultValue);
+
+    const value =
+      literal(defaultValue) + (node.type === "string" ? " as const" : "");
 
     return `${expression}.pipe(Schema.withDecodingDefaultKey(Effect.succeed(${value})), Schema.withConstructorDefault(Effect.succeed(${value})))`;
   }
@@ -717,7 +719,7 @@ function struct(ctx: Context, fields: string, mode: Mode) {
   ctx.imports.add("Lexicon");
   ctx.imports.add("extensions");
 
-  return `Schema.StructWithRest(${schema}, [extensions])`;
+  return `Schema.StructWithRest(${schema}, [extensions]).check(jsonObject)`;
 }
 
 const emitStruct = Effect.fnUntraced(function* (
@@ -917,6 +919,7 @@ function jsonSchemas(imports: ReadonlySet<string>) {
     lines.push(
       "",
       "const extensions = Schema.Record(Schema.String, Lexicon.JsonValue);",
+      "const jsonObject = Schema.makeFilter(Schema.is(Lexicon.JsonObject));",
     );
 
   if (imports.has("jsonVariant"))

@@ -38,6 +38,7 @@
   },
   "scripts": {
     "build": "bash scripts/build.sh",
+    "type-check": "bun run build",
     "prepack": "npm run build",
     "pack:check": "bash scripts/check-package.sh"
   },

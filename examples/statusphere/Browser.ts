@@ -1,10 +1,11 @@
 import {
+  asAtprotoDid,
   BrowserOAuthClient,
   type BrowserOAuthClientOptions,
   buildAtprotoLoopbackClientMetadata,
   isExpectedSessionError,
 } from "@atproto/oauth-client-browser";
-import { Syntax, type XrpcClient } from "effect-atproto";
+import { Syntax } from "effect-atproto";
 import * as OAuth from "effect-atproto/oauth";
 import {
   Array as Arr,
@@ -23,6 +24,13 @@ import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import { scope } from "./Status";
 
+// A failed forced refresh can resolve with the original resource response.
+const invalidToken = (response: Response) =>
+  response.status === 401 &&
+  /^(Bearer|DPoP) .*error="invalid_token"/u.test(
+    response.headers.get("www-authenticate") ?? "",
+  );
+
 const Grant = Schema.Struct({
   sessionId: OAuth.SessionId,
   did: Syntax.Did,
@@ -39,7 +47,12 @@ const Attempt = Schema.Struct({
 
 const selectedKey = "statusphere.selected";
 const bindingKey = "statusphere.binding";
-const grantJson = Schema.fromJsonString(Grant);
+
+// The SDK replaces credentials by DID before the selection write can commit.
+const grantJson = Schema.fromJsonString(
+  Schema.Struct({ ...Grant.fields, proof: Schema.NonEmptyString }),
+);
+
 const attemptJson = Schema.fromJsonString(Attempt);
 const decodeGrant = Schema.decodeUnknownOption(grantJson);
 const decodeAttempt = Schema.decodeUnknownOption(attemptJson);
@@ -79,6 +92,12 @@ export class Browser extends Context.Service<
 // The SDK persists PKCE and the proof key in IndexedDB. Check the initiating
 // tab and attempt before allowing its callback to consume either.
 class Client extends BrowserOAuthClient {
+  proof(did: string) {
+    return this.sessionGetter
+      .getStored(asAtprotoDid(did))
+      .then((stored) => stored?.dpopKey.deriveJwkThumbprint());
+  }
+
   attempt(state: string) {
     return this.stateStore.get(state);
   }
@@ -329,12 +348,18 @@ const browser = Effect.fnUntraced(function* (
         return yield* new OAuth.LoginError({ reason: "identity" });
       const { sessionId, did, continuation } = attempt;
 
-      const saved = Schema.encodeResult(grantJson)(attempt);
+      const proof = yield* oauth({
+        try: () => session.server.dpopKey.deriveJwkThumbprint(),
+        catch: () => new OAuth.StoreError(),
+      });
+
+      const grant = { ...attempt, proof };
+      const saved = Schema.encodeResult(grantJson)(grant);
 
       if (Result.isFailure(saved)) return yield* new OAuth.StoreError();
 
       yield* storage(() => localStorage.setItem(selectedKey, saved.success));
-      active = attempt;
+      active = grant;
 
       return { sessionId, did, continuation };
     }),
@@ -352,6 +377,20 @@ const browser = Effect.fnUntraced(function* (
               : "unavailable",
         });
 
+      const checkGrant = Effect.gen(function* () {
+        const proof = yield* oauth({
+          try: () => client.proof(grant.did),
+          catch: failure,
+        });
+
+        if (proof !== grant.proof)
+          return yield* new OAuth.RestoreError({ reason: "reauthorize" });
+
+        return undefined;
+      });
+
+      yield* checkGrant;
+
       const session = yield* oauth({
         try: () => client.restore(grant.did),
         catch: failure,
@@ -368,7 +407,6 @@ const browser = Effect.fnUntraced(function* (
         info.aud !== grant.audience
       )
         return yield* new OAuth.RestoreError({ reason: "reauthorize" });
-      const transport: XrpcClient.OAuthSession = session;
 
       return {
         did: grant.did,
@@ -378,10 +416,25 @@ const browser = Effect.fnUntraced(function* (
           if (active?.sessionId !== id)
             return yield* new OAuth.RestoreError({ reason: "closed" });
 
-          return yield* oauth({
-            try: () => transport.fetchHandler(url, init),
+          yield* checkGrant;
+          // With an absolute URL the SDK can replay the body unsigned at
+          // the former PDS after refresh. Keep every attempt on its signed path.
+          const target = new URL(url);
+          const path = Text.slice(target.pathname, 1) + target.search;
+
+          const response = yield* oauth({
+            try: () => session.fetchHandler(`/${path}`, init),
             catch: failure,
           });
+
+          if (invalidToken(response)) {
+            void response.body?.cancel();
+            yield* checkGrant;
+
+            return yield* failure(response);
+          }
+
+          return response;
         }),
       };
     }),
@@ -399,7 +452,12 @@ const browser = Effect.fnUntraced(function* (
       if (!grant) return "already-closed" as const;
       // The browser SDK suppresses issuer errors, so it cannot confirm revocation.
       yield* oauth({
-        try: () => client.revoke(grant.did),
+        try: () =>
+          client
+            .proof(grant.did)
+            .then((proof) =>
+              proof === grant.proof ? client.revoke(grant.did) : undefined,
+            ),
         catch: () => new OAuth.RestoreError({ reason: "unavailable" }),
       }).pipe(Effect.timeoutOption(Duration.seconds(5)), Effect.ignore);
 
