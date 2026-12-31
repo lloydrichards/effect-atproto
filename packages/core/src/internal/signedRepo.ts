@@ -17,7 +17,9 @@ import {
   FiberHandle,
   FiberSet,
   Option,
+  Predicate,
   Schema,
+  Scope,
   String as Text,
 } from "effect";
 import * as Car from "../Car.js";
@@ -312,79 +314,168 @@ const readLocal = Effect.fnUntraced(function* (
   return bytes.value;
 });
 
-/** @internal */
-export const openBlocks = Effect.fn("SignedRepo.openBlocks")(function* ({
-  did,
-  root,
-  get,
-}: Parameters<Operations["openBlocks"]>[0]) {
-  const run = yield* FiberSet.makeRuntimePromise();
-  const storage = new LocalBlocks((cid) => run(readLocal(get, cid)));
+// Preserve the Effect cause before the peer turns it into a Promise rejection.
+// Register first so the callback fibers finish before checking cleanup defects.
+const callbackFailure = Effect.fnUntraced(function* <E>() {
+  let failure = Option.none<Cause.Cause<E>>();
 
-  const current = yield* Option.match(root, {
-    onNone: () => Effect.succeedNone,
-    onSome: Effect.fnUntraced(function* (cid) {
-      if (!isCborCid(cid)) return yield* invalidLink("open");
-
-      const repo = yield* attempt(
-        "open",
-        "Could not load the stored commit.",
-        () => Repo.load(storage, cid),
+  yield* Effect.addFinalizer((exit) => {
+    if (
+      Exit.isFailure(exit) &&
+      Cause.hasInterruptsOnly(exit.cause) &&
+      Option.isSome(failure) &&
+      Cause.hasDies(failure.value)
+    )
+      return Effect.failCause(
+        Cause.fromReasons(Arr.filter(failure.value.reasons, Cause.isDieReason)),
       );
 
-      if (repo.did !== did)
-        return yield* new RepositoryError({
-          operation: "open",
-          message: "The stored commit belongs to another account.",
-        });
-
-      return Option.some({
-        storage,
-        repo,
-        head: yield* readHead(repo, "open"),
-      });
-    }),
+    return Effect.void;
   });
 
+  const capture = <A>(callback: () => Effect.Effect<A, E>) =>
+    Effect.suspend(callback).pipe(
+      Effect.onError((cause) =>
+        Effect.sync(() => {
+          failure = Option.some(cause);
+        }),
+      ),
+    );
+
+  const restore = <E2>(error: E2): Effect.Effect<never, E | E2> =>
+    Option.isSome(failure)
+      ? Effect.failCause(failure.value)
+      : Effect.fail(error);
+
+  return { capture, restore };
+});
+
+const loadLocal = Effect.fnUntraced(function* (
+  { did, root, get }: Parameters<Operations["openBlocks"]>[0],
+  cache: Reference.BlockMap,
+  capture: <A>(
+    callback: () => Effect.Effect<A, RepositoryError>,
+  ) => Effect.Effect<A, RepositoryError>,
+) {
+  if (Option.isNone(root)) return Option.none();
+
+  const cid = root.value;
+
+  if (!isCborCid(cid)) return yield* invalidLink("open");
+
+  const run = yield* FiberSet.makeRuntimePromise();
+  const lookup = (link: LexCbor.CidLink) => capture(() => get(link));
+
+  const storage = new LocalBlocks((link) => run(readLocal(lookup, link)));
+  storage.blocks = cache;
+
+  const repo = yield* attempt("open", "Could not load the stored commit.", () =>
+    Repo.load(storage, cid),
+  );
+
+  if (repo.did !== did)
+    return yield* new RepositoryError({
+      operation: "open",
+      message: "The stored commit belongs to another account.",
+    });
+
+  return Option.some({ storage, repo, head: yield* readHead(repo, "open") });
+});
+
+/** @internal */
+export const openBlocks = Effect.fn("SignedRepo.openBlocks")(function* (
+  options: Parameters<Operations["openBlocks"]>[0],
+) {
+  const { did } = options;
+  const owner = yield* Effect.scope;
+  const cache = new BlockMap();
+
+  // The peer retains its storage. Share verified bytes, but keep each call's
+  // callback fibers in a separate scope so concurrent reads cancel independently.
+  const withView = Effect.fnUntraced(function* <A, E, R>(
+    use: (current: Option.Option<Opened>) => Effect.Effect<A, E, R>,
+  ) {
+    const scope = yield* Scope.fork(owner);
+
+    if (Predicate.isTagged(scope.state, "Closed"))
+      return yield* Effect.interrupt;
+
+    return yield* Effect.gen(function* () {
+      const bridge = yield* callbackFailure<RepositoryError>();
+
+      return yield* loadLocal(options, cache, bridge.capture).pipe(
+        Effect.flatMap(use),
+        Effect.catch((error) => bridge.restore(error)),
+      );
+    }).pipe(Scope.use(scope));
+  });
+
+  const head = yield* withView((current) =>
+    Effect.succeed(Option.map(current, (opened) => opened.head)),
+  );
+
   return {
-    head: Option.map(current, (opened) => opened.head),
-    getRecord: recordReader(current),
-    stageWrites: Effect.fn("SignedRepo.stageBlocks")(function* ({ writes }) {
-      const prepared = yield* prepareBatch(current, writes);
+    head,
+    getRecord: (target) => withView((current) => recordReader(current)(target)),
+    recordIndex: withView((current) =>
+      Effect.gen(function* () {
+        if (Option.isNone(current)) return [];
 
-      const update = yield* formatCommit(
-        did,
-        current,
-        Arr.map(prepared, (item) => item.write),
-      );
+        const leaves = yield* attempt(
+          "read",
+          "Could not enumerate the record index.",
+          () => current.value.repo.data.list(),
+        );
 
-      const blocks = new BlockMap(update.newBlocks);
-      blocks.addBlocks(update.relevantBlocks);
-
-      const repo = yield* attempt(
-        "stage",
-        "Could not load the staged proof.",
-        () => Repo.load(new MemoryBlockstore(blocks), update.cid),
-      );
-
-      const batch = yield* describeBatch({
-        did,
-        current,
-        prepared,
-        update,
-        repo,
-        blocks,
-      });
-
-      const added = Arr.fromIterable(update.newBlocks);
-      const removed = Arr.fromIterable(update.removedCids);
-
-      if (!Arr.every(added, isRepoBlock) || !Arr.every(removed, isLink))
-        return yield* invalidLink("stage");
-
-      return { ...batch, added, removed };
-    }),
+        return yield* Effect.forEach(leaves, ({ key, value }) =>
+          isLink(value)
+            ? Effect.succeed({ path: key, cid: value })
+            : invalidLink("read"),
+        );
+      }),
+    ),
+    stageWrites: Effect.fn("SignedRepo.stageBlocks")(({ writes }) =>
+      withView((current) => stageBlocks(did, current, writes)),
+    ),
   } satisfies BlockView;
+});
+
+const stageBlocks = Effect.fnUntraced(function* (
+  did: string,
+  current: Option.Option<Opened>,
+  writes: Arr.NonEmptyReadonlyArray<RecordWrite>,
+) {
+  const prepared = yield* prepareBatch(current, writes);
+
+  const update = yield* formatCommit(
+    did,
+    current,
+    Arr.map(prepared, (item) => item.write),
+  );
+
+  const blocks = new BlockMap(update.newBlocks);
+  blocks.addBlocks(update.relevantBlocks);
+
+  const repo = yield* attempt("stage", "Could not load the staged proof.", () =>
+    Repo.load(new MemoryBlockstore(blocks), update.cid),
+  );
+
+  const batch = yield* describeBatch({
+    did,
+    current,
+    prepared,
+    update,
+    repo,
+    blocks,
+  });
+
+  const added = Arr.fromIterable(update.newBlocks);
+  const removed = Arr.fromIterable(update.removedCids);
+
+  if (!Arr.every(added, isRepoBlock) || !Arr.every(removed, isLink))
+    return yield* invalidLink("stage");
+
+  return { ...batch, added, removed };
 });
 
 const maxOperations = 200;
@@ -674,37 +765,13 @@ const formatCommit = Effect.fnUntraced(function* (
       }),
     });
 
-  let failure = Option.none<Cause.Cause<SigningError>>();
-  // Close the callback first. If the caller interrupted the wait, there is
-  // no peer rejection to handle, but a signer finalizer can still have died.
-  yield* Effect.addFinalizer((exit) => {
-    if (
-      Exit.isFailure(exit) &&
-      Cause.hasInterruptsOnly(exit.cause) &&
-      Option.isSome(failure) &&
-      Cause.hasDies(failure.value)
-    )
-      return Effect.failCause(
-        Cause.fromReasons(Arr.filter(failure.value.reasons, Cause.isDieReason)),
-      );
-
-    return Effect.void;
-  });
+  const bridge = yield* callbackFailure<SigningError>();
   const run = yield* FiberHandle.makeRuntimePromise();
 
   const key = {
     did: () => signer.keyDid,
     jwtAlg: signer.jwtAlg,
-    sign: (bytes: Uint8Array) =>
-      run(
-        Effect.suspend(() => signer.sign(bytes)).pipe(
-          Effect.onError((cause) =>
-            Effect.sync(() => {
-              failure = Option.some(cause);
-            }),
-          ),
-        ),
-      ),
+    sign: (bytes: Uint8Array) => run(bridge.capture(() => signer.sign(bytes))),
   };
 
   const message = "Could not format the repository commit.";
@@ -732,14 +799,7 @@ const formatCommit = Effect.fnUntraced(function* (
     },
   });
 
-  return yield* formatted.pipe(
-    Effect.catch(
-      (error): Effect.Effect<never, SigningError | RepositoryError> =>
-        Option.isNone(failure)
-          ? Effect.fail(error)
-          : Effect.failCause(failure.value),
-    ),
-  );
+  return yield* formatted.pipe(Effect.catch((error) => bridge.restore(error)));
 }, Effect.scoped);
 
 const stage = Effect.fnUntraced(function* (

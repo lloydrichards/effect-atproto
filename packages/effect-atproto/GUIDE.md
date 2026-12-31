@@ -244,6 +244,8 @@ The service checks CAR block hashes and continuity with the last verified head. 
 
 When the PDS already stores blocks by CID, call `repository.openBlocks({ did, root, get })` inside `Effect.scoped`. Use `Option.none()` for a new account or `Option.some(commitCid)` for a trusted local head. Capture the storage service in `get` and return an Effect of `Option<Uint8Array>` with `SignedRepo.RepositoryError` for storage failures. Keep that head's blocks readable throughout the scope. The view checks each fetched block against its CID. Authenticate the head separately before trusting it.
 
+When reopening a store, compare `yield* view.recordIndex` with the persisted index before deleting shared blocks. This operation walks the tree in key order and returns each path and CID without fetching record bodies. A missing index entry can make a live block look unused. Reject an inconsistent index before accepting writes.
+
 Use `view.getRecord({ collection, rkey })` for a point lookup or `view.stageWrites({ writes })` to sign a batch. Both follow only the required tree paths. Before saving the result, check that the stored head still matches `root`. In one transaction, insert `added` by CID, apply `diff.ops` to the record index, discard only unreferenced CIDs from `removed`, set the head to `diff.commit` and append the signed event. Multiple paths may share a record block. Open a new view for the next head.
 
 ## Subscribe to repository events and fetch a snapshot

@@ -6,31 +6,45 @@ Effect HTTP server for signed test repositories. The two-PDS demo starts a separ
 
 The [PDS host Layer](src/pds/Repository.ts) accepts a nonempty list of accounts. Provide one SQLite client for the host and one signing key per DID. Mount `PdsRoutes` with that host and an account verifier. The [loopback tests](test/Pds.test.ts) use separate bearer credentials for Alice and Bob. A credential that matches both accounts fails authentication.
 
-The host resolves a record request by DID or handle and checks write access against the resolved DID. Each account has its own signed head and current blocks. SQLite commits the head, changed blocks, record index and public event together. Subscribers resume from a single host cursor across accounts. Reopen the database with all of its configured DIDs and the same keys.
+The host resolves a record request by DID or handle and checks write access against the resolved DID. Each account has its own signed head and current blocks. SQLite commits the head, changed blocks, record index and public event together. Subscribers resume from a single host cursor across accounts. The first successful startup fixes the set of DIDs for that database. Reopen it with exactly those accounts and keys, in any order. Another connection cannot add or drop an account.
 
 Use a fresh test database for the block store. The environment variables below configure one account per process. The in-memory OAuth issuer still serves a single account. Keep public accounts on the reference PDS pending review.
 
 ## Back up and restore a host
 
-Point reads and writes load blocks on demand. Pages seek through an index of record keys and check each returned CID against the signed tree. Deletion collects a record block once no path references it. The public event history retains earlier diffs. Explicit `getRepo` exports still buffer a full CAR.
+Point reads and writes load blocks on demand. Pages seek through an index of record keys and check each returned CID against the signed tree. Deletion collects a record block once no path references it. The public event history retains earlier diffs. For `getRepo`, SQLite reads a consistent set of blocks and releases its transaction before the PDS encodes the full CAR in memory.
+
+When two writers compete for the same head, a stale `swapCommit` returns `InvalidSwap`. An unpinned write that loses the race returns `RepoBusy`. Read the current state before retrying.
 
 Call `yield* host.backup(filename)` on the local `PdsHost` service outside a transaction. SQLite writes a consistent copy of the whole host with `VACUUM INTO`. Use a new filename. Keep signing keys and account configuration separately.
 
-To restore, copy the completed backup to a fresh database path with no WAL or other sidecar files. Start the host there with the original DIDs and signing keys. Check both account heads and replay the host sequence before accepting new writes. An older backup cannot recover later events.
+To restore, copy the completed backup to a fresh database path with no WAL or other sidecar files. Start the host there with the original DIDs and signing keys. At startup the host walks each repository tree and compares its paths and CIDs with the SQLite index. It checks for missing record blocks without loading their contents. If an index entry is missing or inconsistent, use an intact backup. Do not edit the index or clear its dirty flag by hand.
+
+### Reconnect consumers after a restore
+
+Pause writes and downstream consumers before switching databases. Check the restored heads and replay the host sequence. The backup contains events only through its last committed sequence.
+
+A subscriber that saved cursor 105 cannot resume against a backup ending at 100. The PDS returns `FutureCursor`. New writes could reuse 101 through 105 for different commits. A cursor alone cannot distinguish those histories.
+
+For each downstream consumer, restore a matching checkpoint and repository state from the same history, or rebuild that provider's state from cursor `0`. Reconcile the Relay and any AppView projections before resuming writes. Resetting only the cursor leaves records from discarded commits in place.
+
+### Exercise recovery
+
+Run `bun run --cwd apps/pds test` for the crash tests. A child process pauses before or after committing a write. The test kills it, reopens the database and checks both signed repositories and the next event sequence.
 
 Run `bun run --cwd apps/pds test:storage` from the workspace root for the large restore test. It creates 7,000 posts across 35 batches, backs up two accounts, changes the source and restores a separate copy. It checks point reads, pagination, a conditional delete and replay, then reopens the copy and verifies both CARs with `@atproto/repo`.
 
-On Linux x86-64 with Bun 1.4.2, Alice's final CAR was 19,769,412 bytes (18.85 MiB). The test reads process-wide resident memory and its high-water mark from `/proc/self/status` when available. Measurements include Vitest, the SDK and SQLite.
+On Linux x86-64 with Bun 1.4.2, Alice's final CAR was 19,777,287 bytes (18.86 MiB). The test reads process-wide resident memory and its high-water mark from `/proc/self/status` when available. Measurements include Vitest, the SDK and SQLite.
 
 | Stage                         | RSS (MiB) | Peak so far (MiB) |
 | ----------------------------- | --------: | ----------------: |
-| Empty host                    |       214 |               214 |
-| Populated host                |       393 |               404 |
-| Backup                        |       419 |               425 |
-| Reopen restored copy          |       411 |               425 |
-| Point reads and two pages     |       411 |               425 |
-| Delete                        |       411 |               425 |
-| Full exports and verification |       439 |               439 |
+| Empty host                    |       182 |               182 |
+| Populated host                |       369 |               384 |
+| Backup                        |       391 |               395 |
+| Reopen restored copy          |       335 |               395 |
+| Point reads and two pages     |       335 |               395 |
+| Delete                        |       335 |               395 |
+| Full exports and verification |       427 |               427 |
 
 These figures describe one run. Garbage collection and generated keys vary between runs. The Relay's 16 MiB recovery limit still applies.
 

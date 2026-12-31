@@ -1538,3 +1538,75 @@ it("rejects a CID lookup that returns another valid commit", () =>
       });
     }).pipe(Effect.scoped, Effect.provide(layers)),
   ));
+
+it("interrupts the pending block lookup without closing the view", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { repositories, snapshot, diff } = yield* stageFirst;
+      const archive = yield* Car.read(snapshot);
+      const started = yield* Latch.make();
+      const closed = yield* Latch.make();
+      const leaf = diff.ops[0]?.cid;
+      assert.isDefined(leaf);
+
+      const view = yield* repositories.openBlocks({
+        did,
+        root: Option.some(diff.commit),
+        get: (cid) =>
+          cid.equals(leaf) && !started.isOpen()
+            ? started.open.pipe(
+                Effect.andThen(Effect.never),
+                Effect.ensuring(closed.open),
+              )
+            : Effect.succeed(archive.get(cid)),
+      });
+
+      const read = view.getRecord({ collection, rkey: firstKey });
+      const fiber = yield* Effect.forkChild(read);
+      yield* started.await.pipe(Effect.timeout("3 seconds"));
+
+      const entries = yield* view.recordIndex;
+      expect(Arr.map(entries, ({ path }) => path)).toEqual([
+        collection + "/" + firstKey,
+      ]);
+      expect(closed.isOpen()).toBe(false);
+      yield* Fiber.interrupt(fiber);
+      expect(closed.isOpen()).toBe(true);
+      expect(Option.isSome(yield* read)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(layers)),
+  ));
+
+it("keeps lookup errors and defects distinct across the peer callback", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { repositories, diff } = yield* stageFirst;
+      const root = Option.some(diff.commit);
+
+      const failure = new SignedRepo.RepositoryError({
+        operation: "read",
+        message: "unavailable",
+      });
+
+      expect(
+        yield* Effect.flip(
+          repositories.openBlocks({
+            did,
+            root,
+            get: () => Effect.fail(failure),
+          }),
+        ),
+      ).toBe(failure);
+
+      const exit = yield* Effect.exit(
+        repositories.openBlocks({
+          did,
+          root,
+          get: () => Effect.die("lookup defect"),
+        }),
+      );
+
+      assert(Exit.isFailure(exit));
+      expect(Cause.hasDies(exit.cause)).toBe(true);
+      expect(Cause.squash(exit.cause)).toBe("lookup defect");
+    }).pipe(Effect.scoped, Effect.provide(layers)),
+  ));

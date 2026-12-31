@@ -55,7 +55,8 @@ const bindAccount = Effect.fnUntraced(function* (did: string, signer: string) {
     did TEXT PRIMARY KEY,
     signer TEXT NOT NULL UNIQUE,
     cid TEXT,
-    block_count INTEGER NOT NULL DEFAULT 0
+    block_count INTEGER NOT NULL DEFAULT 0,
+    index_dirty INTEGER NOT NULL DEFAULT 0
   ) STRICT`;
   yield* sql`CREATE TABLE IF NOT EXISTS pds_repo_block (
     did TEXT NOT NULL,
@@ -70,6 +71,14 @@ const bindAccount = Effect.fnUntraced(function* (did: string, signer: string) {
     PRIMARY KEY (did, path)
   ) STRICT`;
   yield* sql`CREATE INDEX IF NOT EXISTS pds_record_cid ON pds_repo_record (did, cid)`;
+  // Only a successful commit clears the flag. Refuse reads and collection
+  // after an out-of-band change, even on an already open host.
+  yield* sql`CREATE TRIGGER IF NOT EXISTS pds_record_added AFTER INSERT ON pds_repo_record
+    BEGIN UPDATE pds_repo SET index_dirty = 1 WHERE did = NEW.did; END`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS pds_record_changed AFTER UPDATE ON pds_repo_record
+    BEGIN UPDATE pds_repo SET index_dirty = 1 WHERE did IN (OLD.did, NEW.did); END`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS pds_record_removed AFTER DELETE ON pds_repo_record
+    BEGIN UPDATE pds_repo SET index_dirty = 1 WHERE did = OLD.did; END`;
   yield* sql`CREATE TRIGGER IF NOT EXISTS pds_block_added AFTER INSERT ON pds_repo_block
     BEGIN UPDATE pds_repo SET block_count = block_count + 1 WHERE did = NEW.did; END`;
   yield* sql`CREATE TRIGGER IF NOT EXISTS pds_block_removed AFTER DELETE ON pds_repo_block
@@ -105,7 +114,7 @@ export const blockStore = Effect.fnUntraced(function* (
 
   const readHead = Effect.gen(function* () {
     const [head] = yield* sql`SELECT cid, signer FROM pds_repo
-      WHERE did = ${did} AND (
+      WHERE did = ${did} AND index_dirty = 0 AND (
         (cid IS NULL AND block_count = 0 AND NOT EXISTS (SELECT 1 FROM pds_repo_event WHERE did = ${did}))
         OR (cid IS NOT NULL AND block_count > 0 AND EXISTS (
           SELECT 1 FROM pds_repo_block WHERE did = ${did} AND cid = pds_repo.cid
@@ -120,11 +129,6 @@ export const blockStore = Effect.fnUntraced(function* (
     return Option.fromNullishOr(head.cid);
   });
 
-  yield* bindAccount(did, signer).pipe(
-    Effect.andThen(readHead),
-    sql.withTransaction,
-  );
-
   const get = (cid: LexCbor.CidLink) =>
     sql`SELECT bytes FROM pds_repo_block WHERE did = ${did} AND cid = ${cid.toString()}`.pipe(
       Effect.flatMap(decodeBytes),
@@ -138,6 +142,42 @@ export const blockStore = Effect.fnUntraced(function* (
           }),
       ),
     );
+
+  // Compare all paths, including missing index entries, before trusting the
+  // index for pagination or deletion. The tree walk skips record bodies.
+  const checkIndex = Effect.gen(function* () {
+    const root = yield* readHead;
+    const repository = yield* SignedRepo.Repository;
+    const view = yield* repository.openBlocks({ did, root, get });
+    const leaves = yield* view.recordIndex;
+
+    const rows = yield* sql`SELECT r.path, b.cid FROM pds_repo_record r
+      LEFT JOIN pds_repo_block b ON b.did = r.did AND b.cid = r.cid
+      WHERE r.did = ${did} ORDER BY r.path`.pipe(Effect.flatMap(decodePage));
+
+    if (
+      rows.length !== leaves.length ||
+      !Arr.every(
+        leaves,
+        ({ path, cid }, index) =>
+          rows[index]?.path === path && rows[index].cid === cid.toString(),
+      )
+    )
+      return yield* new RepositoryError({ reason: "MissingHead" });
+
+    return undefined;
+  }).pipe(
+    Effect.scoped,
+    Effect.catchTags({
+      SignedRepositoryError: (cause) => Effect.fail(operationFailed(cause)),
+      SchemaError: (cause) => Effect.fail(operationFailed(cause)),
+    }),
+  );
+
+  yield* bindAccount(did, signer).pipe(
+    Effect.andThen(checkIndex),
+    sql.withTransaction,
+  );
 
   // Record keys are ASCII. Both directions seek from an exclusive cursor.
   const page = (
@@ -178,9 +218,16 @@ export const blockStore = Effect.fnUntraced(function* (
     const blocks = yield* sql`SELECT cid, bytes FROM pds_repo_block
       WHERE did = ${did} ORDER BY cid`.pipe(Effect.flatMap(decodeBlocks));
 
-    return Option.some(yield* Car.write([root.value], blocks));
+    return Option.some({ root: root.value, blocks });
   }).pipe(
     sql.withTransaction,
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: ({ root, blocks }) =>
+          Car.write([root], blocks).pipe(Effect.asSome),
+      }),
+    ),
     Effect.catchTags({
       SqlError: (cause) => Effect.fail(operationFailed(cause)),
       CarEncodeError: (cause) => Effect.fail(operationFailed(cause)),
@@ -247,10 +294,11 @@ export const blockStore = Effect.fnUntraced(function* (
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const updated = yield* sql`UPDATE pds_repo SET cid = ${cid}
-          WHERE did = ${did} AND signer = ${signer} AND cid IS ${Option.getOrNull(prior)} RETURNING cid`;
+          WHERE did = ${did} AND signer = ${signer} AND index_dirty = 0 AND cid IS ${Option.getOrNull(prior)} RETURNING cid`;
 
         if (updated.length === 0) return false;
         yield* persistBlocks(staged);
+        yield* sql`UPDATE pds_repo SET index_dirty = 0 WHERE did = ${did}`;
         yield* sql`INSERT INTO pds_repo_event (did, body) VALUES (${did}, ${event})`;
 
         // The live tail can read the event immediately after commit.

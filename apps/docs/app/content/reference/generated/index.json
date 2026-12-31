@@ -429,7 +429,7 @@
         "title": "Repository.openBlocks",
         "id": "openblocks",
         "category": "Services",
-        "description": "Open a trusted local head with a CID lookup. Supply Option.none() for a new repository. Keep the blocks for this head readable until the scope closes. Each fetched block is checked against its CID. The application authenticates the stored head and owns persistence."
+        "description": "Open a trusted local head with a CID lookup. Supply Option.none() for a new repository. Keep the blocks for this head readable until the scope closes. Each fetched block is checked against its CID. The application authenticates the stored head and owns persistence. Each operation cancels its outstanding lookups when interrupted."
       },
       {
         "title": "Repository.verify",

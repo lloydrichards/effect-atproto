@@ -46,7 +46,7 @@ application and keep a separate [`Snapshot`](#snapshot-interface) for each accou
 declare class Repository
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L624)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L632)
 
 #### open
 
@@ -90,7 +90,7 @@ readonly open: (options: {
 }) => Effect.Effect<Snapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L658)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L666)
 
 #### openBlocks
 
@@ -98,6 +98,30 @@ Open a trusted local head with a CID lookup. Supply `Option.none()`
 for a new repository. Keep the blocks for this head readable until
 the scope closes. Each fetched block is checked against its CID.
 The application authenticates the stored head and owns persistence.
+Each operation cancels its outstanding lookups when interrupted.
+
+**Example** (Read one post from a trusted local block store)
+
+```ts
+import { Effect, Option } from "effect";
+import { type LexCbor, SignedRepo } from "effect-atproto";
+
+const readPost = (
+  did: string,
+  root: LexCbor.CidLink,
+  blocks: ReadonlyMap<string, Uint8Array>,
+  rkey: string,
+) =>
+  Effect.gen(function* () {
+    const repository = yield* SignedRepo.Repository;
+    const view = yield* repository.openBlocks({
+      did,
+      root: Option.some(root),
+      get: (cid) => Effect.sync(() => Option.fromUndefinedOr(blocks.get(cid.toString()))),
+    });
+    return yield* view.getRecord({ collection: "app.bsky.feed.post", rkey });
+  }).pipe(Effect.scoped, Effect.provide(SignedRepo.Repository.layer));
+```
 
 **Signature**
 
@@ -111,7 +135,7 @@ readonly openBlocks: (options: {
 }) => Effect.Effect<BlockView, RepositoryError, Scope.Scope>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L670)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L702)
 
 #### verify
 
@@ -160,7 +184,7 @@ readonly verify: (options: {
 }) => Effect.Effect<Uint8Array, RepositoryError | VerificationError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L713)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L745)
 
 #### recover
 
@@ -216,7 +240,7 @@ readonly recover: (options: {
 }) => Effect.Effect<RecoveredSnapshot, RepositoryError | VerificationError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L762)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L794)
 
 #### layer
 
@@ -230,7 +254,7 @@ during layer construction. Use `openBlocks` for a scoped block reader.
 static readonly layer: Layer.Layer<Repository, BackendUnavailable, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L789)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L821)
 
 ### Signer (class)
 
@@ -358,6 +382,14 @@ export interface BlockView {
   readonly head: Option.Option<Head>
   /** Follow a record path and check the optional record CID. */
   readonly getRecord: Snapshot["getRecord"]
+  /**
+   * Read every path and record CID in key order for an index integrity check.
+   * Traverses the entire tree without loading record bodies.
+   */
+  readonly recordIndex: Effect.Effect<
+    ReadonlyArray<{ readonly path: string; readonly cid: LexCbor.CidLink }>,
+    RepositoryError
+  >
   /** Stage one to 200 distinct paths without exporting a full CAR. */
   readonly stageWrites: (options: {
     readonly writes: Arr.NonEmptyReadonlyArray<RecordWrite>

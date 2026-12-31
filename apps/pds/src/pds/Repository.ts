@@ -181,10 +181,29 @@ export class PdsRepository extends Context.Service<
         )
           return yield* new WriteRejected({ code: "InvalidSwap" });
 
-        const snapshot = yield* open(head);
+        const conflict = new WriteRejected({
+          code: Option.isSome(swap) ? "InvalidSwap" : "RepoBusy",
+        });
 
-        const { staged, result } = yield* prepare(snapshot).pipe(
+        // Another connection may collect the old head while we stage.
+        // A stable head means the storage failure is genuine.
+        const { staged, result } = yield* open(head).pipe(
+          Effect.flatMap(prepare),
           Effect.provideContext(signingContext),
+          Effect.catchTag(
+            "SignedRepositoryError",
+            Effect.fnUntraced(function* (cause) {
+              const latest = yield* store.readHead;
+
+              if (
+                Option.getOrNull(Option.map(latest, String)) !==
+                Option.getOrNull(Option.map(head, String))
+              )
+                return yield* conflict;
+
+              return yield* cause;
+            }),
+          ),
         );
 
         if (staged === undefined) return result;
@@ -201,8 +220,7 @@ export class PdsRepository extends Context.Service<
 
         const commit = staged.diff.commit.toString();
 
-        if (!(yield* store.commit(head, staged, event)))
-          return yield* new WriteRejected({ code: "RepoBusy" });
+        if (!(yield* store.commit(head, staged, event))) return yield* conflict;
 
         yield* Effect.annotateCurrentSpan(PostTraceCommit, commit);
 
@@ -463,6 +481,22 @@ const configureAccounts = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const repositories = new Map<string, PdsRepository["Service"]>();
 
+  // Provision membership once, under the same write transaction as the
+  // bindings. Another process must not extend a live host's account set.
+  const existing =
+    yield* sql`SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'pds_repo'`;
+
+  if (existing.length > 0) {
+    const expected = Arr.map(accounts, (account) => account.did);
+
+    const mismatch =
+      yield* sql`SELECT 1 WHERE (SELECT COUNT(*) FROM pds_repo) <> ${expected.length}
+      OR EXISTS (SELECT 1 FROM pds_repo WHERE NOT ${sql.in("did", expected)})`;
+
+    if (mismatch.length > 0)
+      return yield* new RepositoryError({ reason: "BindingMismatch" });
+  }
+
   yield* Effect.forEach(
     accounts,
     Effect.fnUntraced(function* (account) {
@@ -508,6 +542,12 @@ const configureAccounts = Effect.fnUntraced(function* (
   if (missing.length > 0)
     return yield* new RepositoryError({ reason: "BindingMismatch" });
 
+  // A standalone repository layer can also open this file. Keep that path
+  // from provisioning another DID once the host has sealed its membership.
+  yield* sql`CREATE TRIGGER IF NOT EXISTS pds_host_membership BEFORE INSERT ON pds_repo
+    WHEN NOT EXISTS (SELECT 1 FROM pds_repo WHERE did = NEW.did)
+    BEGIN SELECT RAISE(ABORT, 'Host membership is fixed'); END`;
+
   return repositories;
 });
 
@@ -542,6 +582,9 @@ export class PdsHost extends Context.Service<
 
         if (row !== undefined) {
           const body = yield* decodeCommitBody(row.body);
+
+          if (repositories.get(body.repo)?.did !== body.repo)
+            return yield* new RepositoryError({ reason: "BindingMismatch" });
 
           return { ...body, seq: row.seq };
         }

@@ -5,7 +5,11 @@ import {
   verifyDiffCar,
   verifyRepoCar,
 } from "@atproto/repo";
-import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
+import {
+  BunFileSystem,
+  BunHttpServer,
+  BunServices,
+} from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import {
   Car,
@@ -28,6 +32,7 @@ import {
   Effect,
   Fiber,
   FileSystem,
+  Latch,
   Layer,
   Redacted,
   Stream,
@@ -35,7 +40,9 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { Socket } from "effect/socket";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
+import { crashAccounts, crashKey } from "./support/crashAccounts.js";
 import { assert, expect, it } from "vitest";
 import {
   createRecord,
@@ -1128,7 +1135,11 @@ it("rejects conflicting host bindings without partially provisioning the databas
         expect(yield* Effect.flip(wrongKey)).toMatchObject({
           reason: "BindingMismatch",
         });
-        yield* Layer.build(PdsHost.layer([alice, bob]));
+        const expanded = Layer.build(PdsHost.layer([alice, bob]));
+
+        expect(yield* Effect.flip(expanded)).toMatchObject({
+          reason: "BindingMismatch",
+        });
 
         const incomplete = Layer.build(PdsHost.layer([alice]));
 
@@ -1186,6 +1197,16 @@ const sampleMemory = Effect.fnUntraced(function* (
 
   yield* Effect.logInfo(phase, counters);
 });
+
+const hostAt = (
+  filename: string,
+  accounts: Parameters<typeof PdsHost.layer>[0],
+) =>
+  Layer.build(
+    PdsHost.layer(accounts).pipe(
+      Layer.provide(SqliteClient.layer({ filename })),
+    ),
+  ).pipe(Effect.map((context) => Context.get(context, PdsHost)));
 
 const history = (host: PdsHost["Service"], count: number) =>
   host.events(0).pipe(
@@ -1254,15 +1275,7 @@ it("restores a host with both signed repositories and resumes its event sequence
       const alice = { did: aliceDid, key: yield* signingKey };
       const bob = { did: bobDid, key: yield* signingKey };
 
-      const openHost = Effect.fnUntraced(function* (filename: string) {
-        const context = yield* Layer.build(
-          PdsHost.layer([alice, bob]).pipe(
-            Layer.provide(SqliteClient.layer({ filename })),
-          ),
-        );
-
-        return Context.get(context, PdsHost);
-      });
+      const openHost = (filename: string) => hostAt(filename, [alice, bob]);
 
       const rkey = "3jui7kd2z2y2e";
 
@@ -1350,3 +1363,250 @@ it("restores a host with both signed repositories and resumes its event sequence
       }).pipe(Effect.scoped);
     }).pipe(Effect.scoped, Effect.provide(BunFileSystem.layer)),
   ));
+
+it("refuses to collect a shared block when its index lost a path", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const alice = { did: aliceDid, key: yield* signingKey };
+        const context = yield* Layer.build(repositoryLayer(alice));
+        const repo = Context.get(context, PdsRepository);
+        const a = "3jui7kd2z2y2e";
+        const b = "3jui7kd2z2y2f";
+        const shared = yield* repo.create(post("same"), a);
+        yield* repo.create(post("same"), b);
+        yield* sql`DELETE FROM pds_repo_record WHERE path = ${PostCollection + "/" + b}`;
+
+        expect(yield* Effect.flip(repo.listRecords(10))).toMatchObject({
+          reason: "MissingHead",
+        });
+        expect(yield* Effect.flip(repo.remove({ rkey: a }))).toMatchObject({
+          reason: "MissingHead",
+        });
+        expect(
+          yield* sql`SELECT cid FROM pds_repo_block WHERE cid = ${shared.cid}`,
+        ).toHaveLength(1);
+        expect(yield* sql`SELECT seq FROM pds_repo_event`).toHaveLength(2);
+
+        // A damaged backup might still claim that its index is current.
+        yield* sql`UPDATE pds_repo SET index_dirty = 0`;
+        expect(
+          yield* Effect.flip(Layer.build(repositoryLayer(alice))),
+        ).toMatchObject({ reason: "MissingHead" });
+      }).pipe(withRepoDatabase(":memory:")),
+    ),
+  ));
+
+it("rejects adding an account from another connection while a host is live", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+
+        const filename =
+          (yield* fs.makeTempDirectoryScoped()) + "/bound.sqlite";
+
+        const alice = { did: aliceDid, key: yield* signingKey };
+        const bob = { did: bobDid, key: yield* signingKey };
+        const host = yield* hostAt(filename, [alice]);
+
+        expect(
+          yield* Effect.flip(hostAt(filename, [alice, bob])),
+        ).toMatchObject({ reason: "BindingMismatch" });
+
+        const standalone = repositoryLayer(bob).pipe(
+          Layer.provide(SqliteClient.layer({ filename })),
+        );
+
+        expect(yield* Effect.flip(Layer.build(standalone))).toMatchObject({
+          _tag: "SqlError",
+        });
+
+        const repo = yield* Effect.fromOption(host.resolve(aliceDid));
+        yield* repo.create(post("still bound"));
+        expect(yield* history(host, 1)).toMatchObject([
+          { seq: 1, repo: aliceDid },
+        ]);
+        yield* hostAt(filename, [alice]);
+      }),
+    ),
+  ));
+
+it.each([true, false])(
+  "reports a conflict when the old head disappears during staging (swap %s)",
+  (pinned) =>
+    run(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+
+          const filename =
+            (yield* fs.makeTempDirectoryScoped()) + "/race.sqlite";
+
+          const alice = { did: aliceDid, key: yield* signingKey };
+          const host = yield* hostAt(filename, [alice]);
+          const peer = yield* hostAt(filename, [alice]);
+          const second = yield* Effect.fromOption(peer.resolve(aliceDid));
+          const rkey = "3jui7kd2z2y2e";
+          const seed = yield* second.create(post("seed"), rkey);
+          const started = yield* Latch.make();
+          const resume = yield* Latch.make();
+
+          const signers = yield* Layer.build(
+            SignedRepo.Signer.layerFromKeypair({
+              accountDid: aliceDid,
+              keypair: alice.key,
+            }),
+          );
+
+          const signer = Context.get(signers, SignedRepo.Signer);
+
+          const paused = SignedRepo.Signer.layer({
+            ...signer,
+            sign: (bytes) =>
+              started.open.pipe(
+                Effect.andThen(resume.await),
+                Effect.andThen(signer.sign(bytes)),
+              ),
+          });
+
+          const writer = yield* Layer.build(
+            PdsRepository.layer(alice).pipe(
+              Layer.provide([paused, SqliteClient.layer({ filename })]),
+            ),
+          );
+
+          const first = Context.get(writer, PdsRepository);
+
+          // Moving a leaf needs the original bytes after signing to build the diff.
+          // A competing write can collect those bytes during the signing callback.
+          const stale = yield* Effect.forkChild(
+            first
+              .applyWrites(
+                [
+                  {
+                    $type: "com.atproto.repo.applyWrites#delete",
+                    collection: PostCollection,
+                    rkey: Syntax.RecordKey.make(rkey),
+                  },
+                  {
+                    $type: "com.atproto.repo.applyWrites#create",
+                    collection: PostCollection,
+                    rkey: Syntax.Tid.make("3jui7kd2z2y2f"),
+                    value: post("seed"),
+                  },
+                ],
+                pinned ? seed.commit.cid : undefined,
+              )
+              .pipe(Effect.flip),
+          );
+
+          yield* started.await;
+
+          const winner = yield* second.put(post("winner"), {
+            rkey,
+            swapCommit: seed.commit.cid,
+          });
+
+          yield* resume.open;
+
+          expect(yield* Fiber.join(stale)).toMatchObject({
+            _tag: "PdsWriteRejected",
+            code: pinned ? "InvalidSwap" : "RepoBusy",
+          });
+          expect(yield* first.getRecord(rkey)).toMatchObject(
+            Option.some({ cid: winner.cid }),
+          );
+          expect(Arr.last(yield* history(host, 2))).toEqual(
+            Option.some({ seq: 2, repo: aliceDid, cid: winner.commit.cid }),
+          );
+        }),
+      ),
+    ),
+);
+
+const killWriter = Effect.fnUntraced(function* (
+  filename: string,
+  phase: string,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const writer = yield* spawner.spawn(
+    ChildProcess.make("bun", ["test/support/CrashWriter.ts"], {
+      env: { CRASH_DATABASE: filename, CRASH_PHASE: phase },
+      extendEnv: true,
+      forceKillAfter: "2 seconds",
+      stderr: "inherit",
+    }),
+  );
+
+  const ready = yield* writer.stdout.pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.runHead,
+  );
+
+  expect(ready).toEqual(Option.some(phase));
+  yield* writer.kill({ killSignal: "SIGKILL" });
+  expect(yield* writer.exitStatus).toMatchObject({
+    _tag: "Signaled",
+    signal: "SIGKILL",
+  });
+});
+
+it.each(["before", "after"])(
+  "recovers both heads and the event sequence after writer death %s commit",
+  (phase) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+
+        const filename =
+          (yield* fs.makeTempDirectoryScoped()) + "/crash.sqlite";
+
+        const [alice, bob] = crashAccounts;
+
+        const initial = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* hostAt(filename, crashAccounts);
+            const a = yield* Effect.fromOption(host.resolve(alice.did));
+            const b = yield* Effect.fromOption(host.resolve(bob.did));
+            yield* a.create(post("initial"), crashKey);
+            yield* b.create(post("peer"), crashKey);
+
+            return yield* history(host, 2);
+          }),
+        );
+
+        yield* killWriter(filename, phase);
+        const host = yield* hostAt(filename, crashAccounts);
+        const a = yield* Effect.fromOption(host.resolve(alice.did));
+        const b = yield* Effect.fromOption(host.resolve(bob.did));
+        const expected = phase === "before" ? "initial" : "updated";
+
+        expect(yield* a.getRecord(crashKey)).toMatchObject(
+          Option.some({ value: post(expected) }),
+        );
+        expect(yield* b.getRecord(crashKey)).toMatchObject(
+          Option.some({ value: post("peer") }),
+        );
+
+        const next = yield* b.create(post("next"));
+        const count = phase === "before" ? 3 : 4;
+        const replay = yield* history(host, count);
+
+        expect(Arr.take(replay, 2)).toEqual(initial);
+        expect(Arr.last(replay)).toEqual(
+          Option.some({ seq: count, repo: bob.did, cid: next.commit.cid }),
+        );
+
+        const aliceHead = phase === "before" ? initial[0] : replay[2];
+        assert.isDefined(aliceHead);
+        expect(aliceHead.repo).toBe(alice.did);
+
+        yield* verifyExport(host, alice, aliceHead.cid, 1);
+        yield* verifyExport(host, bob, next.commit.cid, 2);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    ),
+);

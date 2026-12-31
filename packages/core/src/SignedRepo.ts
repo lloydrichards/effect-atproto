@@ -602,6 +602,14 @@ export interface BlockView {
   readonly head: Option.Option<Head>;
   /** Follow a record path and check the optional record CID. */
   readonly getRecord: Snapshot["getRecord"];
+  /**
+   * Read every path and record CID in key order for an index integrity check.
+   * Traverses the entire tree without loading record bodies.
+   */
+  readonly recordIndex: Effect.Effect<
+    ReadonlyArray<{ readonly path: string; readonly cid: LexCbor.CidLink }>,
+    RepositoryError
+  >;
   /** Stage one to 200 distinct paths without exporting a full CAR. */
   readonly stageWrites: (options: {
     readonly writes: Arr.NonEmptyReadonlyArray<RecordWrite>;
@@ -666,6 +674,30 @@ export class Repository extends Context.Service<
      * for a new repository. Keep the blocks for this head readable until
      * the scope closes. Each fetched block is checked against its CID.
      * The application authenticates the stored head and owns persistence.
+     * Each operation cancels its outstanding lookups when interrupted.
+     *
+     * **Example** (Read one post from a trusted local block store)
+     *
+     * ```ts
+     * import { Effect, Option } from "effect";
+     * import { type LexCbor, SignedRepo } from "effect-atproto";
+     *
+     * const readPost = (
+     *   did: string,
+     *   root: LexCbor.CidLink,
+     *   blocks: ReadonlyMap<string, Uint8Array>,
+     *   rkey: string,
+     * ) =>
+     *   Effect.gen(function* () {
+     *     const repository = yield* SignedRepo.Repository;
+     *     const view = yield* repository.openBlocks({
+     *       did,
+     *       root: Option.some(root),
+     *       get: (cid) => Effect.sync(() => Option.fromUndefinedOr(blocks.get(cid.toString()))),
+     *     });
+     *     return yield* view.getRecord({ collection: "app.bsky.feed.post", rkey });
+     *   }).pipe(Effect.scoped, Effect.provide(SignedRepo.Repository.layer));
+     * ```
      */
     readonly openBlocks: (options: {
       readonly did: string;

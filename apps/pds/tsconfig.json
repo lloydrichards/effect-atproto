@@ -9,7 +9,36 @@
     "types": ["bun"],
     "paths": {
       "@effect-atproto/core": ["../../packages/core/src/index.ts"]
-    }
+    },
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "barrelImportPackages": ["effect"],
+        "effectFn": ["inferred-span", "untraced"],
+        "allowedUnstableApis": [
+          "@effect/platform-bun/BunFileSystem#layer",
+          "@effect/platform-bun/BunHttpServer#layer",
+          "@effect/platform-bun/BunRuntime#runMain",
+          "@effect/platform-bun/BunServices#layer",
+          "@effect/sql-sqlite-bun/SqliteClient#layer",
+          "effect/FileSystem#FileSystem",
+          "effect/http/FetchHttpClient#RequestInit",
+          "effect/http/FetchHttpClient#layer",
+          "effect/http/HttpRouter#add",
+          "effect/http/HttpRouter#cors",
+          "effect/http/HttpRouter#serve",
+          "effect/http/HttpServer#HttpServer",
+          "effect/http/HttpServer#formatAddress",
+          "effect/http/HttpServerResponse#jsonUnsafe",
+          "effect/process/ChildProcess#make",
+          "effect/process/ChildProcessSpawner#ChildProcessSpawner",
+          "effect/socket/Socket#WebSocketConstructor",
+          "effect/socket/Socket#layerWebSocketConstructorGlobal",
+          "effect/sql/SqlClient#SqlClient"
+        ]
+      }
+    ]
   },
   "include": ["src/**/*", "test/**/*"],
   "exclude": ["node_modules", "dist"]
