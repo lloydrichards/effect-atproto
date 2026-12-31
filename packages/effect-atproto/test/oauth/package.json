@@ -1,0 +1,12 @@
+{
+  "name": "oauth-consumer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@atproto/crypto": "0.5.9",
+    "@atproto/jwk-jose": "0.3.0",
+    "@atproto/oauth-client": "0.12.0",
+    "effect": "4.2.1",
+    "effect-atproto": "*"
+  }
+}

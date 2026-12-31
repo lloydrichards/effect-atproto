@@ -590,6 +590,17 @@ getSessionQuery(session)(lookup, request) satisfies Effect.Effect<
 >;
 // @ts-expect-error A session supplies the origin.
 getSessionQuery(session)(lookup, { ...request, origin });
+const routing = {
+  proxy: { did: "did:web:api.bsky.app", service: "bsky_appview" },
+  labelers: [{ did: "did:web:mod.example.com", redact: true }],
+} satisfies XrpcClient.SessionRouting;
+getSessionQuery(session)(lookup, { ...request, routing });
+// @ts-expect-error A proxy takes a service DID, not a URL.
+getSessionQuery(session)(lookup, { ...request, routing: { proxy: { did: origin, service: "view" } } });
+// @ts-expect-error Labelers are typed selections rather than raw header values.
+getSessionQuery(session)(lookup, { ...request, routing: { labelers: ["did:web:mod.example.com"] } });
+// @ts-expect-error Anonymous calls have no session routing.
+getQuery(client)(lookup, { ...request, origin, routing });
 // @ts-expect-error The descriptor requires a handle.
 getQuery(client)(lookup, { origin });
 // A response decoder can independently require the same service as the accessor.
@@ -609,6 +620,7 @@ const byId = Xrpc.procedure("com.example.profile.save", {
 });
 declare const save: typeof byName | typeof byId;
 getSessionProcedure(session)(save, { input: { name: "Alice", id: "a" } });
+getSessionProcedure(session)(save, { input: { name: "Alice", id: "a" }, routing });
 // @ts-expect-error The second descriptor also requires an id.
 getSessionProcedure(session)(save, { input: { name: "Alice" } });
 
@@ -785,3 +797,9 @@ if (!Option.isNone(snapshot.head)) throw new Error("Expected an empty repository
 EOF
 "$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable server.mts
 node server.mts
+
+mkdir "$consumer_dir/oauth"
+cd "$consumer_dir/oauth"
+cp "$package_dir/test/oauth/"{package.json,routing.test.mjs} .
+npm install --ignore-scripts --no-audit --no-fund --no-save "../$archive" "effect@$effect"
+node routing.test.mjs

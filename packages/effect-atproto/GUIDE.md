@@ -363,6 +363,31 @@ Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.
 
 Use `XrpcClient.SessionQuery` or `XrpcClient.SessionProcedure` for a helper that accepts a session client's method. Omit `origin` when calling it. The session selects the PDS.
 
+### Choose a service and labelers
+
+Pass `routing` to a session query or procedure to select a proxy, labelers, or both for that call. The PDS receives the request and reads the selections from `atproto-proxy` and `atproto-accept-labelers`. Supply the service fragment without `#`. If a labeler occurs more than once, any `redact: true` takes precedence.
+
+```ts
+import { Schema } from "effect";
+import { Syntax, Xrpc, type XrpcClient } from "effect-atproto";
+
+const getProfile = Xrpc.query("app.bsky.actor.getProfile", {
+  params: Schema.Struct({ actor: Syntax.AtIdentifier }),
+  output: Xrpc.json(Schema.Struct({ did: Syntax.Did })),
+});
+
+export const profileThroughPds = (account: XrpcClient.OAuthAccount) =>
+  account.client.query(getProfile, {
+    params: { actor: account.did },
+    routing: {
+      proxy: { did: "did:web:api.bsky.app", service: "bsky_appview" },
+      labelers: [{ did: "did:web:mod.example.com", redact: true }],
+    },
+  });
+```
+
+For settings loaded from configuration, decode them with `Schema.decodeUnknownEffect(XrpcClient.SessionRouting)`. Invalid selections fail the call with `InvalidRouting` before the session sends anything. A redirect or a missing nonce on the final response also fails the call, including after the OAuth client retries a nonce challenge.
+
 ### Upload a file
 
 Pass a `Uint8Array` and a concrete MIME type to `Repo.uploadBlob`. The session can resend the bytes after a nonce challenge. It rejects one-shot streams before sending. For streaming uploads, use an authenticated `XrpcClient.Client` and open a fresh stream for each attempt.

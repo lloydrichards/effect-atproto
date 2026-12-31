@@ -1075,13 +1075,25 @@
         "title": "SessionClient.query",
         "id": "query-2",
         "category": "Sessions",
-        "description": "Send a GET to the session's PDS. Pass params for a query with a parameter schema, or an empty options object for a parameterless query."
+        "description": "Send a GET to the session's PDS. Pass params for a query with a parameter schema. Use routing to select a proxy or labelers for this call."
       },
       {
         "title": "SessionClient.procedure",
         "id": "procedure-2",
         "category": "Sessions",
-        "description": "Send a POST to the session's PDS. Pass the decoded value as input when the descriptor declares a JSON body. The schema encodes it before the transport receives the request. For byte uploads, use a Uint8Array in input.body. A session rejects streams before sending."
+        "description": "Send a POST to the session's PDS. Pass the decoded value as input when the descriptor declares a JSON body. The schema encodes it before the transport receives the request. For byte uploads, use a Uint8Array in input.body. A session rejects streams before sending. Use routing to select a proxy or labelers for this call."
+      },
+      {
+        "title": "SessionRouting",
+        "id": "sessionrouting",
+        "category": "Sessions",
+        "description": "Select a service proxy and labelers for one authenticated XRPC call. The request still goes to the session's PDS. Supply the service fragment without its leading #. Duplicate labelers share one entry and any request for redaction wins."
+      },
+      {
+        "title": "SessionRouting (type alias)",
+        "id": "sessionrouting-type-alias",
+        "category": "Sessions",
+        "description": "Proxy and labeler selections validated by SessionRouting."
       },
       {
         "title": "SessionQuery (type alias)",

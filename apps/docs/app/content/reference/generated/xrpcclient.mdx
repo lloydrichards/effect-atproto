@@ -55,7 +55,7 @@ declare const query: <D extends Xrpc.Query>(
 
 - `Call.Query` — A query takes any declared URL parameters and returns the decoded response. Supply the origin unless the session provides it. The caller provides the services needed to encode parameters and decode the response.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L478)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L518)
 
 ### procedure
 
@@ -76,7 +76,7 @@ declare const procedure: <D extends Xrpc.Procedure, R = never>(
 
 - `Call.Procedure` — A procedure takes any declared URL parameters and request body. Supply the origin unless the session provides it. The caller provides the services needed by the codecs and any upload stream.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L490)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L530)
 
 ### subscribe
 
@@ -119,7 +119,7 @@ const firstEvent = Effect.gen(function* () {
 declare const subscribe: Subscribe
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L531)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L571)
 
 ## Services
 
@@ -140,7 +140,7 @@ NSID. Use [`subscribe`](#subscribe) separately for WebSocket events.
 declare class Client
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L372)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L412)
 
 #### query
 
@@ -186,7 +186,7 @@ const blobSize = (origin: string, did: Syntax.Did, cid: Syntax.Cid) =>
 readonly query: Query;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L412)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L452)
 
 #### procedure
 
@@ -228,7 +228,7 @@ const count = (origin: string, text: string) =>
 readonly procedure: Procedure;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L447)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L487)
 
 #### layer
 
@@ -255,7 +255,7 @@ const clientLayer = Layer.merge(
 static readonly layer: Layer.Layer<Client, never, HttpClient.HttpClient>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L470)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L510)
 
 ### Query (type alias)
 
@@ -356,7 +356,7 @@ declare const fromOAuthSession: (
 ) => Effect.Effect<OAuthAccount, SessionOriginError | OAuthSessionError, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L796)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L860)
 
 ### OAuthSession (interface)
 
@@ -381,7 +381,7 @@ export interface OAuthSession {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L717)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L781)
 
 ### OAuthAccount (interface)
 
@@ -399,7 +399,7 @@ export interface OAuthAccount {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L752)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L816)
 
 ### fromSession
 
@@ -447,7 +447,7 @@ await Effect.runPromise(ready) // true
 declare const fromSession: <E>(session: Session<E>) => Effect.Effect<SessionClient<E>, SessionOriginError>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L664)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L705)
 
 ### SessionClient (interface)
 
@@ -484,12 +484,12 @@ export interface SessionClient<E = unknown> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L595)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L635)
 
 #### query
 
 Send a GET to the session's PDS. Pass `params` for a query with a
-parameter schema, or an empty options object for a parameterless query.
+parameter schema. Use `routing` to select a proxy or labelers for this call.
 
 **Signature**
 
@@ -497,7 +497,7 @@ parameter schema, or an empty options object for a parameterless query.
 readonly query: SessionQuery<E>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L600)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L640)
 
 #### procedure
 
@@ -505,6 +505,7 @@ Send a POST to the session's PDS. Pass the decoded value as `input`
 when the descriptor declares a JSON body. The schema encodes it before
 the transport receives the request. For byte uploads, use a
 `Uint8Array` in `input.body`. A session rejects streams before sending.
+Use `routing` to select a proxy or labelers for this call.
 
 **Signature**
 
@@ -512,7 +513,69 @@ the transport receives the request. For byte uploads, use a
 readonly procedure: SessionProcedure<E>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L608)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L649)
+
+### SessionRouting
+
+Select a service proxy and labelers for one authenticated XRPC call.
+The request still goes to the session's PDS. Supply the service fragment
+without its leading `#`. Duplicate labelers share one entry and any
+request for redaction wins.
+
+**Example** (Route a request through the account's PDS)
+
+```ts
+import { XrpcClient } from "effect-atproto"
+
+const routing = {
+  proxy: { did: "did:web:api.bsky.app", service: "bsky_appview" },
+  labelers: [{ did: "did:web:mod.example.com", redact: true }]
+} satisfies XrpcClient.SessionRouting
+```
+
+**Signature**
+
+```ts
+declare const SessionRouting: Schema.Struct<{
+  readonly proxy: Schema.optionalKey<
+    Schema.Struct<{
+      readonly did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>
+      readonly service: Schema.String
+    }>
+  >
+  readonly labelers: Schema.optionalKey<
+    Schema.$Array<
+      Schema.Struct<{
+        readonly did: Schema.TemplateLiteral<readonly ["did:", Schema.String, ":", Schema.String]>
+        readonly redact: Schema.optionalKey<Schema.Boolean>
+      }>
+    >
+  >
+}>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L330)
+
+### SessionRouting (type alias)
+
+Proxy and labeler selections validated by [`SessionRouting`](#sessionrouting).
+
+**Signature**
+
+```ts
+type SessionRouting = {
+    readonly proxy?: {
+        readonly did: `did:${string}:${string}`;
+        readonly service: string;
+    } | undefined;
+    readonly labelers?: readonly {
+        readonly did: `did:${string}:${string}`;
+        readonly redact?: boolean | undefined;
+    }[] | undefined;
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L347)
 
 ### SessionQuery (type alias)
 
@@ -533,7 +596,7 @@ type SessionQuery<E = unknown> = <D extends BufferedQuery>(
 
 - `Call.Query` — A query takes any declared URL parameters and returns the decoded response. Supply the origin unless the session provides it. The caller provides the services needed to encode parameters and decode the response.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L318)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L357)
 
 ### SessionProcedure (type alias)
 
@@ -554,7 +617,7 @@ type SessionProcedure<E = unknown> = <D extends BufferedProcedure>(
 
 - `Call.Procedure` — A procedure takes any declared URL parameters and request body. Supply the origin unless the session provides it. The caller provides the services needed by the codecs and any upload stream.
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L328)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L367)
 
 ### Session (interface)
 
@@ -585,7 +648,7 @@ export interface Session<E> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L564)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L604)
 
 ## Errors
 
@@ -793,7 +856,7 @@ export class OAuthSessionError extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L736)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L800)
 
 ### OAuthSendError (class)
 
@@ -806,7 +869,7 @@ as the cause of the `Send` reason without exposing the provider response.
 export class OAuthSendError extends Data.TaggedError("XrpcOAuthSendError") {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L746)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L810)
 
 ### SessionOriginError (class)
 
@@ -824,7 +887,7 @@ export class SessionOriginError extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L616)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L657)
 
 ### SessionTransportError (class)
 
@@ -834,7 +897,7 @@ inspect `reason` to decide how to recover.
 
 **Details**
 
-`Destination` and `RequestBody` indicate a rejected request.
+`Destination`, `InvalidRouting` and `RequestBody` indicate a rejected request.
 `Send` carries the adapter failure in `reason.cause`. Use
 `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to
 recover from that failure. A redirected response produces `Redirect`.
@@ -851,6 +914,7 @@ export class SessionTransportError<E = unknown> extends Data.TaggedError(
 
 type SessionReason<E> = Data.TaggedEnum<{
   Destination: object;
+  InvalidRouting: object;
   RequestBody: object;
   Send: { readonly cause: E };
   Redirect: object;
@@ -858,7 +922,7 @@ type SessionReason<E> = Data.TaggedEnum<{
 }>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L354)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L394)
 
 ## Related guides
 

@@ -129,6 +129,7 @@ const groups = {
       "OAuthAccount",
       "fromSession",
       "SessionClient",
+      "SessionRouting",
       "SessionQuery",
       "SessionProcedure",
       "Session",

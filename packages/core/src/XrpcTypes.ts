@@ -16,6 +16,7 @@ import type * as Xrpc from "./Xrpc.js";
 import type {
   RequestError,
   ResponseError,
+  SessionRouting,
   SubscriptionError,
   UnaryError,
 } from "./XrpcClient.js";
@@ -257,7 +258,9 @@ export type ServerServices<D> =
  */
 export interface Query<D extends Xrpc.Query, E = never, R = never> {
   readonly options: { readonly origin: string } & ReadOptions<D>;
-  readonly sessionOptions: ReadOptions<D>;
+  readonly sessionOptions: ReadOptions<D> & {
+    readonly routing?: SessionRouting;
+  };
   readonly result: Effect.Effect<
     ClientOutput<D>,
     UnaryError<DeclaredCode<D>> | E,
@@ -280,7 +283,9 @@ export interface Procedure<
     D,
     StreamBody<UploadR> | BufferedBody
   >;
-  readonly sessionOptions: ProcedureArguments<D, BufferedBody>;
+  readonly sessionOptions: ProcedureArguments<D, BufferedBody> & {
+    readonly routing?: SessionRouting;
+  };
   readonly result: Effect.Effect<
     ClientOutput<D>,
     UnaryError<DeclaredCode<D>> | E,
