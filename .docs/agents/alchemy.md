@@ -20,7 +20,7 @@ flowchart LR
     AppView -->|Timeline| UI
 ```
 
-In the [read-only showcase](compose.md), only the private presenter sends writes. See the [two-PDS design](../research/atproto/two-pds-proof-of-concept.md) for recovery after disconnects.
+In the [read-only showcase](compose.md), only the private presenter sends writes. See the [replay rules](../research/atproto/protocol/synchronization.md#why-replay-stays-in-the-application) for recovery after disconnects.
 
 ## Local endpoints
 

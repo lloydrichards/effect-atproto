@@ -33,13 +33,13 @@ Upload the PNG under **Settings → Social preview** on GitHub to update reposit
 
 ## Research
 
-The [research index](research/atproto/index.md) links to protocol references, design decisions and experiments. See [network services](research/atproto/protocol/network-services.md) for the roles in the stack and [mixed-server replay](research/atproto/two-pds-proof-of-concept.md#mixed-server-replay) for the recovery checks. Use `$okf` to update the Open Knowledge Format bundle and `$okf-validate` to check it.
+The [research index](research/atproto/index.md) explains the SDK decisions and the findings behind them. See [the local data flow](agents/alchemy.md#local-composer-data-flow) for the service roles and [verified replay](research/atproto/protocol/synchronization.md) for recovery. Use `$okf` to record a decision, `$okf-dream` to consolidate notes and `$okf-validate` to check the bundle.
 
 From the workspace root:
 
 ```sh
 bunx okf-graph validate .docs/research/atproto --json
-bunx okf-graph graph path .docs/research/atproto two-pds-proof-of-concept research-questions
+bunx okf-graph graph path .docs/research/atproto effect/xrpc-api-design protocol/synchronization
 ```
 
 ## Guides
