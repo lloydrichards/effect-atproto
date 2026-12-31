@@ -20,8 +20,15 @@ import {
   Predicate,
   Redacted,
   Schema,
+  String as Text,
 } from "effect";
-import { Syntax, Xrpc } from "effect-atproto";
+import { FetchHttpClient } from "effect/http";
+import {
+  CurrentAccount,
+  scope,
+  syncStatuses,
+} from "../../examples/statusphere/Status.ts";
+import { Syntax, Xrpc, XrpcClient } from "effect-atproto";
 import { Sessions } from "effect-atproto/oauth";
 import { startReferencePds } from "./reference-pds.ts";
 import { callbackFor, layer } from "./oauth.ts";
@@ -170,10 +177,7 @@ try {
         origin,
         plcUrl,
         wire,
-        acknowledge: (operation) => {
-          if (operation === "close") closed.resolve();
-          return true;
-        },
+        onClose: () => closed.resolve(),
       }),
     ).pipe(Effect.map(Context.get(Sessions)));
 
@@ -302,7 +306,7 @@ try {
 
   // Two pending authorizations can resolve to the same DID. Complete them
   // out of order, then close one without affecting the other's signed calls.
-  const isolated = Effect.gen(function* () {
+  const statusphere = Effect.gen(function* () {
     const sessions = yield* Sessions;
 
     const identifier = yield* Schema.decodeUnknownEffect(Syntax.AtIdentifier)(
@@ -313,7 +317,7 @@ try {
       sessions.beginLogin({
         account: identifier,
         binding: Redacted.make(key),
-        scopes: ["atproto"],
+        scopes: Text.split(scope, " "),
         continuation: key,
       });
 
@@ -341,20 +345,36 @@ try {
     assert.equal(left.did, right.did);
     assert.equal(yield* sessions.signOut(one), "acknowledged");
     yield* Effect.flip(left.client.query(getSession, {}));
-    assert.deepEqual(yield* right.client.query(getSession, {}), account);
+
+    // Use the actual example for both posting and reloading history.
+    const sync = (status?: string) =>
+      syncStatuses(status).pipe(
+        Effect.provideServiceEffect(CurrentAccount, sessions.restore(two)),
+      );
+    yield* sync("🌱");
+    yield* sync("🪴");
+    const history = yield* sync();
+    assert.deepEqual(
+      history.records.map((record) => record.status),
+      ["🪴", "🌱"],
+    );
     assert.equal(yield* sessions.signOut(two), "acknowledged");
-    yield* Console.log("Stock OAuth passed isolated grants");
+    yield* Effect.flip(sessions.restore(two));
+    yield* Console.log("Stock OAuth passed Statusphere and isolated grants");
   });
 
   await Effect.runPromise(
-    isolated.pipe(
+    statusphere.pipe(
       Effect.timeout("40 seconds"),
+      Effect.provide(XrpcClient.Client.layer),
+      Effect.provide(FetchHttpClient.layer),
       Effect.provide(
         layer({
           file: fixture.directory + "/isolated.sqlite",
           origin,
           plcUrl,
           wire: http,
+          scope,
         }),
       ),
     ),

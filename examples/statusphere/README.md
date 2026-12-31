@@ -64,6 +64,8 @@ After building the SDK with the dev command above, run the [integration tests](t
 bun run --cwd examples/statusphere test:integration
 ```
 
+The [stock PDS test](../../test/reference-pds/README.md#check-the-oauth-session-lifecycle) runs this example’s `syncStatuses` with the Node OAuth adapter. It signs in through Chromium, posts twice, restores history and signs out. All writes stay on the disposable PDS.
+
 ## Optional extension for a shared timeline
 
 For a feed across accounts, use [Tap](https://github.com/bluesky-social/indigo/tree/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/tap) with the status collection as both the signal and filter. The official [SimpleIndexer](https://github.com/bluesky-social/atproto/blob/c359beb45a1565b88ccae524c5ba6215e45d2bff/packages/tap/src/simple-indexer.ts) acknowledges events after the handler succeeds. In one SQLite transaction, deduplicate the event ID for that Tap database and upsert or delete the status by AT URI. Return only after commit so a failed transaction can be retried. This needs no new Effect adapter.

@@ -30,7 +30,7 @@ bun run --cwd apps/client playwright install chromium
 bun run --cwd test/reference-pds probe:oauth
 ```
 
-The [Node Layer](../../packages/oauth/src/NodeOAuth.ts) from `effect-atproto/oauth/node` uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Its Layer provides `Sessions` from `effect-atproto/oauth` and creates one owner per authorization. The example starts with a handle and uses the browser to sign in and grant the `atproto` scope. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
+The [Node Layer](../../packages/oauth/src/NodeOAuth.ts) from `effect-atproto/oauth/node` uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Its Layer provides `Sessions` from `effect-atproto/oauth` and creates one owner per authorization. Chromium signs in to the disposable issuer. The [Statusphere example](../../examples/statusphere/Status.ts) requests permission to create status records, publishes two emoji with one of two independent grants and checks the order after restoring the account. The other cases request only `atproto`. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
 
 ```ts
 const sessions = yield * Sessions;

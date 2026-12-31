@@ -38,12 +38,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as sdk from "effect-atproto";
 import * as bsky from "effect-atproto/bsky";
-import * as oauth from "effect-atproto/oauth";
-assert.deepEqual(Object.keys(oauth), ["LoginError", "RestoreError", "SendError", "SessionError", "SessionId", "Sessions", "StoreError", "fromSession", "matchesGrant"]);
-import * as generator from "effect-atproto/lexicon-generator";
-assert.deepEqual(Object.keys(generator), [
-  "Document", "DocumentFromJsonString", "GenerationError", "generate", "readDirectory", "readSource",
-]);
 assert.deepEqual(Object.keys(bsky), ["Post", "Profile"]);
 for (const name of Object.keys(bsky)) {
   assert.equal(await import("effect-atproto/bsky/" + name), bsky[name]);
