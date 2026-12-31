@@ -5,20 +5,20 @@ import {
   type Fetch,
 } from "@atproto/oauth-client-node";
 import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
-import { Syntax } from "effect-atproto";
+import { Syntax, Xrpc } from "effect-atproto";
 import { Sessions, SessionId } from "effect-atproto/oauth";
 import { Store, layer } from "effect-atproto/oauth/node";
 
 const issuer = "https://issuer.example.com";
-const audience = "https://pds.example.com";
-const did = Syntax.Did.make("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa");
+export const audience = "https://pds.example.com";
+export const did = Syntax.Did.make("did:web:pds.example.com");
 
 const clientMetadata = buildAtprotoLoopbackClientMetadata({
   redirect_uris: ["http://127.0.0.1:8888/callback"],
   scope: "atproto",
 });
 
-const key = await JoseKey.generate(["ES256"]);
+export const key = await JoseKey.generate(["ES256"]);
 
 const grant = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown))({
   authMethod: { method: "none" },
@@ -80,6 +80,16 @@ export const metadata = {
 export const live = (safeFetch: Fetch) =>
   layer({ clientMetadata, safeFetch }).pipe(Layer.provide(store));
 
+export const publish = Xrpc.procedure("com.example.note.publish", {
+  input: Xrpc.json(Schema.Struct({ text: Schema.String })),
+  output: Xrpc.json(Schema.Struct({ ok: Schema.Boolean })),
+});
+
+const routing = {
+  proxy: { did: "did:web:notes.example.com", service: "note_service" },
+  labelers: [{ did: "did:web:moderation.example.com", redact: true }],
+} as const;
+
 export const probe = Effect.gen(function* () {
   const account = yield* Sessions.use((sessions) =>
     sessions.restore(SessionId.make("grant")),
@@ -87,4 +97,9 @@ export const probe = Effect.gen(function* () {
 
   assert.equal(account.did, did);
   assert.equal(account.origin, audience);
+
+  return yield* account.client.procedure(publish, {
+    input: { text: "hello" },
+    routing,
+  });
 });

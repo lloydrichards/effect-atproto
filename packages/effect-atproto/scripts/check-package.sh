@@ -117,18 +117,27 @@ statusphere="$package_dir/../../examples/statusphere"
 install_consumer generator "effect@$effect" "@effect/platform-node@$effect"
 cp ../client/generate.mjs .
 cp -R "$statusphere/lexicons" .
+fixtures="$package_dir/../core/test/fixtures/lexicons"
+cp -R "$fixtures/thread" .
 node --input-type=module <<'EOF'
 import assert from "node:assert/strict";
-import { NodeFileSystem } from "@effect/platform-node";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
-import { readSource } from "effect-atproto/lexicon-generator";
+import { generate, readDirectory, readSource } from "effect-atproto/lexicon-generator";
 
 globalThis.fetch = () => { throw new Error("Unexpected network access during generation"); };
 await import("./generate.mjs");
-const missing = await Effect.runPromise(
-  readSource("missing.json").pipe(Effect.flip, Effect.provide(NodeFileSystem.layer)),
-);
-assert.equal(missing.reason._tag, "NotFound");
+await Effect.runPromise(Effect.gen(function* () {
+  const missing = yield* Effect.flip(readSource("missing.json"));
+  assert.equal(missing.reason._tag, "NotFound");
+  const sources = yield* readDirectory("thread");
+  assert.deepEqual(sources.map(source => source.name), [
+    join("thread", "api", "getThread.json"), join("thread", "models", "defs.json"),
+  ]);
+  writeFileSync("Thread.ts", yield* generate(sources));
+}).pipe(Effect.provide(NodeServices.layer)));
 EOF
 cp Statusphere.ts ../client/
 cd "$consumer_dir/client"
@@ -137,18 +146,18 @@ cd "$consumer_dir/client"
   --stdin-filepath=Lexicons.ts < Statusphere.ts | cmp "$statusphere/Lexicons.ts" -
 
 # Compile the generated definitions using only public SDK imports.
-mkdir -p generated scripts test/fixtures
-cp "$package_dir/../core/scripts/lexicon-fixtures.mjs" scripts/
-cp -R "$package_dir/../core/test/fixtures/lexicons" test/fixtures/
+mkdir generated
+cp ../generator/Thread.ts generated/
+cp "$fixtures/examples.json" .
 node --input-type=module - "${1:-}" <<'EOF'
 import { mkdirSync, writeFileSync } from "node:fs";
 import { Effect, Schema } from "effect";
 import { Document, generate } from "effect-atproto/lexicon-generator";
-import { fixtures } from "./scripts/lexicon-fixtures.mjs";
+import examples from "./examples.json" with { type: "json" };
 const decode = Schema.decodeUnknownEffect(Document);
 const compare = process.argv[2] === "--discovery";
 if (compare) mkdirSync("inputs");
-for (const [name, documents] of fixtures) {
+for (const [name, documents] of Object.entries(examples)) {
   if (compare) {
     for (const doc of documents) writeFileSync(`inputs/${doc.id}.json`, JSON.stringify(doc));
   }
@@ -167,6 +176,7 @@ if [[ ${1:-} == --discovery ]]; then
   ln -s "$reference/node_modules" ../reference/node_modules
   cp "$reference/schema-probe.mjs" ../reference/
   cp "$statusphere/lexicons/status.json" inputs/
+  cp -R "$fixtures/thread" inputs/
   "$reference/node_modules/.bin/lex" build --lexicons inputs --out ../reference/official --import-ext .ts
   node ../reference/schema-probe.mjs
   echo "Compared generated Lexicons with the official schemas, including query defaults and the two documented differences."
@@ -767,12 +777,6 @@ EOF
 "$tsc" --noEmit --strict --module NodeNext --lib esnext,dom,dom.iterable server.mts
 node server.mts
 
-mkdir "$consumer_dir/oauth"
-cd "$consumer_dir/oauth"
-cp "$package_dir/test/oauth/"{package.json,routing.test.mjs} .
-npm install --ignore-scripts --no-audit --no-fund --no-save "../$archive" "effect@$effect"
-node routing.test.mjs
-
 # Each platform must compile with only its own optional provider installed.
 for platform in browser node; do
   peer="@atproto/oauth-client-$platform"
@@ -789,37 +793,42 @@ for platform in browser node; do
 done
 
 test ! -d node_modules/@atproto/oauth-client-browser
-node --input-type=module <<'EOF'
-import { Effect } from "effect";
-import assert from "node:assert/strict";
-import { probe, live, metadata } from "./node.mts";
-const sessions = live(async input => {
-  assert.equal(new Request(input).url, metadata.issuer + "/.well-known/oauth-authorization-server");
-  return Response.json(metadata);
-});
-await Effect.runPromise(probe.pipe(Effect.provide(sessions)));
-EOF
 cd ../oauth-browser
 test ! -d node_modules/@atproto/oauth-client-node
 cat > run.mjs <<'EOF'
 import { Effect } from "effect";
-import { probe, live } from "./browser.mts";
-if (await Effect.runPromise(probe(window).pipe(Effect.provide(live(window))))) document.title = "verified";
+import { visit, live } from "./browser.mts";
+export const run = login => Effect.runPromise(visit(window, login).pipe(Effect.provide(live(window))));
 EOF
-bun build run.mjs --target=browser --outfile=browser.js
+bun build run.mjs --target=browser --format=esm --outfile=browser.js
+cd ../oauth-node
+cp "$package_dir/test/oauth/consumer.mjs" .
 node --input-type=module - "$package_dir" <<'EOF'
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { Effect } from "effect";
+import { did, probe } from "./node.mts";
+import { sessions, proofs, callback, authorize, respond } from "./consumer.mjs";
+assert.deepEqual(await Effect.runPromise(probe.pipe(Effect.provide(sessions))), { ok: true });
+assert.equal(proofs.length, 2);
+assert.notEqual(proofs[0], proofs[1]);
 const { chromium } = createRequire(process.argv[2] + "/package.json")("playwright");
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
-  page.on("pageerror", error => console.error(error));
-  await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<html></html>" }));
-  await page.goto("http://127.0.0.1:8888/callback#state=a&state=b&code=c&iss=issuer");
-  await page.addScriptTag({ path: "browser.js", type: "module" });
-  await page.waitForFunction(() => document.title === "verified", undefined, { timeout: 5000 });
-  assert.equal(await page.evaluate(() => sessionStorage.getItem("statusphere.binding")), null);
+  await page.route("**/*", respond);
+  const visit = login => page.evaluate(async account => {
+    const { run } = await import("/browser.js");
+    return run(account);
+  }, login);
+
+  await page.goto(new URL(callback).origin);
+  await page.goto(authorize(await visit(did)));
+  assert.equal(await visit(), "compose");
+  await page.reload();
+  assert.equal(await visit(), did);
+  await page.reload();
+  assert.equal(await visit(), "signed-out");
 } finally {
   await browser.close();
 }

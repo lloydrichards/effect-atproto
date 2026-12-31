@@ -134,6 +134,7 @@ try {
     let latest = "";
     let refreshes = 0;
     let attempts = 0;
+    let tokenRequests = 0;
 
     // Pause after the issuer has consumed the old token, before the client can save its replacement.
     const wire: Fetch = (input, init) => {
@@ -143,6 +144,8 @@ try {
       assert.equal(request.redirect, "error");
 
       if (url.pathname === "/xrpc/com.atproto.server.getSession") attempts++;
+
+      if (url.pathname === "/oauth/token") tokenRequests++;
 
       return http(request, { redirect: "error" }).then((response) => {
         if (url.pathname !== "/oauth/token" || !response.ok) return response;
@@ -201,15 +204,35 @@ try {
       });
 
       const params = yield* authorize(browser, fixture, url, callback);
-      yield* Effect.flip(
-        oauth.completeLogin(params, { binding: Redacted.make("browser-2") }),
-      );
-      const wrongIssuer = new URLSearchParams(params);
-      wrongIssuer.set("iss", "https://other.example.com");
-      yield* Effect.flip(oauth.completeLogin(wrongIssuer, { binding }));
+
+      const rejectCallback = Effect.fnUntraced(function* (
+        response: URLSearchParams,
+        tab: Redacted.Redacted = binding,
+      ) {
+        const before = tokenRequests;
+
+        const failure = yield* Effect.flip(
+          oauth.completeLogin(response, { binding: tab }),
+        );
+
+        assert.ok(
+          Predicate.isTagged(failure, "OAuthLoginError") &&
+            failure.reason === "callback",
+        );
+        assert.equal(tokenRequests, before);
+      });
+
+      if (mode === "shared") {
+        yield* rejectCallback(params, Redacted.make("browser-2"));
+        const wrongIssuer = new URLSearchParams(params);
+        wrongIssuer.set("iss", "https://other.example.com");
+        yield* rejectCallback(wrongIssuer);
+      }
+
       const fresh = yield* owner;
       const receipt = yield* fresh.completeLogin(params, { binding });
-      yield* Effect.flip(oauth.completeLogin(params, { binding }));
+
+      if (mode === "shared") yield* rejectCallback(params);
 
       assert.equal(receipt.did, account.did);
       assert.equal(receipt.continuation, "compose");
