@@ -1,16 +1,26 @@
 ---
 name: okf
-description: Write or update Open Knowledge Format (OKF) concepts when a repository decision, contract, or workflow changes. Use to decide what belongs in the bundle, find the existing concept that owns it, and ground the change in sources.
+description: Record a durable AT Protocol decision, constraint or research finding in this repository's Open Knowledge Format bundle. Use when a change affects how future work should be designed or reviewed.
 ---
 
-# Write durable OKF concepts
+# Record a decision or finding
 
-Read the primary evidence and likely owners together. Use the index to find candidates. Keep accepted rules, scope, exceptions, and rationale. Omit transient observations. If the answer is unchanged, leave the bundle and log alone. Report conflicts with implementation. Only a superseding decision changes policy.
+Start at the [research index](../../../.docs/research/atproto/index.md). Read the likely owner and the primary evidence together. If the answer is unchanged, leave the bundle alone.
 
-Put the complete rule where readers look for the answer. Give other affected concepts a Markdown link and any local action. Create a stable concept only when the answer needs its own home.
+## Decide what belongs
 
-In v0.2, cite evidence in `sources` with a concept-relative `resource`. Reuse citations and identify the supporting decision or section. Preserve custom metadata, source IDs, and footnotes. New concepts need YAML frontmatter with a nonempty `type`. Follow local logging conventions. Update `generated.at` on material edits only if the bundle already tracks it. Record verification only after checking the source.
+Keep a finding when it changes a future choice. Explain what was decided, why the alternative failed or cost more, where the decision applies and what evidence could change it. Separate accepted policy from observations. If the implementation conflicts with a decision, report the conflict. Only a superseding decision changes policy.
 
-For evidence files outside the bundle, keep the path only in `sources` and cite the decision or section in prose.
+For example, keep the finding that a valid signature can accompany an incomplete repository export. The setup instructions and run output can stay in Git history.
 
-Run the repository's OKF check or, with Bun available, `npx --yes okf-graph@latest validate "<bundle-path>" --json`. Report placement, evidence, findings, and open questions.
+Leave usage in guides and examples, current behavior in code and tests, planned work in issues and release history in the changelog. Keep an unresolved question beside the decision it limits. Skip progress reports, API inventories, version snapshots and measurements that support no decision.
+
+## Write once and cite selectively
+
+Put the answer in one concept. Link to it from other concepts with relative Markdown links. Add a page only for a distinct question with no suitable owner. Give it a nonempty YAML `type` and link it from the index.
+
+Use the bundle version in the root index. Put evidence outside the bundle in `sources[].resource`. Resolve file paths from the concept. Reuse source IDs and footnotes for retained claims and preserve custom metadata.
+
+Cite the specification for a protocol constraint and the accepted decision for a tradeoff. Pin external implementation comparisons to the revision inspected. Cite an archived experiment only when it still explains a choice. Check that the cited passage supports the claim, especially for line ranges. Avoid duplicating source URLs in prose.
+
+Run the [OKF validation skill](../okf-validate/SKILL.md) after editing. Report the decision, its owner, any material uncertainty and the validation result.

@@ -1,26 +1,30 @@
 ---
 name: okf-dream
-description: Reorganize an Open Knowledge Format (OKF) bundle after development. Use for periodic cleanup of handovers, overlapping concepts, and scattered observations. Supports review-only and unattended cleanup runs.
+description: Audit and consolidate the AT Protocol OKF bundle after development. Use for review-only assessments or requested cleanup of stale research, duplicate decisions and temporary artifacts.
 ---
 
-# Consolidate accumulated OKF knowledge
+# Consolidate research around durable decisions
 
-Prepare a reviewable diff within the requested scope. The caller controls delivery. For a review-only request, propose edits and leave the files untouched.
+For review-only requests, propose changes and leave files untouched. Start at the [research index](../../../.docs/research/atproto/index.md). Use the [OKF writing criteria](../okf/SKILL.md) to decide what deserves a permanent home.
 
-## Find the durable answers
+## Review the evidence
 
-Start at the index. Gather the affected concepts, their sources, and references to IDs you may retire. Organize the material around questions a future reader needs answered. Drop session narration. Preserve unique conditions, rationale, attribution, and uncertainty, including unreproduced observations worth investigating.
+Read related pages together. Compare their claims with accepted decisions, maintained callers and tests. Use Git history to distinguish removed experiments from current behavior. If a source changed, inspect the cited passage before treating a claim as stale.
 
-Synthesize only what the evidence supports. Repeated recovery after an intervention establishes an observation across those incidents. Cause, safety, and operating policy each need their own evidence. If implementation and tests contradict an accepted decision, document current behavior, preserve the decision, and flag the difference. Change decision history only when a later accepted decision supersedes it.
+- Keep concise decisions, rationale, exceptions and conditions for revisiting them. Leave accurate pages alone.
+- Merge scattered findings into the concept that owns the question. Keep observations distinct from policy. A controlled response, a live issuer and an archived experiment support different claims.
+- Remove duplicate tutorials, dependency surveys, temporary measurements and completed work lists. Delete a page when nothing unique remains. Git history preserves the original investigation.
 
-## Reorganize and verify
+Preserve unresolved evidence that changes a decision. If code and accepted policy disagree, document the difference and flag it. Never infer a new policy from an implementation change alone.
 
-Merge, split, move, create, rename, or delete concepts as needed. Delete a page outright when nothing durable remains. Repair the index, incoming links, and heading references. For a known external consumer, keep a pointer to the replacement concept or flag the migration it needs. An index provides navigation and cannot serve as the target concept for that pointer.
+## Retire pages and sources together
 
-Use relative Markdown links between bundle concepts. Cite evidence outside the bundle in frontmatter `sources[].resource`, relative to the concept file. A relative Markdown link to that same evidence creates an unresolved graph edge. Rebase moved references and preserve source IDs, footnotes, custom metadata, and the scope of verification claims.
+Search the whole repository for retired IDs, paths and headings, including guide links and graph commands. Check known external consumers. Redirect maintained callers to the surviving concept or guide. A historical permalink pinned to an earlier commit can stay. Flag any live external link that still needs migration.
 
-Review the changed answers and links. Run the repository's OKF check on the resulting bundle, or use `npx --yes okf-graph@latest validate "<bundle-path>" --json` with Bun available. Inspect warnings and fix regressions. If the evidence already has a concise, accurate home, leave pages, logs, and timestamps alone.
+Keep relative Markdown links between concepts. Rebase moved `sources[].resource` paths. Preserve custom metadata and the source IDs and footnotes for surviving claims. Resolve ID collisions when merging. Drop citations that supported only removed material. Check the cited passage against the claim before retaining a moving link or replacing it with a commit permalink.
 
-## Hand off the diff
+## Verify the result
 
-Group structural changes into one summary. Account for retired IDs and where their useful content went, including IDs dropped without replacement. Report validation findings. Ask individual questions only for judgments that would change what readers believe or do. Flag an observed conflict with its evidence and the choice it requires. Keep an evidence gap as uncertainty unless someone actually needs a decision about it. Complete independent cleanup while questions remain open.
+Run the [OKF validation skill](../okf-validate/SKILL.md). Also check incoming links, section anchors, local evidence paths and any changed graph examples. Graph validation alone cannot establish that a source still supports its claim.
+
+Summarize what moved, what was removed without replacement and any unresolved conflicts or link migrations. Keep the cleanup report out of the bundle.
