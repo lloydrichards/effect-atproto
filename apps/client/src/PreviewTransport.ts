@@ -28,6 +28,16 @@ export class BrowserFailure extends Data.TaggedError("BrowserFailure")<{
 
 type Fetch = typeof FetchHttpClient.Fetch.Service;
 
+export function rejectDestination() {
+  const blocked = Effect.fail(
+    new BrowserFailure({
+      message: "This destination is outside the demo grant.",
+    }),
+  );
+
+  return Effect.runPromise(blocked);
+}
+
 const proxyFetch =
   (host: Window): Fetch =>
   (input, init) => {
@@ -35,15 +45,7 @@ const proxyFetch =
     const url = new URL(request.url);
     const target = origins.get(url.origin);
 
-    if (target === undefined) {
-      const blocked = Effect.fail(
-        new BrowserFailure({
-          message: "This destination is outside the demo.",
-        }),
-      );
-
-      return Effect.runPromise(blocked);
-    }
+    if (target === undefined) return rejectDestination();
 
     const proxy = new URL(
       "/__preview/" + target + url.pathname + url.search,

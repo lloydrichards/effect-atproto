@@ -589,7 +589,9 @@ type BufferedProcedure = Xrpc.Procedure<
  * `send` receives an absolute URL, method, headers, abort signal and any
  * encoded body. It must honor cancellation and the redirect policy, add
  * DPoP credentials for that request and return the final HTTP response.
- * The transport owns refresh and any replay. Use {@link subscribe} for
+ * The transport owns refresh and any replay. Check the bound PDS origin
+ * at dispatch on every attempt. If the audience changes, fail before
+ * sending the body, even without credentials. Use {@link subscribe} for
  * subscriptions and the {@link Client} service for streaming bodies.
  *
  * **Gotchas**

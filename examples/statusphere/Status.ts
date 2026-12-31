@@ -1,4 +1,4 @@
-import type { Account, RestoreError, StoreError } from "effect-atproto/oauth";
+import type { Account } from "effect-atproto/oauth";
 import { Repo, Xrpc, XrpcClient } from "effect-atproto";
 import {
   Array as Arr,
@@ -32,10 +32,9 @@ class HistoryUnavailable extends Data.TaggedError("HistoryUnavailable")<{
   readonly cause: unknown;
 }> {}
 
-export class CurrentAccount extends Context.Service<
-  CurrentAccount,
-  Account<RestoreError | StoreError>
->()("statusphere/CurrentAccount") {}
+export class CurrentAccount extends Context.Service<CurrentAccount, Account>()(
+  "statusphere/CurrentAccount",
+) {}
 
 export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (
   status?: string,

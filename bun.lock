@@ -50,7 +50,6 @@
       "dependencies": {
         "@atproto/oauth-client-browser": "0.6.2",
         "@effect-atproto/core": "workspace:*",
-        "@effect-atproto/oauth": "workspace:*",
         "@repo/design-system": "workspace:*",
         "@repo/domain": "workspace:*",
         "effect": "4.2.1",

@@ -46,7 +46,7 @@ first and reports unconfirmed issuer cleanup.
 declare const layer: (options: Options) => Layer.Layer<OAuth.Sessions | BrowserSession, OAuth.StoreError, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L525)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L547)
 
 ### BrowserSession (class)
 
@@ -59,7 +59,7 @@ and pass it to both login operations.
 declare class BrowserSession
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L110)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L112)
 
 #### binding
 
@@ -71,7 +71,7 @@ A random value persisted across redirects in this tab.
 readonly binding: Redacted.Redacted;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L114)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L116)
 
 #### callback
 
@@ -83,7 +83,7 @@ Fragment parameters at acquisition, before the app clears its history.
 readonly callback: Option.Option<URLSearchParams>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L116)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L118)
 
 #### selected
 
@@ -98,7 +98,7 @@ readonly selected: Effect.Effect<
 >;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L118)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L120)
 
 ## Configuration
 
@@ -121,4 +121,4 @@ export interface Options {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L93)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/src/BrowserOAuth.ts#L95)

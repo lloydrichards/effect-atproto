@@ -28,7 +28,6 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import { oauth } from "./internal/sdk.js";
 import { Syntax, XrpcClient } from "#core";
 
 /** Decode a stored authorization reference. Check ownership in the application before using it. */
@@ -104,10 +103,7 @@ export class Sessions extends Context.Service<
     /** Return a bound account. Later sends can fail with the same recovery reasons. */
     readonly restore: (
       id: SessionId,
-    ) => Effect.Effect<
-      Account<RestoreError | StoreError>,
-      RestoreError | StoreError
-    >;
+    ) => Effect.Effect<Account, RestoreError | StoreError>;
     /** Close the local grant first, then report remote cleanup as data. */
     readonly signOut: (
       id: SessionId,
@@ -129,7 +125,8 @@ export class Sessions extends Context.Service<
  * Supply the platform's login flow and signed transport. Bind the state to
  * the initiating context, verify issuer and subject, claim each callback once
  * and keep refresh and sign-out under the same store owner. A restored
- * transport must check for local closure before every authenticated dispatch.
+ * transport must reject a closed grant or a changed PDS before sending
+ * any request, including retries inside the OAuth client.
  */
 export interface Adapter {
   /** Discover the verified account and save a bound, expiring authorization attempt. */
@@ -217,102 +214,13 @@ const bind = (adapter: Adapter): Sessions["Service"] => ({
 });
 
 /**
- * The part of an established `@atproto/oauth-client` session used by
- * {@link fromSession}. The OAuth client owns discovery, storage,
- * refresh, DPoP proofs and sign-out.
+ * An account restored by {@link Sessions}. Keep its Layer alive through
+ * the last request and check the granted scope before offering writes.
+ * A later send can fail with the same recovery errors as restore.
  */
-export interface Session {
-  /** The account selected at login. */
-  readonly did: string;
-  /** Read the verified PDS audience, account DID and granted scopes. */
-  getTokenInfo(): PromiseLike<{
-    readonly aud: string;
-    readonly sub: string;
-    readonly scope: string;
-  }>;
-  /** Send the absolute PDS URL with the supplied signal and redirect policy. */
-  fetchHandler(url: string, init: RequestInit): PromiseLike<Response>;
-}
-
-/**
- * The OAuth client could not supply token information, the account
- * changed, or the grant lacks the `atproto` scope. Restore the account
- * or sign in again. A later request can fail with
- * {@link SendError} in the session transport error.
- */
-export class SessionError extends Data.TaggedError("OAuthSessionError")<{
-  readonly reason: "token-info" | "account" | "scope";
-}> {}
-
-/**
- * The OAuth adapter failed to send a request. The session reports this
- * as the cause of the `Send` reason without exposing the provider response.
- */
-export class SendError extends Data.TaggedError("OAuthSendError") {}
-
-/**
- * A bound account. The default send error comes from {@link fromSession}.
- * Managed sessions preserve the adapter failure in E. The DID and origin identify
- * the account and PDS. Check the granted scope string before offering writes.
- */
-export interface Account<E = SendError> {
-  readonly client: XrpcClient.SessionClient<E>;
+export interface Account {
+  readonly client: XrpcClient.SessionClient<RestoreError | StoreError>;
   readonly did: Syntax.Did;
   readonly origin: string;
   readonly scope: string;
 }
-
-/**
- * Bind an official OAuth session to its verified PDS. Returns the
- * {@link XrpcClient.SessionClient}, account DID, PDS origin and granted scope string.
- * Check the grant before offering an operation that needs permission.
- *
- * **Details**
- *
- * Binding reads token metadata once and fails with {@link SessionError}
- * or {@link XrpcClient.SessionOriginError}. The client passes absolute URLs to the
- * session so a refresh cannot retarget a write. Bind again after a new grant.
- * For a custom Effect transport, use {@link XrpcClient.fromSession}.
- *
- * **Example** (Check the signed-in account at the PDS)
- *
- * ```ts
- * import { Effect, Schema } from "effect";
- * import { Syntax, Xrpc } from "effect-atproto";
- * import * as OAuth from "effect-atproto/oauth";
- *
- * const getSession = Xrpc.query("com.atproto.server.getSession", {
- *   output: Xrpc.json(Schema.Struct({ did: Syntax.Did })),
- * });
- *
- * const currentAccount = (session: OAuth.Session) =>
- *   Effect.gen(function* () {
- *     const { client } = yield* OAuth.fromSession(session);
- *     return yield* client.query(getSession, {});
- *   });
- * ```
- */
-export const fromSession = Effect.fn("OAuth.fromSession")(function* (
-  session: Session,
-): Effect.fn.Return<Account, SessionError | XrpcClient.SessionOriginError> {
-  const { aud, sub, scope } = yield* oauth({
-    try: () => session.getTokenInfo(),
-    catch: () => new SessionError({ reason: "token-info" }),
-  });
-
-  if (sub !== session.did || !Schema.is(Syntax.Did)(sub))
-    return yield* new SessionError({ reason: "account" });
-
-  if (!hasScope(scope)) return yield* new SessionError({ reason: "scope" });
-
-  const client = yield* XrpcClient.fromSession({
-    origin: aud,
-    send: (url, init) =>
-      oauth({
-        try: () => session.fetchHandler(url, init),
-        catch: () => new SendError(),
-      }),
-  });
-
-  return { client, did: sub, origin: aud, scope };
-});

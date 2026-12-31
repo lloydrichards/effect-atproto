@@ -1417,7 +1417,7 @@
         "title": "Adapter (interface)",
         "id": "adapter-interface",
         "category": "Adapters",
-        "description": "Supply the platform's login flow and signed transport. Bind the state to the initiating context, verify issuer and subject, claim each callback once and keep refresh and sign-out under the same store owner. A restored transport must check for local closure before every authenticated dispatch."
+        "description": "Supply the platform's login flow and signed transport. Bind the state to the initiating context, verify issuer and subject, claim each callback once and keep refresh and sign-out under the same store owner. A restored transport must reject a closed grant or a changed PDS before sending any request, including retries inside the OAuth client."
       },
       {
         "title": "Adapter.beginLogin",
@@ -1450,22 +1450,10 @@
         "description": "Check the subject, token type and baseline permission on the raw token response before an SDK can replace the subject with the stored DID. The provider must still validate the full grant and issuer."
       },
       {
-        "title": "fromSession",
-        "id": "fromsession",
-        "category": "Adapters",
-        "description": "Bind an official OAuth session to its verified PDS. Returns the XrpcClient.SessionClient, account DID, PDS origin and granted scope string. Check the grant before offering an operation that needs permission."
-      },
-      {
-        "title": "Session (interface)",
-        "id": "session-interface",
-        "category": "Adapters",
-        "description": "The part of an established @atproto/oauth-client session used by fromSession. The OAuth client owns discovery, storage, refresh, DPoP proofs and sign-out."
-      },
-      {
         "title": "Account (interface)",
         "id": "account-interface",
         "category": "Adapters",
-        "description": "A bound account. The default send error comes from fromSession. Managed sessions preserve the adapter failure in E. The DID and origin identify the account and PDS. Check the granted scope string before offering writes."
+        "description": "An account restored by Sessions. Keep its Layer alive through the last request and check the granted scope before offering writes. A later send can fail with the same recovery errors as restore."
       },
       {
         "title": "LoginError (class)",
@@ -1484,18 +1472,6 @@
         "id": "storeerror-class",
         "category": "Errors",
         "description": "The store could not establish the durable outcome of an operation."
-      },
-      {
-        "title": "SessionError (class)",
-        "id": "sessionerror-class",
-        "category": "Errors",
-        "description": "The OAuth client could not supply token information, the account changed, or the grant lacks the atproto scope. Restore the account or sign in again. A later request can fail with SendError in the session transport error."
-      },
-      {
-        "title": "SendError (class)",
-        "id": "senderror-class",
-        "category": "Errors",
-        "description": "The OAuth adapter failed to send a request. The session reports this as the cause of the Send reason without exposing the provider response."
       }
     ]
   },

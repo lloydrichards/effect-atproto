@@ -25,6 +25,9 @@ sources:
   - id: websocket
     resource: https://websockets.spec.whatwg.org/#the-websocket-interface
     title: Browser WebSocket handshake and script API
+  - id: official-session
+    resource: https://unpkg.com/@atproto/oauth-client@0.12.0/dist/oauth-session.js
+    title: Resource dispatch before and after automatic refresh
   - id: challenge
     resource: ../../../../packages/oauth/src/internal/sdk.ts
     title: Failed refresh and invalid token challenges
@@ -42,7 +45,7 @@ sources:
 
 An account DID can have several grants with different scopes and proof keys. An application maps its signed-in user to opaque `SessionId` values and checks ownership before restore or sign-out. A web session renewal must never rotate the delegated grant. Disconnecting a grant and logging out of the website are separate application decisions.[^decision]
 
-`Sessions` owns the adapter for one client registration. Keep its Layer alive through the last bound request. Closing that scope releases resources. Signing out closes one grant. For an existing official session, `OAuth.fromSession` binds the account and leaves lifecycle management with the caller. Never run two independent refresh owners against one grant.[^sessions]
+`Sessions` owns the adapter for one client registration. Keep its Layer alive through the last bound request. Closing that scope releases resources. Signing out closes one grant. Never run two independent refresh owners against one grant.[^sessions]
 
 A future Effect Auth client could handle exchanges behind this boundary. Require support for pushed authorization requests (PAR), proof of possession (DPoP), nonce challenges and access to the original token response. The adapter still owns AT Protocol discovery, account and audience checks, and durable rotation. A generic OAuth success does not prove which DID authorized the application.[^oauth]
 
@@ -58,7 +61,9 @@ Verify the returned subject and require `atproto` in the actual grant. Keep the 
 
 A bound [XRPC client](xrpc-api-design.md) sends requests to the verified PDS. Proxy selection changes the service named in `atproto-proxy`, never the HTTP origin. Keep the authorization server and PDS nonce state separate. Generate a fresh proof for each attempt and inspect nonce headers before decoding endpoint errors.[^oauth]
 
-Reject a changed audience before dispatch. Even an unsigned request to a stale PDS could disclose a procedure body. The browser checks the signed destination and clears a mismatched selection. Node checks the audience before saving a replacement. The browser check simulates an origin change. Recovery during a live PDS migration remains unverified.[^statusphere][^lifecycle]
+Bind only a transport that can reject a changed audience at final dispatch. The official client can refresh inside `fetchHandler`, after a metadata check. An absolute URL can then send the procedure body unsigned to the previous host. A relative path alone can retarget the write. This is why the SDK cannot safely bind a bare official session.[^official-session]
+
+Use a relative resource path with an origin check on every signed attempt. The browser checks the signed destination and clears a mismatched selection. Node checks the audience before saving a replacement. The browser check simulates an origin change. Recovery during a live PDS migration remains unverified.[^statusphere][^lifecycle]
 
 Retry only when the body can be rebuilt **and** the operation is safe to repeat. JSON and buffered bytes can be sent again. Reject one-shot uploads before dispatch. A verified nonce rejection can justify a fresh proof. A lost response or missing nonce leaves a write uncertain. Reconcile the record before retrying.[^uploads][^oauth]
 
@@ -95,6 +100,8 @@ In an earlier issuer experiment, a rotated token that arrived after the cleanup 
 [^uploads]: The session transport accepts buffered bytes and rejects one-shot streams.
 
 [^websocket]: The browser interface exposes neither custom request headers nor the upgrade response.
+
+[^official-session]: The pinned client resolves the URL against the token audience again after a forced refresh.
 
 [^challenge]: The adapters recognize a specific authentication challenge before classifying a send failure.
 

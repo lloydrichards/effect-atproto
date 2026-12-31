@@ -2,7 +2,6 @@ import type {
   HandleResolver,
   OAuthSession,
 } from "@atproto/oauth-client-browser";
-import * as OAuth from "@effect-atproto/oauth";
 import { AtUri, Identity, Syntax, XrpcClient } from "@effect-atproto/core";
 import {
   createRecord,
@@ -29,6 +28,7 @@ import {
   Tracer,
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
+import { bindWrites, guardWrites } from "./DemoOAuth";
 import { Browser, BrowserFailure, previewCallback } from "./PreviewTransport";
 import { accounts, browserRequest, BrowserXrpc } from "./services";
 
@@ -189,12 +189,13 @@ function oauthAdapters(previewFetch: Fetch, provide: ProvideBrowser) {
     },
   };
 
-  return {
-    handleResolver,
-    fetch: import.meta.env.VITE_POST_TRACE
+  const send = guardWrites(
+    import.meta.env.VITE_POST_TRACE
       ? tracedResourceFetch(previewFetch, provide)
       : previewFetch,
-  };
+  );
+
+  return { handleResolver, fetch: send, safeFetch: send };
 }
 
 const BrowserIdentity = Layer.unwrap(
@@ -473,15 +474,9 @@ export class BrowserLogin extends Context.Service<
     });
 
     const boundClient = (session: OAuthSession) =>
-      OAuth.fromSession(session).pipe(
-        Effect.map(({ client }) => client),
-        Effect.mapError((cause) =>
-          failed(
-            Predicate.isTagged(cause, "OAuthSessionError") &&
-              cause.reason === "token-info"
-              ? "Your session has expired. Sign in again."
-              : "Couldn’t verify the signed-in account.",
-          )(cause),
+      bindWrites(session).pipe(
+        Effect.mapError(
+          failed("Couldn’t verify the signed-in account. Sign in again."),
         ),
       );
 

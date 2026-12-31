@@ -48,4 +48,4 @@ The [SQLite fixture](../../test/reference-pds/oauth.ts) demonstrates the storage
 
 ## Existing transports
 
-Use `fromSession` from `effect-atproto/oauth` with an established SDK session. It returns an `Account` bound to the verified PDS. The caller owns refresh and sign-out. Use `XrpcClient.fromSession` for a custom signed transport, or provide `Sessions.layer` with a custom lifecycle adapter.
+Use `XrpcClient.fromSession` for a custom signed transport, or provide `Sessions.layer` with a custom lifecycle adapter. Check the bound PDS origin and require proof of authorization at dispatch on every attempt. An official session can refresh inside `fetchHandler`, after you read its token metadata. If the audience changes, block the request and ask the user to sign in again.

@@ -364,7 +364,7 @@ await Effect.runPromise(ready) // true
 declare const fromSession: <E>(session: Session<E>) => Effect.Effect<SessionClient<E>, SessionOriginError>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L703)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L705)
 
 ### SessionClient (interface)
 
@@ -401,7 +401,7 @@ export interface SessionClient<E = unknown> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L633)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L635)
 
 #### query
 
@@ -414,7 +414,7 @@ parameter schema. Use `routing` to select a proxy or labelers for this call.
 readonly query: SessionQuery<E>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L638)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L640)
 
 #### procedure
 
@@ -430,7 +430,7 @@ Use `routing` to select a proxy or labelers for this call.
 readonly procedure: SessionProcedure<E>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L647)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L649)
 
 ### SessionRouting
 
@@ -546,7 +546,9 @@ The application supplies both values after sign-in.
 `send` receives an absolute URL, method, headers, abort signal and any
 encoded body. It must honor cancellation and the redirect policy, add
 DPoP credentials for that request and return the final HTTP response.
-The transport owns refresh and any replay. Use [`subscribe`](#subscribe) for
+The transport owns refresh and any replay. Check the bound PDS origin
+at dispatch on every attempt. If the audience changes, fail before
+sending the body, even without credentials. Use [`subscribe`](#subscribe) for
 subscriptions and the [`Client`](#client-class) service for streaming bodies.
 
 **Gotchas**
@@ -565,7 +567,7 @@ export interface Session<E> {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L602)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L604)
 
 ## Errors
 
@@ -772,7 +774,7 @@ export class SessionOriginError extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L655)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L657)
 
 ### SessionTransportError (class)
 

@@ -28,7 +28,7 @@ import {
   type NodeSavedSession,
   type NodeSavedState,
 } from "@atproto/oauth-client-node";
-import { invalidToken, oauth } from "./internal/sdk.js";
+import { invalidToken, oauth, resourcePath } from "./internal/sdk.js";
 import { Syntax } from "#core";
 import {
   Array as Arr,
@@ -511,7 +511,6 @@ const make = Effect.fnUntraced(function* (options: Options) {
         info.aud !== row.audience
       )
         return yield* new OAuth.RestoreError({ reason: "reauthorize" });
-      const transport: OAuth.Session = session;
 
       return {
         did: row.did,
@@ -519,7 +518,7 @@ const make = Effect.fnUntraced(function* (options: Options) {
         scope: info.scope,
         send: Effect.fnUntraced(function* (url: string, init: RequestInit) {
           const response = yield* call(() =>
-            transport.fetchHandler(url, init),
+            session.fetchHandler(resourcePath(url), init),
           ).pipe(Effect.catch(failure));
 
           if (invalidToken(response)) {

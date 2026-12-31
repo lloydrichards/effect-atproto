@@ -66,6 +66,9 @@ export const sessions = live((input, init) => {
 export const callback = "http://127.0.0.1:8888/callback";
 
 let state;
+let pds = audience;
+export let refreshes = 0;
+export const writes = [];
 
 export const authorize = (location) => {
   const url = new URL(location);
@@ -120,13 +123,13 @@ export const respond = (route) => {
         {
           id: "#atproto_pds",
           type: "AtprotoPersonalDataServer",
-          serviceEndpoint: audience,
+          serviceEndpoint: pds,
         },
       ],
     });
 
-  if (url.href === audience + "/.well-known/oauth-protected-resource")
-    return reply({ resource: audience, authorization_servers: [issuer] });
+  if (url.href === pds + "/.well-known/oauth-protected-resource")
+    return reply({ resource: pds, authorization_servers: [issuer] });
 
   if (url.href === discovery) return reply(metadata);
 
@@ -139,14 +142,35 @@ export const respond = (route) => {
     });
   }
 
-  if (url.href === metadata.token_endpoint)
+  if (url.href === metadata.token_endpoint) {
+    if (new URLSearchParams(request.postData()).has("refresh_token"))
+      refreshes++;
+
     return reply({
       sub: did,
       access_token: "fixture",
+      refresh_token: "refresh",
       token_type: "DPoP",
       scope: "atproto",
       expires_in: 3600,
     });
+  }
+
+  if (url.pathname === "/xrpc/" + publish.nsid) {
+    writes.push(url.href);
+    const challenge = writes.length === 1 ? "use_dpop_nonce" : "invalid_token";
+
+    if (challenge === "invalid_token") pds = "https://moved.example.com";
+
+    return route.fulfill({
+      status: 401,
+      headers: {
+        "WWW-Authenticate": `DPoP error="${challenge}"`,
+        "DPoP-Nonce": "challenge",
+        "Access-Control-Expose-Headers": "WWW-Authenticate, DPoP-Nonce",
+      },
+    });
+  }
 
   return route.abort();
 };

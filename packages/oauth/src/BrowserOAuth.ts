@@ -31,9 +31,11 @@ import {
   asAtprotoDid,
   BrowserOAuthClient,
   type BrowserOAuthClientOptions,
+  type Fetch,
   isExpectedSessionError,
+  OAuthSession,
 } from "@atproto/oauth-client-browser";
-import { invalidToken, oauth } from "./internal/sdk.js";
+import { invalidToken, oauth, resourcePath } from "./internal/sdk.js";
 import { Syntax } from "#core";
 import * as OAuth from "./OAuth.js";
 import {
@@ -125,6 +127,15 @@ export class BrowserSession extends Context.Service<
 // The SDK persists PKCE and the proof key in IndexedDB. Check the initiating
 // tab and attempt before allowing its callback to consume either.
 class Client extends BrowserOAuthClient {
+  // Keep the SDK's key, nonce cache and refresh owner. Only the resource
+  // transport is specific to the grant that initiated the request.
+  restoreBound(did: string, safeFetch: Fetch) {
+    return this.restore(did).then(
+      ({ server, sub }) =>
+        new OAuthSession(server, sub, this.sessionGetter, { safeFetch }),
+    );
+  }
+
   proof(did: string) {
     return this.sessionGetter
       .getStored(asAtprotoDid(did))
@@ -181,14 +192,20 @@ const browser = Effect.fnUntraced(function* (options: Options) {
     if (selected()?.sessionId === id) localStorage.removeItem(selectedKey);
   };
 
-  const safeFetch: NonNullable<BrowserOAuthClientOptions["safeFetch"]> = (
-    input,
-    init,
+  const safeFetch = (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+    bound?: typeof Grant.Type,
   ) => {
     const request = new Request(input, { ...init, redirect: "error" });
+
+    if (!bound && request.headers.has("authorization"))
+      return host.Promise.resolve(Response.error());
+
     const grant = Option.getOrUndefined(exchanging) ?? active;
 
     const form =
+      !bound &&
       request.method === "POST" &&
       Text.startsWith(
         request.headers.get("Content-Type") ?? "",
@@ -196,24 +213,30 @@ const browser = Effect.fnUntraced(function* (options: Options) {
       );
 
     const dispatch = (token: boolean) => {
-      if (token && (!grant || grant.endpoint !== request.url))
-        return host.Promise.resolve(Response.error());
-
-      if (
-        request.headers.has("authorization") ||
-        (token && Option.isNone(exchanging))
-      ) {
-        if (!active || selected()?.sessionId !== active.sessionId)
+      if (bound) {
+        if (
+          !isActive(bound.sessionId) ||
+          selected()?.sessionId !== bound.sessionId ||
+          !request.headers.get("authorization") ||
+          !request.headers.get("dpop")
+        )
           return host.Promise.resolve(Response.error());
 
-        if (
-          !token &&
-          new URL(request.url).origin !== new URL(active.audience).origin
-        ) {
-          invalidate(active.sessionId);
+        if (new URL(request.url).origin !== new URL(bound.audience).origin) {
+          invalidate(bound.sessionId);
 
           return host.Promise.resolve(Response.error());
         }
+      } else if (token) {
+        if (!grant || grant.endpoint !== request.url)
+          return host.Promise.resolve(Response.error());
+
+        if (
+          Option.isNone(exchanging) &&
+          (!isActive(grant.sessionId) ||
+            selected()?.sessionId !== grant.sessionId)
+        )
+          return host.Promise.resolve(Response.error());
       }
 
       return host.fetch(request).then((response) => {
@@ -434,7 +457,10 @@ const browser = Effect.fnUntraced(function* (options: Options) {
       yield* checkGrant;
 
       const session = yield* oauth({
-        try: () => client.restore(grant.did),
+        try: () =>
+          client.restoreBound(grant.did, (input, init) =>
+            safeFetch(input, init, grant),
+          ),
         catch: failure,
       });
 
@@ -459,13 +485,9 @@ const browser = Effect.fnUntraced(function* (options: Options) {
             return yield* new OAuth.RestoreError({ reason: "closed" });
 
           yield* checkGrant;
-          // With an absolute URL the SDK can replay the body unsigned at
-          // the former PDS after refresh. Keep every attempt on its signed path.
-          const target = new URL(url);
-          const path = Text.slice(target.pathname, 1) + target.search;
 
           const response = yield* oauth({
-            try: () => session.fetchHandler(`/${path}`, init),
+            try: () => session.fetchHandler(resourcePath(url), init),
             catch: failure,
           });
 

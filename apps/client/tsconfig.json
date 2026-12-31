@@ -7,8 +7,6 @@
     "noEmit": true,
     "types": ["vite/client", "effect/ui/html/HtmlServerViteDocument"],
     "paths": {
-      "@effect-atproto/oauth": ["../../packages/oauth/src/index.ts"],
-      "#core": ["../../packages/core/src/index.ts"],
       "@effect-atproto/core": ["../../packages/core/src/index.ts"]
     }
   },

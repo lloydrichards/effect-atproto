@@ -55,14 +55,8 @@ const groups = {
       "LoginReceipt",
       "SignOutResult",
     ],
-    Adapters: ["Adapter", "matchesGrant", "fromSession", "Session", "Account"],
-    Errors: [
-      "LoginError",
-      "RestoreError",
-      "StoreError",
-      "SessionError",
-      "SendError",
-    ],
+    Adapters: ["Adapter", "matchesGrant", "Account"],
+    Errors: ["LoginError", "RestoreError", "StoreError"],
   },
   LexiconGenerator: {
     Documents: ["Document", "DocumentFromJsonString", "Source"],
