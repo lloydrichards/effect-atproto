@@ -422,7 +422,7 @@ export * from "./wrappers.mjs";
 import { Post, Profile } from "effect-atproto/bsky";
 import * as OAuth from "effect-atproto/oauth";
 export const buildClient = () => XrpcClient.Client.make;
-export const bind = (session: OAuth.Session) => OAuth.fromSession(session);
+export const restore = (id: OAuth.SessionId) => OAuth.Sessions.use((sessions) => sessions.restore(id));
 export const publish = (account: OAuth.Account, text: string) =>
   Post.createWithSession(account, { text });
 export const view = (origin: string, actor: Syntax.AtIdentifier) => Profile.get({ origin, actor });
@@ -468,7 +468,7 @@ cat > downstream.mts <<'EOF'
 import { Context, Effect, Layer, Schema, type Scope, Stream } from "effect";
 import type * as OAuth from "effect-atproto/oauth";
 import type { Post, Profile } from "effect-atproto/bsky";
-import { bind, publish, view } from "./published/library.mjs";
+import { restore, publish, view } from "./published/library.mjs";
 import type { HttpRouter } from "effect/http";
 import type { Socket } from "effect/socket";
 import type { Car, Identity, LexCbor, SignedRepo, Sync, XrpcClient } from "effect-atproto";
@@ -518,10 +518,10 @@ subscribe satisfies Subscribe;
 getSessionQuery(session) satisfies SessionQuery;
 getSessionProcedure(session) satisfies SessionProcedure;
 const origin = "https://example.test";
-declare const account: Effect.Success<ReturnType<typeof bind>>;
+declare const account: Effect.Success<ReturnType<typeof restore>>;
 account satisfies OAuth.Account;
 publish(account, "hello") satisfies Effect.Effect<
-  Post.Receipt, XrpcClient.UnaryError<"InvalidSwap"> | XrpcClient.SessionTransportError<OAuth.SendError>
+  Post.Receipt, XrpcClient.UnaryError<"InvalidSwap"> | XrpcClient.SessionTransportError<OAuth.RestoreError | OAuth.StoreError>
 >;
 const Reader = Context.Service<{ readonly query: Query }>("test/Reader");
 const read = view(origin, "alice.example.org").pipe(Effect.provide(Layer.succeed(Reader, client)));

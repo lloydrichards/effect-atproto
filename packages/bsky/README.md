@@ -28,16 +28,17 @@ await Effect.runPromise(profile.pipe(Effect.tap(Console.log)));
 
 ## Create a post
 
-For a bound OAuth account, use `Post.createWithSession`. It takes the DID and client from the account. Your application handles sign-in and session refresh.
+For a bound OAuth account, use `Post.createWithSession`. It takes the DID and client from the account. Your application selects the grant. The session Layer owns refresh.
 
 ```ts
 import { Post } from "effect-atproto/bsky";
-import * as OAuth from "effect-atproto/oauth";
+import { Sessions, type SessionId } from "effect-atproto/oauth";
 import { Effect } from "effect";
 
-export const publish = (session: OAuth.Session) =>
+export const publish = (id: SessionId) =>
   Effect.gen(function* () {
-    const account = yield* OAuth.fromSession(session);
+    const sessions = yield* Sessions;
+    const account = yield* sessions.restore(id);
     return yield* Post.createWithSession(account, {
       text: "Hello from Effect!",
     });
