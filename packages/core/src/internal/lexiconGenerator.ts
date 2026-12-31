@@ -413,7 +413,14 @@ const emitUnion = Effect.fnUntraced(function* (
   if (mode === "cbor") return union;
   ctx.imports.add("Schema");
 
-  return `Lexicon.JsonObject.pipe(Schema.decodeTo(${union}))`;
+  if (ctx.target === "internal")
+    return `Lexicon.JsonObject.pipe(Schema.decodeTo(${union}))`;
+
+  // Tagged variants also serve CBOR and therefore allow unknown extensions.
+  // In a JSON object every field, including a union, must satisfy its JSON index.
+  ctx.imports.add("jsonVariant");
+
+  return `jsonVariant(${union})`;
 });
 
 const emitArray = Effect.fnUntraced(function* (
@@ -903,6 +910,35 @@ const emitOperation = Effect.fnUntraced(function* (
 
 type Target = "package" | "internal";
 
+function jsonSchemas(imports: ReadonlySet<string>) {
+  const lines: Array<string> = [];
+
+  if (imports.has("extensions"))
+    lines.push(
+      "",
+      "const extensions = Schema.Record(Schema.String, Lexicon.JsonValue);",
+    );
+
+  if (imports.has("jsonVariant"))
+    lines.push(
+      "",
+      "const jsonVariant = <S extends Schema.Constraint>(schema: S) => {",
+      "  const accepts = Schema.is(schema);",
+      "  return Lexicon.JsonObject.pipe(",
+      '    Schema.refine((value): value is S["Type"] & Lexicon.JsonObject => accepts(value)),',
+      "  );",
+      "};",
+    );
+
+  if (imports.has("jsonBytes"))
+    lines.push(
+      "",
+      "const jsonBytes = Lexicon.JsonValue.pipe(Schema.refine(Schema.is(Schema.Struct({ $bytes: Schema.String }))));",
+    );
+
+  return lines;
+}
+
 function moduleSource(
   { target, imports, declarations }: Context,
   operations: ReadonlyArray<string>,
@@ -936,17 +972,7 @@ function moduleSource(
 
   if (imports.has("utf8")) lines.push("", "const utf8 = new TextEncoder();");
 
-  if (imports.has("extensions"))
-    lines.push(
-      "",
-      "const extensions = Schema.Record(Schema.String, Lexicon.JsonValue);",
-    );
-
-  if (imports.has("jsonBytes"))
-    lines.push(
-      "",
-      "const jsonBytes = Lexicon.JsonValue.pipe(Schema.refine(Schema.is(Schema.Struct({ $bytes: Schema.String }))));",
-    );
+  lines.push(...jsonSchemas(imports));
 
   if (imports.has("Iterable"))
     lines.push(

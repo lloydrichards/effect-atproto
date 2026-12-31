@@ -2,6 +2,30 @@
   "Operations": [
     {
       "lexicon": 1,
+      "id": "com.example.getItem",
+      "defs": {
+        "main": {
+          "type": "query",
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["item"],
+              "properties": {
+                "item": { "type": "union", "refs": ["#entry"] }
+              }
+            }
+          }
+        },
+        "entry": {
+          "type": "object",
+          "required": ["text"],
+          "properties": { "text": { "type": "string" } }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
       "id": "com.example.query",
       "defs": {
         "main": {

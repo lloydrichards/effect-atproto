@@ -7,7 +7,7 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import { LexCbor, Repo } from "effect-atproto";
+import { LexCbor, Repo, XrpcServer } from "effect-atproto";
 import * as LexiconGenerator from "effect-atproto/lexicon-generator";
 import { endpoints } from "./Operations.js";
 import { endpoints as threads } from "./Thread.js";
@@ -22,6 +22,42 @@ function check(ok: boolean, contract: string): asserts ok {
 
 // A downstream package must be able to emit declarations for recursive endpoints.
 export const query = endpoints["com.example.query"];
+
+const getItem = endpoints["com.example.getItem"];
+const output = getItem.output.schema;
+const itemsApi = XrpcServer.group("items", getItem);
+
+export const serve = (item: typeof output.Type.item) =>
+  XrpcServer.layer<typeof itemsApi, never>(itemsApi, (builder) =>
+    builder.handle(getItem, () => Effect.succeed({ item })),
+  );
+
+check(
+  !Schema.is(output)({ item: { $type: "com.example.getItem#entry" } }) &&
+    !Schema.is(output)({ item: { $type: "com.example.future", count: 0.5 } }),
+  "Known variants require text and future variants require AT Protocol JSON",
+);
+
+for (const $type of ["com.example.getItem#entry", "com.example.future"]) {
+  const response = Schema.decodeUnknownResult(output)({
+    item: { $type, text: "hello", count: 3 },
+    extra: true,
+  });
+
+  check(Result.isSuccess(response), "Decode a union-valued field");
+  const { item, extra } = response.success;
+
+  const roundTrip = Schema.encodeResult(output)({ item, extra }).pipe(
+    Result.flatMap(Schema.decodeUnknownResult(output)),
+  );
+
+  check(
+    Result.isSuccess(roundTrip) &&
+      roundTrip.success.item.count === 3 &&
+      roundTrip.success.extra === true,
+    "Union and enclosing object retain JSON extensions",
+  );
+}
 
 const accepts = Schema.is(query.output.schema);
 
