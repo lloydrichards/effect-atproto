@@ -1,51 +1,66 @@
 ---
 type: Specification
-title: AT Protocol repositories
-description: Understand how record paths, signed commits, Merkle search trees, content identifiers, and archives fit together.
+title: Repository integrity and atomic writes
+description: What a signed head proves, when to trust local blocks and why one transaction includes the public event.
 tags: [atproto, repository, cid, mst, car]
 sources:
   - id: repo
     resource: https://atproto.com/specs/repository
     title: AT Protocol Repository specification
-  - id: data-model
-    resource: https://atproto.com/specs/data-model
-    title: AT Protocol Data Model
-  - id: at-uri
-    resource: https://atproto.com/specs/at-uri-scheme
-    title: AT URI specification
+  - id: verifier
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/verify/src/main.rs
+    title: Independent Rust verifier
   - id: blobs
     resource: https://atproto.com/specs/blob
     title: AT Protocol Blobs specification
+  - id: blocks
+    resource: ../../../../apps/pds/src/pds/BlockStore.ts
+    title: SQLite block lifetime, record index and commit transaction
+  - id: probe
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/signed-repo/restart.ts
+    title: Writer process, crash injection, and replay checks
+  - id: host
+    resource: ../../../../apps/pds/src/pds/Repository.ts
+    title: Account membership, head conflicts and host event replay
+  - id: storage
+    resource: ../../../../apps/pds/test/Storage.test.ts
+    title: Large restore and writer termination checks
 ---
 
-# AT Protocol repositories
+# Repository integrity and atomic writes
 
-A repository stores an account's public records. A record path is `<collection NSID>/<record key>`. An `at://<did>/<collection>/<rkey>` URI identifies a record slot in the account's repository. A record CID identifies specific content, so successive values at the same record URI can have different CIDs. A handle-based AT URI can resolve to a different DID as handle ownership changes. [^repo] [^data-model] [^at-uri]
+## What the signature proves
 
-## Signed state
+A record URI names a slot under an [account DID](identity.md). Its CID identifies specific content. Two paths can share a CID. The Merkle search tree maps record paths to CIDs, so an unchanged tree root can accompany a new signed revision. Verify the expected DID, key and [canonical bytes](lexicon-and-data-model.md#wire-representations) before trusting a remote commit.[^repo]
 
-1. The Merkle search tree (MST) is a sorted map of UTF-8 record paths to record CIDs. The key determines its position and depth. Tree construction and node serialization are deterministic, so identical mappings produce the same root CID, and unchanged subtrees can be shared between revisions. [^repo]
-2. The signed v3 commit includes the repo DID, monotonic TID revision, and `data` CID of the MST root. The historical `prev` field is required in the encoded commit and normally null. Commit signing uses the SHA-256 digest of canonical DRISL-CBOR for the commit fields before the signature is included. Signature verification requires the repository signing key from the [account identity](identity.md). Key rotation can make older signatures ambiguous. [^repo]
-3. A commit CID hashes the encoded **signed commit**. The MST root CID hashes a tree node, and record CIDs hash individual record blocks. Verifying a block's CID confirms the bytes match the link. Verifying the commit signature and the authenticated path within the tree establishes that the repository committed to that record at that path. [^repo] [^data-model]
+A valid signature authenticates a root. It cannot establish that the sender supplied every block. An independent verifier accepted a signed commit from an export missing a record block. Both a full traversal and a read of that record detected the omission.[^verifier]
 
-## Archives and blobs
+Distinguish a full repository CAR from a partial event diff. Require every block needed for the claimed traversal or proof, regardless of archive order. A blob reference identifies separately stored bytes. Moving a repository requires transferring that media separately.[^repo][^blobs]
 
-CAR v1 packages a header with root CIDs and a sequence of CID-addressed blocks. A repository CAR puts the relevant commit CID first in the header's roots list. A full export includes the complete tree and record blocks. A [sync](synchronization.md) diff uses a partial CAR slice rooted at the new commit. A parser should tolerate arbitrary block order, duplicate or surplus blocks, and references to external records or blobs absent from the archive. Missing blocks required for the claimed tree or proof are a separate verification failure. [^repo]
+## Durable block storage
 
-The [signed repository export spike](../effect/signed-repo-export.md) exercises this distinction. Its incomplete CAR still has a valid signed commit. The full-tree check and the post lookup detect the missing record block.
+Use `SignedRepo.Repository.openBlocks` only with a trusted local head. Checking each fetched block against its CID permits a point read or staged change without loading the whole tree. This check cannot establish completeness for an untrusted import.
 
-Blobs are separate from the repository tree blocks. The client uploads binary content to the PDS and gets a blob object carrying the raw-content CID, MIME type, and size for use in a record. A CID identifies the bytes, while the blob object supplies metadata and the protocol supplies retrieval context. [^blobs] [^data-model]
+The PDS fixes account membership and signing keys on first startup. Each DID owns its head and blocks. Keep the record index consistent with the signed tree. Collect a record block only after its last path disappears. Out-of-band changes invalidate trust in the index. Refuse writes and exports until the host can establish consistency again.[^blocks]
 
-## SDK research questions
+## Commit the event with the write
 
-- A normal [XRPC](xrpc.md) client can read and mutate records without an MST implementation. A verified sync or mirror client needs canonical codec, CAR parsing, CID verification, DID-backed signature verification, and MST proof handling.
-- Test each boundary with fixtures where a changed record yields a changed CID, CAR blocks arrive out of order, and a key rotation produces a new signed commit with an unchanged tree root.
-- Evaluate compatible libraries and bounded streaming interfaces before deciding whether the package should build and mutate MSTs itself or only read and verify them.
+A crash between separate head and event writes once left a newer repository behind a perfectly contiguous event log. A subscriber following the log had no gap to detect.[^probe]
 
-[^repo]: [AT Protocol Repository specification](https://atproto.com/specs/repository).
+Stage the batch against one head. Compare that head and commit the replacement, changed blocks, record index and one public event in the same SQLite transaction. A stale caller precondition is `InvalidSwap`. An unpinned writer that loses the race gets `RepoBusy`. Both require a fresh look at the account state before retrying.[^host][^blocks]
 
-[^data-model]: [AT Protocol Data Model](https://atproto.com/specs/data-model).
+Mixed-batch rollback and process death around a single-record commit have separate coverage. They leave open what happens if a writer dies during a mixed batch while another account advances. Verify both heads and the [shared host sequence](synchronization.md) together.[^storage]
 
-[^at-uri]: [AT URI specification](https://atproto.com/specs/at-uri-scheme).
+[^repo]: The repository specification defines signed commits, trees and CAR exports.
 
-[^blobs]: [AT Protocol Blobs specification](https://atproto.com/specs/blob).
+[^verifier]: The archived Rust verifier checked a deliberately incomplete export.
+
+[^blobs]: Blob data lives outside the signed repository.
+
+[^blocks]: The SQLite store maintains blocks, the path index and the event log together.
+
+[^probe]: The archived restart experiment compared separate persistence with a single transaction.
+
+[^host]: The host resolves account membership and handles concurrent writes.
+
+[^storage]: Crash recovery checks inspect both repositories and the next event.

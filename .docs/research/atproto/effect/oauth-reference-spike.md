@@ -48,7 +48,7 @@ sources:
 
 The reference suite runs `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0 and PDS 0.7.3. A Chromium login starts with a handle. The stock issuer and PDS share one loopback origin. The resolver and official server agent both use a transport that allows only the PDS and PLC fixture origins, prohibits redirects and requires a nonce on proof-bearing responses. The [packed consumer](oauth-client-api-design.md#authenticate-at-the-pds) exercises distinct origins with controlled responses.[^current-lock][^lifecycle-store][^lifecycle]
 
-The Node consumer provides the [Sessions service](oauth-client-api-design.md#effect-service-for-issue-28). Each grant has a separate client. Two pending logins for one DID complete out of order and signing out of one leaves the other usable. Its SQLite store records a claim before sending the refresh request and conditionally commits the replacement against that version. The maintained suite exercises shared refresh, late sign-out, lost refresh responses and subject substitution. A fresh process checks persisted grants and local closure.[^restart]
+The Node consumer provides the [Sessions service](oauth-client-api-design.md#one-owner-per-authorization). Each grant has a separate client. Two pending logins for one DID complete out of order and signing out of one leaves the other usable. Its SQLite store records a claim before sending the refresh request and conditionally commits the replacement against that version. The maintained suite exercises shared refresh, late sign-out, lost refresh responses and subject substitution. A fresh process checks persisted grants and local closure.[^restart]
 
 ### Original fault injection results
 
