@@ -1157,7 +1157,6 @@ it("rejects a bearer credential shared by two accounts", () =>
     ),
   ));
 
-// Linux reports process-wide resident memory, including native SQLite allocations.
 it("refuses to collect a shared block when its index lost a path", () =>
   run(
     Effect.scoped(

@@ -1581,6 +1581,9 @@ it("interrupts the pending block lookup without closing the view", () =>
       ]);
       expect(closed.isOpen()).toBe(false);
       yield* Fiber.interrupt(fiber);
+      const exit = yield* Fiber.await(fiber);
+      assert(Exit.isFailure(exit));
+      expect(Cause.hasInterrupts(exit.cause)).toBe(true);
       expect(closed.isOpen()).toBe(true);
       expect(Option.isSome(yield* read)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(layers)),

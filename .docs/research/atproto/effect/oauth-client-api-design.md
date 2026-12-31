@@ -41,8 +41,11 @@ sources:
     resource: https://atproto.com/specs/label
     title: Labeler selection and redaction
   - id: routing-test
-    resource: ../../../../packages/effect-atproto/test/oauth/routing.test.mjs
-    title: Official OAuth session routing through a packed SDK consumer
+    resource: ../../../../packages/effect-atproto/test/oauth/consumer.mjs
+    title: Packed Node and browser OAuth consumers
+  - id: xrpc-test
+    resource: ../../../../packages/core/test/XrpcClient.test.ts
+    title: Session response validation
   - id: oauth-sdk
     resource: https://github.com/bluesky-social/atproto/blob/main/packages/oauth/oauth-client/src/oauth-client.ts#L208-L484
     title: Official TypeScript OAuth login, callback, restore, and revocation
@@ -146,7 +149,9 @@ const calls = Effect.gen(function* () {
 
 Session queries and procedures accept `routing` for one call. `XrpcClient.SessionRouting` validates a proxy DID and service fragment and an optional list of labeler DIDs with redaction preferences. The SDK sends `atproto-proxy` and `atproto-accept-labelers` to the same PDS. Repeated labelers share one entry and a request for redaction wins.[^session-client][^xrpc][^labelers]
 
-The packed consumer restores a fixture grant with `@atproto/oauth-client` 0.12.0. The official client reads issuer metadata at one origin and signs both attempts at the PDS origin. A controlled nonce challenge checks the proof, replayed JSON, routing headers and redirect policy. The second response fails if it redirects or lacks a nonce. This covers resource requests with a stored grant. The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) checks browser login and refresh races separately.[^routing-test]
+The packed Node consumer restores a fixture grant through the Node adapter. A controlled nonce challenge verifies that the client signs each attempt with a fresh proof and sends the same JSON and routing headers to the PDS. The packed browser consumer uses controlled discovery and issuer responses in Chromium. It completes login, restores the selected account after a reload and verifies that sign-out survives another reload.[^routing-test]
+
+The core XRPC tests cover redirect responses and missing resource-server nonces.[^xrpc-test] The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) checks the Node adapter against a real PDS with Chromium consent and concurrent refreshes.
 
 Check the final destination before attaching credentials and sign each send with a fresh DPoP proof. Observe status, challenges, and nonce headers before endpoint error decoding, including nonce updates on success. Reject responses missing `DPoP-Nonce` when the request carried a DPoP proof. A recognized nonce challenge changes the proof. A recognized invalid-token challenge can trigger refresh. A generic 401 or insufficient permission alone leaves the request failed.[^oauth][^dpop]
 

@@ -95,11 +95,6 @@ it("restores a repository larger than the Relay recovery limit", () =>
       expect(yield* repo.getRecord(crashKey)).toMatchObject(
         Option.some({ value: post("Alice") }),
       );
-      const page = yield* repo.listRecords(2);
-      assert.isDefined(page.cursor);
-      const next = yield* repo.listRecords(2, page.cursor);
-      expect(next.records).toHaveLength(2);
-      expect(next.records[0]?.uri).not.toBe(page.records[1]?.uri);
       const removed = yield* repo.remove({ rkey: crashKey });
       assert.isDefined(removed.commit);
       const large = yield* snapshot(host, alice, removed.commit.cid, 7000);

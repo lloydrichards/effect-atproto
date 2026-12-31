@@ -32,7 +32,7 @@ For each downstream consumer, restore a matching checkpoint and repository state
 
 Run `bun run --cwd apps/pds test` to exercise account isolation, restore a two-account backup and resume the event sequence.
 
-Run `bun run --cwd apps/pds test:storage` for the [storage experiments](test/Storage.test.ts). They kill a writer before and after commit, reopen the database and verify both signed heads and the next sequence. The large restore writes 7,000 posts in 35 batches, checks point reads and pagination after restoring the backup, deletes a record and verifies both CARs with `@atproto/repo`.
+Run `bun run --cwd apps/pds test:storage` for the [storage experiments](test/Storage.test.ts). They kill a writer before and after commit, reopen the database and verify both signed heads and the next sequence. The large restore writes 7,000 posts in 35 batches, checks a point read after restoring the backup, deletes a record and verifies both CARs with `@atproto/repo`.
 
 The [original memory measurements](../../.docs/research/atproto/effect/concurrent-pds-restart.md#large-backup-and-restore) include the complete export and verification. The Relay's 16 MiB recovery limit still applies.
 
