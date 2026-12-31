@@ -2,29 +2,18 @@
 okf_version: "0.3"
 ---
 
-# Effect AT Protocol stack research
+# Effect AT Protocol decisions and research
 
-## Start here
+Start with [SDK responsibilities and interoperability](sdks/effect-coverage.md) to find which layer owns a change and which upstream implementations informed the decision.
 
-- [Network services](protocol/network-services.md) - Choose the service that handles a record, a feed or a stream of updates.
-- [AT Protocol for frontend engineers](getting-started.md) - Find the SDK introduction and the demo walkthrough.
+## Requests and authorization
 
-## Design and prior findings
+- [Account identity](protocol/identity.md) explains what to verify when handles, hosts or signing keys change.
+- [OAuth grant ownership](effect/oauth-client-api-design.md) separates local access, credential rotation and issuer revocation.
+- [XRPC contracts](effect/xrpc-api-design.md) covers shared descriptors, request encoding, scoped bodies and authorization.
 
-- [Two-PDS proof of concept](two-pds-proof-of-concept.md) - Compare the local composer with the [read-only showcase](two-pds-proof-of-concept.md#read-only-showcase) and check [mixed-server replay](two-pds-proof-of-concept.md#mixed-server-replay) against a clean rebuild.
-- [Agreed XRPC API](effect/xrpc-api-design.md) - Share descriptors across the explicit-origin client, server handlers, and streams.
-- [First end-to-end XRPC slice](effect/public-xrpc-api.md) - Run the unary client and server together through the in-process HTTP router.
-- [Agreed OAuth client API](effect/oauth-client-api-design.md) - Sign in, bind a client, recover a rotated session, and sign out.
-- [Reference OAuth experiment](effect/oauth-reference-spike.md) - Run a browser login, refresh, and revocation against the published PDS.
-- [Research questions](research-questions.md) - Experiments for the two-PDS demo and open questions about shared protocol code.
-- [Signed repository export](effect/signed-repo-export.md) - Write a signed post in TypeScript and verify the CAR in Rust.
-- [Repository writes and sync events across restart](effect/signed-repo-restart.md) - Kill the writer before it saves the sync event and compare the saved repo with stream replay.
-- [Concurrent account writes on one PDS](effect/concurrent-pds-restart.md) - Replay both accounts from one ordered stream after writer contention and a crash.
-- [Effect SDK coverage and migration priorities](sdks/effect-coverage.md) - Compare official packages, measured Lexicon coverage and next steps for each app.
-- [Lexicon open union probe](lexicon-open-union-probe.md) - A runnable Effect Schema experiment for discriminators and unknown fields.
+## Records and replication
 
-## Investigation tracks
-
-- [AT Protocol](protocol/index.md) - Reference notes on network services, identity, accounts, data, requests, sign-in, synchronization, and Spaces.
-- [TypeScript SDKs](sdks/index.md) - The official Lex libraries and legacy API, atcute, and the design tradeoffs between them.
-- [Effect precedents](effect/index.md) - Protobuf, GraphQL, HTTP clients and scoped streams studied at Effect 4.2.0.
+- [Lexicon validation](protocol/lexicon-and-data-model.md) distinguishes future extensions from malformed known values.
+- [Repository integrity](protocol/repositories.md) explains why a signed head can accompany an incomplete export and why a write must commit its event.
+- [Verified synchronization](protocol/synchronization.md) explains why the Relay and AppView use different replay rules.

@@ -26,7 +26,7 @@ Install the pinned Chromium version with `bun run --cwd apps/client playwright i
 
 The default suite also builds the read-only viewer in a temporary directory. Chromium uses controlled timeline responses to check enlarged text, service selection in forced colors, and an open record through a failed refresh, recovery and edit. To run just these tests without Docker, use `bun run --cwd apps/client test -t "read-only viewer"` from the root. The separate [Compose check](../../.docs/agents/compose.md#boundaries-and-checks) exercises the running gateway over HTTPS.
 
-See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md#browser-implementation-slice) for the complete write and read paths.
+See the [composer data flow](../../.docs/agents/alchemy.md#local-composer-data-flow) for the complete write and read paths.
 
 ## Follow a Create post trace
 

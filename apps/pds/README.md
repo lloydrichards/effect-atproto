@@ -34,7 +34,7 @@ Run `bun run --cwd apps/pds test` to exercise account isolation, restore a two-a
 
 Run `bun run --cwd apps/pds test:storage` for the [storage experiments](test/Storage.test.ts). They kill a writer before and after commit, reopen the database and verify both signed heads and the next sequence. The large restore writes 7,000 posts in 35 batches, checks a point read after restoring the backup, deletes a record and verifies both CARs with `@atproto/repo`.
 
-The [original memory measurements](../../.docs/research/atproto/effect/concurrent-pds-restart.md#large-backup-and-restore) include the complete export and verification. The Relay's 16 MiB recovery limit still applies.
+The [original memory measurements](https://github.com/lloydrichards/effect-atproto/blob/43f8b1abf60e7f0154a8d29f18bb88d86e5c0e92/apps/pds/README.md#L37-L49) include the complete export and verification. The Relay's 16 MiB recovery limit still applies.
 
 ## Run
 
@@ -127,7 +127,7 @@ curl --fail-with-body --get http://127.0.0.1:9001/xrpc/com.atproto.sync.getRepo 
   --output repo.car
 ```
 
-See the [two-PDS proof of concept](../../.docs/research/atproto/two-pds-proof-of-concept.md) for how the [Relay](../relay/README.md) will follow both PDS origins.
+See how the [Relay](../relay/README.md#replay-and-recovery) follows both PDS origins and handles replay independently.
 
 ## Private container mode
 

@@ -1,7 +1,7 @@
 ---
 type: Specification
-title: AT Protocol synchronization and Jetstream
-description: Follow repository changes with the verifiable firehose or consume a filtered JSON feed from Jetstream.
+title: Verified synchronization and replay
+description: Which state belongs to a host, an account or a consumer and when a checkpoint can be trusted.
 tags: [atproto, sync, firehose, jetstream, websocket]
 sources:
   - id: sync
@@ -10,50 +10,58 @@ sources:
   - id: event-stream
     resource: https://atproto.com/specs/event-stream
     title: AT Protocol Event Stream specification
-  - id: jetstream
-    resource: https://bsky.network/docs/jetstream/
-    title: Bluesky Protocol Services Jetstream
-  - id: jetstream-wire
-    resource: https://github.com/bluesky-social/jetstream/blob/main/docs/README.md
-    title: Jetstream service design and wire contract
-  - id: jetstream-legacy
-    resource: https://github.com/bluesky-social/jetstream-legacy
-    title: Bluesky Jetstream v1 documentation
+  - id: reference-replay
+    resource: https://github.com/bluesky-social/atproto/blob/83c6d6cf4d458fd9154f98f46eb08ecb2514d65d/packages/pds/src/sequencer/sequencer.ts#L113-L120
+    title: Reference PDS range query
+  - id: mixed-replay
+    resource: ../../../../apps/appview/test/mixed-replay.ts
+    title: Compare restart and rebuild across three PDS instances
+  - id: relay-guide
+    resource: ../../../../apps/relay/README.md#replay-and-recovery
+    title: Replay and recovery by provider
+  - id: storage
+    resource: ../../../../apps/pds/test/Storage.test.ts
+    title: Large restore and writer termination checks
+  - id: recovery
+    resource: ../../../../apps/relay/src/Recovery.ts
+    title: Snapshot recovery limits
 ---
 
-# AT Protocol synchronization and Jetstream
+# Verified synchronization and replay
 
-The `com.atproto.sync.subscribeRepos` firehose exposes public repository updates. A PDS emits events for its own accounts. A relay subscribes to multiple PDSes and emits an aggregate stream. The stream carries replayable recent events, while `com.atproto.sync.getRepo` provides a current CAR export of a repository. Use both for verified synchronization. [^sync]
+## Three kinds of progress
 
-## Firehose consumer
+A PDS orders events for all its accounts on one sequence. The Relay saves a cursor per upstream provider and endpoint, a verified [repository head](repositories.md) per DID and a separate sequence for its own output. Advancing one account must never overwrite another account's head. A numeric gap alone cannot establish a missing update.[^sync][^event-stream]
 
-- Open a WebSocket at `/xrpc/com.atproto.sync.subscribeRepos`. A binary frame contains two consecutive DRISL-CBOR objects, the header and body. Decode the stream envelope before looking at the event subtype or any embedded CAR bytes. Handle error and informational messages as connection and replay signals. [^event-stream] [^sync]
-- Keep the stream sequence cursor separate from the per-DID repository revision and tree root. The firehose cursor is scoped to provider hostname and endpoint. Replay within the window can repeat the event at the supplied cursor, so commit progress after processing and make duplicate handling safe. An expired cursor begins at the oldest available event with an informational signal. A future cursor is an error. [^event-stream] [^sync]
-- `#commit` includes a signed commit in a CAR slice plus record operations. Verify CIDs and the commit signature against resolved identity, confirm that message metadata agrees with the commit, then check revision and prior tree root against tracked repository state. The spec describes applying record operations in reverse to test that the transition reaches the previous root. `#sync` supplies the signed current commit and can signal that a full CAR fetch is needed. See [repositories](repositories.md). [^sync]
-- An `#identity` event signals that cached [identity](identity.md) data may need refreshing. An `#account` event supplies hosting status at the emitting service. Status can differ by provider or relay. Signed repository data provides verifiability for the delivered state. A relay may omit a repository altogether without a detectable gap for that repository. [^sync]
+Treat a raw firehose event as a claim. Verify the signed commit against [resolved identity](identity.md), check block CIDs and event metadata, and verify that the operations connect the saved tree to the new root. A valid transition proves delivered state. It cannot reveal a repository the provider omitted entirely. A filtered JSON feed such as Jetstream requires trust in its provider and has its own cursor semantics.[^sync]
 
-The [PDS restart spike](../effect/signed-repo-restart.md) shows a related writer failure. With separate writes, an update can survive in the repository and be absent from the tail of a valid event stream. The spike verified that a single transaction kept the saved repository and replayed stream at the same commit across process death. The [concurrent write spike](../effect/concurrent-pds-restart.md) tracks a shared stream sequence and separate repository revisions for two accounts on one PDS.
+## Why replay stays in the application
 
-## Jetstream consumer
+Resume from completed work. The event stream permits replay at the requested sequence. The reference PDS range query selects later sequences. A Relay following both providers has to handle both boundaries.[^event-stream][^reference-replay][^mixed-replay]
 
-Jetstream consumes the firehose, decodes records, and supplies JSON with server-side filters. Bluesky runs public instances and provides software to self-host it. Jetstream v2 uses the `network.bsky.jetstream.subscribeEvents` XRPC endpoint and the `xrpc.v1.json` WebSocket subprotocol. Its selectors include collections, DIDs, and event kinds. Legacy v1 uses a distinct `/subscribe` protocol with Unix-microsecond timestamps. [^jetstream] [^jetstream-legacy]
+- The Relay accepts the next event or one exact replay of the boundary. It rejects changed content at the saved sequence and requires increasing sequences afterward. Commit the new head, provider checkpoint and downstream event together.
+- The AppView trusts the Relay's verification and requires the saved boundary. It compares the commit CID or the complete account or sync payload to detect a replaced log. Commit the projection and checkpoint together. A missing or changed boundary requires reconciliation.
 
-The v2 cursor is a sequence assigned by Jetstream. Reconnecting at sequence `N` replays from `N` inclusively. If the cursor is older than the live lookback window, v2 can return `CursorTooOld` before the WebSocket upgrade. An archive replay can fill that gap. [^jetstream] [^jetstream-wire]
+Keep `XrpcClient.subscribe` responsible for [one scoped connection](../effect/xrpc-api-design.md#resume-from-application-progress). Defer a shared `Sync.follow` until another consumer needs the same replay policy and transaction boundary. A generic reconnect loop could skip an uncommitted effect or accept a replaced history.
 
-Applications such as bots or filtered search feeds can use Jetstream when they trust the provider's decoded events. A verifiable repository mirror needs the raw firehose and CAR exports for signed commits and tree evidence. [^jetstream] [^sync]
+## Recovery after a gap
 
-## SDK research questions
+An identity hint triggers resolution. Account status applies at the reporting service. On reactivation keep the account hidden until its head is reconciled. A sync reset or expired cursor can require a verified snapshot. Preserve the last good checkpoint while recovering and let independent providers continue.[^relay-guide]
 
-- Model transport acquisition and cleanup, event decoding, cursor persistence, and recovery independently. Give a firehose sequence and a Jetstream cursor distinct types. Include provider identity and filter configuration in stored checkpoints where relevant. [Effect streams and resources](../effect/streams-and-resources.md) maps these boundaries to runtime primitives.
-- Test replay duplication, interrupted processing before checkpointing, expired and future cursors, bounded backpressure, and interruption closing the socket.
-- Treat verified repository synchronization as an additional capability with separate fixtures for signature verification, a broken per-DID commit chain, full CAR resync, and replay of updates that arrived during recovery.
+A restored backup can reuse sequence numbers for different commits. Restore the matching consumer state or rebuild that provider and its downstream projections. Resetting a cursor alone leaves records from discarded history. A clean replay should yield the same rows, heads and provider cursors.[^mixed-replay]
 
-[^sync]: [AT Protocol Sync specification](https://atproto.com/specs/sync).
+The PDS can restore a repository whose exported CAR exceeds 16 MiB. The Relay caps snapshot recovery at 16 MiB. A local restore does not establish recovery through that limit. Joining a new AppView to live traffic after its boundary has expired also needs a backfill strategy.[^storage][^recovery]
 
-[^event-stream]: [AT Protocol Event Stream specification](https://atproto.com/specs/event-stream).
+[^sync]: The sync protocol defines the proof and identity requirements for each event.
 
-[^jetstream]: [Bluesky Protocol Services Jetstream](https://bsky.network/docs/jetstream/).
+[^event-stream]: The event stream defines cursor scope, replay and expiry.
 
-[^jetstream-wire]: [Jetstream service design and wire contract](https://github.com/bluesky-social/jetstream/blob/main/docs/README.md).
+[^reference-replay]: The reference PDS filters with a strict greater-than comparison.
 
-[^jetstream-legacy]: [Bluesky Jetstream v1 documentation](https://github.com/bluesky-social/jetstream-legacy).
+[^mixed-replay]: The mixed-provider comparison checks both replay boundaries against a clean rebuild.
+
+[^relay-guide]: The Relay documents per-provider recovery and account reactivation.
+
+[^storage]: The PDS storage suite verifies a large export after restore.
+
+[^recovery]: The Relay bounds the snapshot it will accept.

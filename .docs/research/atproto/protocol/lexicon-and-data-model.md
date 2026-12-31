@@ -1,51 +1,43 @@
 ---
 type: Specification
-title: Lexicon and the AT Protocol data model
-description: Separate AT Protocol value encodings from application schema validation and endpoint definitions.
+title: Lexicon validation and wire values
+description: How generated schemas distinguish extensions from malformed data and preserve protocol values.
 tags: [atproto, lexicon, schema, codecs]
 sources:
   - id: data-model
     resource: https://atproto.com/specs/data-model
     title: AT Protocol Data Model
+  - id: generator-codecs
+    resource: ../../../../packages/core/src/internal/lexiconGenerator.ts
+    title: Generated default values and validation of JSON object extensions
   - id: lexicon
     resource: https://atproto.com/specs/lexicon
     title: AT Protocol Lexicon specification
-  - id: nsid
-    resource: https://atproto.com/specs/nsid
-    title: AT Protocol Namespaced Identifier specification
-  - id: post
-    resource: https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/feed/post.json
-    title: Bluesky post Lexicon
+  - id: union
+    resource: ../../../../packages/core/src/Lexicon.ts
+    title: Open union fallback and discriminator checks
 ---
 
-# Lexicon and the AT Protocol data model
+# Lexicon validation and wire values
 
-AT Protocol defines an abstract data model for both JSON and a deterministic CBOR profile. JSON uses special objects for links and bytes, `{"$link":"…"}` and `{"$bytes":"…"}`. CBOR represents these with a CID tag and a byte string respectively. The model includes signed 64-bit integers, forbids floating-point values, and uses string map keys. JavaScript's normal JSON path loses precision for some valid integers. An SDK needs an explicit range or lossless decoding policy. [^data-model]
+## Validate the whole value
 
-Use the canonical binary representation, DRISL-CBOR, for content addressing or signatures. Older implementations and dependencies often use the name DAG-CBOR. Verify the behavior of candidate codecs against the current normalization rules. Ordinary JSON key order or spacing is immaterial when transmitting JSON and offers no canonical signing bytes. [^data-model]
+Public record and object codecs preserve extension fields, including fields nested through a reference. Validate the enclosing map as well as its values. A map containing a malformed `$link` or `$bytes` can look like an ordinary object if a decoder checks only its children. Preserving extensions must never let invalid AT data through.[^data-model][^generator-codecs]
 
-## Lexicon
+An open union needs a fallback for future `$type` values. A fallback accepting every string also accepts malformed **known** members after their own decoder fails. Exclude the union's known tags on both decode and encode. Brand the checked future discriminator and use the member schema to narrow a value. A closed union rejects unknown tags.[^lexicon][^union]
 
-A Lexicon v1 document is a named set of definitions with an NSID as its `id`. The primary `main` definition uses the NSID as its name. Other definitions can be referenced by `NSID#name` and references inside a document can use `#name`. The main definition can describe a persistent record, an HTTP query or procedure, or a streaming subscription. The [XRPC](xrpc.md) and [subscription](synchronization.md) transports use those definitions. [^lexicon] [^nsid]
+Keep absence independent of nullability. A required nullable property must be present. Count UTF-8 bytes and grapheme clusters separately. One visible character can exceed the byte limit. Preserve timestamp spelling and precision where a value must round-trip.[^lexicon]
 
-For runtime schema discovery, the NSID's domain authority publishes a `_lexicon` DNS TXT record naming the publisher DID. The Lexicon is a `com.atproto.lexicon.schema` record in that DID's repository, with the NSID as its record key. This is a separate lookup from resolving a handle. [^lexicon]
+## Wire representations
 
-- Records carry a `$type` discriminator. A union uses `$type` to select an alternative. A union is open by default, so its decoder needs to handle future alternatives according to the data model and the caller's needs. A closed union rejects values outside the declared members. [^lexicon]
-- Presence and nullability are independent. String length limits expressed in bytes count UTF-8. Grapheme limits count clusters. A JavaScript string's `.length` is a count of UTF-16 code units. AT Protocol timestamps can exceed JavaScript Date precision and can retain significant spelling for a byte-for-byte round trip. [^lexicon]
-- Published schemas evolve compatibly. Examples of permitted evolution include new optional fields and new members of an open union. The spec requires a new name for breaking changes and prohibits changes to declared length limits or to closed union members. Schema-agnostic decoding is useful for retaining fields and records that a client does not yet understand. [^lexicon] [^data-model]
+Use canonical DRISL-CBOR for content addressing and [signed repositories](repositories.md). Equivalent JSON objects can have different textual representations. Links and bytes use special JSON objects and distinct CBOR representations. The data model permits signed 64-bit integers. JavaScript numbers cannot represent that entire range exactly. Reject unsafe conversions or use a lossless representation.[^data-model]
 
-The Bluesky post Lexicon gives a useful fixture. The record type is `app.bsky.feed.post`, which is also the collection ID. Its `createdAt` value is a datetime string, and the record's `text` constraint uses both bytes and graphemes. Relative and cross-Lexicon references appear in its nested definitions and fields. [^post]
+[XRPC parameters](../effect/xrpc-api-design.md#url-parameters) bind declared keys only. Treating a query like an extensible record would let unrecognized input reach a handler. The [SDK comparison](../sdks/effect-coverage.md#generated-schema-parity) records where the reference parser differs.
 
-## SDK research questions
+[^data-model]: The data model defines reserved objects, integer bounds and canonical binary encoding.
 
-- Decide the boundary between lossless wire values and application convenience values. The [open union probe](../lexicon-open-union-probe.md) tests unknown fields, union alternatives, and absent versus explicit null values. Byte and grapheme counts and exact timestamp spelling need their own fixtures.
-- Evaluate how a small Lexicon registry or generator represents references, recursion, and distinct input/output schemas. Choose where to support preloaded application Lexicons and where a dynamic resolver would be needed.
-- Check canonical CBOR vectors independently of generated application schemas. [Repository](repositories.md) internals use the data model and depend on reproducible bytes without being defined as Lexicons. [^data-model]
+[^generator-codecs]: Generated object schemas check extension values and the enclosing map.
 
-[^data-model]: [AT Protocol Data Model](https://atproto.com/specs/data-model).
+[^lexicon]: Lexicon defines union membership, presence and string constraints.
 
-[^lexicon]: [AT Protocol Lexicon specification](https://atproto.com/specs/lexicon).
-
-[^nsid]: [AT Protocol Namespaced Identifier specification](https://atproto.com/specs/nsid).
-
-[^post]: [Bluesky post Lexicon](https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/feed/post.json).
+[^union]: The open union implementation checks future tags against each union's members.
