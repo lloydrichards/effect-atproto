@@ -65,11 +65,16 @@ const files = new Set(
   Arr.filter(Text.split(changed + added, "\0"), Text.isNonEmpty),
 );
 
+const deleted = Text.split(
+  git("diff", "--name-only", "--diff-filter=D", "-z", base, "--"),
+  "\0",
+);
+
 for (const file of files) {
   const before = previous.has(file) ? git("show", base + ":" + file) : "";
   const after = ts.sys.readFile(file) ?? "";
 
-  for (const issue of regressions(file, before, after)) {
+  for (const issue of regressions(file, before, after, deleted)) {
     process.stderr.write(file + ": " + issue + "\n");
     process.exitCode = 1;
   }
