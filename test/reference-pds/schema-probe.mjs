@@ -15,6 +15,7 @@ assert.deepEqual(official.query.$params.parse(extra, { strict: true }), {
   ...defaults,
   ...extra,
 });
+
 assert.deepEqual(
   Schema.decodeUnknownResult(query.params)(extra),
   Result.succeed(defaults),
