@@ -72,7 +72,7 @@ const bindAccount = Effect.fnUntraced(function* (did: string, signer: string) {
   ) STRICT`;
   yield* sql`CREATE INDEX IF NOT EXISTS pds_record_cid ON pds_repo_record (did, cid)`;
   // Only a successful commit clears the flag. Refuse reads and collection
-  // after an out-of-band change, even on an already open host.
+  // after an out-of-band block or index change, even on a live host.
   yield* sql`CREATE TRIGGER IF NOT EXISTS pds_record_added AFTER INSERT ON pds_repo_record
     BEGIN UPDATE pds_repo SET index_dirty = 1 WHERE did = NEW.did; END`;
   yield* sql`CREATE TRIGGER IF NOT EXISTS pds_record_changed AFTER UPDATE ON pds_repo_record
@@ -80,9 +80,11 @@ const bindAccount = Effect.fnUntraced(function* (did: string, signer: string) {
   yield* sql`CREATE TRIGGER IF NOT EXISTS pds_record_removed AFTER DELETE ON pds_repo_record
     BEGIN UPDATE pds_repo SET index_dirty = 1 WHERE did = OLD.did; END`;
   yield* sql`CREATE TRIGGER IF NOT EXISTS pds_block_added AFTER INSERT ON pds_repo_block
-    BEGIN UPDATE pds_repo SET block_count = block_count + 1 WHERE did = NEW.did; END`;
+    BEGIN UPDATE pds_repo SET block_count = block_count + 1, index_dirty = 1 WHERE did = NEW.did; END`;
+  yield* sql`CREATE TRIGGER IF NOT EXISTS pds_block_changed AFTER UPDATE ON pds_repo_block
+    BEGIN UPDATE pds_repo SET index_dirty = 1 WHERE did IN (OLD.did, NEW.did); END`;
   yield* sql`CREATE TRIGGER IF NOT EXISTS pds_block_removed AFTER DELETE ON pds_repo_block
-    BEGIN UPDATE pds_repo SET block_count = block_count - 1 WHERE did = OLD.did; END`;
+    BEGIN UPDATE pds_repo SET block_count = block_count - 1, index_dirty = 1 WHERE did = OLD.did; END`;
   yield* sql`CREATE TABLE IF NOT EXISTS pds_repo_event (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     did TEXT NOT NULL,
