@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect";
 import { expect, test } from "playwright/test";
 
 const feedUrl = "/docs/tutorials/feed";
@@ -762,17 +763,14 @@ for (const [path, scenario] of [
       .then(() =>
         path === "/docs/reference" ? undefined : core.press("Enter"),
       )
-      .then(() => core.focus())
       .then(() =>
         menu.locator("summary", { hasText: /^effect-atproto\//u }).all(),
       )
       .then((sections) => {
-        return sections.reduce(
-          (step, section) =>
-            step
-              .then(() => page.keyboard.press("Tab"))
-              .then(() => expect(section).toBeFocused()),
-          Promise.resolve(),
+        return Arr.reduce(sections, core.focus(), (step, section) =>
+          step
+            .then(() => page.keyboard.press("Tab"))
+            .then(() => expect(section).toBeFocused()),
         );
       })
       .then(() => expect(bsky).toBeFocused())

@@ -10,6 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import Database from "better-sqlite3";
 import { chromium, type Browser } from "playwright-core";
 import {
+  Array as Arr,
   Cause,
   Console,
   Context,
@@ -127,9 +128,9 @@ try {
     mode: "shared" | "late" | "lost-refresh" | "wrong-subject",
   ) {
     const file = fixture.directory + "/" + mode + ".sqlite";
-    const hold = Promise.withResolvers<void>();
-    const rotating = Promise.withResolvers<void>();
-    const closed = Promise.withResolvers<void>();
+    const hold = Promise.withResolvers<boolean>();
+    const rotating = Promise.withResolvers<boolean>();
+    const closed = Promise.withResolvers<boolean>();
     let latest = "";
     let refreshes = 0;
     let attempts = 0;
@@ -140,6 +141,7 @@ try {
       const url = new URL(request.url);
       assert.ok(origins.has(url.origin));
       assert.equal(request.redirect, "error");
+
       if (url.pathname === "/xrpc/com.atproto.server.getSession") attempts++;
 
       return http(request, { redirect: "error" }).then((response) => {
@@ -153,15 +155,19 @@ try {
             assert.ok(body.refresh_token);
             const previous = latest;
             latest = body.refresh_token;
+
             if (!previous) return response;
             assert.notEqual(latest, previous);
             refreshes++;
-            rotating.resolve();
+            rotating.resolve(true);
+
             return hold.promise.then(() => {
               if (mode === "lost-refresh") return loseResponse(response);
+
               if (mode !== "wrong-subject") return response;
 
               void response.body?.cancel();
+
               return Response.json(
                 { ...body, sub: "did:web:another.example.com" },
                 { headers: response.headers },
@@ -177,7 +183,7 @@ try {
         origin,
         plcUrl,
         wire,
-        onClose: () => closed.resolve(),
+        onClose: () => closed.resolve(true),
       }),
     ).pipe(Effect.map(Context.get(Sessions)));
 
@@ -243,23 +249,30 @@ try {
       if (mode === "late") {
         const logout = yield* Effect.forkChild(oauth.signOut(id));
         yield* host(() => closed.promise);
-        hold.resolve();
+        hold.resolve(true);
         assert.equal(yield* Fiber.join(logout), "acknowledged");
         yield* Effect.flip(Fiber.join(second));
       } else {
-        hold.resolve();
+        hold.resolve(true);
+
         if (mode === "shared") {
           assert.deepEqual(yield* Fiber.join(second), account);
+
           return;
         }
+
         yield* Effect.flip(Fiber.join(second));
       }
+
       assert.equal(
         attempts,
         before,
         "no authenticated read with an unusable grant",
       );
-    }).pipe(Effect.scoped, Effect.ensuring(Effect.sync(() => hold.resolve())));
+    }).pipe(
+      Effect.scoped,
+      Effect.ensuring(Effect.sync(() => hold.resolve(true))),
+    );
 
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
@@ -351,11 +364,12 @@ try {
       syncStatuses(status).pipe(
         Effect.provideServiceEffect(CurrentAccount, sessions.restore(two)),
       );
+
     yield* sync("🌱");
     yield* sync("🪴");
     const history = yield* sync();
     assert.deepEqual(
-      history.records.map((record) => record.status),
+      Arr.map(history.records, (record) => record.status),
       ["🪴", "🌱"],
     );
     assert.equal(yield* sessions.signOut(two), "acknowledged");
@@ -366,9 +380,8 @@ try {
   await Effect.runPromise(
     statusphere.pipe(
       Effect.timeout("40 seconds"),
-      Effect.provide(XrpcClient.Client.layer),
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provide(
+      Effect.provide([
+        XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
         layer({
           file: fixture.directory + "/isolated.sqlite",
           origin,
@@ -376,7 +389,7 @@ try {
           wire: http,
           scope,
         }),
-      ),
+      ]),
     ),
   );
 

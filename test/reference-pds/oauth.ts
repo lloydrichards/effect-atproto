@@ -129,6 +129,7 @@ const sqlite = Effect.fnUntraced(function* (options: Options) {
           if (result.changes !== 1) return false;
 
           if (next.phase === "closed") options.onClose?.();
+
           return true;
         }),
     ),
