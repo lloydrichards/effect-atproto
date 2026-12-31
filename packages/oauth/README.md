@@ -19,7 +19,7 @@ Check ownership of the selected session ID before using it. A DID can have sever
 
 Install `@atproto/oauth-client-browser@0.6.2` and provide `layer(options)` from `effect-atproto/oauth/browser`. Pass the current window, client metadata, a handle resolver and a storage namespace. The Layer supplies `Sessions` and `BrowserSession`. Read the tab binding from `BrowserSession` for both login operations. The app chooses when to open the authorization URL and clear the callback fragment from browser history.
 
-There is one selected grant and one outstanding attempt per tab. The selection is shared across tabs. The official SDK stores keys and credentials in IndexedDB by DID. Use one registration per origin. Namespaces separate application selection keys only. Local sign-out clears the selection before attempting revocation. The SDK suppresses remote errors, so the result is `unconfirmed`. See [Statusphere](../../examples/statusphere/Browser.ts).
+There is one selected grant and one outstanding attempt per tab. The selection is shared across tabs. The official SDK stores keys and credentials in IndexedDB by DID. The selection includes the proof key thumbprint so a new login for the same DID cannot silently replace an earlier grant. Use one registration per origin. Namespaces separate application selection keys only. Local sign-out clears the selection before attempting revocation. The SDK suppresses remote errors, so the result is `unconfirmed`. See [Statusphere](../../examples/statusphere/Browser.ts).
 
 ## Node
 

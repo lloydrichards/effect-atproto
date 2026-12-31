@@ -28,7 +28,7 @@ import {
   type NodeSavedSession,
   type NodeSavedState,
 } from "@atproto/oauth-client-node";
-import { oauth } from "./internal/sdk.js";
+import { invalidToken, oauth } from "./internal/sdk.js";
 import { Syntax } from "#core";
 import {
   Array as Arr,
@@ -308,7 +308,18 @@ const make = Effect.fnUntraced(function* (options: Options) {
       )
         return yield* new OAuth.StoreError();
 
-      const encoded = Schema.encodeResult(Credentials)(value);
+      // The SDK includes undefined keys even when the issuer omits these fields.
+      const { refresh_token, expires_at, ...required } = tokenSet;
+      const stored: typeof tokenSet = required;
+
+      if (refresh_token !== undefined) stored.refresh_token = refresh_token;
+
+      if (expires_at !== undefined) stored.expires_at = expires_at;
+
+      const encoded = Schema.encodeResult(Credentials)({
+        ...value,
+        tokenSet: stored,
+      });
 
       if (Result.isFailure(encoded)) return yield* new OAuth.StoreError();
       yield* commit(row, {
@@ -506,10 +517,19 @@ const make = Effect.fnUntraced(function* (options: Options) {
         did: row.did,
         origin: info.aud,
         scope: info.scope,
-        send: (url: string, init: RequestInit) =>
-          call(() => transport.fetchHandler(url, init)).pipe(
-            Effect.catch(failure),
-          ),
+        send: Effect.fnUntraced(function* (url: string, init: RequestInit) {
+          const response = yield* call(() =>
+            transport.fetchHandler(url, init),
+          ).pipe(Effect.catch(failure));
+
+          if (invalidToken(response)) {
+            void response.body?.cancel();
+
+            return yield* failure();
+          }
+
+          return response;
+        }),
       };
     });
 
