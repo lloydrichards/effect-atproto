@@ -48,8 +48,32 @@ sources:
     resource: ../../../../packages/core/src/internal/RepoLexicons.ts
     title: Generated operation registry
   - id: generator
-    resource: ../../../../packages/core/scripts/lexicon/Generate.ts
+    resource: ../../../../packages/core/src/LexiconGenerator.ts
     title: Effect Lexicon generation
+  - id: schema-probe
+    resource: ../../../../test/reference-pds/schema-probe.mjs
+    title: Generated Effect and official schema comparisons
+  - id: schema-matrix
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8ba8b89a1284af244d503a7836728e5289786220/test/reference-pds/schema-probe.mjs
+    title: Original generated schema comparison
+  - id: schema-versions
+    resource: ../../../../test/reference-pds/package-lock.json
+    title: Reference Lexicon builder and validator versions
+  - id: query-params
+    resource: ../../../../packages/core/src/internal/queryParams.ts
+    title: XRPC URL parameter binding
+  - id: calendar
+    resource: https://www.rfc-editor.org/rfc/rfc3339.html#section-5.7
+    title: Restrictions on day-of-month values
+  - id: statusphere-build
+    resource: ../../../../examples/statusphere/Generate.ts
+    title: Bun build script for Statusphere
+  - id: statusphere
+    resource: ../../../../examples/statusphere/lexicons/status.json
+    title: Single-grapheme Statusphere record
+  - id: generator-guide
+    resource: ../../../../packages/effect-atproto/GUIDE.md#generate-a-collection
+    title: Node build script for a local collection
   - id: measurement
     resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/sdk-coverage.mjs
     title: Reproducible coverage and fixture probe
@@ -102,9 +126,11 @@ Keep one `effect-atproto` runtime for shared schemas, requests and repository op
 
 The [two-PDS demo](../two-pds-proof-of-concept.md) exercises browser OAuth, signed writes, verified replay and indexing on a controlled network. The [mixed-server probe](../two-pds-proof-of-concept.md#mixed-server-replay) compares a restart with a clean rebuild across both demo servers and a stock PDS.
 
-The SDK bundles 14 generated operations. `Identity.resolveHandle`, `Repo.describeRepo`, `Sync.getLatestCommit`, `Sync.getRepoStatus`, `Sync.listRepos` and `Sync.getBlob` extend the original eight.[^operations] Callers can also define XRPC endpoints by hand.
+The SDK bundles 15 generated operations. `Identity.resolveHandleQuery`, `Repo.describeRepo`, `Repo.uploadBlob`, `Sync.getLatestCommit`, `Sync.getRepoStatus`, `Sync.listRepos` and `Sync.getBlob` extend the original eight.[^operations] Callers can also define XRPC endpoints by hand.
 
 ### What the generator can produce
+
+For a custom collection, use [the generator subpath](#generating-a-custom-collection) with the complete set of local definitions. The catalog counts below describe an earlier experiment. Support for named strings, blobs, recursive references and grapheme limits has since expanded.
 
 The baseline at `7346679` on 2026-12-20 bundled five record operations, batch writes, a CAR download and a repository subscription. Those eight documents and one shared definition document matched upstream after removing description strings. The table keeps those bundled counts alongside the generator results after adding collection and union support.[^measurement]
 
@@ -189,6 +215,24 @@ Difficulty rates the next useful deployment beyond the demo. Low means descripto
 
 The `effect-atproto` package includes `effect-atproto/bsky` as a subpath. The two entry points are developed in separate private workspaces and ship together.[^package][^package-check] Bluesky uses the caller's core client for profile lookup and plain-text posts. The application owns authentication and chooses the PDS. The [XRPC design](../effect/xrpc-api-design.md) explains how session binding stays separate from operation definitions.[^definitions][^repository-api]
 
+### Generating a custom collection
+
+Ship `generate` on `effect-atproto/lexicon-generator` and keep the generator out of the root entry. Generation takes named JSON texts or decoded `Document` values and needs no platform services. Keep file access in `readSource` and `readDirectory`, which use the caller’s Effect services. This preserves platform errors separately from tagged generation reasons. The application controls schema acquisition, pinning, formatting and file writes. The generated module imports public SDK modules and Effect. A separate tooling package would add another version to coordinate without removing a required dependency.[^generator][^package][^generator-guide]
+
+Statusphere pipes `readDirectory` into `Effect.flatMap(generate)` with Bun services. An independent build project runs the guide's Node script with the same local Lexicon and fetch disabled. Its output matches generation from both a single file and a decoded object. A separate npm project compiles the result and emits declarations with only the packed SDK and Effect installed. The formatted result matches the checked-in collection.[^statusphere-build][^package-check]
+
+With the stock PDS fixture, the runtime project sends exactly three requests for the collection. Both `getRecord` and `listRecords` return the record, URI and CID from `createRecord`. Only the fixture supplies the disposable write grant.[^statusphere][^package-check][^interop-probes]
+
+The packaging comparison used Node 26.13.0, npm 11.20.0, Bun 1.5.0 and Effect 4.2.1. Local SDK tarballs grew from 124,790 bytes at `1bde90d2` to 135,688 bytes including the generator and guide. Both client installs contained two packages. For the Statusphere collection alone, `bun build Statusphere.ts --target browser --minify` produced identical 98,026-byte bundles. TypeScript emitted identical 389-byte collection declarations. The browser build excluded the generator and platform adapters. This measurement covers one collection.[^package-check]
+
+### Generated schema parity
+
+Run `bun run test:interop` to compare the packed generator with `@atproto/lex` 0.8.5, `@atproto/lex-builder` 0.1.27 and `@atproto/lex-schema` 0.4.3. Both generators read the same local documents. The maintained probe checks query defaults, Statusphere grapheme and byte limits, and the two differences below.[^schema-probe][^schema-versions]
+
+In the original comparison, the generators agreed on 55 cases covering optional defaults, required nullable fields, cross-document and recursive references, open and closed unions, blob metadata, all eleven string formats, grapheme counts and byte limits. Public generated JSON object codecs retain extra fields, including fields nested through a reference. A referenced object can omit its tag. If present, the tag must match its definition.[^generator][^schema-matrix]
+
+Two more cases pin differences. The XRPC router binds declared query fields, so the generated parameter schema drops an undeclared cursor that the official parser retains. Effect rejects `2026-02-29T00:00:00Z` because February has 28 days that year. The official parser accepts it. Review these expectations on dependency updates. The comparison does not establish [full catalog coverage](../research-questions.md#shared-protocol-research).[^query-params][^calendar][^schema-probe]
+
 ## Assessment revisions and current checks
 
 A public read with the repository explorer resolved a handle, listed its collections and returned a like record. `Profile.get` returned the Bluesky profile from the public AppView. In a temporary project, the bot used packed core and Bluesky packages to log in, post, verify the receipt and log out against a simulated PDS. No live post was made.[^explorer][^bot]
@@ -223,7 +267,25 @@ The original workspace run and reference probes passed with the two telemetry ch
 
 [^identifiers]: The TID module uses the shared identifier schema for conversion and generation.
 
-[^operations]: The generated registry contains one identity, seven repository and six sync operations.
+[^operations]: The generated registry contains one identity, eight repository and six sync operations.
+
+[^generator]: Public input, generated TypeScript and located failures.
+
+[^generator-guide]: Local file generation and typed repository endpoints.
+
+[^schema-probe]: Shared cases and the two separately asserted differences.
+
+[^schema-matrix]: Strict reference parsing and Effect round trips at revision `8ba8b89a`.
+
+[^schema-versions]: The reference project pins the CLI, code generator and validation library.
+
+[^query-params]: The URL decoder walks declared field descriptors.
+
+[^calendar]: RFC 3339 §5.7 limits the day according to the month and year.
+
+[^statusphere-build]: The build reads the Lexicon directory, formats the output and checks for stale generated code.
+
+[^statusphere]: A single grapheme up to 32 UTF-8 bytes and a creation timestamp.
 
 [^stream]: Event tags supported by the demo stream.
 

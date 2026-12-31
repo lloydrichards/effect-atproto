@@ -748,6 +748,11 @@ for (const [path, scenario] of [
     });
 
     const core = menu.locator("summary", { hasText: /^effect-atproto$/u });
+
+    const generator = menu.locator("summary", {
+      hasText: "effect-atproto/lexicon-generator",
+    });
+
     const bsky = menu.locator("summary", { hasText: "effect-atproto/bsky" });
 
     return page
@@ -762,6 +767,8 @@ for (const [path, scenario] of [
         path === "/docs/reference" ? undefined : core.press("Enter"),
       )
       .then(() => core.press("Tab"))
+      .then(() => expect(generator).toBeFocused())
+      .then(() => generator.press("Tab"))
       .then(() => expect(bsky).toBeFocused())
       .then(() => page.setViewportSize({ width: 1280, height: 450 }))
       .then(() => expect(bsky).toBeInViewport({ ratio: 1 }))

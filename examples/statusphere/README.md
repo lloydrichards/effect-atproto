@@ -52,6 +52,10 @@ If you change the Lexicon, regenerate [Lexicons.ts](Lexicons.ts) from the reposi
 bun run --cwd examples/statusphere lexicon:generate
 ```
 
+[Generate.ts](Generate.ts) uses `effect-atproto/lexicon-generator`. It pipes `readDirectory("lexicons")` into `Effect.flatMap(LexiconGenerator.generate)` and provides Bun's platform services. The script formats a temporary file before writing the module. Add `--check` to compare it with the checked-in file without replacing it.
+
+For a project outside this checkout, use [the SDK generator example](../../packages/effect-atproto/GUIDE.md#generate-a-collection) with the same JSON file. The [reference PDS test](../../test/reference-pds/README.md#verify-discovery-and-sync) compiles that example in a clean install and verifies a write and both record reads.
+
 ## Check the behavior without posting
 
 After building core with the dev command above, run the [integration tests](test/Status.test.ts) from the repository root. They use controlled OAuth and HTTP responses to exercise read-only access, session and permission changes, invalid entries and recovery after a failed or stale refresh. The recovery test mounts `App` with Effect UI’s `TestHost`, picks a status and mounts a fresh page to check that `Restore` reads the post without creating another one.

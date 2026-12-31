@@ -1280,6 +1280,68 @@
     ]
   },
   {
+    "title": "LexiconGenerator",
+    "packageName": "effect-atproto/lexicon-generator",
+    "slug": "reference/lexicongenerator",
+    "description": "Generate TypeScript collections and XRPC descriptors from local Lexicon documents with generate. Use the generated module in your app.",
+    "symbols": [
+      {
+        "title": "Document",
+        "id": "document",
+        "category": "Documents",
+        "description": "Decode an imported Lexicon v1 object. Checks the version, NSID and definition map. generate checks reachable definitions and resolves references across documents."
+      },
+      {
+        "title": "Document (type alias)",
+        "id": "document-type-alias",
+        "category": "Documents",
+        "description": "A decoded Lexicon v1 document, identified by its NSID."
+      },
+      {
+        "title": "DocumentFromJsonString",
+        "id": "documentfromjsonstring",
+        "category": "Documents",
+        "description": "Decode JSON text to a Document or encode a document as JSON text."
+      },
+      {
+        "title": "Source (interface)",
+        "id": "source-interface",
+        "category": "Documents",
+        "description": "JSON text with a file name or other label for diagnostics."
+      },
+      {
+        "title": "readSource",
+        "id": "readsource",
+        "category": "Generation",
+        "description": "Read a single file as UTF-8. The supplied path becomes the source name. File system failures pass through as platform errors."
+      },
+      {
+        "title": "readDirectory",
+        "id": "readdirectory",
+        "category": "Generation",
+        "description": "Read JSON files recursively in path order using the caller's FileSystem and Path services. Pass the result to generate with Effect.flatMap."
+      },
+      {
+        "title": "generate",
+        "id": "generate",
+        "category": "Generation",
+        "description": "Compile named JSON sources and decoded documents into one TypeScript module. Include all referenced documents in the same call. Generation performs no file or network I/O."
+      },
+      {
+        "title": "GenerationError (class)",
+        "id": "generationerror-class",
+        "category": "Errors",
+        "description": "The first generation failure. Inspect location for the source name or definition path. Use Effect.catchReason(\"LexiconGenerationError\", ...) to handle a particular GenerationReason."
+      },
+      {
+        "title": "GenerationReason (type alias)",
+        "id": "generationreason-type-alias",
+        "category": "Errors",
+        "description": "The reason generation stopped. Invalid documents and malformed definitions retain the Schema error. Duplicate IDs and missing references carry the offending identifier."
+      }
+    ]
+  },
+  {
     "title": "Post",
     "packageName": "effect-atproto/bsky",
     "slug": "reference/post",

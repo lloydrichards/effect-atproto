@@ -7,6 +7,14 @@ description: Design, write, review, or move tests for Effect AT Protocol package
 
 Identify the caller, the promise it relies on, and the regression a test should catch. Prefer an end-to-end check. For a public read, try the live service first. Keep a focused test when the case is unsafe or difficult to reproduce there. Read the workspace README and [test runner setup](../../../.docs/agents/testing.md).
 
+## Decide what to keep during alpha
+
+Treat development probes as temporary. Before committing a test, identify what a future contributor learns from it or which consequential regression it catches.
+
+- Run the example itself for a user journey. Supply a disposable environment and check the outcome. Avoid rebuilding the example in a test or shell script. Keep clean installation checks for package boundaries that workspace examples cannot exercise.
+- Use a bounded property for a rule that holds across inputs. Keep a named example for a specific failure, wire difference or lifecycle guarantee.
+- Remove exploratory matrices and assertions about incidental implementation details once the behaviour has a clear owner. Keep expensive experiments opt-in and record meaningful results in the research bundle.
+
 ## Place tests by owner
 
 - Put package tests in the owning workspace's `test/<PublicModule>.test.ts`. Match the name to the public module under test. For example, test `Repo.endpoints` through the `@effect-atproto/core` entry in `packages/core/test/Repo.test.ts`.

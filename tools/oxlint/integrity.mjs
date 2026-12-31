@@ -240,10 +240,18 @@ function compilerPolicy(config, source) {
   return { required, limits };
 }
 
-export function regressions(path, before, after) {
+export function regressions(path, before, after, deleted = []) {
   const read = path.endsWith(".json") ? jsonPolicy : policy;
   const base = read(path, before);
   const head = read(path, after);
+
+  // A tsconfig can drop an explicit file when the same change deletes it.
+  const directory = path.slice(0, path.lastIndexOf("/") + 1);
+
+  for (const file of deleted) {
+    if (file.startsWith(directory))
+      base.required.delete("files " + file.slice(directory.length));
+  }
 
   return [
     ...Arr.map(

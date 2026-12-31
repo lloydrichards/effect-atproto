@@ -2,15 +2,78 @@
   "Operations": [
     {
       "lexicon": 1,
-      "id": "com.example.query",
+      "id": "com.example.getItem",
       "defs": {
         "main": {
           "type": "query",
           "output": {
             "encoding": "application/json",
             "schema": {
+              "type": "object",
+              "required": ["item"],
+              "properties": {
+                "item": { "type": "union", "refs": ["#entry"] }
+              }
+            }
+          }
+        },
+        "entry": {
+          "type": "object",
+          "required": ["text"],
+          "properties": { "text": { "type": "string" } }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.query",
+      "defs": {
+        "main": {
+          "type": "query",
+          "parameters": {
+            "type": "params",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 10
+              },
+              "include": { "type": "boolean", "default": false },
+              "order": { "type": "string", "default": "new" }
+            }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
               "type": "ref",
               "ref": "com.example.object"
+            }
+          }
+        }
+      }
+    },
+    {
+      "lexicon": 1,
+      "id": "com.example.inspect",
+      "defs": {
+        "main": {
+          "type": "query",
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["ok"],
+              "properties": {
+                "ok": { "type": "boolean" },
+                "actor": { "type": "string", "format": "at-identifier" },
+                "uri": { "type": "string", "format": "at-uri" },
+                "cid": { "type": "string", "format": "cid" },
+                "handle": { "type": "string", "format": "handle" },
+                "collection": { "type": "string", "format": "nsid" },
+                "key": { "type": "string", "format": "record-key" },
+                "tid": { "type": "string", "format": "tid" }
+              }
             }
           }
         }

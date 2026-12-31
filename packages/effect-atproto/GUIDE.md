@@ -1,6 +1,6 @@
 # effect-atproto guide
 
-Start with [a public profile query](README.md#read-a-public-profile). All examples use the `effect-atproto` entry point and Effect 4.2.1.
+Start with [a public profile query](README.md#read-a-public-profile). All examples use `effect-atproto` and Effect 4.2.1.
 
 | Task                   | Examples                                                                                                                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -9,7 +9,8 @@ Start with [a public profile query](README.md#read-a-public-profile). All exampl
 | Follow updates         | [Hosting status](#inspect-repository-heads-and-hosting-status) · [Signed snapshots](#work-with-signed-repository-snapshots) · [Repository events](#subscribe-to-repository-events-and-fetch-a-snapshot) |
 | Build an XRPC API      | [Errors](#handle-xrpc-errors) · [HTTP bodies](#stream-an-http-body) · [Handlers](#serve-a-group) · [Subscriptions](#subscribe-to-an-event-stream)                                                       |
 | Authenticate           | [Client sessions](#send-authenticated-requests) · [Protected routes](#protect-a-server-endpoint)                                                                                                        |
-| Contribute             | [Generate descriptors](#generate-xrpc-descriptors) · [Build and test](#develop)                                                                                                                         |
+| Generate TypeScript    | [Use a local Lexicon](#generate-a-collection) · [Regenerate bundled descriptors](#generate-xrpc-descriptors)                                                                                            |
+| Contribute             | [Build and test](#develop)                                                                                                                                                                              |
 
 ## Handle XRPC errors
 
@@ -410,6 +411,49 @@ const routes = (verifier: XrpcServer.AccountVerifier["Service"]) => {
 If a helper takes `api.requireAccount` as an argument, use `XrpcServer.RequireAccount<typeof api>` for its parameter. The method accepts one query or procedure in the group and returns a group that keeps all earlier protections. A generic helper can call `group.requireAccount(Repo.deleteRecord)` when its constraint includes that endpoint, for example `G extends XrpcServer.Group<string, readonly [typeof Repo.deleteRecord]>`.
 
 The verifier uses the deployment's public origin and audience to authenticate the request metadata. The middleware stops on a challenge before decoding the body, and supplies `XrpcServer.CurrentAccount` to handlers on verified requests. Check the account's grants before performing the requested operation. The built-in middleware owns challenge responses and adds the verifier's DPoP nonce to the protected route's rendered response.
+
+## Generate a collection
+
+Save the [Statusphere Lexicon](https://github.com/lloydrichards/effect-atproto/blob/main/examples/statusphere/lexicons/status.json) as `lexicons/status.json`. For this Node build script, install `@effect/platform-node@4.2.1` as a dev dependency. Save the script as `generate.mjs` and run `node generate.mjs`.
+
+```js
+import { NodeFileSystem, NodePath } from "@effect/platform-node";
+import { Effect, FileSystem } from "effect";
+import * as LexiconGenerator from "effect-atproto/lexicon-generator";
+
+const build = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const source = yield* LexiconGenerator.readDirectory("lexicons").pipe(
+    Effect.flatMap(LexiconGenerator.generate),
+  );
+  yield* fs.writeFileString("Statusphere.ts", source);
+});
+
+await Effect.runPromise(
+  build.pipe(Effect.provide([NodeFileSystem.layer, NodePath.layer])),
+);
+```
+
+Compile the result with your app. The generated collection contains an ordinary Effect Schema. Derive the record type, decode untrusted values and construct typed repository operations from that collection.
+
+```ts
+import { pipe, Schema } from "effect";
+import { Repo } from "effect-atproto";
+import { collections } from "./Statusphere.js";
+
+const status = collections["dev.lloydrichards.statusphere.status"];
+export const statuses = pipe(status, Repo.endpoints);
+export type Status = typeof status.record.Type;
+export const decodeStatus = status.record.pipe(Schema.decodeUnknownEffect);
+```
+
+Pass all referenced documents in the same call. `readDirectory` reads JSON files recursively. For a single file, use `readSource(path)`. For imported JSON, use `Schema.decodeUnknownEffect(LexiconGenerator.Document)`. For JSON text, use `DocumentFromJsonString` or pass `{ name, contents }` directly to `generate` to keep a file name in diagnostics.
+
+`generate` needs no platform services. It checks reachable definitions, resolves references by document ID and emits `collections` for records and `endpoints` for XRPC operations. The generated module only imports Effect and the SDK.
+
+Generated JSON objects preserve additional fields when you decode and encode them, including nested references. For a referenced object, omit `$type` or use its canonical tag. Records and union variants require their tag. Query parameters keep only declared fields and apply defaults to omitted optional keys.
+
+File reads and writes can fail with `PlatformError`. A `LexiconGenerationError` carries a `location` and a tagged `reason`. For example, `Effect.catchReason("LexiconGenerationError", "UnresolvedReference", ...)` gives the handler the missing `ref`. Invalid documents and malformed definitions retain their Schema error in `reason.cause`.
 
 ## Generate XRPC descriptors
 

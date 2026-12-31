@@ -1,12 +1,20 @@
 // https://atproto.com/specs/lexicon — exercise the generated contracts in a clean installation.
-import { Predicate, Result, Schema, String as Text } from "effect";
-import { LexCbor, Repo } from "effect-atproto";
+import {
+  Effect,
+  pipe,
+  Predicate,
+  Result,
+  Schema,
+  String as Text,
+} from "effect";
+import { LexCbor, Repo, XrpcServer } from "effect-atproto";
+import * as LexiconGenerator from "effect-atproto/lexicon-generator";
 import { endpoints } from "./Operations.js";
 import { endpoints as threads } from "./Thread.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections } from "./Collections.js";
 import { collections as follows } from "./Follow.js";
-import { collections as statusphere } from "./Statusphere.js";
+import { collections as statusphere } from "../Statusphere.js";
 
 function check(ok: boolean, contract: string): asserts ok {
   Schema.asserts(Schema.Literal(true).annotate({ message: contract }), ok);
@@ -14,6 +22,42 @@ function check(ok: boolean, contract: string): asserts ok {
 
 // A downstream package must be able to emit declarations for recursive endpoints.
 export const query = endpoints["com.example.query"];
+
+const getItem = endpoints["com.example.getItem"];
+const output = getItem.output.schema;
+const itemsApi = XrpcServer.group("items", getItem);
+
+export const serve = (item: typeof output.Type.item) =>
+  XrpcServer.layer<typeof itemsApi, never>(itemsApi, (builder) =>
+    builder.handle(getItem, () => Effect.succeed({ item })),
+  );
+
+check(
+  !Schema.is(output)({ item: { $type: "com.example.getItem#entry" } }) &&
+    !Schema.is(output)({ item: { $type: "com.example.future", count: 0.5 } }),
+  "Known variants require text and future variants require AT Protocol JSON",
+);
+
+for (const $type of ["com.example.getItem#entry", "com.example.future"]) {
+  const response = Schema.decodeUnknownResult(output)({
+    item: { $type, text: "hello", count: 3 },
+    extra: true,
+  });
+
+  check(Result.isSuccess(response), "Decode a union-valued field");
+  const { item, extra } = response.success;
+
+  const roundTrip = Schema.encodeResult(output)({ item, extra }).pipe(
+    Result.flatMap(Schema.decodeUnknownResult(output)),
+  );
+
+  check(
+    Result.isSuccess(roundTrip) &&
+      roundTrip.success.item.count === 3 &&
+      roundTrip.success.extra === true,
+    "Union and enclosing object retain JSON extensions",
+  );
+}
 
 const accepts = Schema.is(query.output.schema);
 
@@ -268,8 +312,27 @@ check(
 
 const status = statusphere["dev.lloydrichards.statusphere.status"];
 
-const acceptsStatus = Schema.is(
-  Repo.endpoints(status).createRecord.input.schema,
+export const build = LexiconGenerator.readDirectory("lexicons").pipe(
+  Effect.flatMap(LexiconGenerator.generate),
+);
+
+export const compileDocument = (document: LexiconGenerator.Document) =>
+  pipe([document], LexiconGenerator.generate);
+
+const statuses = pipe(status, Repo.endpoints);
+const acceptsStatus = Schema.is(statuses.createRecord.input.schema);
+const decodeStatus = status.record.pipe(Schema.decodeUnknownResult);
+
+const statusRecord: typeof status.record.Type = {
+  $type: status.nsid,
+  status: "👩🏽‍💻",
+  createdAt: "2026-01-01T00:00:00Z",
+};
+
+check(
+  Result.isSuccess(decodeStatus(statusRecord)) &&
+    Result.isFailure(decodeStatus({ ...statusRecord, status: "xx" })),
+  "Generated record schema decodes a single grapheme",
 );
 
 const canPost = (emoji: string) =>

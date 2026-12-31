@@ -657,18 +657,24 @@ const program = Effect.gen(function* () {
 
   const { cid, remove } = yield* checkBlob(fixture, did, accessJwt);
 
-  // Only the public fixture identifiers cross into the isolated npm install.
   const consumerDir = process.argv[2];
 
   if (consumerDir) {
-    yield* fixtureCall((signal) =>
-      promisify(execFile)(
+    yield* fixtureCall((signal) => {
+      const child = promisify(execFile)(
         process.execPath,
         ["discovery.mjs", origin, handle, did, inactiveDid, cid],
         { cwd: consumerDir, signal },
-      ),
+      );
+
+      // Keep the disposable write grant out of the command line.
+      child.child.stdin?.end(accessJwt);
+
+      return child;
+    });
+    yield* Effect.log(
+      "Packed SDK guide passed six public reads and the Statusphere write and reads",
     );
-    yield* Effect.log("Packed SDK guide passed all six public reads");
   }
 
   yield* remove;

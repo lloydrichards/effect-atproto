@@ -39,6 +39,11 @@ const groups = {
     ],
     "JSON values": ["JsonObject", "JsonValue", "blob", "BlobRef"],
   },
+  LexiconGenerator: {
+    Documents: ["Document", "DocumentFromJsonString", "Source"],
+    Generation: ["readSource", "readDirectory", "generate"],
+    Errors: ["GenerationError", "GenerationReason"],
+  },
   SignedRepo: {
     Services: ["Repository", "Signer"],
     Snapshots: [

@@ -38,6 +38,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as sdk from "effect-atproto";
 import * as bsky from "effect-atproto/bsky";
+import * as generator from "effect-atproto/lexicon-generator";
+assert.deepEqual(Object.keys(generator), [
+  "Document", "DocumentFromJsonString", "GenerationError", "generate", "readDirectory", "readSource",
+]);
 assert.deepEqual(Object.keys(bsky), ["Post", "Profile"]);
 for (const name of Object.keys(bsky)) {
   assert.equal(await import("effect-atproto/bsky/" + name), bsky[name]);
@@ -54,6 +58,7 @@ assert.equal(pkg.peerDependenciesMeta["@atproto/repo"].optional, true);
 assert.deepEqual(Object.keys(sdk), modules);
 assert.deepEqual(Object.keys(pkg.exports).sort(), [
   ".", ...modules.map(name => "./" + name), "./bsky", "./bsky/Post", "./bsky/Profile",
+  "./lexicon-generator",
 ]);
 for (const name of modules) {
   assert.equal(await import("effect-atproto/" + name), sdk[name]);
@@ -97,6 +102,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 for (const doc of ["README", "GUIDE"]) {
   const markdown = readFileSync(`node_modules/effect-atproto/${doc}.md`, "utf8");
+  if (doc === "GUIDE") {
+    const [, script] = markdown.match(/^## Generate a collection\r?\n[\s\S]*?^```js\r?\n([\s\S]*?)^```\r?$/m);
+    writeFileSync("generate.mjs", script);
+  }
   let count = 0;
   for (const [, code] of markdown.matchAll(/^```ts\r?\n([\s\S]*?)^```\r?$/gm)) {
     const name = /^export const (\w+)\b/m.exec(code)?.[1] ?? String(count);
@@ -107,9 +116,78 @@ for (const doc of ["README", "GUIDE"]) {
 }
 EOF
 
+# Only the build project installs a platform adapter. The runtime stays SDK + Effect.
+statusphere="$package_dir/../../examples/statusphere"
+install_consumer generator "effect@$effect" "@effect/platform-node@$effect"
+cp ../client/generate.mjs .
+cp -R "$statusphere/lexicons" .
+fixtures="$package_dir/../core/test/fixtures/lexicons"
+cp -R "$fixtures/thread" .
+node --input-type=module <<'EOF'
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { NodeServices } from "@effect/platform-node";
+import { Effect } from "effect";
+import { generate, readDirectory, readSource } from "effect-atproto/lexicon-generator";
+
+globalThis.fetch = () => { throw new Error("Unexpected network access during generation"); };
+await import("./generate.mjs");
+await Effect.runPromise(Effect.gen(function* () {
+  const missing = yield* Effect.flip(readSource("missing.json"));
+  assert.equal(missing.reason._tag, "NotFound");
+  const sources = yield* readDirectory("thread");
+  assert.deepEqual(sources.map(source => source.name), [
+    join("thread", "api", "getThread.json"), join("thread", "models", "defs.json"),
+  ]);
+  writeFileSync("Thread.ts", yield* generate(sources));
+}).pipe(Effect.provide(NodeServices.layer)));
+EOF
+cp Statusphere.ts ../client/
+cd "$consumer_dir/client"
+"$tsc" --declaration --strict --module NodeNext --target es2022 --lib esnext,dom,dom.iterable example-GUIDE-statuses.mts
+"$package_dir/../../node_modules/.bin/oxfmt" --config "$package_dir/../../.oxfmtrc.jsonc" \
+  --stdin-filepath=Lexicons.ts < Statusphere.ts | cmp "$statusphere/Lexicons.ts" -
+
+# Compile the generated definitions using only public SDK imports.
+mkdir generated
+cp ../generator/Thread.ts generated/
+cp "$fixtures/examples.json" .
+node --input-type=module - "${1:-}" <<'EOF'
+import { mkdirSync, writeFileSync } from "node:fs";
+import { Effect, Schema } from "effect";
+import { Document, generate } from "effect-atproto/lexicon-generator";
+import examples from "./examples.json" with { type: "json" };
+const decode = Schema.decodeUnknownEffect(Document);
+const compare = process.argv[2] === "--discovery";
+if (compare) mkdirSync("inputs");
+for (const [name, documents] of Object.entries(examples)) {
+  if (compare) {
+    for (const doc of documents) writeFileSync(`inputs/${doc.id}.json`, JSON.stringify(doc));
+  }
+  const output = Effect.forEach(documents, doc => decode(doc)).pipe(Effect.flatMap(generate));
+  writeFileSync(`generated/${name}.ts`, await Effect.runPromise(output));
+}
+EOF
+cp "$package_dir/test/check.mts" generated/
+"$tsc" --declaration --strict --noUnusedLocals --module NodeNext --target es2022 --lib esnext,dom,dom.iterable generated/*.ts generated/check.mts
+node generated/check.mjs
+
 if [[ ${1:-} == --discovery ]]; then
+  # Give the official builder its own module resolution, outside the packed client.
+  reference="$package_dir/../../test/reference-pds"
+  mkdir ../reference
+  ln -s "$reference/node_modules" ../reference/node_modules
+  cp "$reference/schema-probe.mjs" ../reference/
+  cp "$statusphere/lexicons/status.json" inputs/
+  cp -R "$fixtures/thread" inputs/
+  "$reference/node_modules/.bin/lex" build --lexicons inputs --out ../reference/official --import-ext .ts
+  node ../reference/schema-probe.mjs
+  echo "Compared generated Lexicons with the official schemas, including query defaults and the two documented differences."
+
   cat > discovery.mjs <<'EOF'
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { XrpcClient } from "effect-atproto";
@@ -177,8 +255,40 @@ const discovery = Effect.gen(function* () {
   assert.equal(blob.contentType, "application/octet-stream");
   assert.deepEqual(Buffer.concat(chunks), Buffer.from([1, 2, 3]));
 });
+
+const roundTrip = Effect.gen(function* () {
+  const { statuses, decodeStatus } = yield* Effect.promise(() => import("./example-GUIDE-statuses.mjs"));
+  const accessJwt = readFileSync(0, "utf8");
+  const collection = "dev.lloydrichards.statusphere.status";
+  const record = yield* decodeStatus({ $type: collection, status: "👩🏽‍💻", createdAt: new Date().toISOString() });
+  const client = yield* XrpcClient.Client;
+  const receipt = yield* client.procedure(statuses.createRecord, {
+    origin, input: { repo: did, collection, record },
+  }).pipe(Effect.provideService(FetchHttpClient.RequestInit, {
+    headers: { authorization: `Bearer ${accessJwt}` },
+  }));
+  const rkey = receipt.uri.split("/").at(-1);
+  assert.equal(receipt.uri, `at://${did}/${collection}/${rkey}`);
+  const params = { repo: did, collection };
+  const single = yield* client.query(statuses.getRecord, { origin, params: { ...params, rkey } });
+  const history = yield* client.query(statuses.listRecords, { origin, params });
+  assert.equal(history.records.length, 1);
+  for (const row of [single, history.records[0]]) {
+    assert.equal(row.uri, receipt.uri);
+    assert.equal(row.cid, receipt.cid);
+    assert.deepEqual(row.value, record);
+  }
+});
 const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
 await Effect.runPromise(discovery.pipe(Effect.provide(layer)));
+
+const send = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  assert.equal(url.origin, origin);
+  return send(input, init);
+};
+await Effect.runPromise(roundTrip.pipe(Effect.provide(layer)));
 EOF
   bun run --cwd "$package_dir/../../test/reference-pds" probe:sync "$PWD"
   exit 0
@@ -612,26 +722,18 @@ check_downstream "$tsc"
 # TypeScript 6 can emit a generic method while dropping type arguments.
 check_downstream node "$package_dir/../../node_modules/typescript-ast/bin/tsc"
 
-# Compile the generated definitions using only public SDK imports.
-core="$package_dir/../core"
-fixtures="$core/test/fixtures/lexicons"
-mkdir generated
-bun "$core/scripts/lexicon-fixtures.mjs"
-bun "$core/scripts/lexicon.mjs" "$fixtures/thread" generated/Thread.ts
-statusphere="$package_dir/../../examples/statusphere"
-bun "$core/scripts/lexicon.mjs" "$statusphere/lexicons" generated/Statusphere.ts
-cmp "$statusphere/Lexicons.ts" generated/Statusphere.ts
-cp "$package_dir/test/check.mts" generated/
-"$tsc" --declaration --strict --noUnusedLocals --module NodeNext --target es2022 --lib esnext,dom,dom.iterable generated/*.ts generated/check.mts
-node generated/check.mjs
-
 cat > browser.mjs <<'EOF'
 import { Lexicon, Identity, Repo, SignedRepo, XrpcClient } from "effect-atproto";
 
 export { Identity, Lexicon, Repo, SignedRepo, XrpcClient };
 EOF
 
-bun build browser.mjs --target=browser --outdir=dist
+bun build browser.mjs --target=browser --outdir=dist --metafile=browser.json
+node --input-type=module <<'EOF'
+import assert from "node:assert/strict";
+import build from "./browser.json" with { type: "json" };
+assert.ok(!Object.keys(build.inputs).some(path => path.endsWith("/LexiconGenerator.js")));
+EOF
 
 # A single schema imported from the root must not pull in clients or servers.
 echo 'import { Syntax } from "effect-atproto"; export const handle = Syntax.Handle;' > handle.mjs

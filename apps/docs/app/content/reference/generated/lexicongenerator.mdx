@@ -1,0 +1,203 @@
+# LexiconGenerator
+
+Generate TypeScript collections and XRPC descriptors from local Lexicon
+documents with [`generate`](#generate). Use the generated module in your app.
+
+```ts
+import {
+  Document,
+  DocumentFromJsonString,
+  readSource,
+  readDirectory,
+  generate,
+  GenerationError,
+  type GenerationReason,
+  type Source,
+} from "effect-atproto/lexicon-generator";
+```
+
+## Quickstart
+
+**Example** (Compile a directory with your platform's FileSystem and Path)
+
+```ts
+import { Effect } from "effect"
+import * as LexiconGenerator from "effect-atproto/lexicon-generator"
+
+const build = LexiconGenerator.readDirectory("lexicons").pipe(Effect.flatMap(LexiconGenerator.generate))
+```
+
+## Documents
+
+### Document
+
+Decode an imported Lexicon v1 object. Checks the version, NSID and
+definition map. [`generate`](#generate) checks reachable definitions and
+resolves references across documents.
+
+**Signature**
+
+```ts
+declare const Document: Schema.Struct<{
+  lexicon: Schema.Literal<1>
+  id: Schema.String
+  description: Schema.optionalKey<Schema.String>
+  defs: Schema.$Record<
+    Schema.String,
+    Schema.$Record<Schema.String, Schema.Codec<Schema.Json, Schema.Json, never, never>>
+  >
+}>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L38)
+
+### Document (type alias)
+
+A decoded Lexicon v1 document, identified by its NSID.
+
+**Signature**
+
+```ts
+type Document = {
+    readonly id: string;
+    readonly lexicon: 1;
+    readonly defs: {
+        readonly [x: string]: {
+            readonly [x: string]: Schema.Json;
+        };
+    };
+    readonly description?: string | undefined;
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L43)
+
+### DocumentFromJsonString
+
+Decode JSON text to a [`Document`](#document) or encode a document as JSON text.
+
+**Signature**
+
+```ts
+declare const DocumentFromJsonString: Schema.fromJsonString<
+  Schema.Struct<{
+    lexicon: Schema.Literal<1>
+    id: Schema.String
+    description: Schema.optionalKey<Schema.String>
+    defs: Schema.$Record<
+      Schema.String,
+      Schema.$Record<Schema.String, Schema.Codec<Schema.Json, Schema.Json, never, never>>
+    >
+  }>
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L48)
+
+### Source (interface)
+
+JSON text with a file name or other label for diagnostics.
+
+**Signature**
+
+```ts
+export interface Source {
+  readonly name: string
+  readonly contents: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L53)
+
+## Generation
+
+### readSource
+
+Read a single file as UTF-8. The supplied path becomes the source name.
+File system failures pass through as platform errors.
+
+**Signature**
+
+```ts
+declare const readSource: (name: string) => Effect.Effect<Source, PlatformError.PlatformError, FileSystem.FileSystem>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L62)
+
+### readDirectory
+
+Read JSON files recursively in path order using the caller's FileSystem
+and Path services. Pass the result to [`generate`](#generate) with `Effect.flatMap`.
+
+**Signature**
+
+```ts
+declare const readDirectory: (
+  root: string
+) => Effect.Effect<ReadonlyArray<Source>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L79)
+
+### generate
+
+Compile named JSON sources and decoded documents into one TypeScript
+module. Include all referenced documents in the same call. Generation
+performs no file or network I/O.
+
+The module exports `collections` for records and `endpoints` for XRPC
+operations, each keyed by NSID and omitted when empty. It imports only
+Effect and public SDK modules. Format and write the returned text in
+your build script.
+
+**Signature**
+
+```ts
+declare const generate: (sources: ReadonlyArray<Source | Document>) => Effect.Effect<string, GenerationError>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L148)
+
+## Errors
+
+### GenerationError (class)
+
+The first generation failure. Inspect `location` for the source name or
+definition path. Use `Effect.catchReason("LexiconGenerationError", ...)`
+to handle a particular [`GenerationReason`](#generationreason-type-alias).
+
+**Signature**
+
+```ts
+export class GenerationError extends Data.TaggedError(
+  "LexiconGenerationError",
+)<{
+  readonly location: string;
+  readonly reason: GenerationReason;
+}> {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L127)
+
+### GenerationReason (type alias)
+
+The reason generation stopped. Invalid documents and malformed definitions
+retain the Schema error. Duplicate IDs and missing references carry the
+offending identifier.
+
+**Signature**
+
+```ts
+type GenerationReason = Data.TaggedEnum<{
+  InvalidDocument: { readonly cause: Schema.SchemaError }
+  DuplicateDocument: { readonly id: string }
+  UnresolvedReference: { readonly ref: string }
+  InvalidDefinition: {
+    readonly detail: string
+    readonly cause: Schema.SchemaError
+  }
+  UnsupportedDefinition: { readonly detail: string }
+}>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L102)

@@ -6,7 +6,7 @@ The command builds the [published package](../../packages/effect-atproto/package
 
 [pages.mjs](pages.mjs) reads public re-exports in the [core](../../packages/core/src/index.ts) and [Bluesky](../../packages/bsky/src/index.ts) entry points and resolves them to the original docgen sections. [services.mjs](services.mjs) adds operations from the service type and inferred layer signatures from the emitted declarations. The module list, page links and search index come from the same headings.
 
-If the public exports change shape or docgen changes its Markdown format, check the resulting pages for missing symbols and update the conversion here.
+The standalone `effect-atproto/lexicon-generator` subpath has its own entry in [pages.mjs](pages.mjs). Keep its import list in sync with the public generator module. If the public exports change shape or docgen changes its Markdown format, check the resulting pages for missing symbols and update the conversion here.
 
 ## Write an entry
 

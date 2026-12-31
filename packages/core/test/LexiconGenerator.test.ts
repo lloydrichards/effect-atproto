@@ -1,6 +1,11 @@
-import { Effect } from "effect";
+import { Array as Arr, Effect, Record as Rec, Schema } from "effect";
 import { expect, it } from "vitest";
-import { generate } from "../scripts/lexicon/Generate.js";
+import {
+  Document,
+  DocumentFromJsonString,
+  generate,
+} from "../src/LexiconGenerator.js";
+import { check } from "./support/properties.js";
 
 const source = (id: string, defs: string) => ({
   name: id + ".json",
@@ -13,25 +18,107 @@ const operation = (body: string) =>
     `{"main":{"type":"query","output":{"encoding":"application/json","schema":${body}}}}`,
   );
 
-// packages/effect-atproto/scripts/check-package.sh compiles and runs the successful examples from
-// test/fixtures/lexicons. Keep diagnostics and stable generation order here.
-it("generates the same module regardless of input order", () => {
-  const query = operation('{"type":"ref","ref":"com.example.object"}');
+it("generates the same module from reordered sources and decoded documents", () =>
+  check(
+    Schema.Array(Schema.Literals(["boolean", "integer", "string"])).check(
+      Schema.isMaxLength(6),
+    ),
+    (types) =>
+      Effect.gen(function* () {
+        const query = operation('{"type":"ref","ref":"com.example.object"}');
 
-  const referenced = source(
-    "com.example.object",
-    '{"main":{"type":"object","properties":{}}}',
+        const properties = Rec.fromEntries(
+          Arr.map(types, (type, i) => ["field" + i, { type }] as const),
+        );
+
+        const model = yield* Schema.decodeEffect(Document)({
+          lexicon: 1,
+          id: "com.example.object",
+          defs: { main: { type: "object", properties } },
+        });
+
+        const contents = yield* Schema.encodeEffect(DocumentFromJsonString)(
+          model,
+        );
+
+        const fromFiles = yield* generate([
+          query,
+          { name: "model.json", contents },
+        ]);
+
+        return fromFiles === (yield* generate([model, query]));
+      }),
+  ).pipe(Effect.runPromise));
+
+it("rejects an invalid definition name alongside a valid main definition", () => {
+  const input = source(
+    "com.example.query",
+    '{"main":{"type":"query"},"bad-name":{"type":"string"}}',
   );
 
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const first = yield* generate([query, referenced]);
-      const second = yield* generate([referenced, query]);
-
-      expect(first).toBe(second);
-    }),
+  expect(Schema.decodeResult(DocumentFromJsonString)(input.contents)._tag).toBe(
+    "Failure",
   );
 });
+
+it("lets callers recover a missing reference by its tag", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const result = yield* generate([
+        operation('{"type":"ref","ref":"#missing"}'),
+      ]).pipe(
+        Effect.catchReason(
+          "LexiconGenerationError",
+          "UnresolvedReference",
+          (reason, error) =>
+            Effect.succeed({ ref: reason.ref, location: error.location }),
+        ),
+      );
+
+      expect(result).toEqual({
+        ref: "#missing",
+        location: "com.example.query#main.output",
+      });
+    }),
+  ));
+
+it("identifies the first malformed source before trying to resolve references", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        generate([
+          operation('{"type":"ref","ref":"com.example.missing"}'),
+          { name: "broken.json", contents: "{" },
+          { name: "later.json", contents: "null" },
+        ]),
+      );
+
+      expect(error.location).toBe("broken.json");
+      expect(error.reason._tag).toBe("InvalidDocument");
+
+      expect(error.reason).toHaveProperty(
+        "cause",
+        expect.any(Schema.SchemaError),
+      );
+    }),
+  ));
+
+it("rejects duplicate IDs even when their file names differ", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const first = operation('{"type":"object","properties":{}}');
+
+      const error = yield* Effect.flip(
+        generate([first, { ...first, name: "copy.json" }]),
+      );
+
+      expect(error.location).toBe("copy.json");
+      expect(error.reason).toEqual({
+        _tag: "DuplicateDocument",
+        id: "com.example.query",
+      });
+    }),
+  ));
 
 it.each([
   ['["#missing"]', "Unresolved reference"],
@@ -59,7 +146,6 @@ it.each([
 );
 
 it.each([
-  ['{"type":"ref","ref":"#missing"}', "Unresolved reference"],
   [
     '{"type":"array","items":{"type":"boolean"}}',
     "A JSON body must use an object",
@@ -98,6 +184,7 @@ it("rejects a query default that violates the generated bounds", () =>
       );
 
       expect(error.location).toBe("com.example.query#main.parameters.limit");
+      expect(error.reason._tag).toBe("UnsupportedDefinition");
       expect(error.message).toContain("default does not satisfy its schema");
     }),
   ));
