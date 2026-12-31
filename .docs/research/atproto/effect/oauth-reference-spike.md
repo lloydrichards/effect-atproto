@@ -7,6 +7,9 @@ sources:
   - id: lifecycle
     resource: ../../../../test/reference-pds/oauth.test.ts
     title: Stock handle login, interrupted reads and sign-out races
+  - id: lifecycle-matrix
+    resource: https://github.com/lloydrichards/effect-atproto/blob/af828dd1ec8a7ce12e5f68ed299a0f4f4d6e0811/test/reference-pds/oauth.test.ts
+    title: Original fault injection and process restart runs
   - id: lifecycle-store
     resource: ../../../../test/reference-pds/oauth.ts
     title: Loopback Node OAuth client and SQLite claims
@@ -45,7 +48,11 @@ sources:
 
 The reference suite runs `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0 and PDS 0.7.3. A Chromium login starts with a handle. The stock issuer and PDS share one loopback origin. The resolver and official server agent both use a transport that allows only the PDS and PLC fixture origins, prohibits redirects and requires a nonce on proof-bearing responses. The [packed consumer](oauth-client-api-design.md#authenticate-at-the-pds) exercises distinct origins with controlled responses.[^current-lock][^lifecycle-store][^lifecycle]
 
-The Node consumer provides the [Sessions service](oauth-client-api-design.md#effect-service-for-issue-28). Each grant has a separate client. Two pending logins for one DID complete out of order and signing out of one leaves the other usable. Its SQLite store records a claim before sending the refresh request and conditionally commits the replacement against that version. The test drops local acknowledgement of grant writes and closure. Read-back establishes the outcome. Wrong callback bindings, a mismatched issuer, duplicate state and replay cannot trigger another code exchange. Changing the stored subject, issuer, audience or scope prevents restore before network I/O.[^lifecycle-store][^lifecycle]
+The Node consumer provides the [Sessions service](oauth-client-api-design.md#effect-service-for-issue-28). Each grant has a separate client. Two pending logins for one DID complete out of order and signing out of one leaves the other usable. Its SQLite store records a claim before sending the refresh request and conditionally commits the replacement against that version. The maintained suite exercises shared refresh, late sign-out, lost refresh responses and subject substitution. A fresh process checks persisted grants and local closure.[^restart]
+
+### Original fault injection results
+
+The initial experiment dropped local acknowledgement of grant writes and closure. Read-back establishes the outcome. Wrong callback bindings, a mismatched issuer, duplicate state and replay cannot trigger another code exchange. Changing the stored subject, issuer, audience or scope prevents restore before network I/O.[^lifecycle-matrix]
 
 | Issuer event                                                    | Local outcome                                                                                                                       |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -56,7 +63,7 @@ The Node consumer provides the [Sessions service](oauth-client-api-design.md#eff
 | A controlled refresh reply substitutes a different valid DID    | The client discards the grant and requires a new login after restart. No authenticated read is dispatched.                          |
 | Revocation succeeds but the response is lost                    | The client reports unconfirmed cleanup and retains local closure.                                                                   |
 
-A fresh process checks every final closure without network I/O. These runs cover one live owner, simulated acknowledgement loss and sequential process restarts. Pending callbacks remain in memory. Abrupt process death, competing live workers and a browser cookie binding are still open.[^lifecycle][^restart]
+The original runs covered one live owner, simulated acknowledgement loss and sequential process restarts. The original adapter kept pending callbacks in memory. Abrupt process death, competing live workers and a browser cookie binding are still open.[^lifecycle-matrix][^restart]
 
 ## Archived control
 
@@ -97,6 +104,8 @@ The same SQLite closure survived reopening in both cases. The new client could n
 - **Effect server.** Supply the request method, canonical URL, and headers to `OAuthVerifier.authenticateRequest` with the expected PDS audience and baseline scope. The adapter maps the verified subject into `CurrentAccount` and forwards the verifier's nonce and challenge headers. This works with the reference issuer's token state. An Effect PDS would still need its own authorization routes or an integrated issuer, token and replay state, and endpoint permission checks.[^fixture][^profile]
 
 Each case uses one public Node client, a DID-based login, one issuer on the PDS origin, and one live session owner. The timeout case holds the refresh response before cleanup can send revocation. The [remaining research](../research-questions.md#api-decisions-before-implementation) includes handle-based login and browser cookie binding, separate issuer and PDS origins, cancellation while a revocation request is on the wire, and recovery when a process dies during the callback, rotation, or sign-out.[^probe][^adapter]
+
+[^lifecycle-matrix]: Original results at revision `af828dd1`.
 
 [^lifecycle]: Live Chromium and PDS assertions, including transport faults.
 

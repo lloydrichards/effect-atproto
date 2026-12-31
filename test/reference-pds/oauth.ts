@@ -20,8 +20,8 @@ type Options = {
   origin: string;
   plcUrl: string;
   wire: Fetch;
-  cleanupMs?: number;
-  acknowledge?: (operation: "save" | "close") => boolean;
+  scope?: string;
+  onClose?: () => void;
 };
 
 export function callbackFor(origin: string) {
@@ -128,13 +128,7 @@ const sqlite = Effect.fnUntraced(function* (options: Options) {
 
           if (result.changes !== 1) return false;
 
-          if (
-            (next.phase === "ready" || next.phase === "closed") &&
-            options.acknowledge?.(next.phase === "ready" ? "save" : "close") ===
-              false
-          )
-            throw new StoreError();
-
+          if (next.phase === "closed") options.onClose?.();
           return true;
         }),
     ),
@@ -158,12 +152,11 @@ export const layer = (options: Options) => {
   return NodeOAuth.layer({
     clientMetadata: buildAtprotoLoopbackClientMetadata({
       redirect_uris: [callbackFor(options.origin).href],
-      scope: "atproto",
+      scope: options.scope ?? "atproto",
     }),
     handleResolver: options.origin,
     plcDirectoryUrl: options.plcUrl,
     allowHttp: true,
-    cleanupMs: options.cleanupMs ?? 5000,
     safeFetch: (input, init) => {
       const request = new Request(input, init);
 

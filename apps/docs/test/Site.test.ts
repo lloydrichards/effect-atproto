@@ -749,22 +749,6 @@ for (const [path, scenario] of [
 
     const core = menu.locator("summary", { hasText: /^effect-atproto$/u });
 
-    const generator = menu.locator("summary", {
-      hasText: "effect-atproto/lexicon-generator",
-    });
-
-    const oauth = menu.locator("summary", {
-      hasText: /^effect-atproto\/oauth$/u,
-    });
-
-    const browser = menu.locator("summary", {
-      hasText: "effect-atproto/oauth/browser",
-    });
-
-    const node = menu.locator("summary", {
-      hasText: "effect-atproto/oauth/node",
-    });
-
     const bsky = menu.locator("summary", { hasText: "effect-atproto/bsky" });
 
     return page
@@ -778,15 +762,19 @@ for (const [path, scenario] of [
       .then(() =>
         path === "/docs/reference" ? undefined : core.press("Enter"),
       )
-      .then(() => core.press("Tab"))
-      .then(() => expect(generator).toBeFocused())
-      .then(() => generator.press("Tab"))
-      .then(() => expect(oauth).toBeFocused())
-      .then(() => oauth.press("Tab"))
-      .then(() => expect(browser).toBeFocused())
-      .then(() => browser.press("Tab"))
-      .then(() => expect(node).toBeFocused())
-      .then(() => node.press("Tab"))
+      .then(() => core.focus())
+      .then(() =>
+        menu.locator("summary", { hasText: /^effect-atproto\//u }).all(),
+      )
+      .then((sections) => {
+        return sections.reduce(
+          (step, section) =>
+            step
+              .then(() => page.keyboard.press("Tab"))
+              .then(() => expect(section).toBeFocused()),
+          Promise.resolve(),
+        );
+      })
       .then(() => expect(bsky).toBeFocused())
       .then(() => page.setViewportSize({ width: 1280, height: 450 }))
       .then(() => expect(bsky).toBeInViewport({ ratio: 1 }))

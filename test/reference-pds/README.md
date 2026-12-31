@@ -30,7 +30,7 @@ bun run --cwd apps/client playwright install chromium
 bun run --cwd test/reference-pds probe:oauth
 ```
 
-The [Node Layer](../../packages/oauth/src/NodeOAuth.ts) from `effect-atproto/oauth/node` uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Its Layer provides `Sessions` from `effect-atproto/oauth` and creates one owner per authorization. The example starts with a handle and uses the browser to sign in and grant the `atproto` scope. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
+The [Node Layer](../../packages/oauth/src/NodeOAuth.ts) from `effect-atproto/oauth/node` uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Its Layer provides `Sessions` from `effect-atproto/oauth` and creates one owner per authorization. Chromium signs in to the disposable issuer. The [Statusphere example](../../examples/statusphere/Status.ts) requests permission to create status records, publishes two emoji with one of two independent grants and checks the order after restoring the account. The other cases request only `atproto`. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
 
 ```ts
 const sessions = yield * Sessions;
@@ -49,19 +49,9 @@ const profile = yield * account.client.query(getSession, {});
 const cleanup = yield * sessions.signOut(sessionId);
 ```
 
-The test expires the local copy of the access token and holds a successful refresh response after the issuer rotates the grant. The issuer runs on its own clock. The transport records the refresh token solely to check rotation and the token submitted for revocation. Test output excludes credentials.
+The test expires a local access token and pauses the response after the issuer rotates the grant. Interrupting the first read leaves another reader able to use the replacement. Signing out during refresh prevents a late response from reopening the grant.
 
-| Case                      | Assertion                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Same DID, separate grants | Two callbacks finish in reverse order. Signing out of one leaves the other usable.                                                                     |
-| Wrong refresh subject     | A different valid DID in the raw reply requires a new login. The replacement never reaches storage or the PDS.                                         |
-| Shared refresh            | Interrupting the first reader leaves two other readers able to use one committed replacement. A fresh Node process successfully authenticates with it. |
-| Late response             | Sign-out removes the grant before the response arrives. Only revocation can use the late replacement.                                                  |
-| Cleanup timeout           | A replacement arriving after the deadline cannot reopen the session. Cleanup remains unconfirmed.                                                      |
-| Lost refresh response     | A fresh process sees the outstanding claim and refuses to send the previous credentials.                                                               |
-| Lost revocation response  | Local sign-out survives restart even when the issuer's acknowledgement never reaches the client.                                                       |
-
-The test also drops local save and close acknowledgements, validates the resulting rows by reading them back, and corrupts copies of the stored DID, issuer, audience and scope. [Restart checks](oauth-restart.test.ts) launch a new Node process against the same database file.
+[Restart checks](oauth-restart.test.ts) open the same database in a fresh Node process. A saved grant can still authenticate. A lost refresh response or a substituted subject requires a new login. Closed grants remain closed. A separate case signs in twice with the same DID and signs out of one grant while the other stays usable.
 
 The [fixture](oauth.ts) supplies the SQLite store and restricts HTTP to its two loopback origins. It completes login with a fresh Layer using the saved attempt and the original binding. The disposable database holds plaintext credentials until teardown. Deployed applications must protect their store and bind callbacks to the initiating web session. The probe uses `--preserve-symlinks` so the locally linked SDK uses the consumer’s Effect instance for redacted values.
 
@@ -99,7 +89,7 @@ An empty 404 gives the SDK an `XrpcResponseError` with reason `error-envelope`. 
 
 `bun run test:interop` also runs the [schema probe](schema-probe.mjs). The package check stages the same local [fixture documents](../../packages/core/test/fixtures/lexicons) and [Statusphere record](../../examples/statusphere/lexicons/status.json) for both generators. It compiles the Effect output in the clean client. A sibling project uses the locked `@atproto/lex` CLI and dependencies from this fixture. The official packages stay outside the client.
 
-The probe uses strict `safeParse` so defaults apply and blob constraints are checked. For each accepted input, it checks the decoded values and re-encodes the Effect result. The official side uses native CIDs and bytes, so the probe converts expected JSON with `jsonToLex` before comparing it. This avoids treating optional base64 padding as a difference. The package check also verifies that two unsupported defaults on the Statusphere record report the first field, `main.record.status`.
+The probe checks query defaults and the grapheme and UTF-8 byte limits on Statusphere records against the strict reference parser.
 
 Two cases have separate expectations.
 

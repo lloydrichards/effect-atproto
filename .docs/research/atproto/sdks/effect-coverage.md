@@ -53,6 +53,9 @@ sources:
   - id: schema-probe
     resource: ../../../../test/reference-pds/schema-probe.mjs
     title: Generated Effect and official schema comparisons
+  - id: schema-matrix
+    resource: https://github.com/lloydrichards/effect-atproto/blob/8ba8b89a1284af244d503a7836728e5289786220/test/reference-pds/schema-probe.mjs
+    title: Original generated schema comparison
   - id: schema-versions
     resource: ../../../../test/reference-pds/package-lock.json
     title: Reference Lexicon builder and validator versions
@@ -224,9 +227,9 @@ The packaging comparison used Node 26.13.0, npm 11.20.0, Bun 1.5.0 and Effect 4.
 
 ### Generated schema parity
 
-Run `bun run test:interop` to compare the packed generator with `@atproto/lex` 0.8.5, `@atproto/lex-builder` 0.1.27 and `@atproto/lex-schema` 0.4.3. Both generators read the same local documents. The probe uses strict parsing to apply defaults and enforce blob constraints. It compares acceptance and decoded values against explicit expectations, converts expected JSON links and bytes to native values for the official parser and checks the Effect encoding.[^schema-probe][^schema-versions]
+Run `bun run test:interop` to compare the packed generator with `@atproto/lex` 0.8.5, `@atproto/lex-builder` 0.1.27 and `@atproto/lex-schema` 0.4.3. Both generators read the same local documents. The maintained probe checks query defaults, Statusphere grapheme and byte limits, and the two differences below.[^schema-probe][^schema-versions]
 
-The generators agreed on 55 cases covering optional defaults, required nullable fields, cross-document and recursive references, open and closed unions, blob metadata, all eleven string formats, grapheme counts and byte limits. Public generated JSON object codecs retain extra fields, including fields nested through a reference. A referenced object can omit its tag. If present, the tag must match its definition.[^generator][^schema-probe]
+In the original comparison, the generators agreed on 55 cases covering optional defaults, required nullable fields, cross-document and recursive references, open and closed unions, blob metadata, all eleven string formats, grapheme counts and byte limits. Public generated JSON object codecs retain extra fields, including fields nested through a reference. A referenced object can omit its tag. If present, the tag must match its definition.[^generator][^schema-matrix]
 
 Two more cases pin differences. The XRPC router binds declared query fields, so the generated parameter schema drops an undeclared cursor that the official parser retains. Effect rejects `2026-02-29T00:00:00Z` because February has 28 days that year. The official parser accepts it. Review these expectations on dependency updates. The comparison does not establish [full catalog coverage](../research-questions.md#shared-protocol-research).[^query-params][^calendar][^schema-probe]
 
@@ -271,6 +274,8 @@ The original workspace run and reference probes passed with the two telemetry ch
 [^generator-guide]: Local file generation and typed repository endpoints.
 
 [^schema-probe]: Shared cases and the two separately asserted differences.
+
+[^schema-matrix]: Strict reference parsing and Effect round trips at revision `8ba8b89a`.
 
 [^schema-versions]: The reference project pins the CLI, code generator and validation library.
 
