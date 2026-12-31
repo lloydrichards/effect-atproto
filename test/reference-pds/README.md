@@ -49,19 +49,9 @@ const profile = yield * account.client.query(getSession, {});
 const cleanup = yield * sessions.signOut(sessionId);
 ```
 
-The test expires the local copy of the access token and holds a successful refresh response after the issuer rotates the grant. The issuer runs on its own clock. The transport records the refresh token solely to check rotation and the token submitted for revocation. Test output excludes credentials.
+The test expires a local access token and pauses the response after the issuer rotates the grant. Interrupting the first read leaves another reader able to use the replacement. Signing out during refresh prevents a late response from reopening the grant.
 
-| Case                      | Assertion                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Same DID, separate grants | Two callbacks finish in reverse order. Signing out of one leaves the other usable.                                                                     |
-| Wrong refresh subject     | A different valid DID in the raw reply requires a new login. The replacement never reaches storage or the PDS.                                         |
-| Shared refresh            | Interrupting the first reader leaves two other readers able to use one committed replacement. A fresh Node process successfully authenticates with it. |
-| Late response             | Sign-out removes the grant before the response arrives. Only revocation can use the late replacement.                                                  |
-| Cleanup timeout           | A replacement arriving after the deadline cannot reopen the session. Cleanup remains unconfirmed.                                                      |
-| Lost refresh response     | A fresh process sees the outstanding claim and refuses to send the previous credentials.                                                               |
-| Lost revocation response  | Local sign-out survives restart even when the issuer's acknowledgement never reaches the client.                                                       |
-
-The test also drops local save and close acknowledgements, validates the resulting rows by reading them back, and corrupts copies of the stored DID, issuer, audience and scope. [Restart checks](oauth-restart.test.ts) launch a new Node process against the same database file.
+[Restart checks](oauth-restart.test.ts) open the same database in a fresh Node process. A saved grant can still authenticate. A lost refresh response or a substituted subject requires a new login. Closed grants remain closed. A separate case signs in twice with the same DID and signs out of one grant while the other stays usable.
 
 This adapter is confined to the loopback fixture. The stock issuer shares the PDS origin. The fixture keeps pending login state in memory and uses a test binding. Its database contains disposable credentials in plaintext and is removed at teardown. A production adapter still needs a protected store, browser session binding and a policy for multiple live workers.
 

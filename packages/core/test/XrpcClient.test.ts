@@ -1,4 +1,5 @@
 // https://atproto.com/specs/xrpc
+import { check } from "./support/properties.js";
 import { frame, scriptedSocket } from "./support/socket.js";
 import { type Fetch, web, withXrpcClient } from "./support/http.js";
 import {
@@ -640,46 +641,43 @@ it.each([
 );
 
 // https://atproto.com/specs/xrpc#service-proxying and https://atproto.com/specs/label
-it("keeps proxy and labeler choices local to a single authenticated call", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const send = vi.fn<XrpcClient.Session<never>["send"]>(() =>
-        Effect.succeed(Response.json({ count: "5" }, { headers: nonce })),
-      );
+it("merges duplicate labelers with redaction winning only on the routed call", () =>
+  check(
+    Schema.NonEmptyArray(Schema.Boolean).check(Schema.isMaxLength(8)),
+    (flags) =>
+      Effect.gen(function* () {
+        const requests: Array<Headers> = [];
+        const account = yield* XrpcClient.fromSession({
+          origin,
+          send: (_, init) =>
+            Effect.sync(() => {
+              requests.push(new Headers(init.headers));
+              return Response.json({ count: "5" }, { headers: nonce });
+            }),
+        });
+        const did = "did:web:first.example";
+        const routing = {
+          proxy: { did: "did:web:service.example", service: "a_service" },
+          labelers: [
+            { did },
+            { did: "did:web:second.example" },
+            ...flags.map((redact) => ({ did, redact })),
+          ],
+        };
+        yield* account.query(get, { params: { key: "a" }, routing });
+        yield* account.query(get, { params: { key: "b" } });
 
-      const account = yield* XrpcClient.fromSession({ origin, send });
-
-      const routing = yield* Schema.decodeEffect(XrpcClient.SessionRouting)({
-        proxy: { did: "did:web:service.example", service: "a_service" },
-        labelers: [
-          { did: "did:web:first.example" },
-          { did: "did:web:second.example" },
-          { did: "did:web:first.example", redact: true },
-          { did: "did:web:first.example", redact: false },
-        ],
-      });
-
-      const routed = account.query(get, { params: { key: "a" }, routing });
-      const direct = account.query(get, { params: { key: "b" } });
-
-      yield* routed;
-      yield* direct;
-
-      const [first, second] = send.mock.calls;
-      const headers = new Headers(first?.[1].headers);
-      const plain = new Headers(second?.[1].headers);
-
-      expect(first?.[0]).toBe(`${origin}/xrpc/${get.nsid}?key=a`);
-      expect(headers.get("atproto-proxy")).toBe(
-        "did:web:service.example#a_service",
-      );
-      expect(headers.get("atproto-accept-labelers")).toBe(
-        "did:web:first.example;redact, did:web:second.example",
-      );
-      expect(plain.has("atproto-proxy")).toBe(false);
-      expect(plain.has("atproto-accept-labelers")).toBe(false);
-    }),
-  ));
+        const [first, plain] = requests;
+        const expected = flags.includes(true) ? did + ";redact" : did;
+        return (
+          first?.get("atproto-proxy") === "did:web:service.example#a_service" &&
+          first.get("atproto-accept-labelers") ===
+            expected + ", did:web:second.example" &&
+          plain?.get("atproto-proxy") === null &&
+          plain.get("atproto-accept-labelers") === null
+        );
+      }),
+  ).pipe(Effect.runPromise));
 
 it("rejects malformed routing before dispatch", () =>
   Effect.runPromise(
