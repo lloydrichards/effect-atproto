@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Array as Arr, Effect, Record as Rec, Schema } from "effect";
 import { expect, it } from "vitest";
 import {
   Document,
@@ -26,21 +26,26 @@ it("generates the same module from reordered sources and decoded documents", () 
     (types) =>
       Effect.gen(function* () {
         const query = operation('{"type":"ref","ref":"com.example.object"}');
-        const properties = Object.fromEntries(
-          types.map((type, i) => ["field" + i, { type }]),
+
+        const properties = Rec.fromEntries(
+          Arr.map(types, (type, i) => ["field" + i, { type }] as const),
         );
+
         const model = yield* Schema.decodeEffect(Document)({
           lexicon: 1,
           id: "com.example.object",
           defs: { main: { type: "object", properties } },
         });
+
         const contents = yield* Schema.encodeEffect(DocumentFromJsonString)(
           model,
         );
+
         const fromFiles = yield* generate([
           query,
           { name: "model.json", contents },
         ]);
+
         return fromFiles === (yield* generate([model, query]));
       }),
   ).pipe(Effect.runPromise));

@@ -151,10 +151,12 @@ function provider(response, attempts) {
 
 void it("preserves the routed write while signing a fresh proof for a nonce challenge", () => {
   const attempts = [];
+
   const response = Response.json(
     { ok: true },
     { headers: { "DPoP-Nonce": "next" } },
   );
+
   return Effect.runPromise(
     Sessions.use((sessions) => sessions.restore(id)).pipe(
       Effect.flatMap(({ client }) =>
