@@ -10,7 +10,7 @@ Preview the next release with `bun run changeset status --verbose`. The open [np
 
 ## Review before merging
 
-1. On the Changesets release PR, check the version and changelog in `packages/effect-atproto` and the matching `bun.lock` entry. Check the release PR's own CI run. If GitHub reports `action_required`, inspect the run and confirm that both `check` and `interop` finish successfully on the release commit.
+1. On the Changesets release PR, check the version and changelog in `packages/effect-atproto` and the matching `bun.lock` entry. If CI reports `action_required`, review the changes and select **Approve workflows to run** on the PR. Before merging, confirm that both `check` and `interop` passed on the latest release commit.
 2. Run `bun run changeset publish-plan` on that checkout. Expect only `effect-atproto`, public under `latest`.
 3. Run `bun run check`, `bun run test`, `bun run docs:check` and `bun run test:interop`. The [interop suite](../test/reference-pds/README.md) includes `pack:check --discovery`. It compiles generated Lexicons in a clean consumer, exercises Statusphere against a stock PDS and checks the browser and Node adapters with their respective optional peers. For storage changes, also run `bun run --cwd apps/pds test:storage`.
 4. With maintainer access, run `npm trust list effect-atproto`. Confirm that the [trusted publisher](https://docs.npmjs.com/trusted-publishers/) allows publishing from `lloydrichards/effect-atproto` through `release.yml`.
