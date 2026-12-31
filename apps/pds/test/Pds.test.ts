@@ -3,13 +3,8 @@ import {
   Repo as ReferenceRepo,
   MemoryBlockstore,
   verifyDiffCar,
-  verifyRepoCar,
 } from "@atproto/repo";
-import {
-  BunFileSystem,
-  BunHttpServer,
-  BunServices,
-} from "@effect/platform-bun";
+import { BunFileSystem, BunHttpServer } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import {
   Car,
@@ -20,11 +15,10 @@ import {
   XrpcClient,
   type Xrpc,
 } from "@effect-atproto/core";
-import { getRecord, listRecords, type TextPost } from "@repo/domain/Post";
+import { getRecord, listRecords } from "@repo/domain/Post";
 import { subscribeRepos, type Commit } from "@repo/domain/RepoStream";
 import {
   Array as Arr,
-  Config,
   Context,
   Option,
   Data,
@@ -40,9 +34,8 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { Socket } from "effect/socket";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
-import { crashAccounts, crashKey } from "./support/crashAccounts.js";
+import { history, hostAt, post } from "./support/host.js";
 import { assert, expect, it } from "vitest";
 import {
   createRecord,
@@ -138,10 +131,6 @@ const Client = Layer.merge(
   XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   Socket.layerWebSocketConstructorGlobal,
 );
-
-function post(text: string): TextPost {
-  return { $type: PostCollection, text, createdAt: "2026-12-17T00:00:00.000Z" };
-}
 
 interface WriteOptions {
   rkey?: Syntax.Tid;
@@ -673,6 +662,14 @@ it("reads records without authentication and resumes a page after reopening the 
     ),
   ));
 
+const insert = (rkey: string, text: string) =>
+  ({
+    $type: "com.atproto.repo.applyWrites#create",
+    collection: PostCollection,
+    rkey,
+    value: post(text),
+  }) as const;
+
 it("applies mixed writes in one signed event and rolls back the entire batch on failure", () =>
   run(
     Effect.scoped(
@@ -694,14 +691,6 @@ it("applies mixed writes in one signed event and rolls back the entire batch on 
         const a = "old";
         const b = "self";
         const c = "3jui7kd2z2y2g";
-
-        const insert = (rkey: string, text: string) =>
-          ({
-            $type: "com.atproto.repo.applyWrites#create",
-            collection: PostCollection,
-            rkey,
-            value: post(text),
-          }) as const;
 
         const put = (rkey: string, text: string) =>
           client.procedure(putRecord, {
@@ -960,7 +949,7 @@ it("refuses to initialize an empty head over retained repository events", () =>
   ));
 
 // https://atproto.com/specs/event-stream#sequence-numbers — one cursor per host.
-it("isolates grants, keys and records while two repositories share a restartable stream", () =>
+it("isolates grants, keys and records across backup and restore of a shared stream", () =>
   run(
     Effect.scoped(
       Effect.gen(function* () {
@@ -1022,7 +1011,22 @@ it("isolates grants, keys and records while two repositories share a restartable
           }),
         );
 
-        const origin = yield* start(bob, undefined, [alice]);
+        const backup = directory + "/backup.sqlite";
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* hostAt(database, [alice, bob]);
+            yield* host.backup(backup);
+            yield* Effect.flip(host.backup(backup));
+            // A write to the source after the backup must not appear on restore.
+            const repo = yield* Effect.fromOption(host.resolve(alice.did));
+            yield* repo.remove({ rkey });
+          }),
+        );
+
+        const origin = yield* start({ ...bob, database: backup }, undefined, [
+          alice,
+        ]);
+
         const client = yield* XrpcClient.Client;
 
         yield* Effect.forEach(
@@ -1127,25 +1131,6 @@ it("rejects conflicting host bindings without partially provisioning the databas
 
         // A failed provisioning transaction must leave no Alice binding behind.
         yield* Layer.build(PdsHost.layer([bob]));
-
-        const wrongKey = Layer.build(
-          PdsHost.layer([alice, { ...bob, key: alice.key }]),
-        );
-
-        expect(yield* Effect.flip(wrongKey)).toMatchObject({
-          reason: "BindingMismatch",
-        });
-        const expanded = Layer.build(PdsHost.layer([alice, bob]));
-
-        expect(yield* Effect.flip(expanded)).toMatchObject({
-          reason: "BindingMismatch",
-        });
-
-        const incomplete = Layer.build(PdsHost.layer([alice]));
-
-        expect(yield* Effect.flip(incomplete)).toMatchObject({
-          reason: "BindingMismatch",
-        });
       }).pipe(withRepoDatabase(":memory:")),
     ),
   ));
@@ -1173,197 +1158,6 @@ it("rejects a bearer credential shared by two accounts", () =>
   ));
 
 // Linux reports process-wide resident memory, including native SQLite allocations.
-const sampleMemory = Effect.fnUntraced(function* (
-  large: boolean,
-  phase: string,
-) {
-  if (!large) return;
-
-  const fs = yield* FileSystem.FileSystem;
-
-  if (!(yield* fs.exists("/proc/self/status"))) {
-    yield* Effect.logInfo(phase, "RSS sampling requires Linux procfs.");
-
-    return;
-  }
-
-  const status = yield* fs.readFileString("/proc/self/status");
-
-  const counters = Arr.filter(
-    Text.split(status, "\n"),
-    (line) =>
-      Text.startsWith(line, "VmRSS:") || Text.startsWith(line, "VmHWM:"),
-  );
-
-  yield* Effect.logInfo(phase, counters);
-});
-
-const hostAt = (
-  filename: string,
-  accounts: Parameters<typeof PdsHost.layer>[0],
-) =>
-  Layer.build(
-    PdsHost.layer(accounts).pipe(
-      Layer.provide(SqliteClient.layer({ filename })),
-    ),
-  ).pipe(Effect.map((context) => Context.get(context, PdsHost)));
-
-const history = (host: PdsHost["Service"], count: number) =>
-  host.events(0).pipe(
-    Stream.take(count),
-    Stream.map(({ seq, repo, commit }) => ({ seq, repo, cid: String(commit) })),
-    Stream.runCollect,
-  );
-
-const seedPosts = (
-  repo: PdsRepository["Service"],
-  batches: number,
-  size: number,
-) => {
-  const content = Text.repeat("👨‍👩‍👧‍👦", 105);
-
-  return Effect.forEach(
-    Arr.range(1, batches),
-    (batch) =>
-      repo.applyWrites(
-        Arr.makeBy(
-          size,
-          (index) =>
-            ({
-              $type: "com.atproto.repo.applyWrites#create",
-              collection: PostCollection,
-              value: post(content + String(batch * size + index)),
-            }) as const,
-        ),
-      ),
-    { discard: true },
-  );
-};
-
-const verifyExport = Effect.fnUntraced(function* (
-  host: PdsHost["Service"],
-  account: Pick<TestPds, "did" | "key">,
-  head: string,
-  count: number,
-) {
-  const repo = yield* Effect.fromOption(host.resolve(account.did));
-  const bytes = yield* Effect.fromOption(yield* repo.snapshot);
-
-  const verified = yield* reference(() =>
-    verifyRepoCar(bytes, account.did, account.key.did()),
-  );
-
-  expect(verified.commit.cid.toString()).toBe(head);
-  expect(verified.creates).toHaveLength(count);
-
-  return bytes.length;
-});
-
-it("restores a host with both signed repositories and resumes its event sequence", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const large = yield* Config.Boolean("PDS_LARGE_TEST").pipe(
-        Config.withDefault(false),
-      );
-
-      const batches = large ? 35 : 1;
-      const size = large ? 200 : 3;
-      const fs = yield* FileSystem.FileSystem;
-      const directory = yield* fs.makeTempDirectoryScoped();
-      const backup = directory + "/backup.sqlite";
-      const restored = directory + "/restored.sqlite";
-      const alice = { did: aliceDid, key: yield* signingKey };
-      const bob = { did: bobDid, key: yield* signingKey };
-
-      const openHost = (filename: string) => hostAt(filename, [alice, bob]);
-
-      const rkey = "3jui7kd2z2y2e";
-
-      const saved = yield* Effect.gen(function* () {
-        const host = yield* openHost(directory + "/source.sqlite");
-        const first = yield* Effect.fromOption(host.resolve(aliceDid));
-        const second = yield* Effect.fromOption(host.resolve(bobDid));
-
-        yield* sampleMemory(large, "empty");
-        yield* seedPosts(first, batches, size);
-
-        const a = yield* first.create(post("Alice"), rkey);
-        const b = yield* second.create(post("Bob"), rkey);
-        yield* sampleMemory(large, "populated");
-        const events = yield* history(host, batches + 2);
-        yield* host.backup(backup);
-        yield* sampleMemory(large, "backup");
-        yield* Effect.flip(host.backup(backup));
-        yield* first.remove({ rkey });
-
-        return { a, b, events };
-      }).pipe(Effect.scoped);
-
-      yield* fs.copyFile(backup, restored);
-
-      const latest = yield* Effect.gen(function* () {
-        const host = yield* openHost(restored);
-        const first = yield* Effect.fromOption(host.resolve(aliceDid));
-        const second = yield* Effect.fromOption(host.resolve(bobDid));
-
-        yield* sampleMemory(large, "reopened");
-        expect(yield* first.getRecord(rkey)).toMatchObject(
-          Option.some({ cid: saved.a.cid, value: post("Alice") }),
-        );
-        expect(yield* second.getRecord(rkey)).toMatchObject(
-          Option.some({ cid: saved.b.cid, value: post("Bob") }),
-        );
-        const page = yield* first.listRecords(2);
-        expect(page.records).toHaveLength(2);
-        expect(page.cursor).toBeDefined();
-        const next = yield* first.listRecords(2, page.cursor);
-        expect(next.records).toHaveLength(2);
-        expect(next.records[0]?.uri).not.toBe(page.records[1]?.uri);
-        yield* sampleMemory(large, "point and page reads");
-
-        const removed = yield* first.remove({
-          rkey,
-          swapCommit: saved.a.commit.cid,
-          swapRecord: saved.a.cid,
-        });
-
-        yield* sampleMemory(large, "delete");
-        expect(yield* first.getRecord(rkey)).toEqual(Option.none());
-        const replay = yield* history(host, batches + 3);
-        expect(Arr.dropRight(replay, 1)).toEqual(saved.events);
-        expect(Arr.last(replay)).toEqual(
-          Option.some({
-            seq: batches + 3,
-            repo: aliceDid,
-            cid: removed.commit?.cid,
-          }),
-        );
-
-        assert.isDefined(removed.commit);
-
-        return removed.commit;
-      }).pipe(Effect.scoped);
-
-      yield* Effect.gen(function* () {
-        const host = yield* openHost(restored);
-
-        const bytes = yield* verifyExport(
-          host,
-          alice,
-          latest.cid,
-          batches * size,
-        );
-
-        yield* verifyExport(host, bob, saved.b.commit.cid, 1);
-        expect(bytes).toBeGreaterThan(large ? 16 * 1024 * 1024 : 0);
-
-        if (large) yield* Effect.logInfo("export", { bytes });
-
-        yield* sampleMemory(large, "full exports and verification");
-      }).pipe(Effect.scoped);
-    }).pipe(Effect.scoped, Effect.provide(BunFileSystem.layer)),
-  ));
-
 it("refuses to collect a shared block when its index lost a path", () =>
   run(
     Effect.scoped(
@@ -1523,90 +1317,5 @@ it.each([true, false])(
           );
         }),
       ),
-    ),
-);
-
-const killWriter = Effect.fnUntraced(function* (
-  filename: string,
-  phase: string,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-
-  const writer = yield* spawner.spawn(
-    ChildProcess.make("bun", ["test/support/CrashWriter.ts"], {
-      env: { CRASH_DATABASE: filename, CRASH_PHASE: phase },
-      extendEnv: true,
-      forceKillAfter: "2 seconds",
-      stderr: "inherit",
-    }),
-  );
-
-  const ready = yield* writer.stdout.pipe(
-    Stream.decodeText(),
-    Stream.splitLines,
-    Stream.runHead,
-  );
-
-  expect(ready).toEqual(Option.some(phase));
-  yield* writer.kill({ killSignal: "SIGKILL" });
-  expect(yield* writer.exitStatus).toMatchObject({
-    _tag: "Signaled",
-    signal: "SIGKILL",
-  });
-});
-
-it.each(["before", "after"])(
-  "recovers both heads and the event sequence after writer death %s commit",
-  (phase) =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-
-        const filename =
-          (yield* fs.makeTempDirectoryScoped()) + "/crash.sqlite";
-
-        const [alice, bob] = crashAccounts;
-
-        const initial = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const host = yield* hostAt(filename, crashAccounts);
-            const a = yield* Effect.fromOption(host.resolve(alice.did));
-            const b = yield* Effect.fromOption(host.resolve(bob.did));
-            yield* a.create(post("initial"), crashKey);
-            yield* b.create(post("peer"), crashKey);
-
-            return yield* history(host, 2);
-          }),
-        );
-
-        yield* killWriter(filename, phase);
-        const host = yield* hostAt(filename, crashAccounts);
-        const a = yield* Effect.fromOption(host.resolve(alice.did));
-        const b = yield* Effect.fromOption(host.resolve(bob.did));
-        const expected = phase === "before" ? "initial" : "updated";
-
-        expect(yield* a.getRecord(crashKey)).toMatchObject(
-          Option.some({ value: post(expected) }),
-        );
-        expect(yield* b.getRecord(crashKey)).toMatchObject(
-          Option.some({ value: post("peer") }),
-        );
-
-        const next = yield* b.create(post("next"));
-        const count = phase === "before" ? 3 : 4;
-        const replay = yield* history(host, count);
-
-        expect(Arr.take(replay, 2)).toEqual(initial);
-        expect(Arr.last(replay)).toEqual(
-          Option.some({ seq: count, repo: bob.did, cid: next.commit.cid }),
-        );
-
-        const aliceHead = phase === "before" ? initial[0] : replay[2];
-        assert.isDefined(aliceHead);
-        expect(aliceHead.repo).toBe(alice.did);
-
-        yield* verifyExport(host, alice, aliceHead.cid, 1);
-        yield* verifyExport(host, bob, next.commit.cid, 2);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     ),
 );

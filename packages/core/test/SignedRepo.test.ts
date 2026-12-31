@@ -143,7 +143,7 @@ it.each([
   );
 });
 
-it("preserves CID equivalence across signing, reopening and CBOR", () =>
+it("preserves record bytes and CIDs across CAR and block reads", () =>
   check(
     block,
     (input) =>
@@ -168,12 +168,26 @@ it("preserves CID equivalence across signing, reopening and CBOR", () =>
           bytes: Option.some(staged.snapshot),
         });
 
-        const stored = yield* reopened.getRecord({
-          collection,
-          rkey: firstKey,
+        const archive = yield* Car.read(staged.snapshot);
+
+        const blocks = yield* repositories.openBlocks({
+          did,
+          root: Option.some(staged.diff.commit),
+          get: (cid) => Effect.succeed(archive.get(cid)),
         });
 
-        if (Option.isNone(reopened.head) || Option.isNone(stored)) return false;
+        const key = { collection, rkey: firstKey };
+        const stored = yield* reopened.getRecord(key);
+        const fromBlocks = yield* blocks.getRecord(key);
+
+        if (
+          Option.isNone(stored) ||
+          Option.isNone(fromBlocks) ||
+          !Equal.equals(stored.value.bytes, fromBlocks.value.bytes)
+        )
+          return false;
+
+        if (Option.isNone(reopened.head)) return false;
         const link = LexCbor.from(LexCbor.CidLink);
         const commit = staged.diff.commit;
 
@@ -201,12 +215,13 @@ it("preserves CID equivalence across signing, reopening and CBOR", () =>
           same(commit, reopened.head.value.cid) &&
           same(commit, decoded) &&
           same(staged.recordCid, stored.value.cid) &&
+          same(staged.recordCid, fromBlocks.value.cid) &&
           same(ref, embed.ref) &&
           Equal.equals(data.bytes, input.bytes) &&
           Equal.equals(data["/"], input.bytes) &&
           !same(commit, staged.recordCid)
         );
-      }),
+      }).pipe(Effect.scoped),
     20,
   ).pipe(Effect.provide(layers), Effect.runPromise));
 
@@ -1461,17 +1476,13 @@ it("reads and stages one path without loading an unrelated record block", () =>
       assert.isDefined(other);
       assert.isNotNull(other);
 
-      const reads = new Set<string>();
-
       const view = yield* repository.openBlocks({
         did,
         root: Option.some(initial.diff.commit),
         get: (cid) =>
-          Effect.sync(() => {
-            reads.add(cid.toString());
-
-            return archive.get(cid);
-          }),
+          cid.equals(other)
+            ? Effect.die("Read an unrelated record")
+            : Effect.succeed(archive.get(cid)),
       });
 
       const found = yield* Effect.fromOption(
@@ -1491,7 +1502,6 @@ it("reads and stages one path without loading an unrelated record block", () =>
         ],
       });
 
-      expect(reads.has(other.toString())).toBe(false);
       expect(
         Arr.some(update.added, ({ cid }) => cid.equals(update.diff.commit)),
       ).toBe(true);

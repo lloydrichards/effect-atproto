@@ -30,23 +30,11 @@ For each downstream consumer, restore a matching checkpoint and repository state
 
 ### Exercise recovery
 
-Run `bun run --cwd apps/pds test` for the crash tests. A child process pauses before or after committing a write. The test kills it, reopens the database and checks both signed repositories and the next event sequence.
+Run `bun run --cwd apps/pds test` to exercise account isolation, restore a two-account backup and resume the event sequence.
 
-Run `bun run --cwd apps/pds test:storage` from the workspace root for the large restore test. It creates 7,000 posts across 35 batches, backs up two accounts, changes the source and restores a separate copy. It checks point reads, pagination, a conditional delete and replay, then reopens the copy and verifies both CARs with `@atproto/repo`.
+Run `bun run --cwd apps/pds test:storage` for the [storage experiments](test/Storage.test.ts). They kill a writer before and after commit, reopen the database and verify both signed heads and the next sequence. The large restore writes 7,000 posts in 35 batches, checks point reads and pagination after restoring the backup, deletes a record and verifies both CARs with `@atproto/repo`.
 
-On Linux x86-64 with Bun 1.4.2, Alice's final CAR was 19,777,287 bytes (18.86 MiB). The test reads process-wide resident memory and its high-water mark from `/proc/self/status` when available. Measurements include Vitest, the SDK and SQLite.
-
-| Stage                         | RSS (MiB) | Peak so far (MiB) |
-| ----------------------------- | --------: | ----------------: |
-| Empty host                    |       182 |               182 |
-| Populated host                |       369 |               384 |
-| Backup                        |       391 |               395 |
-| Reopen restored copy          |       335 |               395 |
-| Point reads and two pages     |       335 |               395 |
-| Delete                        |       335 |               395 |
-| Full exports and verification |       427 |               427 |
-
-These figures describe one run. Garbage collection and generated keys vary between runs. The Relay's 16 MiB recovery limit still applies.
+The [original memory measurements](../../.docs/research/atproto/effect/concurrent-pds-restart.md#large-backup-and-restore) include the complete export and verification. The Relay's 16 MiB recovery limit still applies.
 
 ## Run
 
