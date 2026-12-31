@@ -4,7 +4,7 @@ For installation and package locations, see the [project README](../README.md). 
 
 For version-matched Effect APIs and coding conventions, see [Effect guidance](agents/effect-guidance.md).
 
-Track work and dependencies in [the SDK roadmap](https://github.com/lloydrichards/effect-atproto/issues/47). Use the [release checklist](../.changeset/README.md) to review and publish a version.
+See the [0.4.0 roadmap](https://github.com/lloydrichards/effect-atproto/issues/171) for completed work and the [SDK overview](../README.md#whats-new-in-040) for the new entry points. Use the [release checklist](../.changeset/README.md) to review and publish a version.
 
 For SDK examples, start with [the documentation site](../apps/docs/README.md). The [0.3.0 API design](public-api-design-0.3.0.md) records the accepted contracts. The [public API audit](public-api-audit.md) records module decisions and TypeScript declaration measurements.
 

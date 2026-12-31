@@ -369,11 +369,13 @@ To serve a public subscription, register the shared descriptor with `.handle(end
 
 Import `Sessions` from `effect-atproto/oauth`. Choose one platform Layer per application registration. The shared subpath works with Effect alone.
 
+If you already own an official session, replace `XrpcClient.fromOAuthSession(session)` with `OAuth.fromSession(session)` and import `* as OAuth` from `effect-atproto/oauth`. Handle `OAuthSessionError` when binding the account. A failed send wraps `OAuthSendError` in the `Send` reason of `XrpcSessionTransportError`.
+
 - **Browser** — Install `@atproto/oauth-client-browser@0.6.2`. Provide `layer(options)` from `effect-atproto/oauth/browser`. [Statusphere](https://github.com/lloydrichards/effect-atproto/blob/main/examples/statusphere/Browser.ts) uses `BrowserSession` for the tab binding, callback fragment and selected grant. The application handles navigation.
 - **Node** — Install `@atproto/oauth-client-node@0.7.0`. Provide `layer(options)` from `effect-atproto/oauth/node` with a protected fetch transport and a `Store` Layer. Protect credentials at rest, atomically claim attempts and condition updates on the stored phase and version. See the [storage contract](https://github.com/lloydrichards/effect-atproto/blob/main/packages/oauth/README.md#node).
-- **Custom adapter** — Provide `Sessions.layer(acquireAdapter)`. To bind an existing official session directly, use `fromSession` from `effect-atproto/oauth`.
+- **Custom adapter** — Provide `Sessions.layer(acquireAdapter)`.
 
-Pass a handle or DID, scopes including `atproto`, a redacted context binding and a continuation key to `beginLogin`. Open the returned URL. Pass the original callback parameters and binding to `completeLogin`. Associate the returned `sessionId` with the signed-in user. Check ownership before restoring or closing a grant.
+Pass a handle or DID, scopes including `atproto`, a redacted context binding and a continuation key to `beginLogin`. Open the returned URL. Pass the original callback parameters and binding to `completeLogin`. Associate the returned `sessionId` with the signed-in user. Check ownership before restoring or closing a grant. Keep the Layer alive through the last authenticated request. If you provide it locally, return the request result so the client finishes its work before the scope closes.
 
 ```ts
 import { Effect } from "effect";

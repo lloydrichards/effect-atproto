@@ -19,8 +19,8 @@ okf_version: "0.3"
 - [Research questions](research-questions.md) - Experiments for the two-PDS demo and open questions about shared protocol code.
 - [Signed repository export](effect/signed-repo-export.md) - Write a signed post in TypeScript and verify the CAR in Rust.
 - [Repository writes and sync events across restart](effect/signed-repo-restart.md) - Kill the writer before it saves the sync event and compare the saved repo with stream replay.
-- [Concurrent account writes on one PDS](effect/concurrent-pds-restart.md) - Replay both accounts from one ordered stream after writer contention and a crash.
-- [Effect SDK coverage and migration priorities](sdks/effect-coverage.md) - Compare official packages, measured Lexicon coverage and next steps for each app.
+- [Concurrent account writes on one PDS](effect/concurrent-pds-restart.md) - Trace the shared cursor through concurrent writes, process death and a large SQLite restore.
+- [Effect SDK coverage and migration priorities](sdks/effect-coverage.md) - Find the 0.4.0 entry points, measured Lexicon coverage and next steps for each app.
 - [Lexicon open union probe](lexicon-open-union-probe.md) - A runnable Effect Schema experiment for discriminators and unknown fields.
 
 ## Investigation tracks

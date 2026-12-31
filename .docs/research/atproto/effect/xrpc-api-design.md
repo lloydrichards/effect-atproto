@@ -92,7 +92,7 @@ sources:
 
 # Agreed Effect XRPC API
 
-The SDK separates the contract (`Xrpc`), calls (`XrpcClient`) and routing (`XrpcServer`). The client calls a descriptor directly. Only a server needs a group to check handler coverage and decide which routes require an account.[^descriptors][^client][^server] The [end-to-end slices](public-xrpc-api.md) implement JSON and byte-body calls, request-local account middleware for unary endpoints, and public subscriptions. The [API questions](../research-questions.md#api-decisions-before-implementation) track signatures and behavior still to settle.
+The SDK separates the contract (`Xrpc`), calls (`XrpcClient`) and routing (`XrpcServer`). The client calls a descriptor directly. Only a server needs a group to check handler coverage and decide which routes require an account.[^descriptors][^client][^server] The [end-to-end slices](public-xrpc-api.md) implement JSON and byte-body calls, request-local account middleware for unary endpoints, and public subscriptions. The [remaining session questions](../research-questions.md#session-recovery-and-replay) cover retry safety and recovery across workers.
 
 ## Shared descriptors and explicit destinations
 

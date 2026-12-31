@@ -10,9 +10,9 @@ Preview the next release with `bun run changeset status --verbose`. The open [np
 
 ## Review before merging
 
-1. On the Changesets release PR, check the version and changelog in `packages/effect-atproto` and the matching `bun.lock` entry. The first combined version is 0.3.0.
+1. On the Changesets release PR, check the version and changelog in `packages/effect-atproto` and the matching `bun.lock` entry. Check the release PR's own CI run. If GitHub reports `action_required`, inspect the run and confirm that both `check` and `interop` finish successfully on the release commit.
 2. Run `bun run changeset publish-plan` on that checkout. Expect only `effect-atproto`, public under `latest`.
-3. Run `bun run check`, `bun run test`, `bun run docs:check` and `bun run --cwd packages/effect-atproto pack:check`. The package check installs a single tarball with npm and Bun, exercises the public entry points, checks downstream declarations and tests the optional backend separately.
+3. Run `bun run check`, `bun run test`, `bun run docs:check` and `bun run test:interop`. The [interop suite](../test/reference-pds/README.md) includes `pack:check --discovery`. It compiles generated Lexicons in a clean consumer, exercises Statusphere against a stock PDS and checks the browser and Node adapters with their respective optional peers. For storage changes, also run `bun run --cwd apps/pds test:storage`.
 4. With maintainer access, run `npm trust list effect-atproto`. Confirm that the [trusted publisher](https://docs.npmjs.com/trusted-publishers/) allows publishing from `lloydrichards/effect-atproto` through `release.yml`.
 
 **Merging the release PR authorizes publication.** The [release workflow](../.github/workflows/release.yml) waits for CI on the merged commit, builds the combined package and publishes it with GitHub OIDC.

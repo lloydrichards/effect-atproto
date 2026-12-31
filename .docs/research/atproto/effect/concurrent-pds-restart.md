@@ -4,6 +4,21 @@ title: Concurrent account writes on one PDS
 description: Test one shared SQLite sequence across two accounts, then resume stream replay after a writer dies and compare both repository heads.
 tags: [atproto, effect, pds, sync, sqlite]
 sources:
+  - id: host
+    resource: ../../../../apps/pds/src/pds/Repository.ts
+    title: Account membership, head conflicts and host event replay
+  - id: blocks
+    resource: ../../../../apps/pds/src/pds/BlockStore.ts
+    title: SQLite block lifetime, record index and commit transaction
+  - id: account-tests
+    resource: ../../../../apps/pds/test/Pds.test.ts
+    title: Write authorization, mixed batches, concurrent writers and backup
+  - id: crash-writer
+    resource: ../../../../apps/pds/test/support/CrashWriter.ts
+    title: Update held before or after the outer SQLite commit
+  - id: recovery
+    resource: ../../../../apps/pds/README.md
+    title: Backup, restore and downstream checkpoint handling
   - id: storage
     resource: ../../../../apps/pds/test/Storage.test.ts
     title: Large restore and writer termination checks
@@ -32,7 +47,15 @@ sources:
 
 # Concurrent account writes on one PDS
 
-Two accounts shared one PDS event log. After one writer died with an open transaction, the other committed its post. The committed stream had unique, increasing sequence numbers. Replaying it from the beginning or resuming at a saved cursor reached both persisted repository heads.[^probe][^store]
+One host orders public events across accounts. A subscriber saves one cursor for that host and a separate verified head for each DID. The archived experiment established this with complete CAR snapshots. The current PDS persists blocks and exports a CAR on demand.[^probe][^host][^blocks]
+
+## Durable block storage
+
+The first successful startup fixes the host's set of DIDs and signing keys. A write must be authorized for the account resolved from its DID or handle. Each account has its own signed head. The demo still starts one account per process and uses an in-memory OAuth issuer. Public accounts stay on the reference PDS.[^host][^account-tests][^recovery]
+
+A write stages a signed change against the current head. SQLite compares that head and commits the replacement, changed blocks, record index and public event together. A stale pinned head returns `InvalidSwap`. An unpinned writer that loses the race returns `RepoBusy`. Two paths can share a record block, so collection checks the final index before deleting it. Changes to blocks or the index outside the commit path leave the account dirty. The host refuses snapshots and writes until the account has a trustworthy head again.[^host][^blocks]
+
+The normal PDS suite checks mixed writes in one event, rollback of a failed batch and isolation between accounts. The separate crash writer performs a single `put` on one account. Killing it before the outer commit leaves the old value. Killing it afterward preserves the new value. Both cases reopen the database, check the other account, append its next event and verify both signed exports.[^account-tests][^crash-writer][^storage]
 
 ## Original setup
 
@@ -56,6 +79,10 @@ The consumer resumed from `2` after the crash and `3` after both writers finishe
 
 ## Large backup and restore
 
+Use `host.backup` outside a transaction to copy the whole host. Restore to a fresh path with the original account configuration and keys. Startup compares the record index with the signed tree and checks for missing record blocks without reading every record body. A full export still buffers a CAR in memory.[^recovery][^blocks]
+
+A backup can predate a downstream cursor. A cursor above the restored tip fails with `FutureCursor`, and later writes can reuse discarded sequence numbers. Restore the matching downstream state and checkpoint together or rebuild that provider from the start before resuming writes.[^recovery]
+
 Run `bun run --cwd apps/pds test:storage` for the opt-in checks. One restores a backup containing two accounts and verifies a signed CAR larger than 16 MiB after deleting a record. The others kill the writer on either side of the commit and check the surviving heads and next sequence.[^storage]
 
 At revision `43f8b1ab`, Alice’s final CAR contained 7,000 records and measured 19,777,287 bytes (18.86 MiB). The original run sampled resident memory and its high-water mark from `/proc/self/status` on Linux x86-64 with Bun 1.4.2. Values include Vitest, the SDK and SQLite. They describe one process and vary with garbage collection and generated keys.[^rss]
@@ -75,6 +102,16 @@ At revision `43f8b1ab`, Alice’s final CAR contained 7,000 records and measured
 Use a sequence allocator per PDS event stream and keep each repository's head separate. Allocate the sequence in the transaction that records the write, and publish from committed rows in sequence order. The fixture produced `1` through `5`. The protocol allows gaps and requires increasing sequence numbers within a provider and endpoint.[^store][^stream]
 
 The fixture uses a separate writer per account and reads a local event log. The [Relay research](../research-questions.md#can-the-relay-recover-updates-from-either-pds-independently) tests the next boundary, where two PDS streams have their own cursors and the Relay gives downstream clients a new one.[^probe]
+
+[^host]: Host configuration, account resolution and the shared event stream.
+
+[^blocks]: A successful commit clears the dirty flag after persisting blocks and index changes.
+
+[^account-tests]: The in-process host checks exercise authorization, rollback and competing writers.
+
+[^crash-writer]: The child signals readiness on one side of the commit and waits for termination.
+
+[^recovery]: The host runbook covers fresh database paths, keys and downstream reconciliation.
 
 [^storage]: The current recovery suite verifies CARs with `@atproto/repo`.
 
