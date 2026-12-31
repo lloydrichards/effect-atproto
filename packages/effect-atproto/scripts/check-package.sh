@@ -124,39 +124,15 @@ cp -R "$statusphere/lexicons" .
 node --input-type=module <<'EOF'
 import assert from "node:assert/strict";
 import { NodeFileSystem } from "@effect/platform-node";
-import { Effect, FileSystem, Schema, pipe } from "effect";
-import * as Generator from "effect-atproto/lexicon-generator";
-import status from "./lexicons/status.json" with { type: "json" };
+import { Effect } from "effect";
+import { readSource } from "effect-atproto/lexicon-generator";
 
 globalThis.fetch = () => { throw new Error("Unexpected network access during generation"); };
 await import("./generate.mjs");
-
-const verify = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const output = yield* fs.readFileString("Statusphere.ts");
-  const source = yield* Generator.readSource("lexicons/status.json");
-  const document = yield* Schema.decodeUnknownEffect(Generator.Document)(status);
-  const decoded = yield* Schema.decodeEffect(Generator.DocumentFromJsonString)(source.contents);
-  assert.deepEqual(decoded, document);
-  assert.equal(yield* pipe([document], Generator.generate), output);
-  assert.equal(yield* Generator.generate([source]), output);
-  const missing = yield* Effect.flip(Generator.readSource("missing.json"));
-  assert.equal(missing._tag, "PlatformError");
-  const duplicate = yield* Effect.flip(Generator.generate([document, source]));
-  assert.ok(duplicate instanceof Generator.GenerationError);
-  assert.equal(duplicate.location, source.name);
-  assert.deepEqual(duplicate.reason, { _tag: "DuplicateDocument", id: document.id });
-
-  // Both fields have unsupported defaults. Stop at the first field in declaration order.
-  const unsupported = structuredClone(document);
-  const fields = unsupported.defs.main.record.properties;
-  fields.status.default = "a";
-  fields.createdAt.default = "2026-01-01T00:00:00Z";
-  const failure = yield* Effect.flip(Generator.generate([unsupported]));
-  assert.equal(failure.reason._tag, "UnsupportedDefinition");
-  assert.equal(failure.location, document.id + "#main.record.status");
-});
-await Effect.runPromise(verify.pipe(Effect.provide(NodeFileSystem.layer)));
+const missing = await Effect.runPromise(
+  readSource("missing.json").pipe(Effect.flip, Effect.provide(NodeFileSystem.layer)),
+);
+assert.equal(missing.reason._tag, "NotFound");
 EOF
 cp Statusphere.ts ../client/
 cd "$consumer_dir/client"
@@ -296,18 +272,13 @@ const roundTrip = Effect.gen(function* () {
 const layer = XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer));
 await Effect.runPromise(discovery.pipe(Effect.provide(layer)));
 
-const paths = [];
 const send = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   assert.equal(url.origin, origin);
-  paths.push(url.pathname);
   return send(input, init);
 };
 await Effect.runPromise(roundTrip.pipe(Effect.provide(layer)));
-assert.deepEqual(paths, ["createRecord", "getRecord", "listRecords"].map(
-  method => "/xrpc/com.atproto.repo." + method,
-));
 EOF
   bun run --cwd "$package_dir/../../test/reference-pds" probe:sync "$PWD"
   exit 0

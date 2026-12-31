@@ -53,7 +53,7 @@ An empty 404 gives the SDK an `XrpcResponseError` with reason `error-envelope`. 
 
 `bun run test:interop` also runs the [schema probe](schema-probe.mjs). The package check stages the same local [fixture documents](../../packages/core/test/fixtures/lexicons) and [Statusphere record](../../examples/statusphere/lexicons/status.json) for both generators. It compiles the Effect output in the clean client. A sibling project uses the locked `@atproto/lex` CLI and dependencies from this fixture. The official packages stay outside the client.
 
-The probe uses strict `safeParse` so defaults apply and blob constraints are checked. For each accepted input, it checks the decoded values and re-encodes the Effect result. The official side uses native CIDs and bytes, so the probe converts expected JSON with `jsonToLex` before comparing it. This avoids treating optional base64 padding as a difference. The package check also verifies that two unsupported defaults on the Statusphere record report the first field, `main.record.status`.
+The probe checks query defaults and the grapheme and UTF-8 byte limits on Statusphere records against the strict reference parser.
 
 Two cases have separate expectations.
 
