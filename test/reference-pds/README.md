@@ -20,6 +20,41 @@ The probe streams three bytes through `Repo.uploadBlob` and checks the raw CID, 
 
 Anonymous `Sync.getBlob` reads return `BlobNotFound` before publication and after deleting the last reference. The probe checks cleanup on publication. Expiration of abandoned uploads depends on the PDS storage policy.
 
+## Check the OAuth session lifecycle
+
+Run the [Node example](oauth.test.ts) with the stock PDS, a disposable SQLite database and Chromium. From the workspace root, install the dependencies and build the SDK as above, then run the following commands.
+
+```sh
+bun run --cwd apps/client playwright install chromium
+bun run --cwd test/reference-pds probe:oauth
+```
+
+The [Effect adapter](oauth.ts) uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Each owner manages one authorization. The example starts with a handle and uses the browser to sign in and grant the `atproto` scope. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
+
+```ts
+const url = yield * oauth.beginLogin(handle, binding);
+// Open the URL in the browser. At the registered callback, pass the
+// original search parameters and the binding from the initiating session.
+const id = yield * oauth.completeLogin(params, binding);
+const account = yield * oauth.restore(id);
+const profile = yield * account.client.query(getSession, {});
+const cleanup = yield * oauth.signOut(id);
+```
+
+The test expires the local copy of the access token and holds a successful refresh response after the issuer rotates the grant. The issuer runs on its own clock. The transport records the refresh token solely to check rotation and the token submitted for revocation. Test output excludes credentials.
+
+| Case                     | Assertion                                                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Shared refresh           | Interrupting the first reader leaves two other readers able to use one committed replacement. A fresh Node process successfully authenticates with it. |
+| Late response            | Sign-out removes the grant before the response arrives. Only revocation can use the late replacement.                                                  |
+| Cleanup timeout          | A replacement arriving after the deadline cannot reopen the session. Cleanup remains unconfirmed.                                                      |
+| Lost refresh response    | A fresh process sees the outstanding claim and refuses to send the previous credentials.                                                               |
+| Lost revocation response | Local sign-out survives restart even when the issuer's acknowledgement never reaches the client.                                                       |
+
+The test also drops local save and close acknowledgements, validates the resulting rows by reading them back, and corrupts copies of the stored DID, issuer, audience and scope. [Restart checks](oauth-restart.test.ts) launch a new Node process against the same database file.
+
+This adapter is confined to the loopback fixture. The stock issuer shares the PDS origin. The fixture keeps pending login state in memory and uses a test binding. Its database contains disposable credentials in plaintext and is removed at teardown. A production adapter still needs a protected store, browser session binding and a policy for multiple live workers.
+
 ## Verify discovery and sync
 
 Run the [CI interop job](../../.github/workflows/ci.yml) locally from the workspace root with npm, Bun and loopback access. Use Node 24 (24.22.1 or later) or Node 26. Allow install scripts for the reference PDS and repeat the npm install after switching Node versions to rebuild the native SQLite bindings.
@@ -27,10 +62,11 @@ Run the [CI interop job](../../.github/workflows/ci.yml) locally from the worksp
 ```sh
 bun install --frozen-lockfile
 npm ci --prefix test/reference-pds
+bun run --cwd apps/client playwright install chromium
 bun run test:interop
 ```
 
-The job checks the [offline fixtures](../interop/README.md), type-checks the sync probe and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/effect-atproto/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, both account DIDs and blob CID. All six reads are anonymous.
+The job checks the [offline fixtures](../interop/README.md), type-checks the sync and OAuth probes, runs the [OAuth cases](#check-the-oauth-session-lifecycle) and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/effect-atproto/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, both account DIDs and blob CID. All six reads are anonymous.
 
 The packed client requests one repository per page and checks that the active account precedes the deactivated account. It also rejects the blob headers before writing any bytes, then downloads the same blob with a matching type and size.
 

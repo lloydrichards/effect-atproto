@@ -5,7 +5,7 @@
     "noEmit": true,
     "rootDirs": ["../../packages/core/dist", "../../packages/core/src"],
     "types": ["node"],
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023", "ES2024.Promise", "DOM", "DOM.Iterable"],
     "plugins": [
       {
         "name": "@effect/language-service",
@@ -13,6 +13,9 @@
         "barrelImportPackages": ["effect"],
         "effectFn": ["inferred-span", "untraced"],
         "allowedUnstableApis": [
+          "@effect/platform-node/NodeServices#layer",
+          "effect/process/ChildProcessSpawner#ChildProcessSpawner",
+          "effect/process/ChildProcess#make",
           "effect/http/FetchHttpClient#RequestInit",
           "effect/http/FetchHttpClient#layer",
           "effect/http/HttpClient#HttpClient",
@@ -25,5 +28,10 @@
       }
     ]
   },
-  "include": ["sync-probe.ts"]
+  "include": [
+    "sync-probe.ts",
+    "oauth.test.ts",
+    "oauth-restart.test.ts",
+    "oauth.ts"
+  ]
 }

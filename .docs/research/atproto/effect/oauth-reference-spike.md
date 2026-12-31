@@ -4,6 +4,18 @@ title: Real OAuth login, refresh, and revocation with the reference PDS
 description: Exercise the agreed Effect client and handler boundaries using the official OAuthServerAgent and OAuthVerifier.
 tags: [atproto, effect, oauth, dpop, interoperability]
 sources:
+  - id: lifecycle
+    resource: ../../../../test/reference-pds/oauth.test.ts
+    title: Stock handle login, interrupted reads and sign-out races
+  - id: lifecycle-store
+    resource: ../../../../test/reference-pds/oauth.ts
+    title: Loopback Node OAuth client and SQLite claims
+  - id: restart
+    resource: ../../../../test/reference-pds/oauth-restart.test.ts
+    title: Independent Node process verifying restore and closure
+  - id: current-lock
+    resource: ../../../../test/reference-pds/package-lock.json
+    title: Installed issuer and client versions
   - id: probe
     resource: https://github.com/lloydrichards/effect-atproto/blob/8315f179cf3ceebe5e1a5cc15080b10e6ab4bbe8/experiments/oauth-reference/probe.ts
     title: Browser login, protected query, refresh, cancellation, and revocation assertions
@@ -28,6 +40,24 @@ sources:
 ---
 
 # Real OAuth login, refresh, and revocation with the reference PDS
+
+## Stock client 0.12.0
+
+The reference suite runs `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0 and PDS 0.7.3. A Chromium login starts with a handle. The stock issuer and PDS share one loopback origin. The resolver and official server agent both use a transport that allows only the PDS and PLC fixture origins, prohibits redirects and requires a nonce on proof-bearing responses. The [packed consumer](oauth-client-api-design.md#authenticate-at-the-pds) exercises distinct origins with controlled responses.[^current-lock][^lifecycle-store][^lifecycle]
+
+The client serializes refresh for the DID. Its SQLite store records a claim before sending the refresh request and conditionally commits the replacement against that version. The test drops local acknowledgement of grant writes and closure. Read-back establishes the outcome. Wrong callback bindings, a mismatched issuer, duplicate state and replay cannot trigger another code exchange. Changing the stored subject, issuer, audience or scope prevents restore before network I/O.[^lifecycle-store][^lifecycle]
+
+| Issuer event                                                    | Local outcome                                                                                                                       |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Refresh succeeds while the first reader is interrupted          | Two waiting readers succeed on one rotation. A separate Node process uses the saved key and grant for a protected read.             |
+| Sign-out closes the session before the refresh response arrives | A replacement delivered within the cleanup deadline supplies the refresh token for revocation. No protected read leaves the client. |
+| Replacement misses the cleanup deadline                         | Local closure survives. Remote cleanup remains unconfirmed.                                                                         |
+| Refresh succeeds but the response is lost                       | The outstanding claim prevents a new process from reusing the old pair.                                                             |
+| Revocation succeeds but the response is lost                    | The client reports unconfirmed cleanup and retains local closure.                                                                   |
+
+A fresh process checks every final closure without network I/O. These runs cover one live owner, simulated acknowledgement loss and sequential process restarts. Pending callbacks remain in memory. Abrupt process death, competing live workers and a browser cookie binding are still open.[^lifecycle][^restart]
+
+## Archived control
 
 The official `OAuthServerAgent` handled the issuer exchanges behind the [agreed Effect client API](oauth-client-api-design.md). The official `OAuthVerifier` protected an Effect handler that yielded `CurrentAccount`. Each of three cases starts with a real browser sign-in and consent. The cases vary when sign-out happens relative to token rotation. Effect owned the application session, including when to save it, which callers shared a refresh, and when to close it.[^probe][^adapter][^fixture]
 
@@ -66,6 +96,14 @@ The same SQLite closure survived reopening in both cases. The new client could n
 - **Effect server.** Supply the request method, canonical URL, and headers to `OAuthVerifier.authenticateRequest` with the expected PDS audience and baseline scope. The adapter maps the verified subject into `CurrentAccount` and forwards the verifier's nonce and challenge headers. This works with the reference issuer's token state. An Effect PDS would still need its own authorization routes or an integrated issuer, token and replay state, and endpoint permission checks.[^fixture][^profile]
 
 Each case uses one public Node client, a DID-based login, one issuer on the PDS origin, and one live session owner. The timeout case holds the refresh response before cleanup can send revocation. The [remaining research](../research-questions.md#api-decisions-before-implementation) includes handle-based login and browser cookie binding, separate issuer and PDS origins, cancellation while a revocation request is on the wire, and recovery when a process dies during the callback, rotation, or sign-out.[^probe][^adapter]
+
+[^lifecycle]: Live Chromium and PDS assertions, including transport faults.
+
+[^lifecycle-store]: Account checks, conditional writes and bounded cleanup.
+
+[^restart]: Restart checks run against the same SQLite file.
+
+[^current-lock]: Isolated reference suite dependency graph.
 
 [^probe]: Assertions in the end-to-end browser and wire probe.
 

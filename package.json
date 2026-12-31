@@ -36,7 +36,7 @@
     "lint:policy": "bun tools/oxlint/check-policy.mjs",
     "test": "bun run --cwd packages/core build && bun run --cwd packages/effect-atproto build && vp run -r test:integration && vp run --filter @effect-atproto/core --filter @effect-atproto/bsky test",
     "test:fixtures": "bun test/interop/fixtures.ts",
-    "test:interop": "bun run test:fixtures && bun run --cwd packages/core build && bun run --cwd packages/effect-atproto pack:check --discovery && tsc -p test/reference-pds/tsconfig.json && bun run --cwd test/reference-pds probe:lex && bun run --cwd test/reference-pds probe:mixed && bun run --cwd apps/appview test:integration -t \"projects rich signed posts\"",
+    "test:interop": "bun run test:fixtures && bun run --cwd packages/core build && bun run --cwd packages/effect-atproto pack:check --discovery && tsc -p test/reference-pds/tsconfig.json && bun run --cwd test/reference-pds probe:oauth && bun run --cwd test/reference-pds probe:lex && bun run --cwd test/reference-pds probe:mixed && bun run --cwd apps/appview test:integration -t \"projects rich signed posts\"",
     "changeset": "changeset",
     "release:version": "changeset version && bun install --lockfile-only --ignore-scripts && oxfmt \"packages/effect-atproto/{CHANGELOG.md,package.json}\"",
     "prepare": "effect-tsgo patch --oxlint",

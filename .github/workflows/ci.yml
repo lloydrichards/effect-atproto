@@ -64,4 +64,5 @@ jobs:
       - *install
       - name: Install the reference PDS with native SQLite bindings
         run: npm ci --prefix test/reference-pds
+      - run: bun run --cwd apps/client playwright install --with-deps chromium
       - run: bun run test:interop

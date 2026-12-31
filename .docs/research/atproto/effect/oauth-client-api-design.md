@@ -56,7 +56,7 @@ sources:
 
 # Agreed Effect OAuth client API
 
-This design composes with the [XRPC API](xrpc-api-design.md). The [routing and replay](xrpc-oauth-replay.md) and [rotation resilience](xrpc-oauth-resilience.md) experiments use fake sessions and model one runtime. They establish the observed failure cases. The design below specifies the target behavior, including durable recovery rules that still need process-restart coverage.
+This design composes with the [XRPC API](xrpc-api-design.md). The [routing and replay](xrpc-oauth-replay.md) and [rotation resilience](xrpc-oauth-resilience.md) experiments use fake sessions and model one runtime. They establish the observed failure cases. The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) checks recovery in a separate Node process. Abrupt process death and concurrent owners still need coverage.
 
 The [OAuth reuse audit](oauth-reuse-audit.md) compares the Effect client proposal, Yielded Auth, and reference AT Protocol packages as implementation options. The [reference OAuth experiment](oauth-reference-spike.md) tests this API shape through a real login, shared refresh, and revocation.
 
@@ -109,7 +109,7 @@ const calls = Effect.gen(function* () {
 
 Session queries and procedures accept `routing` for one call. `XrpcClient.SessionRouting` validates a proxy DID and service fragment and an optional list of labeler DIDs with redaction preferences. The SDK sends `atproto-proxy` and `atproto-accept-labelers` to the same PDS. Repeated labelers share one entry and a request for redaction wins.[^session-client][^xrpc][^labelers]
 
-The packed consumer restores a fixture grant with `@atproto/oauth-client` 0.12.0. The official client reads issuer metadata at one origin and signs both attempts at the PDS origin. A controlled nonce challenge checks the proof, replayed JSON, routing headers and redirect policy. The second response fails if it redirects or lacks a nonce. This covers resource requests with a stored grant. Stock issuer login and refresh races remain separate checks.[^routing-test]
+The packed consumer restores a fixture grant with `@atproto/oauth-client` 0.12.0. The official client reads issuer metadata at one origin and signs both attempts at the PDS origin. A controlled nonce challenge checks the proof, replayed JSON, routing headers and redirect policy. The second response fails if it redirects or lacks a nonce. This covers resource requests with a stored grant. The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) checks browser login and refresh races separately.[^routing-test]
 
 Check the final destination before attaching credentials and sign each send with a fresh DPoP proof. Observe status, challenges, and nonce headers before endpoint error decoding, including nonce updates on success. Reject responses missing `DPoP-Nonce` when the request carried a DPoP proof. A recognized nonce challenge changes the proof. A recognized invalid-token challenge can trigger refresh. A generic 401 or insufficient permission alone leaves the request failed.[^oauth][^dpop]
 
