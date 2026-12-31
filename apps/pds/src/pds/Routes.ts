@@ -11,7 +11,6 @@ import {
   Predicate,
   Schema,
   Stream,
-  String as Text,
 } from "effect";
 import { traceCommitFrame } from "../../../../infra/PostTraceContext.js";
 import {
@@ -27,7 +26,7 @@ import {
   putRecord,
   TextPost,
 } from "./Contract.js";
-import { PdsRepository } from "./Repository.js";
+import { PdsHost, type PdsRepository } from "./Repository.js";
 
 const decodePost = Schema.decodeUnknownEffect(TextPost);
 
@@ -35,19 +34,16 @@ const { "#commit": commitMessage } =
   Data.taggedEnum<Xrpc.SubscriptionMessage<typeof subscribeRepos>>();
 
 const readableRepository = Effect.fnUntraced(function* (repo: string) {
-  const repository = yield* PdsRepository;
+  const repository = (yield* PdsHost).resolve(repo);
 
-  if (
-    repo !== repository.did &&
-    !Option.contains(repository.handle, Text.toLowerCase(repo))
-  )
+  if (Option.isNone(repository))
     return yield* Effect.fail(
       XrpcServer.error("InvalidRequest", {
         message: "The repository is not hosted by this PDS.",
       }),
     );
 
-  return repository;
+  return repository.value;
 });
 
 const writableRepository = Effect.fnUntraced(function* (
@@ -55,12 +51,11 @@ const writableRepository = Effect.fnUntraced(function* (
   writes: ReadonlyArray<{ readonly collection: string }>,
 ) {
   const account = yield* XrpcServer.CurrentAccount;
-  const repository = yield* PdsRepository;
+  const repository = (yield* PdsHost).resolve(repo);
 
   if (
-    (repo !== repository.did &&
-      !Option.contains(repository.handle, Text.toLowerCase(repo))) ||
-    account.did !== repository.did ||
+    Option.isNone(repository) ||
+    account.did !== repository.value.did ||
     !account.scopes.includes(PostWriteScope)
   )
     return yield* Effect.fail(XrpcServer.error("Forbidden"));
@@ -72,7 +67,7 @@ const writableRepository = Effect.fnUntraced(function* (
       }),
     );
 
-  return repository;
+  return repository.value;
 });
 
 const validatedPost = Effect.fnUntraced(function* (input: {
@@ -144,7 +139,7 @@ const batch = Effect.fnUntraced(function* (
     .pipe(Effect.catch(handleMutationFailure));
 });
 
-/** Supply the PDS repository and an account verifier to mount the routes. */
+/** Supply the host and an account verifier to mount the routes. */
 export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
   builder
     .handle(applyWrites, ({ input }) => batch(input), {
@@ -256,9 +251,9 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
       Sync.getRepoStatus,
       ({ params }) =>
         Effect.gen(function* () {
-          const repository = yield* PdsRepository;
+          const repository = (yield* PdsHost).resolve(params.did);
 
-          if (params.did !== repository.did)
+          if (Option.isNone(repository))
             return yield* Effect.fail(XrpcServer.error("RepoNotFound"));
 
           return { did: params.did, active: true };
@@ -269,9 +264,9 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
       getRepo,
       ({ params }) =>
         Effect.gen(function* () {
-          const repository = yield* PdsRepository;
+          const repository = (yield* PdsHost).resolve(params.did);
 
-          if (params.did !== repository.did)
+          if (Option.isNone(repository))
             return yield* Effect.fail(XrpcServer.error("RepoNotFound"));
 
           if (params.since !== undefined)
@@ -281,7 +276,7 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
               }),
             );
 
-          const snapshot = yield* repository.snapshot;
+          const snapshot = yield* repository.value.snapshot;
 
           if (Option.isNone(snapshot))
             return yield* Effect.fail(XrpcServer.error("RepoNotFound"));
@@ -314,8 +309,8 @@ export const PdsRoutes = XrpcServer.layer(PdsApi, (builder) =>
       subscribeRepos,
       ({ params }) =>
         Stream.unwrap(
-          Effect.map(PdsRepository, (repository) =>
-            repository.events(params.cursor).pipe(
+          Effect.map(PdsHost, (host) =>
+            host.events(params.cursor).pipe(
               Stream.map((payload) => commitMessage({ payload })),
               Stream.mapError((error) =>
                 XrpcServer.error(

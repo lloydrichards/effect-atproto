@@ -1,4 +1,3 @@
-import { SignedRepo } from "@effect-atproto/core";
 import { signingKeypair } from "./signing.js";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { BunHttpServer } from "@effect/platform-bun";
@@ -13,7 +12,7 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { localSession } from "../../../pds/src/pds/LocalSession.js";
-import { PdsRepository } from "../../../pds/src/pds/Repository.js";
+import { PdsHost } from "../../../pds/src/pds/Repository.js";
 import { PdsRoutes } from "../../../pds/src/pds/Routes.js";
 
 const serverLayer = <A, E, R>(routes: Layer.Layer<A, E, R>, port = 0) =>
@@ -50,10 +49,7 @@ export const startPds = Effect.fn("Test.startPds")(function* (
   const did = `did:plc:${Text.repeat(label, 24)}` as const;
   const key = yield* signingKeypair;
 
-  const repo = PdsRepository.layer({ did }).pipe(
-    Layer.provide(
-      SignedRepo.Signer.layerFromKeypair({ accountDid: did, keypair: key }),
-    ),
+  const repo = PdsHost.layer([{ did, key }]).pipe(
     Layer.provide(
       SqliteClient.layer({ filename: `${directory}/pds-${label}.sqlite` }),
     ),
@@ -61,7 +57,10 @@ export const startPds = Effect.fn("Test.startPds")(function* (
 
   const origin = yield* launch(
     PdsRoutes.pipe(
-      Layer.provide([repo, localSession(did, Redacted.make(token))]),
+      Layer.provide([
+        repo,
+        localSession([{ did, token: Redacted.make(token) }]),
+      ]),
     ),
   );
 

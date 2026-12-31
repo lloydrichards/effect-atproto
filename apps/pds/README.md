@@ -1,6 +1,14 @@
 # Personal Data Server
 
-Effect HTTP server for each test account’s repository. The two-PDS demo runs one copy of this app for each account.
+Effect HTTP server for signed test repositories. The two-PDS demo starts a separate process for each account.
+
+## Host multiple accounts in one process
+
+The [PDS host Layer](src/pds/Repository.ts) accepts a nonempty list of accounts. Provide one SQLite client for the host and one signing key per DID. Mount `PdsRoutes` with that host and an account verifier. The [loopback tests](test/Pds.test.ts) use separate bearer credentials for Alice and Bob. A credential that matches both accounts fails authentication.
+
+The host resolves a record request by DID or handle and checks write access against the resolved DID. Each account has its own signed head and current blocks. SQLite commits the head, changed blocks and public event together. Subscribers resume from a single host cursor across accounts. Reopen the database with all of its configured DIDs and the same keys.
+
+Use a fresh test database for the block store. The environment variables below configure one account per process. The in-memory OAuth issuer still serves a single account. Reads and staging currently assemble a full CAR in memory.
 
 ## Run
 
