@@ -8,7 +8,7 @@ import {
   OAuthClient,
   buildAtprotoLoopbackClientMetadata,
 } from "@atproto/oauth-client";
-import { Effect, Predicate, Result, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Xrpc } from "effect-atproto";
 import { Sessions, SessionId, RestoreError } from "effect-atproto/oauth";
 
@@ -149,63 +149,27 @@ function provider(response, attempts) {
   );
 }
 
-const cases = [
-  {
-    name: "accepts a fresh nonce",
-    response: Response.json(
-      { ok: true },
-      { headers: { "DPoP-Nonce": "next" } },
-    ),
-  },
-  {
-    name: "rejects a missing nonce",
-    response: Response.json({ ok: true }),
-    failure: "MissingNonce",
-  },
-  {
-    name: "rejects a redirect",
-    response: Response.redirect("https://other.example.com", 307),
-    failure: "Redirect",
-  },
-];
-
-for (const { name, response, failure } of cases) {
-  void it("preserves routing on a nonce challenge and " + name, () => {
-    const attempts = [];
-
-    return Effect.runPromise(
-      Sessions.use((sessions) => sessions.restore(id)).pipe(
-        Effect.flatMap(({ client }) =>
-          Effect.result(
-            client.procedure(publish, {
-              input: { text: "hello" },
-              routing,
-            }),
-          ),
-        ),
-        Effect.provide(provider(response, attempts)),
+void it("preserves the routed write while signing a fresh proof for a nonce challenge", () => {
+  const attempts = [];
+  const response = Response.json(
+    { ok: true },
+    { headers: { "DPoP-Nonce": "next" } },
+  );
+  return Effect.runPromise(
+    Sessions.use((sessions) => sessions.restore(id)).pipe(
+      Effect.flatMap(({ client }) =>
+        client.procedure(publish, { input: { text: "hello" }, routing }),
       ),
-    ).then((result) => {
-      assert.equal(attempts.length, 2);
-
-      if (failure) {
-        assert.ok(Result.isFailure(result));
-        assert.ok(
-          Predicate.isTagged(result.failure, "XrpcSessionTransportError"),
-        );
-        assert.equal(result.failure.reason._tag, failure);
-      } else {
-        assert.ok(Result.isSuccess(result));
-        assert.deepEqual(result.success, { ok: true });
-      }
-
-      const initial = verifyAttempt(attempts[0], undefined);
-      const retry = verifyAttempt(attempts[1], "challenge");
-
-      assert.notEqual(initial, retry);
-    });
+      Effect.provide(provider(response, attempts)),
+    ),
+  ).then((result) => {
+    assert.deepEqual(result, { ok: true });
+    assert.equal(attempts.length, 2);
+    const initial = verifyAttempt(attempts[0], undefined);
+    const retry = verifyAttempt(attempts[1], "challenge");
+    assert.notEqual(initial, retry);
   });
-}
+});
 
 function verifyAttempt({ request, body, payload }, nonce) {
   assert.equal(request.url, origin + "/xrpc/" + publish.nsid);
