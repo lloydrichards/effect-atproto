@@ -359,7 +359,24 @@ To serve a public subscription, register the shared descriptor with `.handle(end
 
 ## Send authenticated requests
 
-Pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. The client requires a `DPoP-Nonce` response header. Catch `XrpcSessionTransportError` on the call and inspect `error.reason._tag` to distinguish a missing nonce (`"MissingNonce"`) from a failed send (`"Send"`). Use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to handle the adapter’s typed failure in `reason.cause`. Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
+Use `effect-atproto/oauth` when your app owns login, callback routing and sign-out. Provide `Sessions.layer(acquireAdapter)` at the application boundary. The [browser example](https://github.com/lloydrichards/effect-atproto/blob/main/examples/statusphere/Browser.ts) and [Node example](https://github.com/lloydrichards/effect-atproto/blob/main/test/reference-pds/oauth.ts) supply different stores and transports. The SDK has no OAuth provider dependency.
+
+Pass a handle or DID, scopes including `atproto`, a redacted context binding and a continuation key to `beginLogin`. Open the returned URL. Pass the original callback parameters and binding to `completeLogin`. Associate the returned `sessionId` with the signed-in user. Check ownership before restoring or closing a grant.
+
+```ts
+import { Effect } from "effect";
+import { Sessions, type SessionId } from "effect-atproto/oauth";
+import { Post } from "effect-atproto/bsky";
+
+export const publishWithGrant = (id: SessionId, text: string) =>
+  Sessions.use((sessions) => sessions.restore(id)).pipe(
+    Effect.flatMap((account) => Post.createWithSession(account, { text })),
+  );
+```
+
+A restored account contains a DID, PDS origin, granted scope and a bound client. The adapter handles refresh. Check `matchesGrant(expectedDid)` on successful token responses before the OAuth client normalizes them. A failed local `signOut` returns `OAuthStoreError`. After local closure the result describes issuer cleanup or a previous closure.
+
+For a transport you already own, pass your OAuth session's verified PDS origin and DPoP transport to `XrpcClient.fromSession`. The client requires a `DPoP-Nonce` response header. Catch `XrpcSessionTransportError` on the call and inspect `error.reason._tag` to distinguish a missing nonce (`"MissingNonce"`) from a failed send (`"Send"`). Use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to handle the adapter’s typed failure in `reason.cause`. Your OAuth transport owns sign-in, token refresh, and replay. [OAuth integration notes](https://github.com/lloydrichards/effect-atproto/blob/main/.docs/research/atproto/effect/oauth-reuse-audit.md)
 
 Use `XrpcClient.SessionQuery` or `XrpcClient.SessionProcedure` for a helper that accepts a session client's method. Omit `origin` when calling it. The session selects the PDS.
 

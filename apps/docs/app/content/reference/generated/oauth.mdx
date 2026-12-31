@@ -1,0 +1,340 @@
+# OAuth
+
+Sign in and restore an account with [`Sessions`](#sessions-class). Provide one Layer
+per application registration. The adapter owns credentials and refresh.
+
+```ts
+import {
+  Sessions,
+  SessionId,
+  matchesGrant,
+  LoginError,
+  RestoreError,
+  StoreError,
+  type LoginOptions,
+  type LoginReceipt,
+  type SignOutResult,
+  type Adapter,
+} from "effect-atproto/oauth";
+```
+
+## Quickstart
+
+**Example** (Restore a selected authorization before posting)
+
+```ts
+import { Effect } from "effect"
+import { Sessions, type SessionId } from "effect-atproto/oauth"
+import { Post } from "effect-atproto/bsky"
+
+const publish = (id: SessionId, text: string) =>
+  Sessions.use((sessions) => sessions.restore(id)).pipe(
+    Effect.flatMap((account) => Post.createWithSession(account, { text }))
+  )
+```
+
+## Sessions
+
+### Sessions (class)
+
+Manage grants across requests. Use `Sessions.layer` to acquire the platform adapter.
+Keep the selected session ID in the application's authenticated context.
+
+**Signature**
+
+```ts
+declare class Sessions
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L92)
+
+#### beginLogin
+
+Start a bound attempt and return the URL for the application to open.
+
+**Signature**
+
+```ts
+readonly beginLogin: (
+  options: LoginOptions,
+) => Effect.Effect<URL, LoginError | StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L96)
+
+#### completeLogin
+
+Pass the original callback parameters, preserving duplicates.
+
+**Signature**
+
+```ts
+readonly completeLogin: (
+  params: URLSearchParams,
+  options: Pick<LoginOptions, "binding">,
+) => Effect.Effect<LoginReceipt, LoginError | StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L100)
+
+#### restore
+
+Return a bound account. Later sends can fail with the same recovery reasons.
+
+**Signature**
+
+```ts
+readonly restore: (
+  id: SessionId,
+) => Effect.Effect<
+  XrpcClient.OAuthAccount<RestoreError | StoreError>,
+  RestoreError | StoreError
+>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L105)
+
+#### signOut
+
+Close the local grant first, then report remote cleanup as data.
+
+**Signature**
+
+```ts
+readonly signOut: (
+  id: SessionId,
+) => Effect.Effect<SignOutResult, StoreError>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L112)
+
+#### layer
+
+Share an adapter and release its resources when the Layer closes.
+
+**Signature**
+
+```ts
+static readonly layer: <E, R>(acquire: Effect.Effect<Adapter, E, R>) => Layer.Layer<Sessions, E, Exclude<R, import("effect/Scope").Scope>>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L124)
+
+### SessionId
+
+Decode a stored authorization reference. Check ownership in the application before using it.
+
+**Signature**
+
+```ts
+declare const SessionId: Schema.brand<Schema.NonEmptyString, "OAuthSessionId">
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L35)
+
+### SessionId (type alias)
+
+An opaque identifier for one grant. A DID can have multiple grants.
+
+**Signature**
+
+```ts
+type SessionId = string & Brand.Brand<"OAuthSessionId">
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L40)
+
+### LoginOptions (interface)
+
+The initiating context and an app-defined lookup key for the return destination.
+
+**Signature**
+
+```ts
+export interface LoginOptions {
+  readonly account: Syntax.AtIdentifier
+  readonly scopes: ReadonlyArray<string>
+  readonly binding: Redacted.Redacted
+  readonly continuation: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L67)
+
+### LoginReceipt (interface)
+
+The saved authorization and the continuation from the claimed attempt.
+
+**Signature**
+
+```ts
+export interface LoginReceipt {
+  readonly sessionId: SessionId
+  readonly did: Syntax.Did
+  readonly continuation: string
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L75)
+
+### SignOutResult (type alias)
+
+Local closure succeeded. Only `acknowledged` confirms an issuer response for the submitted token.
+
+**Signature**
+
+```ts
+type SignOutResult = "acknowledged" | "unsupported" | "unconfirmed" | "already-closed"
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L82)
+
+## Adapters
+
+### Adapter (interface)
+
+Supply the platform's login flow and signed transport. Bind the state to
+the initiating context, verify issuer and subject, claim each callback once
+and keep refresh and sign-out under the same store owner. A restored
+transport must check for local closure before every authenticated dispatch.
+
+**Signature**
+
+```ts
+export interface Adapter {
+    readonly beginLogin: Sessions["Service"]["beginLogin"];
+    readonly completeLogin: Sessions["Service"]["completeLogin"];
+    readonly restore: (id: SessionId) => Effect.Effect<XrpcClient.Session<RestoreError | StoreError> & {
+        readonly did: Syntax.Did;
+        readonly scope: string;
+    }, RestoreError | StoreError>;
+    readonly signOut: Sessions["Service"]["signOut"];
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L134)
+
+#### beginLogin
+
+Discover the verified account and save a bound, expiring authorization attempt.
+
+**Signature**
+
+```ts
+readonly beginLogin: Sessions["Service"]["beginLogin"];
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L136)
+
+#### completeLogin
+
+Claim the attempt and return a receipt after the grant is durably saved.
+
+**Signature**
+
+```ts
+readonly completeLogin: Sessions["Service"]["completeLogin"];
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L138)
+
+#### restore
+
+Supply a signed transport and the actual granted scope for this authorization.
+
+**Signature**
+
+```ts
+readonly restore: (id: SessionId) => Effect.Effect<
+  XrpcClient.Session<RestoreError | StoreError> & {
+    readonly did: Syntax.Did;
+    readonly scope: string;
+  },
+  RestoreError | StoreError
+>;
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L140)
+
+#### signOut
+
+Prevent dispatch and replay before attempting issuer cleanup.
+
+**Signature**
+
+```ts
+readonly signOut: Sessions["Service"]["signOut"];
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L148)
+
+### matchesGrant
+
+Check the subject, token type and baseline permission on the raw token
+response before an SDK can replace the subject with the stored DID.
+The provider must still validate the full grant and issuer.
+
+**Signature**
+
+```ts
+declare const matchesGrant: (
+  did: Syntax.Did
+) => <I>(
+  input: I
+) => input is I & { readonly sub: `did:${string}:${string}`; readonly scope: string; readonly token_type: "DPoP" }
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L159)
+
+## Errors
+
+### LoginError (class)
+
+Sign-in failed before a verified account could be returned.
+
+**Signature**
+
+```ts
+export class LoginError extends Data.TaggedError("OAuthLoginError")<{
+  readonly reason:
+    | "discovery"
+    | "denied"
+    | "callback"
+    | "exchange"
+    | "identity"
+    | "scope";
+}> {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L46)
+
+### RestoreError (class)
+
+The grant cannot currently serve a request. Start a new login for `reauthorize`.
+
+**Signature**
+
+```ts
+export class RestoreError extends Data.TaggedError("OAuthRestoreError")<{
+  readonly cause?: XrpcClient.SessionOriginError;
+  readonly reason:
+    | "closed"
+    | "refresh-in-progress"
+    | "reauthorize"
+    | "unavailable";
+}> {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L57)
+
+### StoreError (class)
+
+The store could not establish the durable outcome of an operation.
+
+**Signature**
+
+```ts
+export class StoreError extends Data.TaggedError("OAuthStoreError") {}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/OAuth.ts#L43)

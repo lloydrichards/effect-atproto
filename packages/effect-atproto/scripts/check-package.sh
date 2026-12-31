@@ -38,6 +38,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as sdk from "effect-atproto";
 import * as bsky from "effect-atproto/bsky";
+import * as oauth from "effect-atproto/oauth";
+assert.deepEqual(Object.keys(oauth), ["LoginError", "RestoreError", "SessionId", "Sessions", "StoreError", "matchesGrant"]);
 import * as generator from "effect-atproto/lexicon-generator";
 assert.deepEqual(Object.keys(generator), [
   "Document", "DocumentFromJsonString", "GenerationError", "generate", "readDirectory", "readSource",
@@ -58,7 +60,7 @@ assert.equal(pkg.peerDependenciesMeta["@atproto/repo"].optional, true);
 assert.deepEqual(Object.keys(sdk), modules);
 assert.deepEqual(Object.keys(pkg.exports).sort(), [
   ".", ...modules.map(name => "./" + name), "./bsky", "./bsky/Post", "./bsky/Profile",
-  "./lexicon-generator",
+  "./lexicon-generator", "./oauth",
 ]);
 for (const name of modules) {
   assert.equal(await import("effect-atproto/" + name), sdk[name]);

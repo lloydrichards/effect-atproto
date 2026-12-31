@@ -9,7 +9,8 @@ import {
   buildAtprotoLoopbackClientMetadata,
 } from "@atproto/oauth-client";
 import { Effect, Predicate, Result, Schema } from "effect";
-import { Xrpc, XrpcClient } from "effect-atproto";
+import { Xrpc } from "effect-atproto";
+import { Sessions, SessionId, RestoreError } from "effect-atproto/oauth";
 
 const origin = "https://pds.example.com";
 const sub = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -44,7 +45,22 @@ const metadata = {
 
 const dpopKey = await JoseKey.generate(["ES256"]);
 
-function restore(response, attempts) {
+const id = SessionId.make("fixture-grant");
+
+/**
+ * @template A
+ * @param {() => Promise<A>} start
+ * @returns {Effect.Effect<A, RestoreError>}
+ */
+const official = (start) =>
+  Effect.callback((resume) => {
+    void start().then(
+      (value) => resume(Effect.succeed(value)),
+      () => resume(Effect.fail(new RestoreError({ reason: "unavailable" }))),
+    );
+  });
+
+function provider(response, attempts) {
   const grant = {
     dpopKey,
     authMethod: { method: "none" },
@@ -110,7 +126,27 @@ function restore(response, attempts) {
     },
   });
 
-  return oauth.restore(sub);
+  return Sessions.layer(
+    Effect.succeed({
+      beginLogin: () => Effect.die("unexpected login"),
+      completeLogin: () => Effect.die("unexpected callback"),
+      signOut: () => Effect.die("unexpected logout"),
+      restore: Effect.fnUntraced(function* (selected) {
+        assert.equal(selected, id);
+
+        const session = yield* official(() => oauth.restore(sub));
+
+        const info = yield* official(() => session.getTokenInfo());
+
+        return {
+          did: info.sub,
+          origin: info.aud,
+          scope: info.scope,
+          send: (url, init) => official(() => session.fetchHandler(url, init)),
+        };
+      }),
+    }),
+  );
 }
 
 const cases = [
@@ -137,40 +173,37 @@ for (const { name, response, failure } of cases) {
   void it("preserves routing on a nonce challenge and " + name, () => {
     const attempts = [];
 
-    return restore(response, attempts)
-      .then((session) =>
-        Effect.runPromise(
-          XrpcClient.fromOAuthSession(session).pipe(
-            Effect.flatMap(({ client }) =>
-              Effect.result(
-                client.procedure(publish, {
-                  input: { text: "hello" },
-                  routing,
-                }),
-              ),
-            ),
+    return Effect.runPromise(
+      Sessions.use((sessions) => sessions.restore(id)).pipe(
+        Effect.flatMap(({ client }) =>
+          Effect.result(
+            client.procedure(publish, {
+              input: { text: "hello" },
+              routing,
+            }),
           ),
         ),
-      )
-      .then((result) => {
-        assert.equal(attempts.length, 2);
+        Effect.provide(provider(response, attempts)),
+      ),
+    ).then((result) => {
+      assert.equal(attempts.length, 2);
 
-        if (failure) {
-          assert.ok(Result.isFailure(result));
-          assert.ok(
-            Predicate.isTagged(result.failure, "XrpcSessionTransportError"),
-          );
-          assert.equal(result.failure.reason._tag, failure);
-        } else {
-          assert.ok(Result.isSuccess(result));
-          assert.deepEqual(result.success, { ok: true });
-        }
+      if (failure) {
+        assert.ok(Result.isFailure(result));
+        assert.ok(
+          Predicate.isTagged(result.failure, "XrpcSessionTransportError"),
+        );
+        assert.equal(result.failure.reason._tag, failure);
+      } else {
+        assert.ok(Result.isSuccess(result));
+        assert.deepEqual(result.success, { ok: true });
+      }
 
-        const initial = verifyAttempt(attempts[0], undefined);
-        const retry = verifyAttempt(attempts[1], "challenge");
+      const initial = verifyAttempt(attempts[0], undefined);
+      const retry = verifyAttempt(attempts[1], "challenge");
 
-        assert.notEqual(initial, retry);
-      });
+      assert.notEqual(initial, retry);
+    });
   });
 }
 

@@ -1,4 +1,5 @@
 import { isSpaceSeparatedValue } from "@atproto/oauth-client-browser";
+import type { RestoreError, StoreError } from "effect-atproto/oauth";
 import { Repo, Xrpc, XrpcClient } from "effect-atproto";
 import {
   Array as Arr,
@@ -34,7 +35,7 @@ class HistoryUnavailable extends Data.TaggedError("HistoryUnavailable")<{
 
 export class CurrentAccount extends Context.Service<
   CurrentAccount,
-  XrpcClient.OAuthAccount
+  XrpcClient.OAuthAccount<RestoreError | StoreError>
 >()("statusphere/CurrentAccount") {}
 
 export const syncStatuses = Effect.fn("Status.syncStatuses")(function* (

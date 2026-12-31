@@ -753,6 +753,7 @@ for (const [path, scenario] of [
       hasText: "effect-atproto/lexicon-generator",
     });
 
+    const oauth = menu.locator("summary", { hasText: "effect-atproto/oauth" });
     const bsky = menu.locator("summary", { hasText: "effect-atproto/bsky" });
 
     return page
@@ -769,6 +770,8 @@ for (const [path, scenario] of [
       .then(() => core.press("Tab"))
       .then(() => expect(generator).toBeFocused())
       .then(() => generator.press("Tab"))
+      .then(() => expect(oauth).toBeFocused())
+      .then(() => oauth.press("Tab"))
       .then(() => expect(bsky).toBeFocused())
       .then(() => page.setViewportSize({ width: 1280, height: 450 }))
       .then(() => expect(bsky).toBeInViewport({ ratio: 1 }))

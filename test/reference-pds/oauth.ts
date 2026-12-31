@@ -14,10 +14,22 @@ import {
   type NodeSavedState,
 } from "@atproto/oauth-client-node";
 import Database from "better-sqlite3";
-import { Clock, Data, Effect, Option, Result, Schema } from "effect";
-import { XrpcClient } from "../../packages/core/dist/index.js";
+import {
+  Array as Arr,
+  Clock,
+  Data,
+  Effect,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+import { Base64Url } from "effect/encoding";
+import { Syntax, type XrpcClient } from "effect-atproto";
+import * as OAuth from "effect-atproto/oauth";
 
-export class SessionError extends Data.TaggedError("SessionError")<{
+class SessionError extends Data.TaggedError("SessionError")<{
   stage: "login" | "callback" | "restore" | "storage" | "cleanup" | "closed";
 }> {}
 
@@ -44,13 +56,13 @@ const encode = Schema.encodeResult(Grant);
 const decode = Schema.decodeUnknownResult(Grant);
 
 type Row = {
-  did: string;
+  did: Syntax.Did;
   issuer: string;
   audience: string;
   client: string;
   endpoint: string;
   version: number;
-  phase: "exchange" | "ready" | "rotating" | "closed";
+  phase: "exchange" | "ready" | "rotating" | "closed" | "reauthorize";
   grant: unknown;
 };
 
@@ -94,8 +106,84 @@ export function callbackFor(origin: string) {
   return callback;
 }
 
-// One owner per authorization. Only this loopback fixture enables HTTP.
-export function openOAuth(options: Options) {
+const storage = <A>(run: () => A) =>
+  Effect.try({ try: run, catch: () => new OAuth.StoreError() });
+
+// One client per grant keeps the SDK's DID-keyed store isolated.
+const make = Effect.fnUntraced(function* (options: Options) {
+  const db = yield* Effect.acquireRelease(
+    storage(() => new Database(options.file)),
+    (database) => Effect.sync(() => database.close()),
+  );
+
+  yield* storage(() =>
+    db.exec(`CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY, did TEXT NOT NULL, issuer TEXT NOT NULL, audience TEXT NOT NULL,
+      client TEXT NOT NULL, endpoint TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0,
+      phase TEXT NOT NULL, grant TEXT)`),
+  );
+
+  const owners = new Map<OAuth.SessionId, ReturnType<typeof owner>>();
+  const attempts = new Map<string, OAuth.SessionId>();
+  yield* Effect.addFinalizer(() =>
+    Effect.forEach(
+      owners.values(),
+      (entry) =>
+        call("cleanup", () => entry.client[Symbol.asyncDispose]()).pipe(
+          Effect.orDie,
+        ),
+      { discard: true },
+    ),
+  );
+
+  const open = (id: OAuth.SessionId) =>
+    storage(() => {
+      const existing = owners.get(id);
+
+      if (existing) return existing;
+      const entry = owner(options, db, id);
+      owners.set(id, entry);
+
+      return entry;
+    });
+
+  return {
+    beginLogin: Effect.fnUntraced(function* (input) {
+      if (!Redacted.value(input.binding))
+        return yield* new OAuth.LoginError({ reason: "callback" });
+
+      if (Arr.some(input.scopes, (scope) => scope !== "atproto"))
+        return yield* new OAuth.LoginError({ reason: "scope" });
+
+      const id = OAuth.SessionId.make(
+        Base64Url.encode(SecureRandom.randomBytesUnsafe(24)),
+      );
+
+      const grant = yield* open(id);
+      const { url, state } = yield* grant.beginLogin(input);
+      attempts.set(state, id);
+
+      return url;
+    }),
+    completeLogin: Effect.fnUntraced(function* (params, { binding }) {
+      const state = params.get("state") ?? "";
+      const id = attempts.get(state);
+
+      if (!id) return yield* new OAuth.LoginError({ reason: "callback" });
+      const grant = yield* open(id);
+
+      return yield* grant.completeLogin(params, binding, () =>
+        attempts.delete(state),
+      );
+    }),
+    restore: (id) => open(id).pipe(Effect.flatMap((grant) => grant.restore())),
+    signOut: (id) => open(id).pipe(Effect.flatMap((grant) => grant.signOut())),
+  } satisfies OAuth.Adapter;
+});
+
+export const layer = (options: Options) => OAuth.Sessions.layer(make(options));
+
+function owner(options: Options, db: Database.Database, id: OAuth.SessionId) {
   const origins = new Set([options.origin, options.plcUrl]);
 
   for (const origin of origins) {
@@ -109,26 +197,21 @@ export function openOAuth(options: Options) {
       throw new SessionError({ stage: "login" });
   }
 
-  const db = new Database(options.file);
-  db.exec(`CREATE TABLE IF NOT EXISTS sessions (
-    id TEXT PRIMARY KEY, did TEXT NOT NULL, issuer TEXT NOT NULL, audience TEXT NOT NULL,
-    client TEXT NOT NULL, endpoint TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0,
-    phase TEXT NOT NULL, grant TEXT)`);
-
   const clientMetadata = buildAtprotoLoopbackClientMetadata({
     redirect_uris: [callbackFor(options.origin).href],
     scope: "atproto",
   });
 
   const pending = new Map<string, NodeSavedState>();
-  let sessionId = Option.none<string>();
+  let preparing = false;
 
   let login = Option.none<{
-    did: string;
+    did: Syntax.Did;
     issuer: string;
     audience: string;
     endpoint: string;
-    binding: string;
+    binding: Redacted.Redacted;
+    continuation: string;
     expires: number;
   }>();
 
@@ -142,7 +225,7 @@ export function openOAuth(options: Options) {
   );
 
   function read() {
-    const row = Option.isSome(sessionId) && select.get(sessionId.value);
+    const row = select.get(id);
 
     if (!row || row.client !== clientMetadata.client_id)
       throw new SessionError({ stage: "storage" });
@@ -155,7 +238,7 @@ export function openOAuth(options: Options) {
 
     if (row.phase === "closed") return undefined;
     db.prepare("UPDATE sessions SET phase='closed', grant=NULL WHERE id=?").run(
-      Option.getOrUndefined(sessionId),
+      id,
     );
 
     return row;
@@ -192,12 +275,7 @@ export function openOAuth(options: Options) {
     const saved = db
       .prepare(`UPDATE sessions SET phase='ready', version=version+1, grant=?
       WHERE id=? AND version=? AND phase=?`)
-      .run(
-        encoded.success,
-        Option.getOrUndefined(sessionId),
-        version,
-        current ? "rotating" : "exchange",
-      );
+      .run(encoded.success, id, version, current ? "rotating" : "exchange");
 
     if (options.acknowledge?.("save") === false) {
       const committed = read();
@@ -219,7 +297,7 @@ export function openOAuth(options: Options) {
       throw new SessionError({ stage: "login" });
     request.signal.throwIfAborted();
 
-    if (Option.isNone(sessionId)) return;
+    if (preparing) return undefined;
     const row = read();
 
     if (
@@ -231,44 +309,88 @@ export function openOAuth(options: Options) {
 
     // Claim the refresh before the first token POST. Only this owner's SDK
     // nonce retry can reuse that claim while the SDK holds its per-DID lock.
-    if (request.url !== row.endpoint || row.phase === "exchange") return;
+    if (request.url !== row.endpoint) {
+      if (
+        request.method === "POST" &&
+        request.headers.has("dpop") &&
+        !request.headers.has("authorization") &&
+        row.phase !== "closed"
+      )
+        throw new SessionError({ stage: "storage" });
+
+      return undefined;
+    }
+
+    if (row.phase === "exchange") return row;
 
     if (
       row.phase === "rotating" &&
       Option.getOrUndefined(rotation)?.version === row.version
     )
-      return;
+      return row;
 
     const claim = db
       .prepare(`UPDATE sessions SET phase='rotating'
       WHERE id=? AND phase='ready' AND version=?`)
-      .run(sessionId.value, row.version);
+      .run(id, row.version);
 
     if (claim.changes !== 1) throw new SessionError({ stage: "closed" });
     rotation = Option.some({
       version: row.version,
       done: Promise.withResolvers<NodeSavedSession>(),
     });
+
+    return row;
   }
 
   const { wire } = options;
 
   const safeFetch: Fetch = (input, init) => {
     const request = new Request(input, { ...init, redirect: "error" });
-    guard(request);
+    const exchange = guard(request);
 
-    return wire(request, { redirect: "error" }).then((response) => {
-      if (
-        response.redirected ||
-        (response.status >= 300 && response.status < 400) ||
-        (request.headers.has("dpop") && !response.headers.get("DPoP-Nonce"))
-      ) {
-        void response.body?.cancel().catch(() => undefined);
-        throw new SessionError({ stage: "storage" });
-      }
+    return wire(request, { redirect: "error" })
+      .then((response) => {
+        if (
+          response.redirected ||
+          (response.status >= 300 && response.status < 400) ||
+          (request.headers.has("dpop") && !response.headers.get("DPoP-Nonce"))
+        ) {
+          void response.body?.cancel().catch(() => undefined);
+          throw new SessionError({ stage: "storage" });
+        }
 
-      return response;
-    });
+        if (!exchange) return response;
+
+        if (!response.ok) {
+          if (response.status !== 400 && response.status !== 401)
+            rotation = Option.none();
+
+          return response;
+        }
+
+        // OAuthServerAgent.refresh substitutes the old sub in its result.
+        return response
+          .clone()
+          .json()
+          .catch(() => null)
+          .then((raw) => {
+            if (OAuth.matchesGrant(exchange.did)(raw)) return response;
+            void response.body?.cancel().catch(() => undefined);
+            rotation = Option.none();
+            db.prepare(
+              "UPDATE sessions SET phase='reauthorize', grant=NULL WHERE id=? AND phase IN ('exchange','rotating') AND version=?",
+            ).run(id, exchange.version);
+            throw new OAuth.RestoreError({ reason: "reauthorize" });
+          });
+      })
+      .catch((cause: unknown) => {
+        // A failed exchange cannot still have a live owner. The durable claim
+        // stops this process and a restarted process from replaying the grant.
+        if (exchange) rotation = Option.none();
+
+        throw cause;
+      });
   };
 
   const client = new NodeOAuthClient({
@@ -303,104 +425,162 @@ export function openOAuth(options: Options) {
     },
   });
 
-  const beginLogin = Effect.fn("OAuth.beginLogin")(function* (
-    account: string,
-    binding: string,
+  const beginLogin = Effect.fn("NodeOAuth.beginLogin")(function* (
+    input: OAuth.LoginOptions,
   ) {
-    if (Option.isSome(login) || Option.isSome(sessionId) || !binding)
-      return yield* new SessionError({ stage: "login" });
+    preparing = true;
 
-    const { identityInfo, metadata, pds } = yield* call("login", () =>
-      client.oauthResolver.resolveFromIdentity(account),
-    );
-
-    const url = yield* call("login", () => client.authorize(identityInfo.did));
+    const { identityInfo, metadata, pds } = yield* Effect.tryPromise({
+      try: () => client.oauthResolver.resolveFromIdentity(input.account),
+      catch: () => new OAuth.LoginError({ reason: "discovery" }),
+    });
 
     if (
-      url.origin !== options.origin ||
+      !Schema.is(Syntax.Did)(identityInfo.did) ||
       metadata.issuer !== options.origin ||
+      !metadata.pushed_authorization_request_endpoint ||
       pds.origin !== options.origin
     )
-      return yield* new SessionError({ stage: "login" });
+      return yield* new OAuth.LoginError({ reason: "identity" });
+
+    const url = yield* Effect.tryPromise({
+      try: () => client.authorize(identityInfo.did),
+      catch: () => new OAuth.LoginError({ reason: "discovery" }),
+    });
+
+    preparing = false;
+    const [state] = pending.keys();
+
+    if (
+      !state ||
+      url.origin !== options.origin ||
+      !url.searchParams.has("request_uri")
+    )
+      return yield* new OAuth.LoginError({ reason: "identity" });
     login = Option.some({
       did: identityInfo.did,
       issuer: metadata.issuer,
       audience: pds.href,
       endpoint: metadata.token_endpoint,
-      binding,
+      binding: input.binding,
+      continuation: input.continuation,
       expires: (yield* Clock.currentTimeMillis) + 300000,
     });
 
-    return url;
+    return { url, state };
   });
 
-  const completeLogin = Effect.fn("OAuth.completeLogin")(function* (
+  const completeLogin = Effect.fn("NodeOAuth.completeLogin")(function* (
     params: URLSearchParams,
-    binding: string,
+    binding: Redacted.Redacted,
+    claim: () => boolean,
   ) {
     const attempt = Option.getOrUndefined(login);
     const state = params.get("state");
 
     if (
       !attempt ||
-      attempt.binding !== binding ||
+      Redacted.value(attempt.binding) !== Redacted.value(binding) ||
       !state ||
       pending.get(state)?.iss !== attempt.issuer ||
       params.get("iss") !== attempt.issuer ||
-      params.has("error") ||
-      !params.get("code") ||
-      params.getAll("state").length !== 1 ||
-      params.getAll("code").length !== 1 ||
-      params.getAll("iss").length !== 1 ||
-      (yield* Clock.currentTimeMillis) >= attempt.expires
+      (yield* Clock.currentTimeMillis) >= attempt.expires ||
+      !claim()
     )
-      return yield* new SessionError({ stage: "callback" });
-
+      return yield* new OAuth.LoginError({ reason: "callback" });
     login = Option.none();
-    const id = yield* call("callback", () => client.runtime.generateNonce());
-    sessionId = Option.some(id);
-    yield* Effect.try({
-      try: () =>
-        db
-          .prepare(`INSERT INTO sessions
-        (id,did,issuer,audience,client,endpoint,phase) VALUES(?,?,?,?,?,?,'exchange')`)
-          .run(
-            id,
-            attempt.did,
-            attempt.issuer,
-            attempt.audience,
-            clientMetadata.client_id,
-            attempt.endpoint,
+
+    if (params.has("error")) {
+      pending.delete(state);
+
+      return yield* new OAuth.LoginError({
+        reason: params.get("error") === "access_denied" ? "denied" : "callback",
+      });
+    }
+
+    yield* storage(() =>
+      db
+        .prepare(`INSERT INTO sessions
+      (id,did,issuer,audience,client,endpoint,phase) VALUES(?,?,?,?,?,?,'exchange')`)
+        .run(
+          id,
+          attempt.did,
+          attempt.issuer,
+          attempt.audience,
+          clientMetadata.client_id,
+          attempt.endpoint,
+        ),
+    );
+    yield* call("callback", () => client.callback(params)).pipe(
+      Effect.catch(() =>
+        storage(read).pipe(
+          Effect.flatMap((row) =>
+            Effect.fail(
+              new OAuth.LoginError({
+                reason: row.phase === "reauthorize" ? "identity" : "exchange",
+              }),
+            ),
           ),
-      catch: () => new SessionError({ stage: "storage" }),
-    });
-    yield* call("callback", () => client.callback(params));
+        ),
+      ),
+    );
 
-    return id;
+    return {
+      sessionId: id,
+      did: attempt.did,
+      continuation: attempt.continuation,
+    };
   });
 
-  const restore = Effect.fn("OAuth.restore")(function* (id: string) {
-    if (Option.isSome(sessionId) && sessionId.value !== id)
-      return yield* new SessionError({ stage: "restore" });
-    sessionId = Option.some(id);
+  const failure = Effect.fnUntraced(function* () {
+    const row = yield* storage(read);
 
-    const row = yield* Effect.try({
-      try: read,
-      catch: () => new SessionError({ stage: "storage" }),
-    });
+    if (row.phase === "closed")
+      return yield* new OAuth.RestoreError({ reason: "closed" });
 
-    if (row.phase !== "ready")
-      return yield* new SessionError({ stage: "closed" });
-    const session = yield* call("restore", () => client.restore(row.did));
+    if (row.phase === "ready")
+      return yield* new OAuth.RestoreError({ reason: "unavailable" });
 
-    return yield* XrpcClient.fromOAuthSession(session);
+    if (row.phase === "rotating" && Option.isSome(rotation))
+      return yield* new OAuth.RestoreError({ reason: "refresh-in-progress" });
+
+    return yield* new OAuth.RestoreError({ reason: "reauthorize" });
   });
 
-  const signOut = Effect.fn("OAuth.signOut")(function* (id: string) {
-    if (Option.isSome(sessionId) && sessionId.value !== id)
-      return yield* new SessionError({ stage: "closed" });
-    sessionId = Option.some(id);
+  const restore = Effect.fn("NodeOAuth.restore")(function* () {
+    const row = yield* storage(read);
 
+    if (row.phase !== "ready") return yield* failure();
+    yield* storage(() => credentials(row));
+
+    const session = yield* call("restore", () => client.restore(row.did)).pipe(
+      Effect.catch(failure),
+    );
+
+    const info = yield* call("restore", () => session.getTokenInfo()).pipe(
+      Effect.catch(failure),
+    );
+
+    if (
+      info.sub !== row.did ||
+      info.iss !== row.issuer ||
+      info.aud !== row.audience
+    )
+      return yield* new OAuth.RestoreError({ reason: "reauthorize" });
+    const transport: XrpcClient.OAuthSession = session;
+
+    return {
+      did: row.did,
+      origin: info.aud,
+      scope: info.scope,
+      send: (url: string, init: RequestInit) =>
+        call("restore", () => transport.fetchHandler(url, init)).pipe(
+          Effect.catch(failure),
+        ),
+    };
+  });
+
+  const signOut = Effect.fn("NodeOAuth.signOut")(function* () {
     const row = yield* Effect.try({
       try: () => {
         const previous = close.immediate();
@@ -414,7 +594,7 @@ export function openOAuth(options: Options) {
 
         return previous;
       },
-      catch: () => new SessionError({ stage: "storage" }),
+      catch: () => new OAuth.StoreError(),
     });
 
     if (!row) return "already-closed" as const;
@@ -422,7 +602,8 @@ export function openOAuth(options: Options) {
     const cleanup = Effect.gen(function* () {
       const current = Option.getOrUndefined(rotation);
 
-      if (row.phase === "rotating" && !current) return "unconfirmed" as const;
+      if (row.phase === "reauthorize" || (row.phase === "rotating" && !current))
+        return "unconfirmed" as const;
 
       const value = current
         ? yield* call("cleanup", () => current.done.promise)
@@ -456,12 +637,5 @@ export function openOAuth(options: Options) {
     );
   });
 
-  return {
-    beginLogin,
-    completeLogin,
-    restore,
-    signOut,
-    [Symbol.asyncDispose]: () =>
-      client[Symbol.asyncDispose]().finally(() => db.close()),
-  };
+  return { beginLogin, completeLogin, restore, signOut, client };
 }

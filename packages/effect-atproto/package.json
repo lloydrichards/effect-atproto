@@ -70,6 +70,10 @@
       "types": "./dist/LexiconGenerator.d.ts",
       "import": "./dist/LexiconGenerator.js"
     },
+    "./oauth": {
+      "types": "./dist/OAuth.d.ts",
+      "import": "./dist/OAuth.js"
+    },
     "./Repo": {
       "types": "./dist/Repo.d.ts",
       "import": "./dist/Repo.js"

@@ -810,11 +810,12 @@ export class OAuthSessionError extends Data.TaggedError(
 export class OAuthSendError extends Data.TaggedError("XrpcOAuthSendError") {}
 
 /**
- * A session bound by {@link fromOAuthSession}. The DID and origin identify
+ * A bound account. The default send error comes from {@link fromOAuthSession}.
+ * Managed sessions preserve the adapter failure in E. The DID and origin identify
  * the account and PDS. Check the granted scope string before offering writes.
  */
-export interface OAuthAccount {
-  readonly client: SessionClient<OAuthSendError>;
+export interface OAuthAccount<E = OAuthSendError> {
+  readonly client: SessionClient<E>;
   readonly did: Did;
   readonly origin: string;
   readonly scope: string;

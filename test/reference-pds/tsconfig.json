@@ -13,6 +13,7 @@
         "barrelImportPackages": ["effect"],
         "effectFn": ["inferred-span", "untraced"],
         "allowedUnstableApis": [
+          "effect/crypto/SecureRandom#randomBytesUnsafe",
           "@effect/platform-node/NodeServices#layer",
           "effect/process/ChildProcessSpawner#ChildProcessSpawner",
           "effect/process/ChildProcess#make",

@@ -9,10 +9,22 @@ import { NodeServices } from "@effect/platform-node";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import Database from "better-sqlite3";
 import { chromium, type Browser } from "playwright-core";
-import { Cause, Console, Effect, Exit, Fiber, Schema } from "effect";
-import { Syntax, Xrpc } from "../../packages/core/dist/index.js";
+import {
+  Cause,
+  Console,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Predicate,
+  Redacted,
+  Schema,
+} from "effect";
+import { Syntax, Xrpc } from "effect-atproto";
+import { Sessions } from "effect-atproto/oauth";
 import { startReferencePds } from "./reference-pds.ts";
-import { callbackFor, openOAuth, SessionError } from "./oauth.ts";
+import { callbackFor, layer } from "./oauth.ts";
 
 const getSession = Xrpc.query("com.atproto.server.getSession", {
   output: Xrpc.json(Schema.Struct({ did: Syntax.Did, handle: Syntax.Handle })),
@@ -105,7 +117,13 @@ try {
   await using browser = await chromium.launch();
 
   const run = Effect.fn("OAuth.probe")(function* (
-    mode: "shared" | "late" | "timeout" | "lost-refresh" | "lost-revocation",
+    mode:
+      | "shared"
+      | "late"
+      | "timeout"
+      | "lost-refresh"
+      | "lost-revocation"
+      | "wrong-subject",
   ) {
     const file = fixture.directory + "/" + mode + ".sqlite";
     const hold = Promise.withResolvers<boolean>();
@@ -190,6 +208,15 @@ try {
             return hold.promise.then(() => {
               if (mode === "lost-refresh") return loseResponse(response);
 
+              if (mode === "wrong-subject") {
+                void response.body?.cancel();
+
+                return Response.json(
+                  { ...body, sub: "did:web:another.example.com" },
+                  { headers: response.headers },
+                );
+              }
+
               return response;
             });
           });
@@ -211,29 +238,43 @@ try {
     };
 
     const open = (path: string) =>
-      Effect.acquireRelease(
-        Effect.sync(() => openOAuth({ ...options, file: path })),
-        (oauth) => host(() => oauth[Symbol.asyncDispose]()).pipe(Effect.orDie),
+      Layer.build(layer({ ...options, file: path })).pipe(
+        Effect.map(Context.get(Sessions)),
       );
 
     const owner = open(file);
 
     const id = yield* Effect.gen(function* () {
       const oauth = yield* owner;
-      const url = yield* oauth.beginLogin(account.handle, "browser-1");
+      const binding = Redacted.make("browser-1");
+
+      const url = yield* oauth.beginLogin({
+        account: yield* Schema.decodeUnknownEffect(Syntax.AtIdentifier)(
+          account.handle,
+        ),
+        scopes: ["atproto"],
+        binding,
+        continuation: "compose",
+      });
+
       const params = yield* authorize(browser, fixture, url, callback);
       const duplicate = new URLSearchParams(params);
       duplicate.append("state", "replayed");
-      yield* Effect.flip(oauth.completeLogin(duplicate, "browser-1"));
-      yield* Effect.flip(oauth.completeLogin(params, "browser-2"));
+      yield* Effect.flip(oauth.completeLogin(duplicate, { binding }));
+      yield* Effect.flip(
+        oauth.completeLogin(params, { binding: Redacted.make("browser-2") }),
+      );
       const wrongIssuer = new URLSearchParams(params);
       wrongIssuer.set("iss", "https://other.example.com");
-      yield* Effect.flip(oauth.completeLogin(wrongIssuer, "browser-1"));
-      const receipt = yield* oauth.completeLogin(params, "browser-1");
-      yield* Effect.flip(oauth.completeLogin(params, "browser-1"));
+      yield* Effect.flip(oauth.completeLogin(wrongIssuer, { binding }));
+      const receipt = yield* oauth.completeLogin(params, { binding });
+      yield* Effect.flip(oauth.completeLogin(params, { binding }));
       assert.equal(counts.exchanges, 1);
 
-      return receipt;
+      assert.equal(receipt.did, account.did);
+      assert.equal(receipt.continuation, "compose");
+
+      return receipt.sessionId;
     }).pipe(Effect.scoped);
 
     if (mode === "shared") {
@@ -263,8 +304,7 @@ try {
             .run("$.tokenSet." + field, replacement, id);
           const check = yield* open(copy);
           const error = yield* Effect.flip(check.restore(id));
-          assert.ok(Schema.is(Schema.instanceOf(SessionError))(error));
-          assert.equal(error.stage, "restore");
+          assert.equal(error._tag, "OAuthStoreError");
           assert.equal(counts.sends, sends);
         }).pipe(Effect.scoped),
       );
@@ -293,10 +333,37 @@ try {
         "The issuer rotated the refresh token",
       );
       assert.equal(counts.refreshes, 1);
+      const busy = yield* Effect.flip(oauth.restore(id));
+      assert.ok(
+        Predicate.isTagged(busy, "OAuthRestoreError") &&
+          busy.reason === "refresh-in-progress",
+      );
       const second = yield* Effect.forkChild(read, { startImmediately: true });
       yield* Fiber.interrupt(first);
       const exit = yield* Fiber.await(first);
       assert.ok(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause));
+
+      if (mode === "wrong-subject") {
+        hold.resolve(true);
+        const error = yield* Effect.flip(Fiber.join(second));
+        assert.ok(
+          Predicate.isTagged(error, "XrpcSessionTransportError") &&
+            Predicate.isTagged(error.reason, "Send"),
+        );
+        const cause = error.reason.cause;
+        assert.ok(
+          Predicate.isTagged(cause, "OAuthRestoreError") &&
+            cause.reason === "reauthorize",
+        );
+        assert.deepEqual(
+          db.prepare("SELECT phase,grant FROM sessions WHERE id=?").get(id),
+          { phase: "reauthorize", grant: null },
+        );
+        assert.equal(counts.attempts, before);
+        assert.equal(counts.saves, 1);
+
+        return;
+      }
 
       if (mode === "lost-refresh") {
         hold.resolve(true);
@@ -366,6 +433,8 @@ try {
 
     if (mode === "lost-refresh") assert.equal(yield* restart("rotating"), 0);
 
+    if (mode === "wrong-subject")
+      assert.equal(yield* restart("reauthorize"), 0);
     const reopened = yield* owner;
 
     if (mode === "shared" || mode === "lost-revocation") {
@@ -375,7 +444,7 @@ try {
         yield* reopened.signOut(id),
         mode === "shared" ? "acknowledged" : "unconfirmed",
       );
-    } else if (mode === "lost-refresh") {
+    } else if (mode === "lost-refresh" || mode === "wrong-subject") {
       yield* Effect.flip(reopened.restore(id));
       assert.equal(yield* reopened.signOut(id), "unconfirmed");
     }
@@ -385,15 +454,84 @@ try {
     assert.equal(counts.refreshes, 1);
     assert.equal(
       counts.revokes,
-      mode === "timeout" || mode === "lost-refresh" ? 0 : 1,
+      mode === "timeout" || mode === "lost-refresh" || mode === "wrong-subject"
+        ? 0
+        : 1,
     );
     assert.equal(yield* restart("closed"), 0);
     yield* Console.log("Stock OAuth passed", mode);
   }, Effect.scoped);
 
+  // Two pending authorizations can resolve to the same DID. Complete them
+  // out of order, then close one without affecting the other's signed calls.
+  const isolated = Effect.gen(function* () {
+    const sessions = yield* Sessions;
+
+    const identifier = yield* Schema.decodeUnknownEffect(Syntax.AtIdentifier)(
+      account.handle,
+    );
+
+    const begin = (key: string) =>
+      sessions.beginLogin({
+        account: identifier,
+        binding: Redacted.make(key),
+        scopes: ["atproto"],
+        continuation: key,
+      });
+
+    const first = yield* begin("first");
+    const second = yield* begin("second");
+
+    const complete = Effect.fnUntraced(function* (url: URL, key: string) {
+      const params = yield* authorize(browser, fixture, url, callback);
+
+      const receipt = yield* sessions.completeLogin(params, {
+        binding: Redacted.make(key),
+      });
+
+      assert.equal(receipt.continuation, key);
+
+      return receipt.sessionId;
+    });
+
+    const two = yield* complete(second, "second");
+    const one = yield* complete(first, "first");
+    assert.notEqual(one, two);
+
+    const left = yield* sessions.restore(one);
+    const right = yield* sessions.restore(two);
+    assert.equal(left.did, right.did);
+    assert.equal(yield* sessions.signOut(one), "acknowledged");
+    yield* Effect.flip(left.client.query(getSession, {}));
+    assert.deepEqual(yield* right.client.query(getSession, {}), account);
+    assert.equal(yield* sessions.signOut(two), "acknowledged");
+    yield* Console.log("Stock OAuth passed isolated grants");
+  });
+
+  await Effect.runPromise(
+    isolated.pipe(
+      Effect.timeout("40 seconds"),
+      Effect.provide(
+        layer({
+          file: fixture.directory + "/isolated.sqlite",
+          origin,
+          plcUrl,
+          wire: http,
+        }),
+      ),
+    ),
+  );
+
   await Effect.runPromise(
     Effect.forEach(
-      ["shared", "late", "timeout", "lost-refresh", "lost-revocation"] as const,
+      [
+        "shared",
+        "late",
+        "timeout",
+        "lost-refresh",
+        "lost-revocation",
+        "wrong-subject",
+      ] as const,
       (mode) => run(mode).pipe(Effect.timeout("25 seconds")),
     ).pipe(Effect.provide(NodeServices.layer)),
   );

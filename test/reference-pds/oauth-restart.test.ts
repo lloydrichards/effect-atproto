@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { createSafeFetch } from "@atproto-labs/fetch-node";
 import Database from "better-sqlite3";
-import { Effect, Schema } from "effect";
-import { Syntax, Xrpc } from "../../packages/core/dist/index.js";
-import { openOAuth } from "./oauth.ts";
+import { Effect, Predicate, Schema } from "effect";
+import { Syntax, Xrpc } from "effect-atproto";
+import { Sessions, SessionId } from "effect-atproto/oauth";
+import { layer } from "./oauth.ts";
 
 const [, , file, origin, plcUrl, expected] = process.argv;
 
@@ -32,7 +33,7 @@ await using http = createSafeFetch({
 
 let sends = 0;
 
-await using oauth = openOAuth({
+const sessions = layer({
   file,
   origin,
   plcUrl,
@@ -45,20 +46,26 @@ await using oauth = openOAuth({
 
 await Effect.runPromise(
   Effect.gen(function* () {
+    const oauth = yield* Sessions;
+    const id = SessionId.make(row.id);
+
     if (expected !== "ready") {
-      const error = yield* Effect.flip(oauth.restore(row.id));
-      assert.equal(error._tag, "SessionError");
+      const error = yield* Effect.flip(oauth.restore(id));
+      assert.ok(
+        Predicate.isTagged(error, "OAuthRestoreError") &&
+          error.reason === (expected === "closed" ? "closed" : "reauthorize"),
+      );
       assert.equal(sends, 0);
 
       return;
     }
 
-    const account = yield* oauth.restore(row.id);
+    const account = yield* oauth.restore(id);
 
     const session = Xrpc.query("com.atproto.server.getSession", {
       output: Xrpc.json(Schema.Struct({ did: Syntax.Did })),
     });
 
     assert.equal((yield* account.client.query(session, {})).did, row.did);
-  }),
+  }).pipe(Effect.provide(sessions)),
 );

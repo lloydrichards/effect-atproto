@@ -1,31 +1,11 @@
-import {
-  BrowserOAuthClient,
-  buildAtprotoLoopbackClientMetadata,
-  OAuthCallbackError,
-  type OAuthSession,
-} from "@atproto/oauth-client-browser";
 import { Syntax, XrpcClient } from "effect-atproto";
-import { Context, Data, Effect, Layer, Predicate, Schema } from "effect";
+import { Sessions, RestoreError, type SessionId } from "effect-atproto/oauth";
+import { Effect, Option, Predicate, Schema, String as Text } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { CurrentAccount, scope, Status, syncStatuses } from "./Status";
+import { Browser } from "./Browser";
 
-class OAuthError extends Data.TaggedError("OAuthError")<{
-  readonly cause: unknown;
-}> {}
-
-const oauth = <A>(request: (signal: AbortSignal) => PromiseLike<A>) =>
-  Effect.callback<A, OAuthError>((resume, signal) => {
-    void request(signal).then(
-      (value) => resume(Effect.succeed(value)),
-      (cause: unknown) => resume(Effect.fail(new OAuthError({ cause }))),
-    );
-  }).pipe(
-    Effect.catchDefect((cause) => Effect.fail(new OAuthError({ cause }))),
-  );
-
-const port = new URL(import.meta.url).port;
 export const Records = Schema.Array(Status.record.schema);
-const isCallbackError = Schema.is(Schema.instanceOf(OAuthCallbackError));
 export const interrupted = "Sign-in wasn’t completed.";
 
 export const Message = UiSchema.TaggedEnum({
@@ -51,48 +31,29 @@ export const Action = UiSchema.TaggedEnum({
   SignOut: { did: Syntax.Did },
 });
 
-export class BrowserOAuth extends Context.Service<
-  BrowserOAuth,
-  Pick<
-    BrowserOAuthClient,
-    "init" | "initRestore" | "restore" | "signInRedirect" | "revoke"
-  >
->()("statusphere/BrowserOAuth") {
-  static readonly make = Effect.acquireRelease(
-    Effect.sync(
-      () =>
-        new BrowserOAuthClient({
-          handleResolver: "https://public.api.bsky.app",
-          clientMetadata: buildAtprotoLoopbackClientMetadata({
-            redirect_uris: [`http://127.0.0.1:${port}/`],
-            scope,
-          }),
-        }),
-    ),
-    (browser) =>
-      oauth(() => browser.dispose()).pipe(
-        Effect.catch(() => Effect.logWarning("OAuth client disposal failed")),
-      ),
-  );
-
-  static readonly layer = Layer.effect(this, this.make);
-}
-
 export class Account extends Command.Service<Account>()("statusphere/Account", {
   args: { action: Action },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* BrowserOAuth;
+      const sessions = yield* Sessions;
+      const browser = yield* Browser;
       const reader = yield* XrpcClient.Client.make;
 
-      const load = (session: OAuthSession, status?: string) =>
-        syncStatuses(status).pipe(
-          Effect.provideServiceEffect(
-            CurrentAccount,
-            XrpcClient.fromOAuthSession(session),
-          ),
+      const load = Effect.fnUntraced(function* (
+        id: SessionId,
+        post?: { did: Syntax.Did; status: string },
+      ) {
+        const session = yield* sessions.restore(id);
+
+        if (post && session.did !== post.did)
+          return yield* new RestoreError({ reason: "closed" });
+
+        const status = post?.status;
+
+        return yield* syncStatuses(status).pipe(
+          Effect.provideService(CurrentAccount, session),
           Effect.provideService(XrpcClient.Client, reader),
           Effect.tapError((error) =>
             Effect.logWarning("Status sync failed", error._tag),
@@ -126,20 +87,14 @@ export class Account extends Command.Service<Account>()("statusphere/Account", {
             },
           }),
         );
+      });
 
-      const restore = Effect.fnUntraced(function* (
-        mode: "initial" | "access-denied",
-      ) {
-        const denied = mode === "access-denied";
+      const restore = Effect.fnUntraced(function* (denied: boolean) {
+        const id = yield* browser.selected;
 
-        const result = yield* oauth(() =>
-          denied ? client.initRestore() : client.init(),
-        );
-
-        if (!result)
+        if (Option.isNone(id))
           return Message.SignedOut({ notice: denied ? interrupted : "" });
-
-        const message = yield* load(result.session);
+        const message = yield* load(id.value);
 
         return denied && Predicate.isTagged(message, "Loaded")
           ? Message.Loaded({ ...message, notice: interrupted })
@@ -149,40 +104,74 @@ export class Account extends Command.Service<Account>()("statusphere/Account", {
       return ({ action }) =>
         Action.match(action, {
           Restore: () =>
-            restore("initial").pipe(
-              Effect.catchIf(
-                ({ cause }) =>
-                  isCallbackError(cause) &&
-                  cause.params.get("error") === "access_denied",
-                () => restore("access-denied"),
+            Option.match(browser.callback, {
+              onNone: () => restore(false),
+              onSome: (params) =>
+                sessions
+                  .completeLogin(params, { binding: browser.binding })
+                  .pipe(
+                    Effect.flatMap(({ sessionId }) => load(sessionId)),
+                    Effect.catchTag(
+                      "OAuthLoginError",
+                      Effect.fnUntraced(function* (error) {
+                        if (error.reason === "denied")
+                          return yield* restore(true);
+
+                        return yield* error;
+                      }),
+                    ),
+                  ),
+            }),
+          SignIn: ({ identifier }) =>
+            sessions
+              .beginLogin({
+                account: identifier,
+                scopes: Text.split(scope, " "),
+                binding: browser.binding,
+                continuation: "status",
+              })
+              .pipe(
+                Effect.flatMap(browser.navigate),
+                Effect.as(Message.SignInInterrupted()),
+              ),
+          Publish: (post) =>
+            browser.selected.pipe(
+              Effect.flatMap(
+                Option.match({
+                  onNone: () =>
+                    Effect.fail(new RestoreError({ reason: "closed" })),
+                  onSome: (id) => load(id, post),
+                }),
               ),
             ),
-          SignIn: ({ identifier }) =>
-            oauth((signal) =>
-              client.signInRedirect(identifier, {
-                signal,
-                prompt: Schema.is(Syntax.Did)(identifier)
-                  ? "consent"
-                  : undefined,
-              }),
-            ),
-          Publish: ({ did, status }) =>
-            oauth(() => client.restore(did)).pipe(
-              Effect.flatMap((session) => load(session, status)),
-            ),
-          SignOut: ({ did }) =>
-            oauth(() => client.revoke(did)).pipe(
-              Effect.as(Message.SignedOut({ notice: "" })),
+          SignOut: () =>
+            browser.selected.pipe(
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => Effect.succeed("already-closed" as const),
+                  onSome: sessions.signOut,
+                }),
+              ),
+              Effect.map((outcome) =>
+                Message.SignedOut({
+                  notice:
+                    outcome === "unconfirmed"
+                      ? "Signed out locally. Revocation could not be confirmed."
+                      : "",
+                }),
+              ),
             ),
         }).pipe(
-          Effect.tapError(({ cause }) =>
-            Effect.logWarning(
-              "Account action failed",
-              action._tag,
-              Predicate.isError(cause) ? cause.name : "OAuthError",
-            ),
+          Effect.tapError((error) =>
+            Effect.logWarning("Account action failed", action._tag, error._tag),
           ),
           Effect.orElseSucceed(() => {
+            if (Predicate.isTagged(action, "SignOut"))
+              return Message.Failed({
+                did: action.did,
+                notice: "Couldn’t sign out. Try again.",
+              });
+
             if (Predicate.isTagged(action, "Publish"))
               return Message.Failed({
                 did: action.did,
@@ -194,8 +183,8 @@ export class Account extends Command.Service<Account>()("statusphere/Account", {
               Schema.is(Syntax.Did)(action.identifier)
               ? Message.SignInInterrupted()
               : Message.SignedOut({
-                  notice: Predicate.isTagged(action, "SignOut")
-                    ? "Couldn’t confirm revocation. Check your account settings."
+                  notice: Predicate.isTagged(action, "Restore")
+                    ? "Couldn’t restore your account. Reload or sign in again."
                     : "Couldn’t sign in. Check your handle and try again.",
                 });
           }),

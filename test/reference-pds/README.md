@@ -25,31 +25,41 @@ Anonymous `Sync.getBlob` reads return `BlobNotFound` before publication and afte
 Run the [Node example](oauth.test.ts) with the stock PDS, a disposable SQLite database and Chromium. From the workspace root, install the dependencies and build the SDK as above, then run the following commands.
 
 ```sh
+bun run --cwd packages/effect-atproto build
 bun run --cwd apps/client playwright install chromium
 bun run --cwd test/reference-pds probe:oauth
 ```
 
-The [Effect adapter](oauth.ts) uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Each owner manages one authorization. The example starts with a handle and uses the browser to sign in and grant the `atproto` scope. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
+The [Effect adapter](oauth.ts) uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Its Layer provides `Sessions` from `effect-atproto/oauth` and creates one owner per authorization. The example starts with a handle and uses the browser to sign in and grant the `atproto` scope. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
 
 ```ts
-const url = yield * oauth.beginLogin(handle, binding);
-// Open the URL in the browser. At the registered callback, pass the
-// original search parameters and the binding from the initiating session.
-const id = yield * oauth.completeLogin(params, binding);
-const account = yield * oauth.restore(id);
+const sessions = yield * Sessions;
+const url =
+  yield *
+  sessions.beginLogin({
+    account: handle,
+    scopes: ["atproto"],
+    binding,
+    continuation: "compose",
+  });
+// Open the URL and pass the original callback parameters.
+const { sessionId } = yield * sessions.completeLogin(params, { binding });
+const account = yield * sessions.restore(sessionId);
 const profile = yield * account.client.query(getSession, {});
-const cleanup = yield * oauth.signOut(id);
+const cleanup = yield * sessions.signOut(sessionId);
 ```
 
 The test expires the local copy of the access token and holds a successful refresh response after the issuer rotates the grant. The issuer runs on its own clock. The transport records the refresh token solely to check rotation and the token submitted for revocation. Test output excludes credentials.
 
-| Case                     | Assertion                                                                                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Shared refresh           | Interrupting the first reader leaves two other readers able to use one committed replacement. A fresh Node process successfully authenticates with it. |
-| Late response            | Sign-out removes the grant before the response arrives. Only revocation can use the late replacement.                                                  |
-| Cleanup timeout          | A replacement arriving after the deadline cannot reopen the session. Cleanup remains unconfirmed.                                                      |
-| Lost refresh response    | A fresh process sees the outstanding claim and refuses to send the previous credentials.                                                               |
-| Lost revocation response | Local sign-out survives restart even when the issuer's acknowledgement never reaches the client.                                                       |
+| Case                      | Assertion                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Same DID, separate grants | Two callbacks finish in reverse order. Signing out of one leaves the other usable.                                                                     |
+| Wrong refresh subject     | A different valid DID in the raw reply requires a new login. The replacement never reaches storage or the PDS.                                         |
+| Shared refresh            | Interrupting the first reader leaves two other readers able to use one committed replacement. A fresh Node process successfully authenticates with it. |
+| Late response             | Sign-out removes the grant before the response arrives. Only revocation can use the late replacement.                                                  |
+| Cleanup timeout           | A replacement arriving after the deadline cannot reopen the session. Cleanup remains unconfirmed.                                                      |
+| Lost refresh response     | A fresh process sees the outstanding claim and refuses to send the previous credentials.                                                               |
+| Lost revocation response  | Local sign-out survives restart even when the issuer's acknowledgement never reaches the client.                                                       |
 
 The test also drops local save and close acknowledgements, validates the resulting rows by reading them back, and corrupts copies of the stored DID, issuer, audience and scope. [Restart checks](oauth-restart.test.ts) launch a new Node process against the same database file.
 

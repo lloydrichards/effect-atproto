@@ -1,10 +1,18 @@
 // The record schema comes from ../lexicons/status.json.
-import { XrpcClient } from "effect-atproto";
-import { Effect, Layer } from "effect";
+import { Syntax, XrpcClient } from "effect-atproto";
+import { Effect, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestHost } from "effect/ui/testing";
 import { expect, it, vi } from "vitest";
-import { BrowserOAuth, Message } from "../Account";
+import { Browser } from "../Browser";
+import {
+  Sessions,
+  SessionId,
+  RestoreError,
+  StoreError,
+  type Adapter,
+} from "effect-atproto/oauth";
+import { Message } from "../Account";
 import { App } from "../main";
 import { CurrentAccount, scope, Status, syncStatuses } from "../Status";
 
@@ -20,28 +28,43 @@ const value = {
 };
 
 function account(granted: string) {
-  const write = vi.fn<XrpcClient.OAuthSession["fetchHandler"]>();
+  const write = vi.fn<() => Effect.Effect<Response, RestoreError>>();
   const read = vi.fn<typeof FetchHttpClient.Fetch.Service>();
 
+  const id = SessionId.make("test-grant");
+
   const session = {
-    did,
-    getTokenInfo: vi
-      .fn<XrpcClient.OAuthSession["getTokenInfo"]>()
-      .mockResolvedValue({
-        aud: origin,
-        sub: did,
-        scope: granted,
-      }),
-    fetchHandler: write,
+    did: Syntax.Did.make(did),
+    origin,
+    scope: granted,
+    send: write,
   };
 
+  const restore = vi.fn<() => Effect.Effect<typeof session, RestoreError>>(() =>
+    Effect.succeed(session),
+  );
+
+  const signOut = vi.fn<Adapter["signOut"]>();
+
+  const sessions = Sessions.layer(
+    Effect.succeed({
+      beginLogin: vi.fn(),
+      completeLogin: vi.fn(),
+      signOut,
+      restore,
+    }),
+  );
+
   const layer = Layer.mergeAll(
-    Layer.effect(CurrentAccount, XrpcClient.fromOAuthSession(session)),
+    Layer.effect(
+      CurrentAccount,
+      Sessions.use((owner) => owner.restore(id)),
+    ).pipe(Layer.provide(sessions)),
     XrpcClient.Client.layer.pipe(Layer.provide(FetchHttpClient.layer)),
     Layer.succeed(FetchHttpClient.Fetch, read),
   );
 
-  return { layer, read, write, session };
+  return { layer, read, write, session, sessions, restore, id, signOut };
 }
 
 it("keeps valid history for a read-only grant and skips invalid or foreign entries", () => {
@@ -72,22 +95,22 @@ it("keeps valid history for a read-only grant and skips invalid or foreign entri
 });
 
 function browser() {
-  const { session, read, write } = account(scope);
-  const restore = vi.fn().mockResolvedValue(session);
+  const { session, read, write, sessions, restore, id, signOut } =
+    account(scope);
 
   const layer = Layer.mergeAll(
     TestHost.layer(),
-    Layer.succeed(BrowserOAuth, {
-      init: vi.fn().mockResolvedValue({ session }),
-      restore,
-      initRestore: vi.fn(),
-      signInRedirect: vi.fn(),
-      revoke: vi.fn(),
+    sessions,
+    Layer.succeed(Browser, {
+      selected: Effect.succeedSome(id),
+      binding: Redacted.make("tab"),
+      callback: Option.none(),
+      navigate: vi.fn(),
     }),
     Layer.succeed(FetchHttpClient.Fetch, read),
   );
 
-  return { layer, session, read, write, restore };
+  return { layer, session, read, write, restore, id, signOut };
 }
 
 it.for([
@@ -123,8 +146,13 @@ it.for([
   "keeps an acknowledged post distinct from an unavailable refresh (%s)",
   ([, refresh]) => {
     const { layer, read, write } = browser();
-    write.mockResolvedValueOnce(
-      Response.json({ uri, cid }, { headers: { "DPoP-Nonce": "test-nonce" } }),
+    write.mockReturnValueOnce(
+      Effect.succeed(
+        Response.json(
+          { uri, cid },
+          { headers: { "DPoP-Nonce": "test-nonce" } },
+        ),
+      ),
     );
     read
       .mockResolvedValueOnce(Response.json({ records: [] }))
@@ -187,13 +215,13 @@ it.for(["expired session", "lost permission"])(
         expect(page.model()?.canPost).toBe(true);
 
         if (reason === "expired session")
-          restore.mockRejectedValueOnce({ reason: "expired" });
+          restore.mockReturnValueOnce(
+            Effect.fail(new RestoreError({ reason: "reauthorize" })),
+          );
         else
-          session.getTokenInfo.mockResolvedValueOnce({
-            aud: origin,
-            sub: did,
-            scope: "atproto",
-          });
+          restore.mockReturnValueOnce(
+            Effect.succeed({ ...session, scope: "atproto" }),
+          );
 
         page.send(Message.PickedStatus({ status: "🤩" }));
         yield* TestHost.settle;
@@ -212,8 +240,10 @@ it.for(["expired session", "lost permission"])(
 
 it("finds the acknowledged record even when another status is newer", () => {
   const { layer, read, write } = account(scope);
-  write.mockResolvedValueOnce(
-    Response.json({ uri, cid }, { headers: { "DPoP-Nonce": "test-nonce" } }),
+  write.mockReturnValueOnce(
+    Effect.succeed(
+      Response.json({ uri, cid }, { headers: { "DPoP-Nonce": "test-nonce" } }),
+    ),
   );
 
   const newer = {
@@ -237,5 +267,30 @@ it("finds the acknowledged record even when another status is newer", () => {
       expect(result).toEqual({ canPost: true, records: [newer, value] });
       expect(write).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(layer)),
+  );
+});
+
+it("keeps the account after failed local closure and reports uncertain revocation separately", () => {
+  const { layer, read, id, signOut } = browser();
+  read.mockResolvedValueOnce(Response.json({ records: [] }));
+  signOut
+    .mockReturnValueOnce(Effect.fail(new StoreError()))
+    .mockReturnValueOnce(Effect.succeed("unconfirmed"));
+
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const page = yield* TestHost.mount(App, {});
+      yield* TestHost.settle;
+      page.send(Message.ClickedSignOut());
+      yield* TestHost.settle;
+      expect(signOut).toHaveBeenCalledWith(id);
+      expect(page.model()?.did).toBe(did);
+      expect(page.text()).toContain("Couldn’t sign out.");
+
+      page.send(Message.ClickedSignOut());
+      yield* TestHost.settle;
+      expect(page.model()?.did).toBeNull();
+      expect(page.text()).toContain("Signed out locally.");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 });

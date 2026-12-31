@@ -353,10 +353,10 @@ const currentAccount = (session: XrpcClient.OAuthSession) =>
 ```ts
 declare const fromOAuthSession: (
   session: OAuthSession
-) => Effect.Effect<OAuthAccount, SessionOriginError | OAuthSessionError, never>
+) => Effect.Effect<OAuthAccount<OAuthSendError>, SessionOriginError | OAuthSessionError, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L860)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L861)
 
 ### OAuthSession (interface)
 
@@ -385,21 +385,22 @@ export interface OAuthSession {
 
 ### OAuthAccount (interface)
 
-A session bound by [`fromOAuthSession`](#fromoauthsession). The DID and origin identify
+A bound account. The default send error comes from [`fromOAuthSession`](#fromoauthsession).
+Managed sessions preserve the adapter failure in E. The DID and origin identify
 the account and PDS. Check the granted scope string before offering writes.
 
 **Signature**
 
 ```ts
-export interface OAuthAccount {
-  readonly client: SessionClient<OAuthSendError>
+export interface OAuthAccount<E = OAuthSendError> {
+  readonly client: SessionClient<E>
   readonly did: Did
   readonly origin: string
   readonly scope: string
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L816)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/XrpcClient.ts#L817)
 
 ### fromSession
 
