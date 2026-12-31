@@ -3,6 +3,7 @@ import { check } from "./support/properties.js";
 import { frame, scriptedSocket } from "./support/socket.js";
 import { type Fetch, web, withXrpcClient } from "./support/http.js";
 import {
+  Array as Arr,
   Context,
   Inspectable,
   Effect,
@@ -647,28 +648,34 @@ it("merges duplicate labelers with redaction winning only on the routed call", (
     (flags) =>
       Effect.gen(function* () {
         const requests: Array<Headers> = [];
+
         const account = yield* XrpcClient.fromSession({
           origin,
           send: (_, init) =>
             Effect.sync(() => {
               requests.push(new Headers(init.headers));
+
               return Response.json({ count: "5" }, { headers: nonce });
             }),
         });
-        const did = "did:web:first.example";
-        const routing = {
+
+        const labeler = "did:web:first.example";
+
+        const routing: XrpcClient.SessionRouting = {
           proxy: { did: "did:web:service.example", service: "a_service" },
           labelers: [
-            { did },
+            { did: labeler },
             { did: "did:web:second.example" },
-            ...flags.map((redact) => ({ did, redact })),
+            ...Arr.map(flags, (redact) => ({ did: labeler, redact }) as const),
           ],
         };
+
         yield* account.query(get, { params: { key: "a" }, routing });
         yield* account.query(get, { params: { key: "b" } });
 
         const [first, plain] = requests;
-        const expected = flags.includes(true) ? did + ";redact" : did;
+        const expected = flags.includes(true) ? labeler + ";redact" : labeler;
+
         return (
           first?.get("atproto-proxy") === "did:web:service.example#a_service" &&
           first.get("atproto-accept-labelers") ===
