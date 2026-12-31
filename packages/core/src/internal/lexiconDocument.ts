@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Nsid } from "../../src/Syntax.js";
+import { Nsid } from "../Syntax.js";
 
 const Kind = <const T extends string>(type: T) => ({
   type: Schema.Literal(type),
@@ -28,12 +28,14 @@ const UnionNode = Schema.Struct({
   closed: Schema.optionalKey(Schema.Boolean),
 });
 
+/** @internal */
 export const RecordNode = Schema.Struct({
   ...Kind("record"),
   key: Schema.String,
   record: ObjectNode,
 });
 
+/** @internal */
 export const Node = Schema.Union([
   Schema.Struct({
     ...Kind("boolean"),
@@ -86,6 +88,7 @@ export const Node = Schema.Union([
   Schema.Struct(Kind("unknown")),
 ]);
 
+/** @internal */
 export type Node = typeof Node.Type;
 
 const Body = Schema.Union([
@@ -118,6 +121,7 @@ const Endpoint = {
   ),
 };
 
+/** @internal */
 export const Operation = Schema.Union([
   Schema.Struct({
     ...Kind("query"),
@@ -140,16 +144,15 @@ export const Operation = Schema.Union([
   }),
 ]);
 
-export const Document = Schema.fromJsonString(
-  Schema.Struct({
-    lexicon: Schema.Literal(1),
-    id: Nsid,
-    description: Schema.optionalKey(Schema.String),
-    defs: Schema.Record(
+/** @internal */
+export const DocumentFields = {
+  lexicon: Schema.Literal(1),
+  id: Nsid,
+  description: Schema.optionalKey(Schema.String),
+  defs: Schema.Record(Schema.String, Schema.JsonObject).check(
+    Schema.isMinProperties(1),
+    Schema.isPropertyNames(
       Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]*$/)),
-      Schema.JsonObject,
-    ).check(Schema.isMinProperties(1)),
-  }),
-);
-
-export type Document = typeof Document.Type;
+    ),
+  ),
+};

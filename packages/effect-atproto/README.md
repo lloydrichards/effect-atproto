@@ -43,6 +43,8 @@ Run `node profile.mts`. You’ll see `bsky.app` followed by the account’s dece
 
 ## Next steps
 
+Use [`effect-atproto/lexicon-generator`](GUIDE.md#generate-a-collection) in a build script to turn local Lexicon JSON into TypeScript collections and XRPC descriptors.
+
 Import protocol modules from the root or a subpath such as `effect-atproto/Xrpc`. Import `Post` and `Profile` from `effect-atproto/bsky` or load an individual module such as `effect-atproto/bsky/Post`. Use `XrpcClient.query` for a single request or `yield* XrpcClient.Client` to reuse the client across calls.
 
 See the [SDK guide](GUIDE.md) to read records, follow repository events, or serve an endpoint. Install the optional `@atproto/repo` peer when you provide [`SignedRepo.Repository.layer`](GUIDE.md#work-with-signed-repository-snapshots).

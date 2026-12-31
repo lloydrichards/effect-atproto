@@ -1,12 +1,20 @@
 // https://atproto.com/specs/lexicon — exercise the generated contracts in a clean installation.
-import { Predicate, Result, Schema, String as Text } from "effect";
+import {
+  Effect,
+  pipe,
+  Predicate,
+  Result,
+  Schema,
+  String as Text,
+} from "effect";
 import { LexCbor, Repo } from "effect-atproto";
+import * as LexiconGenerator from "effect-atproto/lexicon-generator";
 import { endpoints } from "./Operations.js";
 import { endpoints as threads } from "./Thread.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections } from "./Collections.js";
 import { collections as follows } from "./Follow.js";
-import { collections as statusphere } from "./Statusphere.js";
+import { collections as statusphere } from "../Statusphere.js";
 
 function check(ok: boolean, contract: string): asserts ok {
   Schema.asserts(Schema.Literal(true).annotate({ message: contract }), ok);
@@ -268,8 +276,27 @@ check(
 
 const status = statusphere["dev.lloydrichards.statusphere.status"];
 
-const acceptsStatus = Schema.is(
-  Repo.endpoints(status).createRecord.input.schema,
+export const build = LexiconGenerator.readDirectory("lexicons").pipe(
+  Effect.flatMap(LexiconGenerator.generate),
+);
+
+export const compileDocument = (document: LexiconGenerator.Document) =>
+  pipe([document], LexiconGenerator.generate);
+
+const statuses = pipe(status, Repo.endpoints);
+const acceptsStatus = Schema.is(statuses.createRecord.input.schema);
+const decodeStatus = status.record.pipe(Schema.decodeUnknownResult);
+
+const statusRecord: typeof status.record.Type = {
+  $type: status.nsid,
+  status: "👩🏽‍💻",
+  createdAt: "2026-01-01T00:00:00Z",
+};
+
+check(
+  Result.isSuccess(decodeStatus(statusRecord)) &&
+    Result.isFailure(decodeStatus({ ...statusRecord, status: "xx" })),
+  "Generated record schema decodes a single grapheme",
 );
 
 const canPost = (emoji: string) =>

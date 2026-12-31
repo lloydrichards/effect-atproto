@@ -36,8 +36,27 @@ const output = fileURLToPath(
   new URL("../../apps/docs/app/content/reference/generated/", import.meta.url),
 );
 
+// The build-time generator is available only from its own subpath.
+const generator = {
+  name: "LexiconGenerator",
+  imports: [
+    "Document",
+    "DocumentFromJsonString",
+    "readSource",
+    "readDirectory",
+    "generate",
+    "GenerationError",
+    "type GenerationReason",
+    "type Source",
+  ],
+  packageName: distribution.name + "/lexicon-generator",
+};
+
 const program = ts.createProgram(
-  Arr.map(packages, ({ root }) => root + "src/index.ts"),
+  [
+    ...Arr.map(packages, ({ root }) => root + "src/index.ts"),
+    packages[0].root + "src/LexiconGenerator.ts",
+  ],
   {
     target: ts.ScriptTarget.ESNext,
     module: ts.ModuleKind.NodeNext,
@@ -209,14 +228,16 @@ function page(sdk, definition, modules, types) {
     ),
   );
 
+  const packageName = definition.packageName ?? sdk.name;
+
   const rendered = renderPage({
     name,
-    imports: importsFor(definition, sdk.name),
+    imports: importsFor(definition, packageName),
     overview,
     ...layout(name, members),
   });
 
-  return { ...rendered, packageName: sdk.name, direct, references };
+  return { ...rendered, packageName, direct, references };
 }
 
 const packagePages = Effect.fnUntraced(
@@ -235,7 +256,11 @@ const packagePages = Effect.fnUntraced(
       ),
     );
 
-    return yield* Effect.forEach(publicModules(sdk.root), (item) =>
+    const entries = [...publicModules(sdk.root)];
+
+    if (sdk.name === distribution.name) entries.push(generator);
+
+    return yield* Effect.forEach(entries, (item) =>
       fs
         .readFileString(sdk.root + "dist/" + item.name + ".d.ts")
         .pipe(Effect.map((types) => page(sdk, item, modules, types))),

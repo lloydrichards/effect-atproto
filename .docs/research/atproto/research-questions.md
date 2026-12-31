@@ -48,7 +48,7 @@ The [signed export](effect/signed-repo-export.md), [restart](effect/signed-repo-
 The [SDK package map](sdks/effect-coverage.md#what-to-own-and-what-to-reuse) separates shared code from application policy. Record the revisions, invocation, result and limits of each comparison.
 
 - Can a generated HTTP API preserve defaults, response media checks and error handling on authenticated calls? Extend the [buffered](effect/xrpc-client.md) and [streaming](effect/xrpc-streaming.md) comparisons.
-- Where do generated schemas and existing validators disagree? Compare cross-NSID references, [unknown union members](lexicon-open-union-probe.md), nullable required fields, formats and length limits. Check decoded values and type inference against the [data model](protocol/lexicon-and-data-model.md).
-- Can an independent project add a custom Lexicon without changing the runtime? Compare import cost, declaration size and browser output for a single endpoint and a full application catalog. Use the [official Lex SDK](sdks/official-lex-sdk.md) and [atcute](sdks/atcute.md) as references.
+- Which differences appear across a full application catalog? Extend the [generated schema comparison](sdks/effect-coverage.md#generated-schema-parity) with production documents and [unknown union members](lexicon-open-union-probe.md). Check decoded values and type inference against the [data model](protocol/lexicon-and-data-model.md).
+- How do the [Statusphere measurements](sdks/effect-coverage.md#generating-a-custom-collection) scale? Compare import cost, declaration size and browser output for a single endpoint and a full application catalog. Use the [official Lex SDK](sdks/official-lex-sdk.md) and [atcute](sdks/atcute.md) as references.
 
 [^ui]: [Effect UI in Effect 4.2](https://effect.website/blog/effect-ui).

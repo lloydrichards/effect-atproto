@@ -63,6 +63,10 @@
       "types": "./dist/Lexicon.d.ts",
       "import": "./dist/Lexicon.js"
     },
+    "./lexicon-generator": {
+      "types": "./dist/LexiconGenerator.d.ts",
+      "import": "./dist/LexiconGenerator.js"
+    },
     "./Repo": {
       "types": "./dist/Repo.d.ts",
       "import": "./dist/Repo.js"

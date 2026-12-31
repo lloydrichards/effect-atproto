@@ -34,6 +34,8 @@ The job checks the [offline fixtures](../interop/README.md), type-checks the syn
 
 The packed client requests one repository per page and checks that the active account precedes the deactivated account. It also rejects the blob headers before writing any bytes, then downloads the same blob with a matching type and size.
 
+A separate build project installs the packed SDK, Effect and its Node platform adapter. It runs the [generator example](../../packages/effect-atproto/GUIDE.md#generate-a-collection) on a copy of [Statusphere’s local Lexicon](../../examples/statusphere/lexicons/status.json). The clean runtime project compiles the generated module with only Effect and the packed SDK, decodes a status with its record schema and constructs typed repository operations. The fixture passes a disposable access token over stdin for one write. Both `getRecord` and `listRecords` must return the submitted record with the receipt’s URI and CID. This tests the custom collection independently of browser OAuth.
+
 | Guide example                                                                                      | Query                         | Stock PDS 0.7.3                                        | Demo PDS with OAuth            |
 | -------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------ | ------------------------------ |
 | [describe](../../packages/effect-atproto/GUIDE.md#look-up-a-handle-and-describe-a-repository)      | `Identity.resolveHandleQuery` | Returns the account DID                                | Resolves its configured handle |
@@ -46,6 +48,19 @@ The packed client requests one repository per page and checks that the active ac
 The [browser suite](../../apps/client/test/TwoPds.test.ts) exercises handle lookup on the OAuth-enabled PDS. The [reverse probe](lex-probe.mjs) starts the demo with a write token and checks the active account, a `RepoNotFound` error for another DID and empty HTTP 404 responses from the five unsupported routes. The demo [Relay](../../apps/relay/src/Relay.ts) and [AppView](../../apps/appview/src/AppView.ts) expose none of these queries.
 
 An empty 404 gives the SDK an `XrpcResponseError` with reason `error-envelope`. A supported route can return an `XrpcRemoteError` with a declared code such as `HandleNotFound` or `BlobNotFound`. Check the error before treating a resource as missing.
+
+## Compare generated Lexicon schemas
+
+`bun run test:interop` also runs the [schema probe](schema-probe.mjs). The package check stages the same local [fixture documents](../../packages/core/test/fixtures/lexicons) and [Statusphere record](../../examples/statusphere/lexicons/status.json) for both generators. It compiles the Effect output in the clean client. A sibling project uses the locked `@atproto/lex` CLI and dependencies from this fixture. The official packages stay outside the client.
+
+The probe uses strict `safeParse` so defaults apply and blob constraints are checked. For each accepted input, it checks the decoded values and re-encodes the Effect result. The official side uses native CIDs and bytes, so the probe converts expected JSON with `jsonToLex` before comparing it. This avoids treating optional base64 padding as a difference. The package check also verifies that two unsupported defaults on the Statusphere record report the first field, `main.record.status`.
+
+Two cases have separate expectations.
+
+- Effect binds declared query parameters and drops extra URL fields. The official parser retains an additional string parameter.
+- Effect rejects `2026-02-29T00:00:00Z`. The reference accepts it, although 2026 is not a leap year under [RFC 3339 §5.7](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.7).
+
+Review both expectations when updating the [reference lockfile](package-lock.json). A change to either result fails the probe.
 
 ## Verify both directions for 0.1
 

@@ -12,25 +12,25 @@ import {
   Schema,
   String as Text,
 } from "effect";
-import * as Syntax from "../../src/Syntax.js";
-import { Document, Node, Operation, RecordNode } from "./Document.js";
+import type {
+  Document,
+  GenerationReason,
+  Source,
+} from "../LexiconGenerator.js";
+import * as Syntax from "../Syntax.js";
+import {
+  DocumentFields,
+  Node,
+  Operation,
+  RecordNode,
+} from "./lexiconDocument.js";
 
-export interface Source {
-  readonly name: string;
-  readonly contents: string;
-}
-
-export class GenerationError extends Data.TaggedError(
-  "LexiconGenerationError",
-)<{
+interface Diagnostic {
   readonly location: string;
-  readonly detail: string;
-  readonly cause?: unknown;
-}> {
-  override get message() {
-    return `${this.location}: ${this.detail}`;
-  }
+  readonly reason: GenerationReason;
 }
+
+const reasons = Data.taggedEnum<GenerationReason>();
 
 const formats = {
   "at-identifier": ["Syntax.AtIdentifier", Schema.is(Syntax.AtIdentifier)],
@@ -47,7 +47,9 @@ const formats = {
 } as const;
 
 const strict = { onExcessProperty: "error" } as const;
-const parseDocument = Schema.decodeEffect(Document);
+const envelope = Schema.Struct(DocumentFields);
+const parseText = Schema.decodeEffect(Schema.fromJsonString(envelope));
+const parseDocument = Schema.decodeEffect(envelope);
 const parseNode = Schema.decodeUnknownEffect(Node);
 const parseOperation = Schema.decodeUnknownEffect(Operation);
 const isNsid = Schema.is(Syntax.Nsid);
@@ -83,8 +85,14 @@ interface Position {
 const location = ({ document, path }: Position) =>
   `${document.id}#${Arr.join(path, ".")}`;
 
-const failure = (at: Position, detail: string, cause?: unknown) =>
-  new GenerationError({ location: location(at), detail, cause });
+const failure = (at: Position, detail: string, cause?: Schema.SchemaError) =>
+  Effect.fail({
+    location: location(at),
+    reason:
+      cause === undefined
+        ? reasons.UnsupportedDefinition({ detail })
+        : reasons.InvalidDefinition({ detail, cause }),
+  });
 
 const child = (at: Position, name: string): Position => ({
   ...at,
@@ -171,9 +179,7 @@ const readRecord = Effect.fnUntraced(function* (at: Position) {
     at.document.defs["main"],
     strict,
   ).pipe(
-    Effect.mapError((cause) =>
-      failure(at, "Invalid record definition.", cause),
-    ),
+    Effect.catch((cause) => failure(at, "Invalid record definition.", cause)),
   );
 
   if (Rec.has(node.record.properties, "$type"))
@@ -200,7 +206,10 @@ const reference = Effect.fnUntraced(function* (
     document === undefined ||
     !Rec.has(document.defs, name)
   )
-    return yield* failure(at, `Unresolved reference ${literal(ref)}.`);
+    return yield* Effect.fail({
+      location: location(at),
+      reason: reasons.UnresolvedReference({ ref }),
+    });
 
   const definition = document.defs[name];
 
@@ -271,6 +280,19 @@ function suspend(
   return `Schema.suspend((): Schema.Codec<${types("Type")}, ${types("Encoded")}> => ${expression})`;
 }
 
+function referenceSchemaType(name: string, mode: ObjectMode, tag?: string) {
+  const fields = `typeof fields_${name}`;
+
+  if (tag !== undefined)
+    return `Lexicon.TypedObject<${literal(tag)}, ${fields}>`;
+
+  const schema = `Schema.Struct<${fields}>`;
+
+  return mode === "json"
+    ? `Schema.StructWithRest<${schema}, readonly [typeof extensions]>`
+    : schema;
+}
+
 const emitReference = Effect.fnUntraced(function* (
   ctx: Context,
   { position, tag, definition }: Effect.Success<ReturnType<typeof reference>>,
@@ -292,7 +314,9 @@ const emitReference = Effect.fnUntraced(function* (
       suspended: false,
     };
 
-  if (tagged && Rec.has(node.properties, "$type"))
+  const open = mode === "json" && ctx.target === "package" && !tagged;
+
+  if ((tagged || open) && Rec.has(node.properties, "$type"))
     return yield* failure(
       position,
       "Expected an object without an explicit $type.",
@@ -310,19 +334,24 @@ const emitReference = Effect.fnUntraced(function* (
   ctx.references.set(cacheKey, entry);
   ctx.imports.add("Schema");
 
-  const fields = yield* emitFields(ctx, position, node, mode);
+  const properties = yield* emitFields(ctx, position, node, mode);
   entry.pending = false;
+
+  if (open)
+    properties.push(
+      `$type: Schema.optionalKey(Schema.Literal(${literal(tag)}))`,
+    );
+
+  const fields = fieldMap(properties);
 
   const build = (value: string) =>
     tagged
       ? `Lexicon.typedObject(${literal(tag)}, ${value})`
-      : `Schema.Struct(${value})`;
+      : struct(ctx, value, mode);
 
   // Export the schema type so downstream declarations can name it instead of expanding every reference.
   if (ctx.target === "package") {
-    const schema = tagged
-      ? `Lexicon.TypedObject<${literal(tag)}, typeof fields_${name}>`
-      : `Schema.Struct<typeof fields_${name}>`;
+    const schema = referenceSchemaType(name, mode, tagged ? tag : undefined);
 
     ctx.declarations.push(
       `const fields_${name} = ${fields} as const;`,
@@ -339,7 +368,7 @@ const resolveReference = Effect.fnUntraced(function* (
   at: Position,
   { ref, kind }: { ref: string; kind: "field" | "object" },
   mode: ObjectMode,
-): Effect.fn.Return<string, GenerationError> {
+): Effect.fn.Return<string, Diagnostic> {
   const target = yield* reference(ctx, at, ref, kind);
   const entry = yield* emitReference(ctx, target, mode, false);
 
@@ -351,7 +380,7 @@ const emitUnion = Effect.fnUntraced(function* (
   at: Position,
   node: Extract<Node, { readonly type: "union" }>,
   mode: ObjectMode,
-): Effect.fn.Return<string, GenerationError> {
+): Effect.fn.Return<string, Diagnostic> {
   if (node.closed && node.refs.length === 0)
     return yield* failure(at, "A closed union must have a reference.");
 
@@ -392,7 +421,7 @@ const emitArray = Effect.fnUntraced(function* (
   at: Position,
   node: Extract<Node, { readonly type: "array" }>,
   mode: ObjectMode | "params",
-): Effect.fn.Return<string, GenerationError> {
+): Effect.fn.Return<string, Diagnostic> {
   ctx.imports.add("Schema");
 
   const item = yield* emitNode(
@@ -468,7 +497,7 @@ const emit = Effect.fnUntraced(function* (
   at: Position,
   node: Node,
   mode: Mode,
-): Effect.fn.Return<string, GenerationError> {
+): Effect.fn.Return<string, Diagnostic> {
   if (mode !== "params" && "default" in node)
     return yield* failure(
       at,
@@ -531,7 +560,7 @@ const emit = Effect.fnUntraced(function* (
 
 const readNode = (at: Position, source: Schema.JsonObject) =>
   parseNode(source, strict).pipe(
-    Effect.mapError((cause) =>
+    Effect.catch((cause) =>
       failure(at, "Invalid or unsupported Lexicon field.", cause),
     ),
   );
@@ -595,9 +624,11 @@ function withPresence(
 ) {
   if (required) return expression;
 
-  if (mode === "params" && "default" in node) {
+  const defaultValue = "default" in node ? node.default : undefined;
+
+  if (mode === "params" && defaultValue !== undefined) {
     ctx.imports.add("Effect");
-    const value = literal(node.default);
+    const value = literal(defaultValue);
 
     return `${expression}.pipe(Schema.withDecodingDefaultKey(Effect.succeed(${value})), Schema.withConstructorDefault(Effect.succeed(${value})))`;
   }
@@ -610,7 +641,7 @@ const emitFields = Effect.fnUntraced(function* (
   at: Position,
   object: ObjectFields,
   mode: ObjectMode | "params",
-): Effect.fn.Return<string, GenerationError> {
+): Effect.fn.Return<Array<string>, Diagnostic> {
   const required = new Set(object.required);
   const nullable = new Set(object.nullable);
 
@@ -625,7 +656,7 @@ const emitFields = Effect.fnUntraced(function* (
       `Presence rule names undeclared field ${literal(undeclared.value)}.`,
     );
 
-  const fields = yield* Effect.forEach(
+  return yield* Effect.forEach(
     Rec.toEntries(object.properties),
     ([name, source]) =>
       Effect.gen(function* () {
@@ -664,21 +695,35 @@ const emitFields = Effect.fnUntraced(function* (
         return `${key(name)}: ${field}`;
       }),
   );
-
-  return `{${Arr.join(fields, ", ")}}`;
 });
+
+const fieldMap = (fields: ReadonlyArray<string>) =>
+  `{${Arr.join(fields, ", ")}}`;
+
+// Public JSON schemas keep extension fields. The SDK's internal descriptors
+// need plain structs for Repo's field mapping, as do URL parameter schemas.
+function struct(ctx: Context, fields: string, mode: Mode) {
+  const schema = `Schema.Struct(${fields})`;
+
+  if (ctx.target !== "package" || mode !== "json") return schema;
+
+  ctx.imports.add("Lexicon");
+  ctx.imports.add("extensions");
+
+  return `Schema.StructWithRest(${schema}, [extensions])`;
+}
 
 const emitStruct = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
   object: ObjectFields,
   mode: ObjectMode | "params",
-): Effect.fn.Return<string, GenerationError> {
+): Effect.fn.Return<string, Diagnostic> {
   ctx.imports.add("Schema");
 
   const fields = yield* emitFields(ctx, at, object, mode);
 
-  return `Schema.Struct(${fields})`;
+  return struct(ctx, fieldMap(fields), mode);
 });
 
 const emitRecord = Effect.fnUntraced(function* (
@@ -721,7 +766,7 @@ const emitRecord = Effect.fnUntraced(function* (
     "json",
   );
 
-  return `${key(document.id)}: Lexicon.collection(${literal(document.id)}, {key: ${rule}, fields: ${fields}})`;
+  return `${key(document.id)}: Lexicon.collection(${literal(document.id)}, {key: ${rule}, fields: ${fieldMap(fields)}})`;
 });
 
 type SubscriptionUnion = Extract<
@@ -782,7 +827,7 @@ const emitOperation = Effect.fnUntraced(function* (
   const at = { document, path: ["main"] };
 
   const operation = yield* parseOperation(document.defs["main"], strict).pipe(
-    Effect.mapError((cause) =>
+    Effect.catch((cause) =>
       failure(at, "Invalid or unsupported XRPC operation.", cause),
     ),
   );
@@ -864,7 +909,7 @@ function moduleSource(
   collections: ReadonlyArray<string>,
 ) {
   const lines = [
-    "// Generated by bun run lexicon:generate. Edit the source Lexicons instead.",
+    "// Generated by effect-atproto/lexicon-generator. Edit the source Lexicons instead.",
   ];
 
   const effect = Arr.filter(
@@ -891,6 +936,12 @@ function moduleSource(
 
   if (imports.has("utf8")) lines.push("", "const utf8 = new TextEncoder();");
 
+  if (imports.has("extensions"))
+    lines.push(
+      "",
+      "const extensions = Schema.Record(Schema.String, Lexicon.JsonValue);",
+    );
+
   if (imports.has("jsonBytes"))
     lines.push(
       "",
@@ -902,7 +953,7 @@ function moduleSource(
       'const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });',
     );
 
-  lines.push("", Arr.join(declarations, "\n\n"));
+  if (declarations.length > 0) lines.push("", Arr.join(declarations, "\n\n"));
 
   if (collections.length > 0)
     lines.push(
@@ -929,31 +980,34 @@ function moduleSource(
   return Arr.join(lines, "\n") + "\n";
 }
 
-export const generate = Effect.fn("Lexicon.generate")(function* (
-  sources: ReadonlyArray<Source>,
-  target: Target = "package",
-) {
+/** @internal */
+export const compile = Effect.fnUntraced(function* (
+  sources: ReadonlyArray<Source | Document>,
+  target: Target,
+): Effect.fn.Return<string, Diagnostic> {
   const documents = new Map<string, Document>();
 
   yield* Effect.forEach(
     sources,
     (source) =>
       Effect.gen(function* () {
-        const document = yield* parseDocument(source.contents, strict).pipe(
-          Effect.mapError(
-            (cause) =>
-              new GenerationError({
-                location: source.name,
-                detail: "Invalid Lexicon v1 document.",
-                cause,
-              }),
-          ),
+        const name = "contents" in source ? source.name : source.id;
+
+        const document = yield* (
+          "contents" in source
+            ? parseText(source.contents, strict)
+            : parseDocument(source, strict)
+        ).pipe(
+          Effect.mapError((cause) => ({
+            location: name,
+            reason: reasons.InvalidDocument({ cause }),
+          })),
         );
 
         if (documents.has(document.id))
-          return yield* new GenerationError({
-            location: source.name,
-            detail: `Duplicate Lexicon ${document.id}.`,
+          return yield* Effect.fail({
+            location: name,
+            reason: reasons.DuplicateDocument({ id: document.id }),
           });
 
         documents.set(document.id, document);
@@ -1000,9 +1054,11 @@ export const generate = Effect.fn("Lexicon.generate")(function* (
   );
 
   if (operations.length === 0 && collections.length === 0)
-    return yield* new GenerationError({
+    return yield* Effect.fail({
       location: "lexicons",
-      detail: "No XRPC operations or records to generate.",
+      reason: reasons.UnsupportedDefinition({
+        detail: "No XRPC operations or records to generate.",
+      }),
     });
 
   if (operations.length > 0) imports.add("Xrpc");

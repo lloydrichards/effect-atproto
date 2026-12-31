@@ -7,6 +7,9 @@
     "paths": {
       "#core": ["../packages/core/src/index.ts"],
       "effect-atproto/bsky": ["../packages/bsky/src/index.ts"],
+      "effect-atproto/lexicon-generator": [
+        "../packages/core/src/LexiconGenerator.ts"
+      ],
       "effect-atproto/*": ["../packages/core/src/*.ts"],
       "effect-atproto": ["../packages/core/src/index.ts"]
     },

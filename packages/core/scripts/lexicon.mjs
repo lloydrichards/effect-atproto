@@ -4,8 +4,11 @@ import {
   BunRuntime,
   BunStdio,
 } from "@effect/platform-bun";
-import { Effect, FileSystem, Path, Stdio, String as Text } from "effect";
-import { GenerationError, generate } from "./lexicon/Generate.ts";
+import { Data, Effect, FileSystem, Path, Stdio } from "effect";
+import { GenerationError, readDirectory } from "../src/LexiconGenerator.ts";
+import { compile } from "../src/internal/lexiconGenerator.ts";
+
+class BuildError extends Data.TaggedError("BuildError") {}
 
 const run = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -13,40 +16,11 @@ const run = Effect.gen(function* () {
   const path = yield* Path.Path;
   const root = yield* path.fromFileUrl(new URL("../", import.meta.url));
 
-  const check = args.at(-1) === "--check";
-  const paths = check ? args.slice(0, -1) : args;
+  const destination = path.join(root, "src", "internal", "RepoLexicons.ts");
+  const sources = yield* readDirectory(path.join(root, "lexicons"));
 
-  const [
-    input = path.join(root, "lexicons"),
-    destination = path.join(root, "src", "internal", "RepoLexicons.ts"),
-  ] = paths;
-
-  /** @param {string} detail @param {unknown} [cause] */
-  const failed = (detail, cause) =>
-    new GenerationError({ location: destination, detail, cause });
-
-  if (
-    paths.length !== 0 &&
-    (paths.length !== 2 || !Text.endsWith(destination, ".ts"))
-  )
-    return yield* failed(
-      "Usage: bun run lexicon:generate [directory output.ts] [--check]",
-    );
-
-  const files = yield* fs.glob("**/*.json", { root: input });
-
-  const sources = yield* Effect.forEach(files, (file) => {
-    const name = path.join(input, file);
-
-    return fs.readFileString(name).pipe(
-      Effect.mapError((cause) => failed(`Could not read ${name}.`, cause)),
-      Effect.map((contents) => ({ name, contents })),
-    );
-  });
-
-  const source = yield* generate(
-    sources,
-    paths.length === 0 ? "internal" : "package",
+  const source = yield* compile(sources, "internal").pipe(
+    Effect.mapError((issue) => new GenerationError(issue)),
   );
 
   // The destination may be in a directory ignored by the formatter.
@@ -56,36 +30,23 @@ const run = Effect.gen(function* () {
   });
 
   if (formatted.exitCode !== 0 || !formatted.stdout.length)
-    return yield* failed(
-      `Could not format generated code. ${formatted.stderr.toString()}`,
-    );
+    return yield* new BuildError({
+      message: `Could not format generated code. ${formatted.stderr.toString()}`,
+    });
 
   const output = formatted.stdout.toString();
 
-  if (check) {
-    const current = yield* fs
-      .readFileString(destination)
-      .pipe(
-        Effect.mapError((cause) =>
-          failed(
-            "Generated module is missing. Run bun run lexicon:generate.",
-            cause,
-          ),
-        ),
-      );
+  if (args.includes("--check")) {
+    const current = yield* fs.readFileString(destination);
 
     return yield* current === output
       ? Effect.void
-      : failed("Generated module is stale. Run bun run lexicon:generate.");
+      : new BuildError({
+          message: "Generated module is stale. Run bun run lexicon:generate.",
+        });
   }
 
-  return yield* fs
-    .writeFileString(destination, output)
-    .pipe(
-      Effect.mapError((cause) =>
-        failed("Could not write the generated module.", cause),
-      ),
-    );
+  return yield* fs.writeFileString(destination, output);
 });
 
 BunRuntime.runMain(
