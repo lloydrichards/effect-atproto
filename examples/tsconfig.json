@@ -10,6 +10,7 @@
       "effect-atproto/lexicon-generator": [
         "../packages/core/src/LexiconGenerator.ts"
       ],
+      "effect-atproto/oauth": ["../packages/core/src/OAuth.ts"],
       "effect-atproto/*": ["../packages/core/src/*.ts"],
       "effect-atproto": ["../packages/core/src/index.ts"]
     },
@@ -18,6 +19,7 @@
       {
         "name": "@effect/language-service",
         "allowedUnstableApis": [
+          "effect/crypto/SecureRandom#randomBytesUnsafe",
           "@effect/platform-bun/BunHttpServer#make",
           "@effect/platform-bun/BunRuntime",
           "@effect/platform-bun/BunServices",

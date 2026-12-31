@@ -38,6 +38,7 @@
   },
   "scripts": {
     "build": "bash scripts/build.sh",
+    "type-check": "bun run build",
     "prepack": "npm run build",
     "pack:check": "bash scripts/check-package.sh"
   },
@@ -69,6 +70,10 @@
     "./lexicon-generator": {
       "types": "./dist/LexiconGenerator.d.ts",
       "import": "./dist/LexiconGenerator.js"
+    },
+    "./oauth": {
+      "types": "./dist/OAuth.d.ts",
+      "import": "./dist/OAuth.js"
     },
     "./Repo": {
       "types": "./dist/Repo.d.ts",

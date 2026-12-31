@@ -1,3 +1,4 @@
+import { layer as browser } from "./Browser";
 import { Syntax } from "effect-atproto";
 import {
   Array as Arr,
@@ -10,14 +11,7 @@ import {
 import { FetchHttpClient } from "effect/http";
 import { Component } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
-import {
-  Account,
-  Action,
-  BrowserOAuth,
-  Message,
-  Records,
-  interrupted,
-} from "./Account";
+import { Account, Action, Message, Records, interrupted } from "./Account";
 
 const presets = ["😊", "🥹", "😴", "🫠", "🤩", "😎", "❤️‍🔥", "👩🏽‍💻"];
 
@@ -204,7 +198,19 @@ export const App = Html.component({
     Component.provide(Account.layer.pipe(Layer.provide(FetchHttpClient.layer))),
   );
 
-export const launch = (root: Element) =>
-  Layer.launch(
-    BrowserHost.mount(App, {}, root).pipe(Layer.provide(BrowserOAuth.layer)),
+export const launch = (root: Element) => {
+  const host = root.ownerDocument.defaultView;
+
+  if (!host) return Layer.launch(Layer.empty);
+  const { location } = host;
+
+  if (location.hostname === "localhost") {
+    const target = new URL(location.href);
+    target.hostname = "127.0.0.1";
+    location.replace(target);
+  }
+
+  return Layer.launch(
+    BrowserHost.mount(App, {}, root).pipe(Layer.provide(browser(host))),
   );
+};

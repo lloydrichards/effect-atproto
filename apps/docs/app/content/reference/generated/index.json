@@ -1057,7 +1057,7 @@
         "title": "OAuthAccount (interface)",
         "id": "oauthaccount-interface",
         "category": "Sessions",
-        "description": "A session bound by fromOAuthSession. The DID and origin identify the account and PDS. Check the granted scope string before offering writes."
+        "description": "A bound account. The default send error comes from fromOAuthSession. Managed sessions preserve the adapter failure in E. The DID and origin identify the account and PDS. Check the granted scope string before offering writes."
       },
       {
         "title": "fromSession",
@@ -1075,13 +1075,25 @@
         "title": "SessionClient.query",
         "id": "query-2",
         "category": "Sessions",
-        "description": "Send a GET to the session's PDS. Pass params for a query with a parameter schema, or an empty options object for a parameterless query."
+        "description": "Send a GET to the session's PDS. Pass params for a query with a parameter schema. Use routing to select a proxy or labelers for this call."
       },
       {
         "title": "SessionClient.procedure",
         "id": "procedure-2",
         "category": "Sessions",
-        "description": "Send a POST to the session's PDS. Pass the decoded value as input when the descriptor declares a JSON body. The schema encodes it before the transport receives the request. For byte uploads, use a Uint8Array in input.body. A session rejects streams before sending."
+        "description": "Send a POST to the session's PDS. Pass the decoded value as input when the descriptor declares a JSON body. The schema encodes it before the transport receives the request. For byte uploads, use a Uint8Array in input.body. A session rejects streams before sending. Use routing to select a proxy or labelers for this call."
+      },
+      {
+        "title": "SessionRouting",
+        "id": "sessionrouting",
+        "category": "Sessions",
+        "description": "Select a service proxy and labelers for one authenticated XRPC call. The request still goes to the session's PDS. Supply the service fragment without its leading #. Duplicate labelers share one entry and any request for redaction wins."
+      },
+      {
+        "title": "SessionRouting (type alias)",
+        "id": "sessionrouting-type-alias",
+        "category": "Sessions",
+        "description": "Proxy and labeler selections validated by SessionRouting."
       },
       {
         "title": "SessionQuery (type alias)",
@@ -1338,6 +1350,134 @@
         "id": "generationreason-type-alias",
         "category": "Errors",
         "description": "The reason generation stopped. Invalid documents and malformed definitions retain the Schema error. Duplicate IDs and missing references carry the offending identifier."
+      }
+    ]
+  },
+  {
+    "title": "OAuth",
+    "packageName": "effect-atproto/oauth",
+    "slug": "reference/oauth",
+    "description": "Sign in and restore an account with Sessions. Provide one Layer per application registration. The adapter owns credentials and refresh.",
+    "symbols": [
+      {
+        "title": "Sessions (class)",
+        "id": "sessions-class",
+        "category": "Sessions",
+        "description": "Manage grants across requests. Use Sessions.layer to acquire the platform adapter. Keep the selected session ID in the application's authenticated context."
+      },
+      {
+        "title": "Sessions.beginLogin",
+        "id": "beginlogin",
+        "category": "Sessions",
+        "description": "Start a bound attempt and return the URL for the application to open."
+      },
+      {
+        "title": "Sessions.completeLogin",
+        "id": "completelogin",
+        "category": "Sessions",
+        "description": "Pass the original callback parameters, preserving duplicates."
+      },
+      {
+        "title": "Sessions.restore",
+        "id": "restore",
+        "category": "Sessions",
+        "description": "Return a bound account. Later sends can fail with the same recovery reasons."
+      },
+      {
+        "title": "Sessions.signOut",
+        "id": "signout",
+        "category": "Sessions",
+        "description": "Close the local grant first, then report remote cleanup as data."
+      },
+      {
+        "title": "Sessions.layer",
+        "id": "layer",
+        "category": "Sessions",
+        "description": "Share an adapter and release its resources when the Layer closes."
+      },
+      {
+        "title": "SessionId",
+        "id": "sessionid",
+        "category": "Sessions",
+        "description": "Decode a stored authorization reference. Check ownership in the application before using it."
+      },
+      {
+        "title": "SessionId (type alias)",
+        "id": "sessionid-type-alias",
+        "category": "Sessions",
+        "description": "An opaque identifier for one grant. A DID can have multiple grants."
+      },
+      {
+        "title": "LoginOptions (interface)",
+        "id": "loginoptions-interface",
+        "category": "Sessions",
+        "description": "The initiating context and an app-defined lookup key for the return destination."
+      },
+      {
+        "title": "LoginReceipt (interface)",
+        "id": "loginreceipt-interface",
+        "category": "Sessions",
+        "description": "The saved authorization and the continuation from the claimed attempt."
+      },
+      {
+        "title": "SignOutResult (type alias)",
+        "id": "signoutresult-type-alias",
+        "category": "Sessions",
+        "description": "Local closure succeeded. Only acknowledged confirms an issuer response for the submitted token."
+      },
+      {
+        "title": "Adapter (interface)",
+        "id": "adapter-interface",
+        "category": "Adapters",
+        "description": "Supply the platform's login flow and signed transport. Bind the state to the initiating context, verify issuer and subject, claim each callback once and keep refresh and sign-out under the same store owner. A restored transport must check for local closure before every authenticated dispatch."
+      },
+      {
+        "title": "Adapter.beginLogin",
+        "id": "beginlogin-1",
+        "category": "Adapters",
+        "description": "Discover the verified account and save a bound, expiring authorization attempt."
+      },
+      {
+        "title": "Adapter.completeLogin",
+        "id": "completelogin-1",
+        "category": "Adapters",
+        "description": "Claim the attempt and return a receipt after the grant is durably saved."
+      },
+      {
+        "title": "Adapter.restore",
+        "id": "restore-1",
+        "category": "Adapters",
+        "description": "Supply a signed transport and the actual granted scope for this authorization."
+      },
+      {
+        "title": "Adapter.signOut",
+        "id": "signout-1",
+        "category": "Adapters",
+        "description": "Prevent dispatch and replay before attempting issuer cleanup."
+      },
+      {
+        "title": "matchesGrant",
+        "id": "matchesgrant",
+        "category": "Adapters",
+        "description": "Check the subject, token type and baseline permission on the raw token response before an SDK can replace the subject with the stored DID. The provider must still validate the full grant and issuer."
+      },
+      {
+        "title": "LoginError (class)",
+        "id": "loginerror-class",
+        "category": "Errors",
+        "description": "Sign-in failed before a verified account could be returned."
+      },
+      {
+        "title": "RestoreError (class)",
+        "id": "restoreerror-class",
+        "category": "Errors",
+        "description": "The grant cannot currently serve a request. Start a new login for reauthorize."
+      },
+      {
+        "title": "StoreError (class)",
+        "id": "storeerror-class",
+        "category": "Errors",
+        "description": "The store could not establish the durable outcome of an operation."
       }
     ]
   },

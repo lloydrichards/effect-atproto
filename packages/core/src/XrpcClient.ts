@@ -311,6 +311,45 @@ export type Subscribe = <D extends Xrpc.Subscription>(
 ) => Call.Subscription<D>["result"];
 
 /**
+ * Select a service proxy and labelers for one authenticated XRPC call.
+ * The request still goes to the session's PDS. Supply the service fragment
+ * without its leading `#`. Duplicate labelers share one entry and any
+ * request for redaction wins.
+ *
+ * **Example** (Route a request through the account's PDS)
+ *
+ * ```ts
+ * import { XrpcClient } from "effect-atproto";
+ *
+ * const routing = {
+ *   proxy: { did: "did:web:api.bsky.app", service: "bsky_appview" },
+ *   labelers: [{ did: "did:web:mod.example.com", redact: true }],
+ * } satisfies XrpcClient.SessionRouting;
+ * ```
+ */
+export const SessionRouting = Schema.Struct({
+  proxy: Schema.optionalKey(
+    Schema.Struct({
+      did: Did,
+      service: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._~-]+$/)),
+    }),
+  ),
+  labelers: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ did: Did, redact: Schema.optionalKey(Schema.Boolean) }),
+    ),
+  ),
+});
+
+/**
+ * Proxy and labeler selections validated by {@link SessionRouting}.
+ */
+export type SessionRouting = typeof SessionRouting.Type;
+
+const validRouting = Schema.is(SessionRouting);
+const sessionReasons = Data.taggedEnum<SessionReason<never>>();
+
+/**
  * The type of {@link SessionClient.query}. The session supplies the
  * PDS origin. Queries can return JSON or an empty response and can fail
  * with a {@link SessionTransportError}.
@@ -332,6 +371,7 @@ export type SessionProcedure<E = unknown> = <D extends BufferedProcedure>(
 
 type SessionReason<E> = Data.TaggedEnum<{
   Destination: object;
+  InvalidRouting: object;
   RequestBody: object;
   Send: { readonly cause: E };
   Redirect: object;
@@ -345,7 +385,7 @@ type SessionReason<E> = Data.TaggedEnum<{
  *
  * **Details**
  *
- * `Destination` and `RequestBody` indicate a rejected request.
+ * `Destination`, `InvalidRouting` and `RequestBody` indicate a rejected request.
  * `Send` carries the adapter failure in `reason.cause`. Use
  * `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to
  * recover from that failure. A redirected response produces `Redirect`.
@@ -595,7 +635,7 @@ export interface Session<E> {
 export interface SessionClient<E = unknown> {
   /**
    * Send a GET to the session's PDS. Pass `params` for a query with a
-   * parameter schema, or an empty options object for a parameterless query.
+   * parameter schema. Use `routing` to select a proxy or labelers for this call.
    */
   readonly query: SessionQuery<E>;
 
@@ -604,6 +644,7 @@ export interface SessionClient<E = unknown> {
    * when the descriptor declares a JSON body. The schema encodes it before
    * the transport receives the request. For byte uploads, use a
    * `Uint8Array` in `input.body`. A session rejects streams before sending.
+   * Use `routing` to select a proxy or labelers for this call.
    */
   readonly procedure: SessionProcedure<E>;
 }
@@ -684,9 +725,26 @@ export const fromSession = <E>(
     class Failure extends SessionTransportError<E> {}
 
     const isFailure = Schema.is(Schema.instanceOf(Failure));
-    const xrpc = unaryOperations(sessionClient(session, origin, Failure));
+    const direct = unaryOperations(sessionClient(session, origin, Failure));
 
-    function sessionFailure<Code extends string>(error: UnaryError<Code>) {
+    function operations(
+      routing?: SessionRouting,
+    ): Effect.Effect<typeof direct, Failure> {
+      if (routing === undefined) return Effect.succeed(direct);
+
+      if (!validRouting(routing))
+        return Effect.fail(
+          new Failure({ reason: sessionReasons.InvalidRouting() }),
+        );
+
+      return Effect.succeed(
+        unaryOperations(sessionClient(session, origin, Failure, routing)),
+      );
+    }
+
+    function sessionFailure<Code extends string>(
+      error: UnaryError<Code> | Failure,
+    ) {
       if (
         Predicate.isTagged(error, "XrpcTransportError") &&
         Predicate.isError(error.cause) &&
@@ -699,13 +757,19 @@ export const fromSession = <E>(
 
     return {
       query: (endpoint, options) =>
-        xrpc
-          .query(endpoint, { ...options, origin })
-          .pipe(Effect.mapError(sessionFailure)),
+        operations(options.routing).pipe(
+          Effect.flatMap((xrpc) =>
+            xrpc.query(endpoint, { ...options, origin }),
+          ),
+          Effect.mapError(sessionFailure),
+        ),
       procedure: (endpoint, options) =>
-        xrpc
-          .procedure(endpoint, { ...options, origin })
-          .pipe(Effect.mapError(sessionFailure)),
+        operations(options.routing).pipe(
+          Effect.flatMap((xrpc) =>
+            xrpc.procedure(endpoint, { ...options, origin }),
+          ),
+          Effect.mapError(sessionFailure),
+        ),
     } satisfies SessionClient<E>;
   });
 
@@ -746,11 +810,12 @@ export class OAuthSessionError extends Data.TaggedError(
 export class OAuthSendError extends Data.TaggedError("XrpcOAuthSendError") {}
 
 /**
- * A session bound by {@link fromOAuthSession}. The DID and origin identify
+ * A bound account. The default send error comes from {@link fromOAuthSession}.
+ * Managed sessions preserve the adapter failure in E. The DID and origin identify
  * the account and PDS. Check the granted scope string before offering writes.
  */
-export interface OAuthAccount {
-  readonly client: SessionClient<OAuthSendError>;
+export interface OAuthAccount<E = OAuthSendError> {
+  readonly client: SessionClient<E>;
   readonly did: Did;
   readonly origin: string;
   readonly scope: string;

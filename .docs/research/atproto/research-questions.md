@@ -25,7 +25,7 @@ The [reference issuer experiment](effect/oauth-reference-spike.md) covered brows
 
 ### Can multiple workers recover the same session?
 
-The [sign-out experiment](effect/oauth-reference-spike.md#sign-out-during-refresh) observed a late replacement token after the cleanup deadline. Test process death during callback claim, refresh commit and sign-out. Lose a write acknowledgement after storage succeeds, then restart a second worker. Check that only one worker refreshes and that an outstanding revocation has a known outcome or remains explicitly unconfirmed. Compare with the [nonce and rotation fixtures](effect/xrpc-oauth-resilience.md).
+The [sign-out experiment](effect/oauth-reference-spike.md#sign-out-during-refresh) observed a late replacement token after the cleanup deadline. The [stock client probe](effect/oauth-reference-spike.md#stock-client-0120) covers lost acknowledgements and sequential restart. Test abrupt process death during callback claim, refresh commit and sign-out. Check that only one worker refreshes and that an outstanding revocation has a known outcome or remains explicitly unconfirmed. Compare with the [nonce and rotation fixtures](effect/xrpc-oauth-resilience.md).
 
 ## Research for the two-PDS demo
 

@@ -20,6 +20,41 @@ The probe streams three bytes through `Repo.uploadBlob` and checks the raw CID, 
 
 Anonymous `Sync.getBlob` reads return `BlobNotFound` before publication and after deleting the last reference. The probe checks cleanup on publication. Expiration of abandoned uploads depends on the PDS storage policy.
 
+## Check the OAuth session lifecycle
+
+Run the [Node example](oauth.test.ts) with the stock PDS, a disposable SQLite database and Chromium. From the workspace root, install the dependencies and build the SDK as above, then run the following commands.
+
+```sh
+bun run --cwd packages/effect-atproto build
+bun run --cwd apps/client playwright install chromium
+bun run --cwd test/reference-pds probe:oauth
+```
+
+The [Effect adapter](oauth.ts) uses `NodeOAuthClient` 0.7.0 with `@atproto/oauth-client` 0.12.0. Its Layer provides `Sessions` from `effect-atproto/oauth` and creates one owner per authorization. The example starts with a handle and uses the browser to sign in and grant the `atproto` scope. The app receives an opaque ID and a bound XRPC client. The official client manages DPoP proofs and coordinates refresh. Its only session store writes the grant, proof key and account binding to SQLite.
+
+```ts
+const sessions = yield * Sessions;
+const url =
+  yield *
+  sessions.beginLogin({
+    account: handle,
+    scopes: ["atproto"],
+    binding,
+    continuation: "compose",
+  });
+// Open the URL and pass the original callback parameters.
+const { sessionId } = yield * sessions.completeLogin(params, { binding });
+const account = yield * sessions.restore(sessionId);
+const profile = yield * account.client.query(getSession, {});
+const cleanup = yield * sessions.signOut(sessionId);
+```
+
+The test expires a local access token and pauses the response after the issuer rotates the grant. Interrupting the first read leaves another reader able to use the replacement. Signing out during refresh prevents a late response from reopening the grant.
+
+[Restart checks](oauth-restart.test.ts) open the same database in a fresh Node process. A saved grant can still authenticate. A lost refresh response or a substituted subject requires a new login. Closed grants remain closed. A separate case signs in twice with the same DID and signs out of one grant while the other stays usable.
+
+This adapter is confined to the loopback fixture. The stock issuer shares the PDS origin. The fixture keeps pending login state in memory and uses a test binding. Its database contains disposable credentials in plaintext and is removed at teardown. A production adapter still needs a protected store, browser session binding and a policy for multiple live workers.
+
 ## Verify discovery and sync
 
 Run the [CI interop job](../../.github/workflows/ci.yml) locally from the workspace root with npm, Bun and loopback access. Use Node 24 (24.22.1 or later) or Node 26. Allow install scripts for the reference PDS and repeat the npm install after switching Node versions to rebuild the native SQLite bindings.
@@ -27,10 +62,11 @@ Run the [CI interop job](../../.github/workflows/ci.yml) locally from the worksp
 ```sh
 bun install --frozen-lockfile
 npm ci --prefix test/reference-pds
+bun run --cwd apps/client playwright install chromium
 bun run test:interop
 ```
 
-The job checks the [offline fixtures](../interop/README.md), type-checks the sync probe and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/effect-atproto/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, both account DIDs and blob CID. All six reads are anonymous.
+The job checks the [offline fixtures](../interop/README.md), type-checks the sync and OAuth probes, runs the [OAuth cases](#check-the-oauth-session-lifecycle) and packs the SDK. It installs the tarball and Effect in a temporary directory without the optional repository backend. The [package check](../../packages/effect-atproto/scripts/check-package.sh) extracts the examples below from the packed guide. A separate Node process runs them against the same disposable PDS as the [sync probe](sync-probe.ts). It receives the origin, handle, both account DIDs and blob CID. All six reads are anonymous.
 
 The packed client requests one repository per page and checks that the active account precedes the deactivated account. It also rejects the blob headers before writing any bytes, then downloads the same blob with a matching type and size.
 

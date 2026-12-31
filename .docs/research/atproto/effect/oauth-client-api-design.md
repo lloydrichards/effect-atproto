@@ -10,12 +10,39 @@ sources:
   - id: browser-binding
     resource: ../../../../apps/client/src/BrowserLogin.ts
     title: Binding an existing OAuth session to an XRPC client
+  - id: sessions
+    resource: ../../../../packages/core/src/OAuth.ts
+    title: Sessions, adapter contract and grant validation
+  - id: statusphere
+    resource: ../../../../examples/statusphere/Browser.ts
+    title: Statusphere browser Layer and single selected grant
+  - id: decision
+    resource: https://github.com/lloydrichards/effect-atproto/issues/28#issuecomment-8105529629
+    title: OAuth adapter ownership for issue 28
+  - id: effect-client
+    resource: https://github.com/Effect-TS/effect/blob/67212b5e812de80e2f92b2645baf1d30b21512bb/packages/effect/src/oauth/OAuth.ts
+    title: Proposed Effect OAuth client, callback, PAR guard and token exchanges
+  - id: lifecycle
+    resource: ../../../../test/reference-pds/oauth.ts
+    title: Node fixture with separate grant owners and durable local closure
+  - id: agent
+    resource: https://unpkg.com/@atproto/oauth-client@0.12.0/dist/oauth-server-agent.js
+    title: Refresh subject handling in the official agent
+  - id: post
+    resource: ../../../../packages/bsky/src/Post.ts
+    title: Publishing with a DID and a typed session client
   - id: oauth
     resource: https://atproto.com/specs/oauth
     title: AT Protocol OAuth identity, authorization flow, token lifetime, and DPoP profile
   - id: xrpc
     resource: https://atproto.com/specs/xrpc#service-proxying
     title: PDS service proxying
+  - id: labelers
+    resource: https://atproto.com/specs/label
+    title: Labeler selection and redaction
+  - id: routing-test
+    resource: ../../../../packages/effect-atproto/test/oauth/routing.test.mjs
+    title: Official OAuth session routing through a packed SDK consumer
   - id: oauth-sdk
     resource: https://github.com/bluesky-social/atproto/blob/main/packages/oauth/oauth-client/src/oauth-client.ts#L208-L484
     title: Official TypeScript OAuth login, callback, restore, and revocation
@@ -50,37 +77,53 @@ sources:
 
 # Agreed Effect OAuth client API
 
-This design composes with the [XRPC API](xrpc-api-design.md). The [routing and replay](xrpc-oauth-replay.md) and [rotation resilience](xrpc-oauth-resilience.md) experiments use fake sessions and model one runtime. They establish the observed failure cases. The design below specifies the target behavior, including durable recovery rules that still need process-restart coverage.
+This design composes with the [XRPC API](xrpc-api-design.md). The [routing and replay](xrpc-oauth-replay.md) and [rotation resilience](xrpc-oauth-resilience.md) experiments use fake sessions and model one runtime. They establish the observed failure cases. The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) checks recovery in a separate Node process. Abrupt process death and concurrent owners still need coverage.
 
 The [OAuth reuse audit](oauth-reuse-audit.md) compares the Effect client proposal, Yielded Auth, and reference AT Protocol packages as implementation options. The [reference OAuth experiment](oauth-reference-spike.md) tests this API shape through a real login, shared refresh, and revocation.
 
-## Begin login, complete the callback, and restore
+## Effect service for issue 28
 
-The proposed `oauth` adapter owns login and restoration. The SDK accepts the resulting `XrpcClient.Session`, which supplies a verified origin and a `send` function.[^session-client][^browser-binding]
+Use `Sessions.layer(acquireAdapter)` from `effect-atproto/oauth` for one application registration. The Layer owns the resources acquired by the platform adapter. Closing the Layer stops the owner. Calling `signOut` closes one authorization. The [adapter decision](https://github.com/lloydrichards/effect-atproto/issues/28#issuecomment-8105529629) gives one store authority over refresh and sign-out.[^sessions][^decision]
 
-The first login input is a handle or DID. `beginLogin` resolves the verified account and PDS, discovers the issuer, and prepares the authorization request using PAR, PKCE, and a new DPoP key for the session. Before returning the authorization URL, save a short-lived pending attempt bound to the initiating browser or app context. Store the expected DID and issuer, registered callback URI, PKCE verifier, original DPoP key or key reference, expiry, and app continuation. OAuth `state` is the opaque lookup value. The app owns navigation and callback routing.[^oauth][^oauth-sdk]
+The Node fixture separates attempts by state and live owners by authorization ID. Two grants for the same DID can have different permissions and proof keys. Statusphere keeps one selection and delegates credential storage to the official browser client. Its SDK suppresses issuer revocation failures, so the app reports unconfirmed cleanup after clearing its local selection.[^lifecycle][^statusphere]
+
+The app checks ownership of the selected ID in its own authenticated context. The `SessionId` brand prevents passing a DID by mistake. Decoding a string cannot establish ownership. Use an app-defined lookup key for the continuation and resolve it to a local destination after login. Keep bindings, callback parameters, session IDs and tokens out of logs and spans.
+
+`restore` returns a bound account. The caller can yield the service in `Effect.gen` or pipe the result of `Sessions.use`. The endpoint keeps its own errors and schema requirements.[^session-client][^post]
 
 ```ts
-// Start in the app's login flow
-const begin = oauth.beginLogin({
-  account: handleOrDid,
-  scopes: requestedScopes,
-  binding: browserBinding,
-  continuation: { screen: "compose" },
-});
+import { Effect } from "effect";
+import { Sessions, type SessionId } from "effect-atproto/oauth";
+import { Post } from "effect-atproto/bsky";
 
-// Complete in the callback route
-const complete = oauth.completeLogin(callbackUrl.searchParams, {
-  binding: browserBinding,
-});
-
-// Given the receipt from complete, run in the app's session scope
-const openClient = (sessionId: SessionId) =>
-  Effect.gen(function* () {
-    const session = yield* oauth.restore(sessionId);
-    return yield* XrpcClient.fromSession(session);
-  });
+const publish = (id: SessionId, text: string) =>
+  Sessions.use((sessions) => sessions.restore(id)).pipe(
+    Effect.flatMap((account) => Post.createWithSession(account, { text })),
+  );
 ```
+
+### Recovery after restore
+
+Use `Option<SessionId>` for an empty account selection. A store failure, a live refresh and a required new login need different recovery actions. The composer loses this distinction when `select` applies `Effect.option` to discovery and restore.[^browser-binding]
+
+A managed `XrpcClient.OAuthAccount<E>` carries the adapter's send failure. When the grant expires between restore and dispatch, use `Effect.catchReason("XrpcSessionTransportError", "Send", ...)` to inspect `reason.cause`. A `reauthorize` result can prompt a new login. An ambiguous write still needs reconciliation. For an existing official session, `fromOAuthSession` retains the opaque `OAuthSendError`.[^sessions][^session-client][^retries]
+
+### Where a future Auth package fits
+
+The proposed Effect `OAuth.Client` handles one issuer and client registration. After discovery, construct it for that verified pair inside the adapter. Pass the grant's signer at the exchange boundary. Keep transactions, keys, raw token results and provider errors private. The application can use a separate web Auth service to associate its signed-in user with authorized session IDs. It decides whether logging out of the website also disconnects an AT Protocol grant.[^effect-client][^decision]
+
+| Session operation                 | Possible delegation to Effect OAuth             | AT Protocol adapter responsibility                                                         |
+| --------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `beginLogin`                      | PKCE and authorization transaction              | Discover the account, PDS and issuer, perform PAR with DPoP and persist the bound attempt. |
+| `completeLogin`                   | Verify the callback and exchange the code       | Claim once, verify the DID, PDS and granted scopes, then commit the session.               |
+| `restore` and authenticated calls | Explicit refresh exchange                       | Load the original key, coordinate refresh, validate rotation and sign each PDS attempt.    |
+| `signOut`                         | Revocation exchange when proof handling permits | Close locally first and report the issuer outcome separately.                              |
+
+Effect proposal #11247 at `67212b5` rejects mandatory PAR. Keep the official resolver and agent behind this boundary for now. A replacement must pass the same lifecycle and routing tests. Each grant has one refresh owner throughout. See the [reuse audit](oauth-reuse-audit.md) for the proof and nonce requirements.[^effect-client][^decision][^oauth]
+
+## Begin login, complete the callback, and restore
+
+The first login input is a handle or DID. `beginLogin` resolves the verified account and PDS, discovers the issuer, and prepares the authorization request using PAR, PKCE, and a new DPoP key for the session. Before returning the authorization URL, save a short-lived pending attempt bound to the initiating browser or app context. Store the expected DID and issuer, registered callback URI, PKCE verifier, original DPoP key or key reference, expiry, and app continuation. OAuth `state` is the opaque lookup value. The app owns navigation and callback routing.[^oauth][^oauth-sdk]
 
 Validate security-critical callback parameters without collapsing duplicates, check the attempt's expiry and initiating context, and compare `iss` with the saved issuer. Atomically claim the pending attempt before exchanging the code using the saved issuer, redirect URI, PKCE verifier, and DPoP key. Verify that the response's `sub` matches the expected DID and that the granted scopes include `atproto`. Store the actual granted scopes.[^oauth][^code]
 
@@ -101,7 +144,9 @@ const calls = Effect.gen(function* () {
 });
 ```
 
-Service proxying remains proposed. A proxied call would supply the service DID and fragment in `atproto-proxy` while sending to the same PDS.[^oauth][^xrpc]
+Session queries and procedures accept `routing` for one call. `XrpcClient.SessionRouting` validates a proxy DID and service fragment and an optional list of labeler DIDs with redaction preferences. The SDK sends `atproto-proxy` and `atproto-accept-labelers` to the same PDS. Repeated labelers share one entry and a request for redaction wins.[^session-client][^xrpc][^labelers]
+
+The packed consumer restores a fixture grant with `@atproto/oauth-client` 0.12.0. The official client reads issuer metadata at one origin and signs both attempts at the PDS origin. A controlled nonce challenge checks the proof, replayed JSON, routing headers and redirect policy. The second response fails if it redirects or lacks a nonce. This covers resource requests with a stored grant. The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) checks browser login and refresh races separately.[^routing-test]
 
 Check the final destination before attaching credentials and sign each send with a fresh DPoP proof. Observe status, challenges, and nonce headers before endpoint error decoding, including nonce updates on success. Reject responses missing `DPoP-Nonce` when the request carried a DPoP proof. A recognized nonce challenge changes the proof. A recognized invalid-token challenge can trigger refresh. A generic 401 or insufficient permission alone leaves the request failed.[^oauth][^dpop]
 
@@ -129,6 +174,8 @@ store.commitRefresh(claim, replacementCredentials);
 
 Commit the claim durably before contacting the issuer. Keep issuer I/O outside the local transaction. Commit the replacement pair together with the new version and the attempt that produced it. Publish credentials only after acknowledgement or authoritative confirmation of that commit. A live owner that still has the validated replacement may safely retry the conditional local commit.[^oauth][^oauth-store][^sql]
 
+Validate the issuer's refresh response before the agent normalizes it. In `@atproto/oauth-client` 0.12.0, `OAuthServerAgent.refresh` copies the saved subject into its result. Both example adapters apply `matchesGrant(expectedDid)` to the raw successful token response before returning it to the SDK. A different subject requires a fresh login. The [stock issuer probe](oauth-reference-spike.md#stock-client-0120) substitutes a different valid DID and checks that no replacement is committed or sent.[^agent][^lifecycle][^statusphere]
+
 | What the store can establish                                | Restore behavior                                                                                                                                                                                                                |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A complete pair committed and the matching key is available | Restore the session, including when the previous runtime lost the commit acknowledgement.                                                                                                                                       |
@@ -148,11 +195,29 @@ The [reference issuer experiment](oauth-reference-spike.md#sign-out-during-refre
 
 [^session-client]: The SDK binds the destination and restricts supported body types.
 
-[^browser-binding]: The browser passes the verified audience and the session transport.
+[^browser-binding]: The composer restores an account during selection and binds the official session for XRPC.
+
+[^decision]: Issue 28 assigns refresh and sign-out to one owner and keeps core free of Auth dependencies.
+
+[^effect-client]: The proposal defines the issuer client and rejects authorization when the server requires PAR.
+
+[^sessions]: The public service validates callback parameters and binds the adapter’s PDS transport.
+
+[^statusphere]: The browser Layer owns the selected grant and verifies token responses at the fetch boundary.
+
+[^lifecycle]: The Node Layer stores per-authorization claims and checks raw responses before token normalization.
+
+[^agent]: The refresh exchange reads the saved subject when constructing the returned token set.
+
+[^post]: The session post helper accepts a DID and a session client parameterized by its send error.
 
 [^oauth]: AT Protocol OAuth identity, authorization flow, token rotation, and DPoP requirements.
 
 [^xrpc]: XRPC service proxying through the account's PDS.
+
+[^labelers]: The labeler request header and duplicate selection rules.
+
+[^routing-test]: The independent consumer exercises the official client with controlled issuer and PDS replies.
 
 [^oauth-sdk]: Official TypeScript authorization, callback, restore, and local cleanup precedents.
 

@@ -17,6 +17,6 @@ bun run build
 
 Run the [repository explorer](../../examples/repo-explorer/README.md) to check public reads. The [Bluesky bot](../../examples/bluesky-bot/README.md) previews a post locally by default. Publishing requires a dedicated test account.
 
-For the [two-way SDK interoperability check](../../test/reference-pds/README.md#verify-discovery-and-sync), run `npm ci --prefix test/reference-pds` with install scripts enabled to build native SQLite bindings. Then run `bun run test:interop`.
+For the [two-way SDK interoperability check](../../test/reference-pds/README.md#verify-discovery-and-sync), run `npm ci --prefix test/reference-pds` with install scripts enabled to build native SQLite bindings. Install Chromium as above for the [stock OAuth session tests](../../test/reference-pds/README.md#check-the-oauth-session-lifecycle). Then run `bun run test:interop`.
 
 See the [SDK guide](../../packages/effect-atproto/GUIDE.md#develop) for package checks and the [release checklist](../../.changeset/README.md) for publishing. The app templates come from [Stack Effect](https://stack-effect.lloydrichards.dev/).

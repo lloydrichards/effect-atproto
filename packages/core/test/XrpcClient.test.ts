@@ -1,7 +1,9 @@
 // https://atproto.com/specs/xrpc
+import { check } from "./support/properties.js";
 import { frame, scriptedSocket } from "./support/socket.js";
 import { type Fetch, web, withXrpcClient } from "./support/http.js";
 import {
+  Array as Arr,
   Context,
   Inspectable,
   Effect,
@@ -637,6 +639,115 @@ it.each([
       expect(send).not.toHaveBeenCalled();
     }),
   ),
+);
+
+// https://atproto.com/specs/xrpc#service-proxying and https://atproto.com/specs/label
+it("merges duplicate labelers with redaction winning only on the routed call", () =>
+  check(
+    Schema.NonEmptyArray(Schema.Boolean).check(Schema.isMaxLength(8)),
+    (flags) =>
+      Effect.gen(function* () {
+        const requests: Array<Headers> = [];
+
+        const account = yield* XrpcClient.fromSession({
+          origin,
+          send: (_, init) =>
+            Effect.sync(() => {
+              requests.push(new Headers(init.headers));
+
+              return Response.json({ count: "5" }, { headers: nonce });
+            }),
+        });
+
+        const labeler = "did:web:first.example";
+
+        const routing: XrpcClient.SessionRouting = {
+          proxy: { did: "did:web:service.example", service: "a_service" },
+          labelers: [
+            { did: labeler },
+            { did: "did:web:second.example" },
+            ...Arr.map(flags, (redact) => ({ did: labeler, redact }) as const),
+          ],
+        };
+
+        yield* account.query(get, { params: { key: "a" }, routing });
+        yield* account.query(get, { params: { key: "b" } });
+
+        const [first, plain] = requests;
+        const expected = flags.includes(true) ? labeler + ";redact" : labeler;
+
+        return (
+          first?.get("atproto-proxy") === "did:web:service.example#a_service" &&
+          first.get("atproto-accept-labelers") ===
+            expected + ", did:web:second.example" &&
+          plain?.get("atproto-proxy") === null &&
+          plain.get("atproto-accept-labelers") === null
+        );
+      }),
+  ).pipe(Effect.runPromise));
+
+it("rejects malformed routing before dispatch", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const send = vi.fn<XrpcClient.Session<never>["send"]>();
+      const account = yield* XrpcClient.fromSession({ origin, send });
+
+      const routes: ReadonlyArray<XrpcClient.SessionRouting> = [
+        { proxy: { did: "did:web:pds.example#other", service: "view" } },
+        { proxy: { did: "did:web:pds.example", service: "#view" } },
+        {
+          proxy: { did: "did:web:pds.example", service: "view\r\nX-Test: yes" },
+        },
+        { labelers: [{ did: "did:web:a.example,did:web:b.example" }] },
+      ];
+
+      const failures = yield* Effect.forEach(routes, (routing) =>
+        Effect.flip(
+          account.procedure(create, { input: { count: 1 }, routing }),
+        ),
+      );
+
+      for (const error of failures) {
+        expect(error).toMatchObject({
+          _tag: "XrpcSessionTransportError",
+          reason: { _tag: "InvalidRouting" },
+        });
+      }
+
+      expect(send).not.toHaveBeenCalled();
+    }),
+  ));
+
+it.each([301, 302, 303, 307, 308])(
+  "rejects a raw HTTP %i from a session even with a nonce",
+  (status) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cancel = vi.fn();
+
+        const send = vi.fn(() =>
+          Effect.succeed(
+            new Response(new ReadableStream({ cancel }), {
+              status,
+              headers: { ...nonce, Location: "https://elsewhere.example" },
+            }),
+          ),
+        );
+
+        const account = yield* XrpcClient.fromSession({ origin, send });
+
+        const error = yield* Effect.flip(
+          account.query(get, { params: { key: "a" } }),
+        );
+
+        expect(error).toMatchObject({
+          _tag: "XrpcSessionTransportError",
+          reason: { _tag: "Redirect" },
+        });
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(send).toHaveBeenCalledOnce();
+      }),
+    ),
 );
 
 it.each(["succeeds", "fails"])(

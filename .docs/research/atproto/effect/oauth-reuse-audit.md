@@ -73,7 +73,7 @@ sources:
 
 **Recommendation for [#28](https://github.com/lloydrichards/effect-atproto/issues/28): keep the official resolver and `OAuthServerAgent` behind the [agreed API](oauth-client-api-design.md).** Give the Effect session store sole authority to claim refresh, commit rotated credentials, restore the original proof key and close a local authorization. Do not run a second auto-refreshing client against the same grant.[^control][^atproto-client]
 
-On December 26, 2026, the workspace pinned Effect 4.2.1. The published 4.2.2 package exports HTTP API and JOSE primitives but no `effect/oauth`. The comparison below is a source review of published packages and the open Effect proposal, not a new login run. Only the [archived control](oauth-reference-spike.md) supplies runtime evidence.[^pin][^release][^jose][^proposal]
+On December 26, 2026, the workspace pinned Effect 4.2.1. The published 4.2.2 package exports HTTP API and JOSE primitives but no `effect/oauth`. The comparison below is a source review of published packages and the open Effect proposal, not a new login run. The [reference experiment](oauth-reference-spike.md) records runtime evidence for the archived adapter and the 0.12.0 upgrade.[^pin][^release][^jose][^proposal]
 
 ## Which packages are related?
 
@@ -91,11 +91,11 @@ AT Protocol requires a pushed authorization request (PAR) with DPoP, not just a 
 
 `@yielded/auth` 0.1.0-beta.52 can verify, renew, list and revoke an application's own sessions. For an app already using it, map a verified local session to an opaque AT Protocol `SessionId` on the server. Renewing the web session must not rotate the delegated grant. Ending the web session removes local access; disconnecting the account separately calls the SDK's `signOut`. Do not prototype a second session layer for #28: it adds a mapping and two lifetimes without replacing the proof key, rotation claim or issuer cleanup.[^yielded-sessions][^control]
 
-## Reference control and upgrade blocker
+## Reference control and client upgrade
 
 The [three archived cases](oauth-reference-spike.md#what-ran) used `@atproto/oauth-client` 0.11.1, PDS 0.7.2 and provider 0.30.1. They exercised DID login, SQLite restore, issuer 400 and resource 401 nonce challenges, shared rotation after interruption and sign-out during refresh. Late rotation could leave a usable remote token despite durable local closure. The issuer and PDS shared one origin, reads were bodyless and every proof response supplied a nonce.[^control]
 
-The archived Node adapter passes a bare `wire` fetch as the agent's final argument. In 0.12.0 that argument is an options object and user-selected hosts require `safeFetch`. Port the resolver and agent together, keeping loopback access specific to the fixture. The wrapper now preserves redirect mode, so set and test a no-follow policy. It still returns responses without a nonce. Reject those at the transport boundary before accepting a result, including on retry. The control used an issuer-mode signing hook plus a separate resource GET retry; do not generalize it to uploads.[^upgrade][^atproto-nonce][^atproto-agent][^control][^atproto]
+The archived Node adapter passes a bare `wire` fetch as the agent's final argument. In 0.12.0 that argument is an options object and user-selected hosts require `safeFetch`. The [updated probe](oauth-reference-spike.md#stock-client-0120) supplies the same guarded transport to the resolver and agent and confines loopback access to the fixture. The wrapper now preserves redirect mode, so set and test a no-follow policy. It still returns responses without a nonce. Reject those at the transport boundary before accepting a result, including on retry. The control used an issuer-mode signing hook plus a separate resource GET retry; do not generalize it to uploads.[^upgrade][^atproto-nonce][^atproto-agent][^control][^atproto]
 
 ## Issuing credentials and protecting the PDS
 
@@ -107,7 +107,7 @@ The reference `@atproto/oauth-provider` exposes `/provider` for the authorizatio
 
 ## What to verify before choosing the dependency
 
-1. Rerun the control after the transport upgrade. Add handle login, browser cookie binding and separate issuer and PDS origins. Verify that redirects cannot forward credentials and that proxy and labeler selections survive a nonce retry.
+1. Exercise browser cookie binding and separate issuer and PDS origins in the stock login flow. The [packed consumer](oauth-client-api-design.md#authenticate-at-the-pds) already verifies routing across a nonce retry using controlled responses.
 2. Run the [existing replay](xrpc-oauth-replay.md) and [rotation](xrpc-oauth-resilience.md) cases through the adapter. Include a missing nonce, one-shot upload, a failed attempt's body cleanup, a successful scoped download, and a crash after refresh claim and a lost commit acknowledgement. Verify the revocation result for an empty HTTP 200, an issuer failure, and a late refresh after durable local sign-out. Confirm that upstream retries honor the operation policy.
 3. Check the reference verifier behind the Effect middleware with a valid request, a challenge before the write handler runs, and a request denied by repository policy. Decide whether the first Effect PDS uses a compatible issuer adapter or leaves issuer operation with the reference stack.
 

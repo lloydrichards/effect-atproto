@@ -56,6 +56,7 @@ const program = ts.createProgram(
   [
     ...Arr.map(packages, ({ root }) => root + "src/index.ts"),
     packages[0].root + "src/LexiconGenerator.ts",
+    packages[0].root + "src/OAuth.ts",
   ],
   {
     target: ts.ScriptTarget.ESNext,
@@ -258,7 +259,23 @@ const packagePages = Effect.fnUntraced(
 
     const entries = [...publicModules(sdk.root)];
 
-    if (sdk.name === distribution.name) entries.push(generator);
+    if (sdk.name === distribution.name)
+      entries.push(generator, {
+        name: "OAuth",
+        imports: [
+          "Sessions",
+          "SessionId",
+          "matchesGrant",
+          "LoginError",
+          "RestoreError",
+          "StoreError",
+          "type LoginOptions",
+          "type LoginReceipt",
+          "type SignOutResult",
+          "type Adapter",
+        ],
+        packageName: distribution.name + "/oauth",
+      });
 
     return yield* Effect.forEach(entries, (item) =>
       fs

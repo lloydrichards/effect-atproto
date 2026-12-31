@@ -39,6 +39,17 @@ const groups = {
     ],
     "JSON values": ["JsonObject", "JsonValue", "blob", "BlobRef"],
   },
+  OAuth: {
+    Sessions: [
+      "Sessions",
+      "SessionId",
+      "LoginOptions",
+      "LoginReceipt",
+      "SignOutResult",
+    ],
+    Adapters: ["Adapter", "matchesGrant"],
+    Errors: ["LoginError", "RestoreError", "StoreError"],
+  },
   LexiconGenerator: {
     Documents: ["Document", "DocumentFromJsonString", "Source"],
     Generation: ["readSource", "readDirectory", "generate"],
@@ -129,6 +140,7 @@ const groups = {
       "OAuthAccount",
       "fromSession",
       "SessionClient",
+      "SessionRouting",
       "SessionQuery",
       "SessionProcedure",
       "Session",
