@@ -1,18 +1,26 @@
 /**
- * Supplies a pre-provisioned account to the loopback-only PDS demo.
+ * Supplies pre-provisioned accounts to the loopback-only PDS demo.
  */
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Node crypto supplies the fixed-length constant-time comparison for local session tokens.
 import { timingSafeEqual } from "node:crypto";
 import { XrpcServer } from "@effect-atproto/core";
-import { Effect, Layer, Redacted } from "effect";
+import { Array as Arr, Effect, Layer, Redacted } from "effect";
 import { PostWriteScope } from "./Contract.js";
 
 const encode = new TextEncoder();
 const nonce = "local-pds-session";
 
-/** Verify the configured test token and grant text-post writes for one DID. */
-export const localSession = (did: string, token: Redacted.Redacted) => {
-  const expected = encode.encode(`Bearer ${Redacted.value(token)}`);
+/** Each test credential must identify exactly one account on this host. */
+export const localSession = (
+  accounts: Arr.NonEmptyReadonlyArray<{
+    readonly did: string;
+    readonly token: Redacted.Redacted;
+  }>,
+) => {
+  const grants = Arr.map(accounts, ({ did, token }) => ({
+    did,
+    expected: encode.encode(`Bearer ${Redacted.value(token)}`),
+  }));
 
   const verify = Effect.fnUntraced(function* ({
     headers,
@@ -26,16 +34,25 @@ export const localSession = (did: string, token: Redacted.Redacted) => {
       });
     const supplied = encode.encode(authorization);
 
-    if (
-      supplied.length !== expected.length ||
-      !timingSafeEqual(expected, supplied)
-    )
+    const matches = Arr.filter(
+      grants,
+      ({ expected }) =>
+        supplied.length === expected.length &&
+        timingSafeEqual(expected, supplied),
+    );
+
+    const [grant] = matches;
+
+    if (!grant || matches.length !== 1)
       return yield* new XrpcServer.AccountChallenge({
         reason: "InvalidToken",
         nonce,
       });
 
-    return { account: { did, scopes: [PostWriteScope] }, nonce };
+    return {
+      account: { did: grant.did, scopes: [PostWriteScope] },
+      nonce,
+    };
   });
 
   return Layer.succeed(XrpcServer.AccountVerifier, { verify });

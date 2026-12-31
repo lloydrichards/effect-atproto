@@ -12,7 +12,8 @@
     "dev:a": "PORT=9001 PDS_INSTANCE=a bun --watch run src/index.ts",
     "dev:b": "PORT=9002 PDS_INSTANCE=b bun --watch run src/index.ts",
     "test": "bun run --cwd ../../packages/core build && bun run test:integration",
-    "test:integration": "bun --bun vitest run --pool=threads"
+    "test:storage": "bun run --cwd ../../packages/core build && bun --bun vitest run --pool=threads test/Storage.test.ts --testTimeout=60000",
+    "test:integration": "bun --bun vitest run --pool=threads --exclude test/Storage.test.ts"
   },
   "dependencies": {
     "@atproto/crypto": "0.5.9",

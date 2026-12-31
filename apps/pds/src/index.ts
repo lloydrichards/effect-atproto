@@ -1,7 +1,7 @@
 import { Secp256k1Keypair } from "@atproto/crypto";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { SignedRepo, Syntax } from "@effect-atproto/core";
+import { Syntax } from "@effect-atproto/core";
 import {
   Array as Arr,
   Config,
@@ -19,7 +19,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { serverPostTelemetry } from "../../../infra/PostTelemetry.js";
 import { postTraceContext } from "../../../infra/PostTraceContext.js";
 import { localSession } from "./pds/LocalSession.js";
-import { PdsRepository } from "./pds/Repository.js";
+import { PdsHost } from "./pds/Repository.js";
 import { PdsRoutes } from "./pds/Routes.js";
 
 const PdsConfig = Config.all({
@@ -130,7 +130,7 @@ const tokenSession = Effect.fnUntraced(function* (
       message: "PDS_WRITE_TOKEN must contain 32 random bytes in hex.",
     });
 
-  return localSession(did, token.value);
+  return localSession([{ did, token: token.value }]);
 });
 
 const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
@@ -160,10 +160,7 @@ const protocolRoutes = Effect.fn("Pds.protocolRoutes")(function* (
     ? { did, handle: handle.value }
     : { did };
 
-  const repository = PdsRepository.layer(account).pipe(
-    Layer.provide(
-      SignedRepo.Signer.layerFromKeypair({ accountDid: did, keypair: key }),
-    ),
+  const repository = PdsHost.layer([{ ...account, key }]).pipe(
     Layer.provide(SqliteClient.layer({ filename: database })),
   );
 

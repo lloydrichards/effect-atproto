@@ -26,6 +26,7 @@ import {
   Effect,
   Fiber,
   FileSystem,
+  Latch,
   Layer,
   Redacted,
   Stream,
@@ -34,6 +35,7 @@ import {
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
+import { history, hostAt, post } from "./support/host.js";
 import { assert, expect, it } from "vitest";
 import {
   createRecord,
@@ -41,7 +43,7 @@ import {
   PostCollection,
 } from "../src/pds/Contract.js";
 import { localSession } from "../src/pds/LocalSession.js";
-import { PdsRepository } from "../src/pds/Repository.js";
+import { PdsHost, PdsRepository } from "../src/pds/Repository.js";
 import { PdsRoutes } from "../src/pds/Routes.js";
 
 class ReferenceRepoError extends Data.TaggedError("ReferenceRepoError")<{
@@ -87,11 +89,20 @@ const repositoryLayer = (config: Pick<TestPds, "did" | "key" | "handle">) =>
 const start = Effect.fnUntraced(function* (
   config: TestPds,
   verifier?: Layer.Layer<XrpcServer.AccountVerifier>,
+  others: ReadonlyArray<TestPds> = [],
 ) {
-  const accountVerifier =
-    verifier ?? localSession(config.did, Redacted.make(config.token));
+  const accounts = [config, ...others] as const;
 
-  const state = repositoryLayer(config).pipe(
+  const accountVerifier =
+    verifier ??
+    localSession(
+      Arr.map(accounts, ({ did, token }) => ({
+        did,
+        token: Redacted.make(token),
+      })),
+    );
+
+  const state = PdsHost.layer(accounts).pipe(
     Layer.provide(SqliteClient.layer({ filename: config.database })),
   );
 
@@ -121,10 +132,6 @@ const Client = Layer.merge(
   Socket.layerWebSocketConstructorGlobal,
 );
 
-function post(text: string) {
-  return { $type: PostCollection, text, createdAt: "2026-12-17T00:00:00.000Z" };
-}
-
 interface WriteOptions {
   rkey?: Syntax.Tid;
   swapCommit?: string;
@@ -132,7 +139,10 @@ interface WriteOptions {
 
 function create(
   origin: string,
-  { did, token }: { readonly did: Syntax.Did; readonly token?: string },
+  {
+    did,
+    token,
+  }: { readonly did: Syntax.AtIdentifier; readonly token?: string },
   text: string,
   rkey?: string,
   swapCommit?: string,
@@ -652,6 +662,14 @@ it("reads records without authentication and resumes a page after reopening the 
     ),
   ));
 
+const insert = (rkey: string, text: string) =>
+  ({
+    $type: "com.atproto.repo.applyWrites#create",
+    collection: PostCollection,
+    rkey,
+    value: post(text),
+  }) as const;
+
 it("applies mixed writes in one signed event and rolls back the entire batch on failure", () =>
   run(
     Effect.scoped(
@@ -673,14 +691,6 @@ it("applies mixed writes in one signed event and rolls back the entire batch on 
         const a = "old";
         const b = "self";
         const c = "3jui7kd2z2y2g";
-
-        const insert = (rkey: string, text: string) =>
-          ({
-            $type: "com.atproto.repo.applyWrites#create",
-            collection: PostCollection,
-            rkey,
-            value: post(text),
-          }) as const;
 
         const put = (rkey: string, text: string) =>
           client.procedure(putRecord, {
@@ -881,7 +891,7 @@ it("distinguishes a mismatched database, a missing head and a database failure",
         expect(yield* Effect.flip(write)).toMatchObject({
           reason: "MissingHead",
         });
-        yield* sql`UPDATE pds_repo SET cid = NULL, car = X'01'`;
+        yield* sql`UPDATE pds_repo SET cid = NULL, block_count = 1`;
         expect(yield* Effect.flip(repo.snapshot)).toMatchObject({
           reason: "MissingHead",
         });
@@ -923,7 +933,7 @@ it("refuses to initialize an empty head over retained repository events", () =>
           const sql = yield* SqlClient.SqlClient;
 
           const reopen = Layer.build(repositoryLayer(config));
-          yield* sql`UPDATE pds_repo SET cid = NULL, car = NULL`;
+          yield* sql`UPDATE pds_repo SET cid = NULL, block_count = 0`;
           expect(yield* Effect.flip(reopen)).toMatchObject({
             reason: "MissingHead",
           });
@@ -931,9 +941,380 @@ it("refuses to initialize an empty head over retained repository events", () =>
           expect(yield* Effect.flip(reopen)).toMatchObject({
             reason: "MissingHead",
           });
-          expect(yield* sql`SELECT id FROM pds_repo`).toHaveLength(0);
+          expect(yield* sql`SELECT did FROM pds_repo`).toHaveLength(0);
           expect(yield* sql`SELECT seq FROM pds_repo_event`).toHaveLength(1);
         }).pipe(withRepoDatabase(config.database));
       }),
     ),
   ));
+
+// https://atproto.com/specs/event-stream#sequence-numbers — one cursor per host.
+it("isolates grants, keys and records across backup and restore of a shared stream", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const directory = yield* FileSystem.FileSystem.use((fs) =>
+          fs.makeTempDirectoryScoped(),
+        );
+
+        const database = directory + "/shared.sqlite";
+
+        const alice = {
+          database,
+          did: aliceDid,
+          handle: "alice.test",
+          key: yield* signingKey,
+          token: aliceToken,
+        } as const;
+
+        const bob = {
+          database,
+          did: bobDid,
+          handle: "bob.test",
+          key: yield* signingKey,
+          token: bobToken,
+        } as const;
+
+        const rkey = "3jui7kd2z2y2e";
+
+        const first = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const origin = yield* start(alice, undefined, [bob]);
+
+            yield* Effect.forEach(
+              [bob.did, bob.handle] as const,
+              Effect.fnUntraced(function* (repo) {
+                const denied = yield* Effect.flip(
+                  create(
+                    origin,
+                    { did: repo, token: alice.token },
+                    "Foreign",
+                    rkey,
+                  ),
+                );
+
+                expect(denied).toMatchObject({
+                  status: 403,
+                  reason: { code: "Forbidden" },
+                });
+              }),
+              { discard: true },
+            );
+
+            return yield* Effect.all(
+              {
+                alice: create(origin, alice, "Alice", rkey),
+                bob: create(origin, bob, "Bob", rkey),
+              },
+              { concurrency: 2 },
+            );
+          }),
+        );
+
+        const backup = directory + "/backup.sqlite";
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const host = yield* hostAt(database, [alice, bob]);
+            yield* host.backup(backup);
+            yield* Effect.flip(host.backup(backup));
+            // A write to the source after the backup must not appear on restore.
+            const repo = yield* Effect.fromOption(host.resolve(alice.did));
+            yield* repo.remove({ rkey });
+          }),
+        );
+
+        const origin = yield* start({ ...bob, database: backup }, undefined, [
+          alice,
+        ]);
+
+        const client = yield* XrpcClient.Client;
+
+        yield* Effect.forEach(
+          [
+            [alice.handle, first.alice, "Alice"],
+            [bob.did, first.bob, "Bob"],
+          ] as const,
+          Effect.fnUntraced(function* ([repo, receipt, text]) {
+            expect(
+              yield* client.query(getRecord, {
+                origin,
+                params: { repo, collection: PostCollection, rkey },
+              }),
+            ).toEqual({
+              uri: receipt.uri,
+              cid: receipt.cid,
+              value: post(text),
+            });
+          }),
+          { discard: true },
+        );
+
+        const third = yield* create(
+          origin,
+          alice,
+          "Again",
+          "3jui7kd2z2y2f",
+          first.alice.commit.cid,
+        );
+
+        const events = yield* XrpcClient.subscribe(subscribeRepos, {
+          origin,
+          params: { cursor: 1 },
+        }).pipe(Stream.filter(isCommit), Stream.take(3), Stream.runCollect);
+
+        expect(Arr.map(events, ({ payload }) => payload.seq)).toEqual([
+          1, 2, 3,
+        ]);
+
+        const commits = Arr.map(events, ({ payload }) => payload);
+        const a = Arr.findFirst(commits, (commit) => commit.repo === aliceDid);
+        const b = Arr.findFirst(commits, (commit) => commit.repo === bobDid);
+
+        if (Option.isNone(a) || Option.isNone(b))
+          assert.fail("Expected commits from both accounts.");
+
+        yield* verify(a.value, alice, rkey, "Alice");
+        yield* verify(b.value, bob, rkey, "Bob");
+        expect(String(commits[2]?.commit)).toBe(third.commit.cid);
+        expect(commits[2]?.since).toBe(first.alice.commit.rev);
+      }),
+    ),
+  ));
+
+it("retains a shared record block until the last path is deleted", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const config = { did: aliceDid, key: yield* signingKey };
+        const context = yield* Layer.build(repositoryLayer(config));
+        const repo = Context.get(context, PdsRepository);
+        const a = "3jui7kd2z2y2e";
+        const b = "3jui7kd2z2y2f";
+        const record = yield* repo.create(post("Shared"), a);
+        const duplicate = yield* repo.create(post("Shared"), b);
+        expect(duplicate.cid).toBe(record.cid);
+
+        const blocks = sql`SELECT cid FROM pds_repo_block WHERE did = ${aliceDid} AND cid = ${record.cid}`;
+        expect(yield* blocks).toHaveLength(1);
+        yield* repo.remove({ rkey: a });
+        expect(yield* blocks).toHaveLength(1);
+        expect(yield* repo.getRecord(b)).toMatchObject(
+          Option.some({ cid: record.cid }),
+        );
+        yield* repo.remove({ rkey: b });
+        expect(yield* blocks).toHaveLength(0);
+        expect(yield* repo.getRecord(b)).toEqual(Option.none());
+      }).pipe(withRepoDatabase(":memory:")),
+    ),
+  ));
+
+it("rejects conflicting host bindings without partially provisioning the database", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const alice = {
+          did: aliceDid,
+          key: yield* signingKey,
+          handle: "alice.test",
+        };
+
+        const bob = { did: bobDid, key: yield* signingKey, handle: "bob.test" };
+
+        const collision = Layer.build(
+          PdsHost.layer([alice, { ...bob, handle: "ALICE.TEST" }]),
+        );
+
+        expect(yield* Effect.flip(collision)).toMatchObject({
+          reason: "BindingMismatch",
+        });
+
+        // A failed provisioning transaction must leave no Alice binding behind.
+        yield* Layer.build(PdsHost.layer([bob]));
+      }).pipe(withRepoDatabase(":memory:")),
+    ),
+  ));
+
+it("rejects a bearer credential shared by two accounts", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const alice = {
+          database: ":memory:",
+          did: aliceDid,
+          key: yield* signingKey,
+          token: aliceToken,
+        };
+
+        const bob = { ...alice, did: bobDid, key: yield* signingKey };
+
+        const origin = yield* start(alice, undefined, [bob]);
+
+        expect(
+          yield* Effect.flip(create(origin, alice, "Ambiguous")),
+        ).toMatchObject({ status: 401 });
+      }),
+    ),
+  ));
+
+it("refuses to collect a shared block when its index lost a path", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const alice = { did: aliceDid, key: yield* signingKey };
+        const context = yield* Layer.build(repositoryLayer(alice));
+        const repo = Context.get(context, PdsRepository);
+        const a = "3jui7kd2z2y2e";
+        const b = "3jui7kd2z2y2f";
+        const shared = yield* repo.create(post("same"), a);
+        yield* repo.create(post("same"), b);
+        yield* sql`DELETE FROM pds_repo_record WHERE path = ${PostCollection + "/" + b}`;
+
+        expect(yield* Effect.flip(repo.listRecords(10))).toMatchObject({
+          reason: "MissingHead",
+        });
+        expect(yield* Effect.flip(repo.remove({ rkey: a }))).toMatchObject({
+          reason: "MissingHead",
+        });
+        expect(
+          yield* sql`SELECT cid FROM pds_repo_block WHERE cid = ${shared.cid}`,
+        ).toHaveLength(1);
+        expect(yield* sql`SELECT seq FROM pds_repo_event`).toHaveLength(2);
+
+        // A damaged backup might still claim that its index is current.
+        yield* sql`UPDATE pds_repo SET index_dirty = 0`;
+        expect(
+          yield* Effect.flip(Layer.build(repositoryLayer(alice))),
+        ).toMatchObject({ reason: "MissingHead" });
+      }).pipe(withRepoDatabase(":memory:")),
+    ),
+  ));
+
+it("rejects adding an account from another connection while a host is live", () =>
+  run(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+
+        const filename =
+          (yield* fs.makeTempDirectoryScoped()) + "/bound.sqlite";
+
+        const alice = { did: aliceDid, key: yield* signingKey };
+        const bob = { did: bobDid, key: yield* signingKey };
+        const host = yield* hostAt(filename, [alice]);
+
+        expect(
+          yield* Effect.flip(hostAt(filename, [alice, bob])),
+        ).toMatchObject({ reason: "BindingMismatch" });
+
+        const standalone = repositoryLayer(bob).pipe(
+          Layer.provide(SqliteClient.layer({ filename })),
+        );
+
+        expect(yield* Effect.flip(Layer.build(standalone))).toMatchObject({
+          _tag: "SqlError",
+        });
+
+        const repo = yield* Effect.fromOption(host.resolve(aliceDid));
+        yield* repo.create(post("still bound"));
+        expect(yield* history(host, 1)).toMatchObject([
+          { seq: 1, repo: aliceDid },
+        ]);
+        yield* hostAt(filename, [alice]);
+      }),
+    ),
+  ));
+
+it.each([true, false])(
+  "reports a conflict when the old head disappears during staging (swap %s)",
+  (pinned) =>
+    run(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+
+          const filename =
+            (yield* fs.makeTempDirectoryScoped()) + "/race.sqlite";
+
+          const alice = { did: aliceDid, key: yield* signingKey };
+          const host = yield* hostAt(filename, [alice]);
+          const peer = yield* hostAt(filename, [alice]);
+          const second = yield* Effect.fromOption(peer.resolve(aliceDid));
+          const rkey = "3jui7kd2z2y2e";
+          const seed = yield* second.create(post("seed"), rkey);
+          const started = yield* Latch.make();
+          const resume = yield* Latch.make();
+
+          const signers = yield* Layer.build(
+            SignedRepo.Signer.layerFromKeypair({
+              accountDid: aliceDid,
+              keypair: alice.key,
+            }),
+          );
+
+          const signer = Context.get(signers, SignedRepo.Signer);
+
+          const paused = SignedRepo.Signer.layer({
+            ...signer,
+            sign: (bytes) =>
+              started.open.pipe(
+                Effect.andThen(resume.await),
+                Effect.andThen(signer.sign(bytes)),
+              ),
+          });
+
+          const writer = yield* Layer.build(
+            PdsRepository.layer(alice).pipe(
+              Layer.provide([paused, SqliteClient.layer({ filename })]),
+            ),
+          );
+
+          const first = Context.get(writer, PdsRepository);
+
+          // Moving a leaf needs the original bytes after signing to build the diff.
+          // A competing write can collect those bytes during the signing callback.
+          const stale = yield* Effect.forkChild(
+            first
+              .applyWrites(
+                [
+                  {
+                    $type: "com.atproto.repo.applyWrites#delete",
+                    collection: PostCollection,
+                    rkey: Syntax.RecordKey.make(rkey),
+                  },
+                  {
+                    $type: "com.atproto.repo.applyWrites#create",
+                    collection: PostCollection,
+                    rkey: Syntax.Tid.make("3jui7kd2z2y2f"),
+                    value: post("seed"),
+                  },
+                ],
+                pinned ? seed.commit.cid : undefined,
+              )
+              .pipe(Effect.flip),
+          );
+
+          yield* started.await;
+
+          const winner = yield* second.put(post("winner"), {
+            rkey,
+            swapCommit: seed.commit.cid,
+          });
+
+          yield* resume.open;
+
+          expect(yield* Fiber.join(stale)).toMatchObject({
+            _tag: "PdsWriteRejected",
+            code: pinned ? "InvalidSwap" : "RepoBusy",
+          });
+          expect(yield* first.getRecord(rkey)).toMatchObject(
+            Option.some({ cid: winner.cid }),
+          );
+          expect(Arr.last(yield* history(host, 2))).toEqual(
+            Option.some({ seq: 2, repo: aliceDid, cid: winner.commit.cid }),
+          );
+        }),
+      ),
+    ),
+);

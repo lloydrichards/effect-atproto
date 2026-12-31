@@ -5,6 +5,7 @@ import { AtUri, LexCbor, SignedRepo, Syntax, Tid } from "@effect-atproto/core";
 import { PostTraceCommit, PostTraceSpan } from "@repo/domain/PostTrace";
 import { Commit } from "@repo/domain/RepoStream";
 import {
+  Array as Arr,
   Context,
   Data,
   DateTime,
@@ -15,14 +16,15 @@ import {
   Schema,
   Semaphore,
   Stream,
+  String as Text,
   Struct,
 } from "effect";
+import { blockStore, operationFailed, RepositoryError } from "./BlockStore.js";
 import { SqlClient } from "effect/sql";
 import {
   decodeEventRows,
   decodeEventTip,
 } from "../../../../infra/RepoEventRows.js";
-import { rememberCommitSpan } from "../../../../infra/PostTraceContext.js";
 import {
   type applyWrites,
   type PostBatch,
@@ -44,33 +46,11 @@ class WriteRejected extends Data.TaggedError("PdsWriteRejected")<{
     | "InvalidRequest";
 }> {}
 
-class RepositoryError extends Data.TaggedError("PdsRepositoryError")<{
-  readonly reason: "BindingMismatch" | "MissingHead" | "OperationFailed";
-  readonly cause?: unknown;
-}> {}
-
-const operationFailed = (cause: unknown) =>
-  new RepositoryError({ reason: "OperationFailed", cause });
-
 class FutureCursor extends Data.TaggedError("PdsFutureCursor") {}
 
 interface RepoAccount {
-  readonly did: string;
-  readonly handle?: string;
+  readonly did: Syntax.Did;
 }
-
-const Head = Schema.Union([
-  Schema.Struct({ cid: Schema.Null, car: Schema.Null }),
-  Schema.Struct({ cid: Syntax.Cid, car: Schema.Uint8Array }),
-]);
-
-type Head = typeof Head.Type;
-
-const decodeHeads = Schema.decodeUnknownEffect(Schema.Array(Head));
-
-const decodeBindings = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ did: Schema.String, signer: Schema.String })),
-);
 
 interface StoredPost {
   readonly uri: AtUri.Record;
@@ -100,61 +80,11 @@ const decodeCommitBody = Schema.decodeEffect(CommitBody);
 const encodeCommitBody = Schema.encodeEffect(CommitBody);
 const decodePost = Schema.decodeEffect(LexCbor.from(TextPost));
 
-const initializeHead = Effect.fnUntraced(function* (
-  did: string,
-  signer: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* sql`CREATE TABLE IF NOT EXISTS pds_repo (
-          id INTEGER PRIMARY KEY CHECK (id = 1),
-          did TEXT NOT NULL,
-          signer TEXT NOT NULL,
-          cid TEXT,
-          car BLOB
-        ) STRICT`;
-  yield* sql`CREATE TABLE IF NOT EXISTS pds_repo_event (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          body BLOB NOT NULL
-        ) STRICT`;
-
-  // Only a database without commits can start with an empty head.
-  const emptyHistory = sql`NOT EXISTS (SELECT 1 FROM pds_repo_event)`;
-
-  yield* sql`INSERT INTO pds_repo (id, did, signer)
-          SELECT 1, ${did}, ${signer} WHERE ${emptyHistory}
-          ON CONFLICT (id) DO NOTHING`;
-
-  const validHead = sql`id = 1 AND (
-          (cid IS NOT NULL AND car IS NOT NULL) OR
-          (cid IS NULL AND car IS NULL AND ${emptyHistory})
-        )`;
-
-  const [configured] = yield* sql`
-          SELECT did, signer FROM pds_repo WHERE ${validHead}
-        `.pipe(
-    Effect.flatMap(decodeBindings),
-    Effect.mapError(operationFailed),
-  );
-
-  if (!configured) return yield* new RepositoryError({ reason: "MissingHead" });
-
-  if (configured.did !== did || configured.signer !== signer) {
-    return yield* new RepositoryError({
-      reason: "BindingMismatch",
-    });
-  }
-
-  return validHead;
-});
-
-/** Local repository writer and committed-event reader for one PDS account. */
+/** Repository reads and signed writes for one PDS account. */
 export class PdsRepository extends Context.Service<
   PdsRepository,
   {
     readonly did: string;
-    /** The configured handle, when this PDS provides handle lookup. */
-    readonly handle: Option.Option<string>;
     /** Sign and persist a validated batch under the same head check as individual writes. */
     readonly applyWrites: (
       writes: PostWrites,
@@ -203,16 +133,11 @@ export class PdsRepository extends Context.Service<
       Option.Option<Uint8Array>,
       RepositoryError
     >;
-    readonly events: (
-      cursor?: number,
-    ) => Stream.Stream<Commit, FutureCursor | RepositoryError>;
   }
 >()("@repo/pds/Repository") {
   private static readonly make = Effect.fnUntraced(function* ({
     did,
-    handle,
   }: RepoAccount) {
-    const sql = yield* SqlClient.SqlClient;
     const tids = yield* Tid.Generator;
     const repository = yield* SignedRepo.Repository;
     const writer = yield* Semaphore.make(1);
@@ -221,41 +146,24 @@ export class PdsRepository extends Context.Service<
     if (signer.accountDid !== did)
       return yield* new RepositoryError({ reason: "BindingMismatch" });
     const signingContext = SignedRepo.Signer.context(signer);
-    const validHead = yield* initializeHead(did, signer.keyDid);
+    const store = yield* blockStore(did, signer.keyDid);
+    const sql = yield* SqlClient.SqlClient;
 
-    const readHead = Effect.gen(function* () {
-      const [head] =
-        yield* sql`SELECT cid, car FROM pds_repo WHERE ${validHead}`.pipe(
-          Effect.flatMap(decodeHeads),
-          Effect.mapError(operationFailed),
-        );
+    const open = (root: Option.Option<LexCbor.CidLink>) =>
+      repository.openBlocks({ did, root, get: store.get });
 
-      if (!head)
-        return yield* new RepositoryError({
-          reason: "MissingHead",
-        });
-
-      return head;
-    });
-
-    const open = (head: Head) =>
-      repository.open({
-        did,
-        bytes: Option.fromNullishOr(head.car),
-        expectedCid: Option.fromNullishOr(head.cid),
-      });
-
-    const readSnapshot = readHead.pipe(Effect.flatMap(open));
+    const readSnapshot = store.readHead.pipe(Effect.flatMap(open));
 
     const write = Effect.fn(PostTraceSpan.pds)(
       function* <A>(
         swap: Option.Option<string>,
-        prepare: (snapshot: SignedRepo.Snapshot) => Effect.Effect<
+        prepare: (snapshot: SignedRepo.BlockView) => Effect.Effect<
           {
-            readonly staged?: SignedRepo.StagedWrite;
+            readonly staged?: SignedRepo.StagedBlocks;
             readonly result: A;
           },
           | WriteRejected
+          | RepositoryError
           | SignedRepo.RepositoryError
           | SignedRepo.RecordAlreadyExists
           | SignedRepo.RecordNotFound
@@ -265,15 +173,37 @@ export class PdsRepository extends Context.Service<
           SignedRepo.Signer
         >,
       ) {
-        const head = yield* readHead;
+        const head = yield* store.readHead;
 
-        if (Option.isSome(swap) && swap.value !== head.cid)
+        if (
+          Option.isSome(swap) &&
+          !Option.exists(head, (root) => root.toString() === swap.value)
+        )
           return yield* new WriteRejected({ code: "InvalidSwap" });
 
-        const snapshot = yield* open(head);
+        const conflict = new WriteRejected({
+          code: Option.isSome(swap) ? "InvalidSwap" : "RepoBusy",
+        });
 
-        const { staged, result } = yield* prepare(snapshot).pipe(
+        // Another connection may collect the old head while we stage.
+        // A stable head means the storage failure is genuine.
+        const { staged, result } = yield* open(head).pipe(
+          Effect.flatMap(prepare),
           Effect.provideContext(signingContext),
+          Effect.catchTag(
+            "SignedRepositoryError",
+            Effect.fnUntraced(function* (cause) {
+              const latest = yield* store.readHead;
+
+              if (
+                Option.getOrNull(Option.map(latest, String)) !==
+                Option.getOrNull(Option.map(head, String))
+              )
+                return yield* conflict;
+
+              return yield* cause;
+            }),
+          ),
         );
 
         if (staged === undefined) return result;
@@ -289,28 +219,14 @@ export class PdsRepository extends Context.Service<
         });
 
         const commit = staged.diff.commit.toString();
-        const writeSpan = yield* Effect.option(Effect.currentSpan);
 
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const updated = yield* sql`
-                  UPDATE pds_repo SET cid = ${commit}, car = ${staged.snapshot}
-                  WHERE id = 1 AND cid IS ${head.cid} RETURNING cid
-                `;
-
-            if (updated.length === 0)
-              return yield* new WriteRejected({ code: "RepoBusy" });
-
-            yield* sql`INSERT INTO pds_repo_event (body) VALUES (${event})`;
-
-            return yield* rememberCommitSpan(commit, "pds", writeSpan);
-          }),
-        );
+        if (!(yield* store.commit(head, staged, event))) return yield* conflict;
 
         yield* Effect.annotateCurrentSpan(PostTraceCommit, commit);
 
         return result;
       },
+      Effect.scoped,
       (effect) => writer.withPermit(effect),
       Effect.catchTags({
         SqlError: (cause) => Effect.fail(operationFailed(cause)),
@@ -381,18 +297,31 @@ export class PdsRepository extends Context.Service<
         }),
       );
 
-    const postWritten = Effect.fnUntraced(function* (
+    const writePost = Effect.fnUntraced(function* (
+      snapshot: SignedRepo.BlockView,
+      action: "create" | "update",
       rkey: string,
-      staged: SignedRepo.StagedCreate | SignedRepo.StagedUpdate,
+      record: TextPost,
     ) {
-      return {
+      const staged = yield* snapshot.stageWrites({
+        writes: [{ action, collection: PostCollection, rkey, record }],
+      });
+
+      const [op] = staged.results;
+
+      if (op.cid === null)
+        return yield* new RepositoryError({ reason: "OperationFailed" });
+
+      const result = {
         uri: yield* Effect.fromResult(
           AtUri.record({ repo: did, collection: PostCollection, rkey }),
         ),
-        cid: Syntax.Cid.make(staged.recordCid.toString()),
+        cid: Syntax.Cid.make(op.cid.toString()),
         commit: commitMeta(staged.diff),
         validationStatus: "valid" as const,
       };
+
+      return { staged, result };
     });
 
     const create = (post: TextPost, requestedKey?: string, swap?: string) =>
@@ -403,13 +332,7 @@ export class PdsRepository extends Context.Service<
             requestedKey ??
             (yield* tids.next(Option.getOrUndefined(snapshot.head)?.rev));
 
-          const staged = yield* snapshot.stageCreate({
-            collection: PostCollection,
-            rkey,
-            record: post,
-          });
-
-          return { staged, result: yield* postWritten(rkey, staged) };
+          return yield* writePost(snapshot, "create", rkey, post);
         }),
       );
 
@@ -432,19 +355,12 @@ export class PdsRepository extends Context.Service<
           )
             return yield* new WriteRejected({ code: "InvalidSwap" });
 
-          const staged = Option.isNone(existing)
-            ? yield* snapshot.stageCreate({
-                collection: PostCollection,
-                rkey,
-                record: post,
-              })
-            : yield* snapshot.stageUpdate({
-                collection: PostCollection,
-                rkey,
-                record: post,
-              });
-
-          return { staged, result: yield* postWritten(rkey, staged) };
+          return yield* writePost(
+            snapshot,
+            Option.isNone(existing) ? "create" : "update",
+            rkey,
+            post,
+          );
         }),
       );
 
@@ -452,31 +368,25 @@ export class PdsRepository extends Context.Service<
       write<{ readonly commit?: CommitMeta }>(
         Option.fromUndefinedOr(swapCommit),
         Effect.fnUntraced(function* (snapshot) {
-          if (swapRecord !== undefined) {
-            const existing = yield* snapshot.getRecord({
-              collection: PostCollection,
-              rkey,
-            });
-
-            if (
-              (Option.isSome(existing)
-                ? existing.value.cid.toString()
-                : null) !== swapRecord
-            )
-              return yield* new WriteRejected({ code: "InvalidSwap" });
-          }
-
-          const staged = yield* snapshot.stageDelete({
+          const existing = yield* snapshot.getRecord({
             collection: PostCollection,
             rkey,
           });
 
-          return Option.isNone(staged)
-            ? { result: {} }
-            : {
-                staged: staged.value,
-                result: { commit: commitMeta(staged.value.diff) },
-              };
+          if (
+            swapRecord !== undefined &&
+            (Option.isSome(existing) ? existing.value.cid.toString() : null) !==
+              swapRecord
+          )
+            return yield* new WriteRejected({ code: "InvalidSwap" });
+
+          if (Option.isNone(existing)) return { result: {} };
+
+          const staged = yield* snapshot.stageWrites({
+            writes: [{ action: "delete", collection: PostCollection, rkey }],
+          });
+
+          return { staged, result: { commit: commitMeta(staged.diff) } };
         }),
       );
 
@@ -494,30 +404,174 @@ export class PdsRepository extends Context.Service<
           ? Option.none()
           : Option.some(yield* readPost(did, record.value));
       },
-      Effect.catchTag("SignedRepositoryError", (cause) =>
-        Effect.fail(operationFailed(cause)),
-      ),
+      Effect.scoped,
+      sql.withTransaction,
+      Effect.catchTags({
+        SqlError: (cause) => Effect.fail(operationFailed(cause)),
+        SignedRepositoryError: (cause) => Effect.fail(operationFailed(cause)),
+      }),
     );
 
     const listRecords = Effect.fn("PdsRepository.listRecords")(
       function* (limit: number, cursor?: string, reverse: boolean = false) {
         const snapshot = yield* readSnapshot;
 
-        const options = { collection: PostCollection, limit, reverse };
+        const rows = yield* store
+          .page(PostCollection, limit, Option.fromUndefinedOr(cursor), reverse)
+          .pipe(Effect.mapError(operationFailed));
 
-        const page = yield* snapshot.listRecords(
-          cursor === undefined ? options : { ...options, cursor },
+        const records = yield* Effect.forEach(
+          Arr.take(rows, limit),
+          ({ rkey, cid }) =>
+            Effect.gen(function* () {
+              const record = yield* snapshot.getRecord({
+                collection: PostCollection,
+                rkey,
+                cid,
+              });
+
+              if (Option.isNone(record))
+                return yield* new RepositoryError({ reason: "MissingHead" });
+
+              return yield* readPost(did, record.value);
+            }),
         );
 
-        const records = yield* Effect.forEach(page.records, (record) =>
-          readPost(did, record),
-        );
+        const last = rows[limit - 1];
 
-        return { ...page, records };
+        return last && rows.length > limit
+          ? { records, cursor: last.rkey }
+          : { records };
       },
-      Effect.catchTag("SignedRepositoryError", (cause) =>
-        Effect.fail(operationFailed(cause)),
-      ),
+      Effect.scoped,
+      sql.withTransaction,
+      Effect.catchTags({
+        SqlError: (cause) => Effect.fail(operationFailed(cause)),
+        SignedRepositoryError: (cause) => Effect.fail(operationFailed(cause)),
+      }),
+    );
+
+    return PdsRepository.of({
+      did,
+      applyWrites,
+      create,
+      put,
+      remove,
+      getRecord,
+      listRecords,
+      snapshot: store.snapshot.pipe(Effect.withSpan("PdsRepository.snapshot")),
+    });
+  });
+
+  /** Bind a database to one account and its configured signing key. */
+  static readonly layer = (account: RepoAccount) =>
+    Layer.effect(this, this.make(account)).pipe(
+      Layer.provide([Tid.Generator.layer, SignedRepo.Repository.layer]),
+    );
+}
+
+interface HostedAccount extends RepoAccount {
+  readonly handle?: string;
+  readonly key: SignedRepo.Keypair;
+}
+
+const configureAccounts = Effect.fnUntraced(function* (
+  accounts: Arr.NonEmptyReadonlyArray<HostedAccount>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const repositories = new Map<string, PdsRepository["Service"]>();
+
+  // Provision membership once, under the same write transaction as the
+  // bindings. Another process must not extend a live host's account set.
+  const existing =
+    yield* sql`SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'pds_repo'`;
+
+  if (existing.length > 0) {
+    const expected = Arr.map(accounts, (account) => account.did);
+
+    const mismatch =
+      yield* sql`SELECT 1 WHERE (SELECT COUNT(*) FROM pds_repo) <> ${expected.length}
+      OR EXISTS (SELECT 1 FROM pds_repo WHERE NOT ${sql.in("did", expected)})`;
+
+    if (mismatch.length > 0)
+      return yield* new RepositoryError({ reason: "BindingMismatch" });
+  }
+
+  yield* Effect.forEach(
+    accounts,
+    Effect.fnUntraced(function* (account) {
+      const { did, handle, key } = account;
+      const alias = handle === undefined ? undefined : Text.toLowerCase(handle);
+
+      if (
+        repositories.has(did) ||
+        (alias !== undefined &&
+          (!Schema.is(Syntax.Handle)(alias) || repositories.has(alias)))
+      )
+        return yield* new RepositoryError({ reason: "BindingMismatch" });
+
+      const context = yield* Layer.build(
+        PdsRepository.layer(account).pipe(
+          Layer.provide(
+            SignedRepo.Signer.layerFromKeypair({
+              accountDid: did,
+              keypair: key,
+            }),
+          ),
+        ),
+      );
+
+      const repository = Context.get(context, PdsRepository);
+
+      repositories.set(did, repository);
+
+      if (alias !== undefined) repositories.set(alias, repository);
+
+      return undefined;
+    }),
+    { discard: true },
+  );
+
+  // Never expose a previous account's events from a differently configured host.
+  const missing =
+    yield* sql`SELECT did FROM (SELECT did FROM pds_repo UNION SELECT did FROM pds_repo_event) WHERE NOT ${sql.in(
+      "did",
+      Arr.map(accounts, (account) => account.did),
+    )} LIMIT 1`;
+
+  if (missing.length > 0)
+    return yield* new RepositoryError({ reason: "BindingMismatch" });
+
+  // A standalone repository layer can also open this file. Keep that path
+  // from provisioning another DID once the host has sealed its membership.
+  yield* sql`CREATE TRIGGER IF NOT EXISTS pds_host_membership BEFORE INSERT ON pds_repo
+    WHEN NOT EXISTS (SELECT 1 FROM pds_repo WHERE did = NEW.did)
+    BEGIN SELECT RAISE(ABORT, 'Host membership is fixed'); END`;
+
+  return repositories;
+});
+
+/** Resolve configured accounts and expose one ordered event stream for this host. */
+export class PdsHost extends Context.Service<
+  PdsHost,
+  {
+    /** Write a consistent SQLite backup to a new file outside a write transaction. */
+    readonly backup: (filename: string) => Effect.Effect<void, RepositoryError>;
+    readonly resolve: (
+      identifier: string,
+    ) => Option.Option<PdsRepository["Service"]>;
+    readonly events: (
+      cursor?: number,
+    ) => Stream.Stream<Commit, FutureCursor | RepositoryError>;
+  }
+>()("@repo/pds/Host") {
+  private static readonly make = Effect.fnUntraced(function* (
+    accounts: Arr.NonEmptyReadonlyArray<HostedAccount>,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+
+    const repositories = yield* sql.withTransaction(
+      configureAccounts(accounts),
     );
 
     const next = Effect.fnUntraced(function* (after: number) {
@@ -528,6 +582,9 @@ export class PdsRepository extends Context.Service<
 
         if (row !== undefined) {
           const body = yield* decodeCommitBody(row.body);
+
+          if (repositories.get(body.repo)?.did !== body.repo)
+            return yield* new RepositoryError({ reason: "BindingMismatch" });
 
           return { ...body, seq: row.seq };
         }
@@ -563,28 +620,29 @@ export class PdsRepository extends Context.Service<
         }),
       );
 
-    return PdsRepository.of({
-      did,
-      handle: Option.fromNullishOr(handle),
-      applyWrites,
-      create,
-      put,
-      remove,
-      getRecord,
-      listRecords,
-      snapshot: readHead.pipe(
-        Effect.map(({ car }) => Option.fromNullishOr(car)),
-        Effect.withSpan("PdsRepository.snapshot"),
+    return PdsHost.of({
+      backup: Effect.fn("PdsHost.backup")((filename) =>
+        sql`VACUUM INTO ${filename}`.pipe(
+          Effect.asVoid,
+          Effect.mapError(operationFailed),
+        ),
       ),
+      resolve: (identifier) =>
+        Option.fromNullishOr(
+          repositories.get(
+            Text.startsWith(identifier, "did:")
+              ? identifier
+              : Text.toLowerCase(identifier),
+          ),
+        ),
       events,
     });
   });
 
-  /** Bind a database to one account and its configured signing key. */
-  static readonly layer = (account: RepoAccount) =>
-    Layer.effect(this, this.make(account)).pipe(
-      Layer.provide([Tid.Generator.layer, SignedRepo.Repository.layer]),
-    );
+  /** Bind one SQLite database to all configured accounts before serving requests. */
+  static readonly layer = (
+    accounts: Arr.NonEmptyReadonlyArray<HostedAccount>,
+  ) => Layer.effect(this, this.make(accounts));
 }
 
 const readPost = Effect.fnUntraced(function* (

@@ -1,7 +1,6 @@
 /**
  * Read account repository snapshots, stage signed writes on a PDS and
- * verify repository events on a Relay. {@link Repository} works with
- * buffered CAR archives. Your application owns durable storage.
+ * verify repository events on a Relay. Open a CAR or read blocks by CID.
  *
  * Install the optional peer `@atproto/repo@0.13.0` for this checkout
  * before providing {@link Repository.layer}. Use {@link Repository.open}
@@ -37,6 +36,7 @@ import {
   Predicate,
   Schema,
   SchemaIssue,
+  type Scope,
 } from "effect";
 import { isMap, prepareRecordValue } from "./internal/cbor.js";
 import type { SigningKey } from "./SigningKey.js";
@@ -579,6 +579,52 @@ export interface Snapshot {
 }
 
 /**
+ * The changed blocks and event for a signed batch. Store `added` by CID,
+ * update the record index from `diff.ops` and remove only unreferenced
+ * candidates from `removed`. Multiple paths can share the same record CID.
+ * Commit those changes, the new head and the event in one transaction
+ * conditional on the original head.
+ */
+export interface StagedBlocks {
+  readonly added: ReadonlyArray<Car.Block>;
+  readonly removed: ReadonlyArray<LexCbor.CidLink>;
+  readonly diff: RepoDiff;
+  readonly results: Arr.NonEmptyReadonlyArray<RecordOperation>;
+}
+
+/**
+ * A scoped view of one trusted head. Reads resolve blocks on demand.
+ * Provide {@link Signer} when staging a batch. Reopen the next head after
+ * committing the {@link StagedBlocks} to your store.
+ */
+export interface BlockView {
+  /** The expected signed commit, or None before the first write. */
+  readonly head: Option.Option<Head>;
+  /** Follow a record path and check the optional record CID. */
+  readonly getRecord: Snapshot["getRecord"];
+  /**
+   * Read every path and record CID in key order for an index integrity check.
+   * Traverses the entire tree without loading record bodies.
+   */
+  readonly recordIndex: Effect.Effect<
+    ReadonlyArray<{ readonly path: string; readonly cid: LexCbor.CidLink }>,
+    RepositoryError
+  >;
+  /** Stage one to 200 distinct paths without exporting a full CAR. */
+  readonly stageWrites: (options: {
+    readonly writes: Arr.NonEmptyReadonlyArray<RecordWrite>;
+  }) => Effect.Effect<
+    StagedBlocks,
+    | RepositoryError
+    | DuplicatePath
+    | RecordAlreadyExists
+    | RecordNotFound
+    | SigningError,
+    Signer
+  >;
+}
+
+/**
  * Open committed snapshots, verify incremental updates and recover
  * missing transitions. Provide `Repository.layer` once for the
  * application and keep a separate {@link Snapshot} for each account.
@@ -622,6 +668,44 @@ export class Repository extends Context.Service<
       readonly bytes: Option.Option<Uint8Array>;
       readonly expectedCid?: Option.Option<Syntax.Cid>;
     }) => Effect.Effect<Snapshot, RepositoryError>;
+
+    /**
+     * Open a trusted local head with a CID lookup. Supply `Option.none()`
+     * for a new repository. Keep the blocks for this head readable until
+     * the scope closes. Each fetched block is checked against its CID.
+     * The application authenticates the stored head and owns persistence.
+     * Each operation cancels its outstanding lookups when interrupted.
+     *
+     * **Example** (Read one post from a trusted local block store)
+     *
+     * ```ts
+     * import { Effect, Option } from "effect";
+     * import { type LexCbor, SignedRepo } from "effect-atproto";
+     *
+     * const readPost = (
+     *   did: string,
+     *   root: LexCbor.CidLink,
+     *   blocks: ReadonlyMap<string, Uint8Array>,
+     *   rkey: string,
+     * ) =>
+     *   Effect.gen(function* () {
+     *     const repository = yield* SignedRepo.Repository;
+     *     const view = yield* repository.openBlocks({
+     *       did,
+     *       root: Option.some(root),
+     *       get: (cid) => Effect.sync(() => Option.fromUndefinedOr(blocks.get(cid.toString()))),
+     *     });
+     *     return yield* view.getRecord({ collection: "app.bsky.feed.post", rkey });
+     *   }).pipe(Effect.scoped, Effect.provide(SignedRepo.Repository.layer));
+     * ```
+     */
+    readonly openBlocks: (options: {
+      readonly did: string;
+      readonly root: Option.Option<LexCbor.CidLink>;
+      readonly get: (
+        cid: LexCbor.CidLink,
+      ) => Effect.Effect<Option.Option<Uint8Array>, RepositoryError>;
+    }) => Effect.Effect<BlockView, RepositoryError, Scope.Scope>;
 
     /**
      * Verify a {@link RepoDiff} against a trusted signing key and the last
@@ -724,15 +808,15 @@ export class Repository extends Context.Service<
         cause,
       }),
   }).pipe(
-    Effect.map(({ open, verify, recover }) =>
-      Repository.of({ open, verify, recover }),
+    Effect.map(({ open, openBlocks, verify, recover }) =>
+      Repository.of({ open, openBlocks, verify, recover }),
     ),
   );
 
   /**
    * Load the optional `@atproto/repo` peer for tree changes, signing and
    * verification. A missing backend fails with {@link BackendUnavailable}
-   * during layer construction. Each view uses an in-memory blockstore.
+   * during layer construction. Use `openBlocks` for a scoped block reader.
    */
   static readonly layer = Layer.effect(this, this.make);
 }

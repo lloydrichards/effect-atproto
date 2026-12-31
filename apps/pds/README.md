@@ -1,6 +1,40 @@
 # Personal Data Server
 
-Effect HTTP server for each test account’s repository. The two-PDS demo runs one copy of this app for each account.
+Effect HTTP server for signed test repositories. The two-PDS demo starts a separate process for each account.
+
+## Host multiple accounts in one process
+
+The [PDS host Layer](src/pds/Repository.ts) accepts a nonempty list of accounts. Provide one SQLite client for the host and one signing key per DID. Mount `PdsRoutes` with that host and an account verifier. The [loopback tests](test/Pds.test.ts) use separate bearer credentials for Alice and Bob. A credential that matches both accounts fails authentication.
+
+The host resolves a record request by DID or handle and checks write access against the resolved DID. Each account has its own signed head and current blocks. SQLite commits the head, changed blocks, record index and public event together. Subscribers resume from a single host cursor across accounts. The first successful startup fixes the set of DIDs for that database. Reopen it with exactly those accounts and keys, in any order. Another connection cannot add or drop an account.
+
+Use a fresh test database for the block store. The environment variables below configure one account per process. The in-memory OAuth issuer still serves a single account. Keep public accounts on the reference PDS pending review.
+
+## Back up and restore a host
+
+Point reads and writes load blocks on demand. Pages seek through an index of record keys and check each returned CID against the signed tree. Deletion collects a record block once no path references it. The public event history retains earlier diffs. For `getRepo`, SQLite reads a consistent set of blocks and releases its transaction before the PDS encodes the full CAR in memory.
+
+When two writers compete for the same head, a stale `swapCommit` returns `InvalidSwap`. An unpinned write that loses the race returns `RepoBusy`. Read the current state before retrying.
+
+Call `yield* host.backup(filename)` on the local `PdsHost` service outside a transaction. SQLite writes a consistent copy of the whole host with `VACUUM INTO`. Use a new filename. Keep signing keys and account configuration separately.
+
+To restore, copy the completed backup to a fresh database path with no WAL or other sidecar files. Start the host there with the original DIDs and signing keys. At startup the host walks each repository tree and compares its paths and CIDs with the SQLite index. It checks for missing record blocks without loading their contents. If an index entry is missing or inconsistent, use an intact backup. Do not edit the index or clear its dirty flag by hand.
+
+### Reconnect consumers after a restore
+
+Pause writes and downstream consumers before switching databases. Check the restored heads and replay the host sequence. The backup contains events only through its last committed sequence.
+
+A subscriber that saved cursor 105 cannot resume against a backup ending at 100. The PDS returns `FutureCursor`. New writes could reuse 101 through 105 for different commits. A cursor alone cannot distinguish those histories.
+
+For each downstream consumer, restore a matching checkpoint and repository state from the same history, or rebuild that provider's state from cursor `0`. Reconcile the Relay and any AppView projections before resuming writes. Resetting only the cursor leaves records from discarded commits in place.
+
+### Exercise recovery
+
+Run `bun run --cwd apps/pds test` to exercise account isolation, restore a two-account backup and resume the event sequence.
+
+Run `bun run --cwd apps/pds test:storage` for the [storage experiments](test/Storage.test.ts). They kill a writer before and after commit, reopen the database and verify both signed heads and the next sequence. The large restore writes 7,000 posts in 35 batches, checks a point read after restoring the backup, deletes a record and verifies both CARs with `@atproto/repo`.
+
+The [original memory measurements](../../.docs/research/atproto/effect/concurrent-pds-restart.md#large-backup-and-restore) include the complete export and verification. The Relay's 16 MiB recovery limit still applies.
 
 ## Run
 
@@ -63,7 +97,7 @@ A successful batch returns results in request order and publishes one signed com
 
 Send authenticated `com.atproto.repo.putRecord` and `com.atproto.repo.deleteRecord` requests to the owning PDS. Both take `repo`, `collection`, and `rkey`. A put also takes the complete post record. Pass the record's current CID in `swapRecord` to detect a stale write. An unmatched precondition returns `InvalidSwap`. Without a precondition, put inserts or replaces the post and delete succeeds even when the post is already absent.
 
-The browser requests `repo:app.bsky.feed.post` for all three write actions. Each changed repository commits its snapshot and signed public event together.
+The browser requests `repo:app.bsky.feed.post` for all three write actions. Each changed repository commits its blocks and signed public event together.
 
 ## Read public records
 
