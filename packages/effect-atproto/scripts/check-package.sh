@@ -154,11 +154,16 @@ mkdir generated
 cp ../generator/Thread.ts generated/
 cp "$fixtures/examples.json" "$fixtures/checked.json" "$fixtures/checkedNote.json" "$fixtures/fragments.json" .
 cp example-GUIDE-pattern.mts generated/checks.mts
+cat > generated/visits.ts <<'EOF'
+import { Schema } from "effect";
+export let visits = 0;
+export const count = (_enabled: true) => Schema.makeFilter(() => { visits++; });
+EOF
 node --input-type=module - "${1:-}" <<'EOF'
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build, extensions } from "./example-GUIDE-extensions.mts";
 import { Effect, Schema } from "effect";
-import { Document, generate } from "effect-atproto/lexicon-generator";
+import { check, Document, generate } from "effect-atproto/lexicon-generator";
 import examples from "./examples.json" with { type: "json" };
 const checked = ["checked.json", "checkedNote.json"].map(name => ({ name, contents: readFileSync(name, "utf8") }));
 writeFileSync("generated/Checked.ts", await Effect.runPromise(build(checked)));
@@ -169,6 +174,18 @@ const native = await Effect.runPromise(Effect.forEach(examples.Operations, doc =
   Effect.flatMap(docs => generate([...docs, ...checked, definitions], { fragments: true, representation: "native", extensions })),
 ));
 writeFileSync("generated/Native.ts", native);
+const count = check({ on: "string", from: "./visits.js", name: "count", argument: Schema.Literal(true) });
+for (const representation of ["json", "native"]) {
+  const child = { type: "union", refs: ["#left", "#right"], closed: representation === "json" };
+  const branch = { type: "object", properties: { value: { type: "string", "x-count": true }, child } };
+  const tree = { lexicon: 1, id: "com.example.tree", defs: {
+    main: { type: "query", output: { encoding: "application/json", schema: child } },
+    left: branch, right: branch,
+  } };
+  writeFileSync(`generated/tree-${representation}.ts`, await Effect.runPromise(
+    generate([tree], { representation, extensions: { "x-count": count } }),
+  ));
+}
 const binary = {
   lexicon: 1, id: "com.example.binary",
   defs: { main: { type: "record", key: "tid", record: {

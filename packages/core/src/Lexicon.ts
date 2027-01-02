@@ -41,10 +41,10 @@ import {
   Predicate,
   Record as Rec,
   Schema,
+  SchemaAST,
   SchemaGetter,
   SchemaIssue,
   SchemaParser,
-  type SchemaAST,
   String as Text,
   type Types,
 } from "effect";
@@ -985,6 +985,17 @@ function makeObject<const Fields extends Schema.Struct.Fields, R extends Rest>(
   rest: R,
 ): ObjectCodec<Fields, R> {
   const schema = Schema.Struct(fields);
+  const tag = fields["$type"]?.ast;
+
+  // The declaration hides the discriminator from Schema.Union. Reject a
+  // mismatched branch before a shared recursive field can enter it again.
+  const requiredTag =
+    tag &&
+    SchemaAST.isLiteral(tag) &&
+    !SchemaAST.isOptional(tag) &&
+    tag.encoding === undefined
+      ? tag
+      : undefined;
 
   const extra = Schema.String.check(
     Schema.makeFilter((key) => !Rec.has(fields, key)),
@@ -1011,6 +1022,20 @@ function makeObject<const Fields extends Schema.Struct.Fields, R extends Rest>(
 
         if (depth >= maxDepth || !isOrdinaryMap(input))
           return Effect.fail(new SchemaIssue.InvalidType(self, input, options));
+
+        if (requiredTag) {
+          const actual = Predicate.hasProperty(input, "$type")
+            ? input.$type
+            : undefined;
+
+          if (actual !== requiredTag.literal)
+            return Effect.fail(
+              new SchemaIssue.Pointer(
+                ["$type"],
+                new SchemaIssue.InvalidType(requiredTag, actual, options),
+              ),
+            );
+        }
 
         const next = { ...options, [nesting]: depth + 1 };
 
