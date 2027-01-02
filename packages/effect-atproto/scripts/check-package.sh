@@ -216,6 +216,7 @@ import { endpoints, fragments } from "./Native.js";
 
 const item = fragments["com.example.defs#item-1"];
 export const goodItem: typeof item.Type = { mode: "post", child: { mode: "reply", signature: new Uint8Array() } };
+export const wireItem: typeof item.Encoded = { mode: "reply", signature: { $bytes: "AQ==" } };
 // @ts-expect-error The string fragment retains its literal union in recursive fields.
 export const wrongMode: typeof item.Type = { mode: "post", child: { mode: "unknown" } };
 // @ts-expect-error The main object uses the bare NSID.
@@ -231,6 +232,7 @@ const data = { $type: "com.example.binary", value: new Uint8Array([1]) } as cons
 const extra = [{ bytes: new Uint8Array([2]) }];
 
 export const good: typeof binary.Type = { ...data, extra };
+export const wire: typeof binary.Encoded = { ...data, value: { $bytes: "AQ==" } };
 export const goodQuery: typeof query.Type = { label: null, extra };
 // @ts-expect-error A recursive extension cannot contain a function.
 export const bad: typeof binary.Type = { ...data, extra: [() => true] };
