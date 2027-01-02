@@ -8,7 +8,7 @@ Start with [a public profile query](README.md#read-a-public-profile). All exampl
 | Download media         | [Stream a public blob](#stream-a-public-blob)                                                                                                                                                           |
 | Follow updates         | [Hosting status](#inspect-repository-heads-and-hosting-status) · [Signed snapshots](#work-with-signed-repository-snapshots) · [Repository events](#subscribe-to-repository-events-and-fetch-a-snapshot) |
 | Build an XRPC API      | [Errors](#handle-xrpc-errors) · [HTTP bodies](#stream-an-http-body) · [Handlers](#serve-a-group) · [Subscriptions](#subscribe-to-an-event-stream)                                                       |
-| Authenticate           | [Client sessions](#send-authenticated-requests) · [Protected routes](#protect-a-server-endpoint)                                                                                                        |
+| Authenticate           | [Service tokens](#sign-a-service-query-at-dispatch) · [Client sessions](#send-authenticated-requests) · [Protected routes](#protect-a-server-endpoint)                                                  |
 | Generate TypeScript    | [Use a local Lexicon](#generate-a-collection) · [Regenerate bundled descriptors](#generate-xrpc-descriptors)                                                                                            |
 | Contribute             | [Build and test](#develop)                                                                                                                                                                              |
 
@@ -374,6 +374,72 @@ const preview = (origin: string) =>
 Run `preview(origin)` with `Effect.runPromise` to read up to ten messages from your stream server. Each message has a `_tag` and `payload`. For a sequenced feed, save the sequence after processing the event and send it as the next cursor. The source may replay the saved sequence after a reconnect.
 
 To serve a public subscription, register the shared descriptor with `.handle(endpoint, fn)` and return a typed `Stream` from `fn`. A declared error ends the stream with a WebSocket error frame. Run the route on an Effect HTTP adapter that supports WebSocket upgrades.
+
+## Sign a service query at dispatch
+
+For a service that accepts a fresh bearer token per request, build a private client for each allowed operation. This example lists messages from a fixed mailbox. The application supplies `issueToken`, which signs for that mailbox’s audience and the requested NSID. For a user’s OAuth grant, use [a managed session](#send-authenticated-requests).
+
+```ts
+import { Effect, Option, Redacted, Schema } from "effect";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+} from "effect/http";
+import * as Xrpc from "effect-atproto/Xrpc";
+import * as XrpcClient from "effect-atproto/XrpcClient";
+
+const origin = "https://mailbox.example";
+const list = Xrpc.query("com.example.mailbox.list", {
+  params: Schema.Struct({
+    limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+  }),
+  output: Xrpc.json(Schema.Struct({ messages: Schema.Array(Schema.String) })),
+});
+
+export const makeList = Effect.fnUntraced(function* (
+  issueToken: (
+    nsid: typeof list.nsid,
+  ) => Effect.Effect<Redacted.Redacted<string>, unknown>,
+) {
+  const http = yield* HttpClient.HttpClient;
+  const url = `${origin}/xrpc/${list.nsid}`;
+  const signed = http.pipe(
+    HttpClient.mapRequestEffect((request) => {
+      const failure = (description: string) =>
+        new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({ request, description }),
+        });
+
+      if (request.method !== "GET" || request.url !== url) {
+        return Effect.fail(failure("Unexpected mailbox destination"));
+      }
+      return issueToken(list.nsid).pipe(
+        Effect.map((token) => HttpClientRequest.bearerToken(request, token)),
+        Effect.mapError(() => failure("Could not sign the mailbox request")),
+      );
+    }),
+  );
+  const client = yield* XrpcClient.Client.make.pipe(
+    Effect.provideService(HttpClient.HttpClient, signed),
+  );
+
+  return Effect.fnUntraced(function* (limit: number) {
+    const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit);
+    return yield* client.query(list, { origin, params: { limit } }).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        ...Option.getOrUndefined(init),
+        redirect: "error",
+      }),
+    );
+  });
+});
+```
+
+Provide `FetchHttpClient.layer` and bind `const listMessages = yield* makeList(issueToken)` once in your application Layer. Running `listMessages(101)` fails parameter validation before signing. Each retry of `listMessages(10)` runs the signer again. Keep retries bounded and limited to transient failures.
+
+The check runs after the supplied HTTP client’s request transformations. Fetch keeps the caller’s other options and rejects redirects. Use a transport that runs this check on every attempt. A transport that forwards or replays a signed request internally can bypass it.
 
 ## Send authenticated requests
 
