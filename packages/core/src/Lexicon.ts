@@ -3,7 +3,8 @@
  * `$type`. Use {@link typedObject} to declare a variant and
  * {@link openUnion} to support variants that other clients may add.
  * Define a record and its key rule with {@link collection}. Validate
- * JSON wire values with {@link JsonObject} or {@link JsonValue}.
+ * JSON wire values with {@link JsonObject} or {@link JsonValue}. Use
+ * {@link NativeValue} to decode bytes and CID links recursively.
  *
  * ## Quickstart
  *
@@ -30,19 +31,27 @@
 
 import { invalidDefinition, requireField } from "./internal/definition.js";
 import { matchContentType } from "./internal/bytes.js";
+import { isMap as isDataMap, isText } from "./internal/cbor.js";
 import { isRawCidString } from "./internal/cid.js";
 import {
   Array as Arr,
   ByteSize,
+  Effect,
   Option,
   Predicate,
   Record as Rec,
   Schema,
+  SchemaGetter,
+  SchemaIssue,
+  SchemaParser,
+  type SchemaAST,
   String as Text,
   type Types,
 } from "effect";
 import { Cid, Nsid, RecordKey, Tid } from "./Syntax.js";
+import { CidLink, CidLinkFromString } from "./LexCbor.js";
 
+const isNativeLink = Schema.is(CidLink);
 const isNsid = Schema.is(Nsid);
 
 function validTag(tag: string) {
@@ -52,7 +61,7 @@ function validTag(tag: string) {
     isNsid(nsid) &&
     extra === undefined &&
     (fragment === undefined ||
-      (fragment !== "main" && /^[A-Za-z][A-Za-z0-9_]*$/.test(fragment)))
+      (fragment !== "main" && /^[A-Za-z][A-Za-z0-9_-]*$/.test(fragment)))
   );
 }
 
@@ -148,6 +157,13 @@ type Member = Schema.Top & {
 export function openUnion<const Members extends ReadonlyArray<Member>>(
   members: Members,
 ) {
+  return Schema.Union([
+    ...members,
+    Schema.StructWithRest(Schema.Struct(futureFields(members)), [extensions]),
+  ]);
+}
+
+function futureFields(members: ReadonlyArray<Member>) {
   const known = new Set(
     Arr.map(members, ({ schema }) => schema.fields.$type.literal),
   );
@@ -155,18 +171,13 @@ export function openUnion<const Members extends ReadonlyArray<Member>>(
   if (known.size !== members.length)
     return invalidDefinition("Duplicate Lexicon union tag.");
 
-  const future = Schema.StructWithRest(
-    Schema.Struct({
-      $type: Schema.String.check(
-        Schema.makeFilter((tag) => validTag(tag) && !known.has(tag), {
-          description: "a future Lexicon variant",
-        }),
-      ).pipe(Schema.brand("~effect-atproto/core/Lexicon/FutureTag")),
-    }),
-    [extensions],
-  );
-
-  return Schema.Union([...members, future]);
+  return {
+    $type: Schema.String.check(
+      Schema.makeFilter((tag) => validTag(tag) && !known.has(tag), {
+        description: "a future Lexicon variant",
+      }),
+    ).pipe(Schema.brand("~effect-atproto/core/Lexicon/FutureTag")),
+  } as const;
 }
 
 type RequiredSchema = Schema.Top & {
@@ -257,7 +268,8 @@ function keySchemas(rule: KeyRule) {
 /**
  * Bind a collection NSID to a key rule and a record with a required
  * `$type`. Pass `fields` to preserve extra fields with {@link typedObject},
- * or pass `record` to supply the entire record codec.
+ * or pass `record` to supply a custom codec. Pass a tagged {@link object}
+ * as `tagged` to reuse its literal discriminator and field metadata.
  *
  * **Details**
  *
@@ -295,12 +307,30 @@ function keySchemas(rule: KeyRule) {
 export function collection<
   const Id extends string,
   Key extends KeyRule,
+  S extends Member &
+    RequiredSchema & {
+      readonly Type: { readonly $type: NoInfer<Id> };
+      readonly Encoded: { readonly $type: NoInfer<Id> };
+    },
+>(
+  nsid: Id & (Types.IsUnion<Id> extends true ? never : unknown),
+  options: {
+    readonly key: Key;
+    readonly tagged: S & (Types.IsUnion<S> extends true ? never : unknown);
+    readonly fields?: never;
+    readonly record?: never;
+  },
+): CollectionDefinition<Id, Key, S>;
+export function collection<
+  const Id extends string,
+  Key extends KeyRule,
   const Fields extends Schema.Struct.Fields,
 >(
   nsid: Id & (Types.IsUnion<Id> extends true ? never : unknown),
   options: {
     readonly key: Key;
     readonly fields: Fields;
+    readonly tagged?: never;
     readonly record?: never;
   },
 ): Collection<Id, Key, Fields>;
@@ -313,6 +343,7 @@ export function collection<
   options: {
     readonly key: Key;
     readonly record: S & (Types.IsUnion<S> extends true ? never : unknown);
+    readonly tagged?: never;
     readonly fields?: never;
   },
 ): CollectionDefinition<Id, Key, Schema.compose<S, typeof extensions>>;
@@ -320,6 +351,7 @@ export function collection(
   nsid: string,
   options: { readonly key: KeyRule } & (
     | { readonly fields: Schema.Struct.Fields }
+    | { readonly tagged: RequiredSchema & Member }
     | { readonly record: RequiredSchema }
   ),
 ): CollectionDefinition {
@@ -327,16 +359,26 @@ export function collection(
 
   if ("record" in options) requireField(options.record, "record");
 
-  const record =
-    "record" in options
-      ? extensions
-          .check(
-            Schema.makeFilter((value) => value["$type"] === nsid, {
-              description: "a record with the collection NSID as $type",
-            }),
-          )
-          .pipe(Schema.decodeTo(options.record))
-      : typedObject(nsid, options.fields);
+  let record: RequiredSchema;
+
+  if ("record" in options)
+    record = extensions
+      .check(
+        Schema.makeFilter((value) => value["$type"] === nsid, {
+          description: "a record with the collection NSID as $type",
+        }),
+      )
+      .pipe(Schema.decodeTo(options.record));
+  else if ("tagged" in options) {
+    requireField(options.tagged, "record");
+
+    const { $type } = options.tagged.schema.fields;
+
+    if ($type.literal !== nsid)
+      return invalidDefinition("Expected the collection NSID as $type.");
+
+    record = options.tagged;
+  } else record = typedObject(nsid, options.fields);
 
   return Object.freeze(
     Object.assign(new Definition(), {
@@ -374,7 +416,9 @@ const isMap = (value: Schema.Json): value is Schema.JsonObject =>
 const isList = (value: Schema.Json): value is Schema.JsonArray =>
   Arr.isArray(value);
 
-const isBytes = (value: Schema.JsonObject): boolean =>
+const isBytes = (
+  value: Schema.JsonObject,
+): value is { readonly $bytes: string } =>
   Rec.keys<string, Schema.Json>(value).length === 1 &&
   Rec.has<string, Schema.Json>(value, "$bytes") &&
   isStandardBase64(value["$bytes"]);
@@ -402,6 +446,7 @@ const isBlob = (value: Schema.JsonObject): value is BlobRef => {
     Rec.keys<string, Schema.Json>(value).length === 4 &&
     value["$type"] === "blob" &&
     isTypedValue(value["mimeType"]) &&
+    matchContentType("*/*", value["mimeType"]) &&
     isNatural(value["size"]) &&
     ref !== undefined &&
     isMap(ref) &&
@@ -424,13 +469,28 @@ const isBlob = (value: Schema.JsonObject): value is BlobRef => {
  * const accepts = Schema.is(Lexicon.blob({ accept: ["image/*"], maxSize: ByteSize.megabytes(2) }));
  * ```
  */
-export function blob({
-  accept,
-  maxSize,
-}: {
+export function blob(options: BlobOptions = {}) {
+  const accepts = blobLimits(options);
+
+  return Schema.Json.pipe(
+    Schema.refine(
+      (value): value is BlobRef =>
+        isMap(value) && isBlob(value) && accepts(value),
+      { expected: "a blob reference matching the Lexicon" },
+    ),
+  );
+}
+
+/**
+ * Restrict accepted MIME types and set an inclusive byte limit for
+ * {@link blob} or {@link nativeBlob}.
+ */
+export interface BlobOptions {
   readonly accept?: ReadonlyArray<string>;
   readonly maxSize?: ByteSize.Input;
-} = {}) {
+}
+
+function blobLimits({ accept, maxSize }: BlobOptions) {
   const limit =
     maxSize === undefined
       ? undefined
@@ -438,83 +498,53 @@ export function blob({
           Option.getOrElse(() => invalidDefinition("Invalid blob byte limit.")),
         );
 
-  return Schema.Json.pipe(
-    Schema.refine(
-      (value): value is BlobRef =>
-        isMap(value) &&
-        isBlob(value) &&
-        (limit === undefined ||
-          ByteSize.isLessThanOrEqualTo(ByteSize.bytes(value.size), limit)) &&
-        (accept === undefined ||
-          Arr.some(accept, (type) => matchContentType(type, value.mimeType))),
-      { expected: "a blob reference matching the Lexicon" },
-    ),
-  );
+  return (value: Pick<BlobRef, "size" | "mimeType">) =>
+    (limit === undefined ||
+      ByteSize.isLessThanOrEqualTo(ByteSize.bytes(value.size), limit)) &&
+    (accept === undefined ||
+      Arr.some(accept, (type) => matchContentType(type, value.mimeType)));
 }
 
-function isLexiconValue(value: Schema.Json) {
-  const pending = [value];
-  const visited = new WeakSet<object>();
+const maxDepth = 256;
+const validKey = (key: string) => key.length > 0 && isText(key);
 
-  while (pending.length > 0) {
-    const node = pending.pop();
+function isLexiconValue(node: Schema.Json, depth = 0): boolean {
+  if (Predicate.isNumber(node)) return isInt(node);
 
-    if (Predicate.isNumber(node) && !isInt(node)) return false;
+  if (Predicate.isString(node)) return isText(node);
 
-    if (
-      node === undefined ||
-      (!isMap(node) && !isList(node)) ||
-      visited.has(node)
-    )
-      continue;
+  if (!isMap(node) && !isList(node)) return true;
 
-    visited.add(node);
+  if (depth >= maxDepth) return false;
 
-    if (isList(node)) {
-      Arr.forEach(node, (entry) => {
-        pending.push(entry);
-      });
+  if (isList(node))
+    return Arr.every(node, (item) => isLexiconValue(item, depth + 1));
 
-      continue;
-    }
+  if (Rec.has<string, Schema.Json>(node, "$bytes")) return isBytes(node);
 
-    if (Rec.has<string, Schema.Json>(node, "$bytes")) {
-      if (!isBytes(node)) return false;
+  if (Rec.has<string, Schema.Json>(node, "$link")) return isLink(node);
 
-      continue;
-    }
+  if (node["$type"] === "blob") return isBlob(node);
 
-    if (Rec.has<string, Schema.Json>(node, "$link")) {
-      if (!isLink(node)) return false;
-
-      continue;
-    }
-
-    if (Rec.has<string, Schema.Json>(node, "$type")) {
-      if (!isTypedValue(node["$type"])) return false;
-
-      if (node["$type"] === "blob" && !isBlob(node)) return false;
-    }
-
-    Arr.forEach(Rec.values(node), (entry) => {
-      pending.push(entry);
-    });
-  }
-
-  return true;
+  return (
+    isOrdinaryMap(node) &&
+    Arr.every(Rec.values(node), (item) => isLexiconValue(item, depth + 1))
+  );
 }
 
 /**
  * Validate an AT Protocol JSON value, including nested lists, links, bytes
  * and blobs. Numbers must be safe JavaScript integers. Decoding keeps the
- * wire representation intact.
+ * wire representation intact. To bound recursive parsing, the SDK accepts
+ * up to 256 nested containers. Keys must be nonempty Unicode strings.
  *
  * **Details**
  *
  * A `$bytes` or `$link` object has exactly one field. Bytes use standard
  * base64 with optional padding. A link contains a {@link Syntax.Cid}
  * string. A blob has `$type` set to `"blob"`, a raw CID link in `ref`,
- * a nonempty `mimeType` and a nonnegative integer `size`.
+ * a concrete `mimeType` and a nonnegative integer `size`. Legacy blob
+ * references without `$type` are ordinary maps when read as JSON values.
  *
  * **Example** (Check a blob reference before sending it)
  *
@@ -531,7 +561,7 @@ function isLexiconValue(value: Schema.Json) {
  * ```
  */
 export const JsonValue = Schema.Json.check(
-  Schema.makeFilter(isLexiconValue, {
+  Schema.makeFilter((value) => isLexiconValue(value), {
     description: "an AT Protocol JSON value",
   }),
 );
@@ -581,3 +611,360 @@ export const JsonObject = JsonValue.pipe(
  * need with a more specific schema before using them.
  */
 export type JsonObject = typeof JsonObject.Type;
+
+const isJson = Schema.is(Schema.Json);
+
+const isJsonMap = (value: unknown): value is Schema.JsonObject =>
+  isJson(value) && isMap(value);
+
+/**
+ * Decode a JSON `$bytes` wrapper to a Uint8Array. Accept standard base64
+ * with or without padding and emit padded base64 on encode.
+ */
+export const NativeBytes: Schema.Codec<
+  Uint8Array,
+  { readonly $bytes: string }
+> = Schema.declare<{ readonly $bytes: string }>(
+  (value) =>
+    Predicate.hasProperty(value, "$bytes") &&
+    isJsonMap(value) &&
+    isBytes(value),
+  { expected: "a Lexicon byte string" },
+).pipe(
+  Schema.decodeTo(Schema.Uint8ArrayFromBase64, {
+    decode: SchemaGetter.transform(({ $bytes }) =>
+      Text.padEnd($bytes, Math.ceil($bytes.length / 4) * 4, "="),
+    ),
+    encode: SchemaGetter.transform(($bytes) => ({ $bytes })),
+  }),
+);
+
+/**
+ * A Uint8Array decoded by {@link NativeBytes}.
+ */
+export type NativeBytes = typeof NativeBytes.Type;
+
+/**
+ * Validate a JSON CID link while retaining its `$link` wrapper.
+ */
+export const JsonLink = Schema.declare<{ readonly $link: string }>(
+  (value) =>
+    Predicate.hasProperty(value, "$link") && isJsonMap(value) && isLink(value),
+  { expected: "a Lexicon CID link" },
+);
+
+/**
+ * A validated JSON link checked by {@link JsonLink}.
+ */
+export type JsonLink = typeof JsonLink.Type;
+
+/**
+ * Decode a JSON `$link` wrapper to a {@link LexCbor.CidLink}. String
+ * fields with Lexicon format `cid` continue to use {@link Syntax.Cid}.
+ */
+export const NativeLink: Schema.Codec<CidLink, JsonLink> = JsonLink.pipe(
+  Schema.decodeTo(CidLinkFromString, {
+    decode: SchemaGetter.transform(({ $link }) => $link),
+    encode: SchemaGetter.transform(($link) => ({ $link })),
+  }),
+);
+
+/**
+ * A CID link decoded by {@link NativeLink}.
+ */
+export type NativeLink = typeof NativeLink.Type;
+
+/**
+ * A blob decoded by {@link nativeBlob}. Compare `ref` with another native
+ * link using `ref.equals(other)`.
+ */
+export type NativeBlobRef = Omit<BlobRef, "ref"> & { readonly ref: CidLink };
+
+/**
+ * Decode a {@link BlobRef} with a native raw CID in `ref`. The MIME and
+ * size limits apply to both JSON input and decoded values.
+ */
+export function nativeBlob(
+  options: BlobOptions = {},
+): Schema.Codec<
+  NativeBlobRef,
+  Omit<BlobRef, "ref"> & { readonly ref: JsonLink }
+> {
+  const accepts = blobLimits(options);
+
+  const fields = Schema.Struct({
+    $type: Schema.Literal("blob"),
+    ref: NativeLink,
+    mimeType: Schema.NonEmptyString,
+    size: Schema.Natural,
+  });
+
+  const matches = Schema.is(fields);
+
+  return Schema.declare<Omit<BlobRef, "ref"> & { readonly ref: JsonLink }>(
+    (value) =>
+      Predicate.hasProperty(value, "$type") &&
+      isJsonMap(value) &&
+      isBlob(value),
+  ).pipe(
+    Schema.decodeTo(fields),
+    Schema.decodeTo(
+      Schema.declare<NativeBlobRef>(
+        (value): value is NativeBlobRef =>
+          isDataMap(value) &&
+          matches(value) &&
+          value.ref.code === 0x55 &&
+          matchContentType("*/*", value.mimeType) &&
+          accepts(value) &&
+          Rec.keys(value).length === 4,
+        { expected: "a raw blob matching the Lexicon" },
+      ),
+    ),
+  );
+}
+
+type Value = Scalar | Uint8Array | CidLink | NativeArray | NativeObject;
+
+/**
+ * A decoded {@link NativeValue}. Bytes and links use the same representations
+ * as {@link LexCbor.from}, including inside lists and extension fields.
+ */
+export type NativeValue = typeof NativeValue.Type;
+
+/**
+ * A list of decoded {@link NativeValue} entries. The named interface
+ * preserves recursive element types in downstream declarations.
+ */
+export interface NativeArray extends ReadonlyArray<NativeValue> {
+  readonly [index: number]: NativeValue;
+}
+
+/**
+ * An open map checked by {@link NativeObject} with decoded {@link NativeValue} fields.
+ */
+export interface NativeObject {
+  readonly [key: string]: NativeValue;
+}
+
+const ordinaryMap = Schema.makeFilter(
+  (value) =>
+    isDataMap(value) &&
+    Arr.every(Rec.keys(value), validKey) &&
+    !Predicate.hasProperty(value, "$bytes") &&
+    !Predicate.hasProperty(value, "$link") &&
+    (!Predicate.hasProperty(value, "$type") ||
+      (isTypedValue(value.$type) && validTag(value.$type))),
+  { description: "an ordinary Lexicon map" },
+);
+
+const scalar = Schema.Union([
+  Schema.Null,
+  Schema.Boolean,
+  Schema.Int,
+  Schema.String.check(Schema.makeFilter(isText)),
+]);
+
+type Scalar = typeof scalar.Type;
+
+const isScalar = Schema.is(scalar);
+
+const nativeFile = nativeBlob();
+const isNativeFile = Schema.is(nativeFile);
+const isOrdinaryMap = Schema.is(Schema.Unknown.check(ordinaryMap));
+
+// Check container identity before Record traverses its enumerable properties.
+// Otherwise a typed array could pass as a map of numeric keys.
+function isNative(value: unknown, parents: Set<object>): value is NativeValue {
+  if (isScalar(value) || Predicate.isUint8Array(value) || isNativeLink(value))
+    return true;
+
+  if (
+    !Predicate.isObjectOrArray(value) ||
+    parents.has(value) ||
+    parents.size >= maxDepth
+  )
+    return false;
+
+  parents.add(value);
+
+  const valid = Arr.isArray(value)
+    ? validList(value, parents)
+    : (value["$type"] === "blob" && isNativeFile(value)) ||
+      (isOrdinaryMap(value) &&
+        Arr.every(Rec.values(value), (item) => isNative(item, parents)));
+
+  parents.delete(value);
+
+  return valid;
+}
+
+function validList(items: ReadonlyArray<unknown>, parents: Set<object>) {
+  // Iteration visits holes as undefined, unlike Array.every.
+  for (const item of items) if (!isNative(item, parents)) return false;
+
+  return true;
+}
+
+const nested: Schema.Codec<NativeValue, Schema.Json> = Schema.suspend(() =>
+  Schema.Union([
+    scalar,
+    NativeBytes,
+    NativeLink,
+    nativeFile,
+    Schema.Array(nested),
+    map,
+  ]),
+);
+
+const map = Schema.Record(Schema.String, nested).check(ordinaryMap);
+
+/**
+ * Convert a validated {@link JsonValue} recursively, including bytes,
+ * CID links and blob references. Encode to restore JSON wire objects.
+ *
+ * **Example** (Read binary data in an extension field)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import { Lexicon } from "effect-atproto";
+ *
+ * const data = Schema.decodeSync(Lexicon.NativeObject)({
+ *   signature: { $bytes: "AP8=" },
+ * });
+ * const wire = Schema.encodeSync(Lexicon.NativeObject)(data);
+ * ```
+ */
+export const NativeValue: Schema.Codec<Value, Schema.Json> = JsonValue.pipe(
+  Schema.decodeTo(nested),
+  Schema.decodeTo(
+    Schema.declare<NativeValue>((value): value is NativeValue =>
+      isNative(value, new Set()),
+    ),
+  ),
+);
+
+/**
+ * Decode a Lexicon `unknown` field. The root must be an ordinary map.
+ * Its fields can contain any {@link NativeValue}.
+ */
+export const NativeObject: Schema.Codec<NativeObject, Schema.JsonObject> =
+  Schema.declare<Schema.JsonObject>(Schema.is(JsonObject)).pipe(
+    Schema.decodeTo(map),
+    Schema.decodeTo(
+      Schema.declare<NativeObject>(
+        (value): value is NativeObject =>
+          isOrdinaryMap(value) && isNative(value, new Set()),
+      ),
+    ),
+  );
+
+/**
+ * Build a {@link typedObject} whose undeclared fields use {@link NativeValue}.
+ * Supply codecs such as {@link NativeBytes} for the declared fields.
+ */
+export function nativeTypedObject<
+  const Tag extends string,
+  const Fields extends Schema.Struct.Fields,
+>(tag: Tag, fields: Fields) {
+  if (!validTag(tag) || "$type" in fields)
+    return invalidDefinition("Expected one canonical Lexicon $type.");
+
+  return object({ ...fields, $type: Schema.Literal(tag) }, NativeValue);
+}
+
+/**
+ * Combine {@link nativeTypedObject} members into an {@link openUnion}.
+ * Unknown variants decode their extension fields with {@link NativeValue}.
+ */
+export function nativeOpenUnion<const Members extends ReadonlyArray<Member>>(
+  members: Members,
+) {
+  return Schema.Union([...members, object(futureFields(members), NativeValue)]);
+}
+
+/**
+ * Combine tagged JSON objects into an {@link openUnion} whose future
+ * members also enforce the AT Protocol JSON data model.
+ */
+export function jsonOpenUnion<const Members extends ReadonlyArray<Member>>(
+  members: Members,
+) {
+  return Schema.Union([...members, object(futureFields(members), JsonValue)]);
+}
+
+type Rest = typeof JsonValue | typeof NativeValue;
+
+type ObjectSchema<
+  Fields extends Schema.Struct.Fields,
+  R extends Rest,
+> = Schema.StructWithRest<
+  Schema.Struct<Fields>,
+  readonly [Schema.$Record<Schema.String, R>]
+>;
+
+/**
+ * A schema returned by {@link object}. Access declared codecs through
+ * `schema.fields`. Additional keys use the supplied value codec.
+ */
+export interface ObjectCodec<
+  Fields extends Schema.Struct.Fields,
+  R extends Rest,
+> extends Schema.Bottom<
+  ObjectSchema<Fields, R>["Type"],
+  ObjectSchema<Fields, R>["Encoded"],
+  ObjectSchema<Fields, R>["DecodingServices"],
+  ObjectSchema<Fields, R>["EncodingServices"],
+  SchemaAST.Declaration,
+  ObjectCodec<Fields, R>
+> {
+  readonly schema: Schema.Struct<Fields>;
+}
+
+const nesting = Symbol("Lexicon object depth");
+
+/**
+ * Build an open Lexicon object. Declared fields run their own codecs once.
+ * Use {@link JsonValue} or {@link NativeValue} for the remaining keys.
+ */
+export function object<
+  const Fields extends Schema.Struct.Fields,
+  R extends Rest,
+>(fields: Fields, rest: R): ObjectCodec<Fields, R> {
+  const schema = Schema.Struct(fields);
+
+  const extra = Schema.String.check(
+    Schema.makeFilter((key) => !Rec.has(fields, key)),
+  );
+
+  const modelSchema = Schema.StructWithRest(schema, [
+    Schema.Record(extra, rest),
+  ]);
+
+  const codec = Schema.declareConstructor<
+    typeof modelSchema.Type,
+    typeof modelSchema.Encoded
+  >()(
+    [modelSchema],
+    ([model]) => {
+      const parse = SchemaParser.decodeUnknownEffect(model);
+
+      return (input, self, options) => {
+        const depth =
+          Predicate.hasProperty(options, nesting) &&
+          Predicate.isNumber(options[nesting])
+            ? options[nesting]
+            : 0;
+
+        if (depth >= maxDepth || !isOrdinaryMap(input))
+          return Effect.fail(new SchemaIssue.InvalidType(self, input, options));
+
+        const next = { ...options, [nesting]: depth + 1 };
+
+        return parse(input, next);
+      };
+    },
+    { expected: "a Lexicon object" },
+  );
+
+  return Schema.make<ObjectCodec<Fields, R>>(codec.ast, { schema });
+}
