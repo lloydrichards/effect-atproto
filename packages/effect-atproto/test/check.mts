@@ -17,6 +17,9 @@ import {
   endpoints as checkedQueries,
 } from "./Checked.js";
 import { endpoints as threads } from "./Thread.js";
+import { endpoints as jsonTrees } from "./tree-json.js";
+import { endpoints as nativeTrees } from "./tree-native.js";
+import { visits } from "./visits.js";
 import { endpoints as bodyless } from "./Bodyless.js";
 import { collections, endpoints as notes } from "./Collections.js";
 import { collections as follows } from "./Follow.js";
@@ -117,6 +120,35 @@ check(
     !accepts({ label: null, children: [{ label: "child", children: [{}] }] }),
   "Recursive children require a label at every depth",
 );
+
+// Both branches share the same recursive child. Only the tagged branch
+// should run its field check, even when collecting every validation error.
+const right = { $type: "com.example.tree#right", value: "leaf" };
+const chainLength = 10;
+let chain: Schema.JsonObject = right;
+
+for (let i = 1; i < chainLength; i++) chain = { ...right, child: chain };
+
+for (const trees of [jsonTrees, nativeTrees]) {
+  const schema = trees["com.example.tree"].output.schema;
+
+  const before = visits;
+  const decoded = Schema.decodeUnknownResult(schema, { errors: "all" })(chain);
+
+  check(
+    Result.isSuccess(decoded) && visits - before === chainLength,
+    "Decode each branch once",
+  );
+
+  const encoded = Schema.encodeResult(schema, { errors: "all" })(
+    decoded.success,
+  );
+
+  check(
+    Result.isSuccess(encoded) && visits - before === chainLength * 2,
+    "Encode each branch once",
+  );
+}
 
 export const getThread = threads["com.example.getThread"];
 

@@ -16,13 +16,10 @@ const ObjectFields = {
   required: Schema.optionalKey(Schema.Array(Schema.String)),
 };
 
-const metadata = Schema.Record(
-  Schema.TemplateLiteral(["x-", Schema.String]),
-  Schema.Json,
-);
-
 const extensible = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.StructWithRest(Schema.Struct(fields), [metadata]);
+  Schema.StructWithRest(Schema.Struct(fields), [
+    Schema.Record(Schema.TemplateLiteral(["x-", Schema.String]), Schema.Json),
+  ]);
 
 const ObjectNode = extensible({
   ...Kind("object"),
