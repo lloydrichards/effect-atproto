@@ -985,7 +985,15 @@ function makeObject<const Fields extends Schema.Struct.Fields, R extends Rest>(
   rest: R,
 ): ObjectCodec<Fields, R> {
   const schema = Schema.Struct(fields);
-  const tag = fields["$type"]?.ast;
+
+  const declared = new Map(
+    Arr.map(
+      schema.ast.propertySignatures,
+      ({ name, type }) => [name, type] as const,
+    ),
+  );
+
+  const tag = declared.get("$type");
 
   // The declaration hides the discriminator from Schema.Union. Reject a
   // mismatched branch before a shared recursive field can enter it again.
@@ -998,7 +1006,7 @@ function makeObject<const Fields extends Schema.Struct.Fields, R extends Rest>(
       : undefined;
 
   const extra = Schema.String.check(
-    Schema.makeFilter((key) => !Rec.has(fields, key)),
+    Schema.makeFilter((key) => !declared.has(key)),
   );
 
   const modelSchema = Schema.StructWithRest(schema, [
