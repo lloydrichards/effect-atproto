@@ -101,8 +101,11 @@ Use `Repo.putRecord(recordSchema)` to write at a fixed record key and `Repo.dele
 
 Use one schema for the collection NSID, record key and required `$type`. The example reads a profile with the fixed key `self` and keeps unrecognized fields for a later edit.
 
+For JSON schemas, import `Lexicon` from `effect-atproto/Lexicon` so esbuild can omit the CBOR codec.
+
 ```ts
-import { Lexicon, Repo } from "effect-atproto";
+import * as Lexicon from "effect-atproto/Lexicon";
+import * as Repo from "effect-atproto/Repo";
 import { Schema } from "effect";
 
 const profile = Lexicon.collection("app.bsky.actor.profile", {
@@ -130,7 +133,7 @@ For a helper that accepts either a read or a write, use `Repo.Endpoint<typeof pr
 ### Nested unions and batch writes
 
 ```ts
-import { Lexicon } from "effect-atproto";
+import * as Lexicon from "effect-atproto/Lexicon";
 import { Schema } from "effect";
 
 const image = Lexicon.typedObject("com.example.embed#image", {
@@ -151,8 +154,12 @@ Use `Sync.getRepoStatus` to check whether a PDS or Relay hosts an active reposit
 
 For a single query, use `XrpcClient.query` and pipe the result into an Effect operation. Provide `XrpcClient.Client.layer` with your HTTP client when running the program.
 
+If you bundle an HTTP-only client with esbuild, import both `Sync` and `XrpcClient` from their own subpaths as shown below. Importing either module from the package root can keep unused CBOR or WebSocket code in the bundle.
+
 ```ts
-import { Sync, XrpcClient, type Syntax } from "effect-atproto";
+import * as Sync from "effect-atproto/Sync";
+import type * as Syntax from "effect-atproto/Syntax";
+import * as XrpcClient from "effect-atproto/XrpcClient";
 import { Effect } from "effect";
 
 export const isActive = (origin: string, did: Syntax.Did) =>
@@ -164,7 +171,9 @@ export const isActive = (origin: string, did: Syntax.Did) =>
 When you need the head too, get the client once and skip the commit query for an inactive account.
 
 ```ts
-import { Sync, XrpcClient, type Syntax } from "effect-atproto";
+import * as Sync from "effect-atproto/Sync";
+import type * as Syntax from "effect-atproto/Syntax";
+import * as XrpcClient from "effect-atproto/XrpcClient";
 import { Effect } from "effect";
 
 export const inspect = Effect.fnUntraced(function* (
@@ -188,7 +197,8 @@ Use `Sync.listRepos` to read one page at a time. Pass `params: {}` for the defau
 **On Bluesky's Relay (`bsky.network`), use a limit of at least 2.** With `limit: 1`, [Indigo omits the cursor](https://github.com/bluesky-social/indigo/blob/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/relay/handlers.go#L162-L166) even when more repositories exist. The Relay [lists only active accounts](https://github.com/bluesky-social/indigo/blob/1d18feb3822471dc3d2185a29e79d88bc8d4ae92/cmd/relay/relay/account.go#L310-L320). Check a specific DID with `Sync.getRepoStatus`. The stock PDS supports single-item pages and can include inactive accounts.
 
 ```ts
-import { Sync, XrpcClient } from "effect-atproto";
+import * as Sync from "effect-atproto/Sync";
+import * as XrpcClient from "effect-atproto/XrpcClient";
 import { Effect } from "effect";
 
 export const readTwoPages = Effect.fnUntraced(function* (

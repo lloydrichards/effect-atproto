@@ -31,7 +31,7 @@
 
 import { invalidDefinition, requireField } from "./internal/definition.js";
 import { matchContentType } from "./internal/bytes.js";
-import { isMap as isDataMap, isText } from "./internal/cbor.js";
+import { isMap as isDataMap, isText } from "./internal/dataModel.js";
 import { isRawCidString } from "./internal/cid.js";
 import {
   Array as Arr,

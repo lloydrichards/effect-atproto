@@ -31,3 +31,11 @@ export const responseMediaType = (contentType?: string) =>
   contentType === undefined
     ? undefined
     : Text.toLowerCase(Text.trim(Text.split(contentType, ";")[0]));
+
+/** @internal */
+export const decodeErrorEnvelope = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    error: Schema.String,
+    message: Schema.optionalKey(Schema.String),
+  }),
+);

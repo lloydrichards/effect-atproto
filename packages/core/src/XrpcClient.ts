@@ -62,7 +62,6 @@ import {
   reportedContentLength,
 } from "./internal/bytes.js";
 import {
-  decodeErrorEnvelope,
   isMessageTag,
   maxFrameBytes,
   readFrame,
@@ -70,6 +69,7 @@ import {
 import { encodeParams } from "./internal/queryParams.js";
 import { client as sessionClient } from "./internal/xrpcSession.js";
 import {
+  decodeErrorEnvelope,
   type UnaryEndpoint,
   type SubscriptionEndpoint,
   isNsid,
@@ -1109,7 +1109,9 @@ const recordFrameSpan = Effect.fnUntraced(function* (
   span.end(endTime, Exit.void);
 });
 
-const decodeMessage = Effect.fnUntraced(function* <M extends Schema.Top>(
+const decodeMessage = /* @__PURE__ */ Effect.fnUntraced(function* <
+  M extends Schema.Top,
+>(
   endpoint: SubscriptionEndpoint<Schema.Top, M>,
   bytes: Uint8Array | string,
   traceFrame?: Call.SubscriptionFrameTrace<Xrpc.Subscription>,

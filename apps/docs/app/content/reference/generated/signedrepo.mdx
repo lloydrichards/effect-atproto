@@ -46,7 +46,7 @@ application and keep a separate [`Snapshot`](#snapshot-interface) for each accou
 declare class Repository
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L632)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L633)
 
 #### open
 
@@ -90,7 +90,7 @@ readonly open: (options: {
 }) => Effect.Effect<Snapshot, RepositoryError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L666)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L667)
 
 #### openBlocks
 
@@ -135,7 +135,7 @@ readonly openBlocks: (options: {
 }) => Effect.Effect<BlockView, RepositoryError, Scope.Scope>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L702)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L703)
 
 #### verify
 
@@ -184,7 +184,7 @@ readonly verify: (options: {
 }) => Effect.Effect<Uint8Array, RepositoryError | VerificationError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L745)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L746)
 
 #### recover
 
@@ -240,7 +240,7 @@ readonly recover: (options: {
 }) => Effect.Effect<RecoveredSnapshot, RepositoryError | VerificationError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L794)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L795)
 
 #### layer
 
@@ -254,7 +254,7 @@ during layer construction. Use `openBlocks` for a scoped block reader.
 static readonly layer: Layer.Layer<Repository, BackendUnavailable, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L821)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L822)
 
 ### Signer (class)
 
@@ -268,7 +268,7 @@ Supply a different signer for a later write when rotating keys.
 declare class Signer
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L102)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L103)
 
 #### accountDid
 
@@ -280,7 +280,7 @@ The repository account this signer may write.
 readonly accountDid: Syntax.Did;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L106)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L107)
 
 #### keyDid
 
@@ -292,7 +292,7 @@ The public key DID used to verify signatures.
 readonly keyDid: Syntax.Did;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L108)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L109)
 
 #### jwtAlg
 
@@ -304,7 +304,7 @@ The signing algorithm identifier required by the native keypair contract.
 readonly jwtAlg: string;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L110)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L111)
 
 #### sign
 
@@ -318,7 +318,7 @@ readonly sign: (
 ) => Effect.Effect<Uint8Array, SigningError>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L112)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L113)
 
 #### layer
 
@@ -331,7 +331,7 @@ Build the provider with its own dependencies before binding it here.
 static readonly layer: (provider: Signer["Service"]) => Layer.Layer<Signer, Schema.SchemaError, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L167)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L168)
 
 #### layerFromKeypair
 
@@ -364,7 +364,7 @@ static readonly layerFromKeypair: ({ accountDid, keypair, }: {
     }) => Layer.Layer<Signer, Schema.SchemaError, never>;
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L191)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L192)
 
 ## Snapshots
 
@@ -401,7 +401,7 @@ export interface BlockView {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L600)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L601)
 
 ### Snapshot (interface)
 
@@ -510,7 +510,7 @@ export interface Snapshot {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L502)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L503)
 
 ### RecoveredSnapshot (interface)
 
@@ -523,7 +523,7 @@ describing the net effect of changes since the previous snapshot.
 export interface RecoveredSnapshot extends StagedWrite {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L465)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L466)
 
 ### Head (interface)
 
@@ -541,7 +541,7 @@ export interface Head {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L290)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L291)
 
 ### RecordPage (interface)
 
@@ -558,7 +558,7 @@ export interface RecordPage {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L325)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L326)
 
 ### StoredRecord (interface)
 
@@ -590,7 +590,7 @@ export interface StoredRecord extends Car.Block {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L316)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L317)
 
 ## Writes
 
@@ -633,7 +633,7 @@ const edited = Schema.decodeUnknownSync(SignedRepo.RecordInput)({
 declare const RecordInput: Schema.Codec<RecordInput, RecordInput, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L261)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L262)
 
 ### RecordInput (interface)
 
@@ -652,7 +652,7 @@ export interface RecordInput extends Readonly<Partial<Record<string, RecordValue
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L221)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L222)
 
 ### RecordWrite (type alias)
 
@@ -686,7 +686,7 @@ type RecordWrite = {
 } & ({ readonly action: "create" | "update"; readonly record: RecordInput } | { readonly action: "delete" })
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L352)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L353)
 
 ### RecordValue (type alias)
 
@@ -705,7 +705,7 @@ type RecordValue =
   | RecordInput
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L208)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L209)
 
 ### Keypair (interface)
 
@@ -723,7 +723,7 @@ export interface Keypair {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L61)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L62)
 
 ### StagedBatch (interface)
 
@@ -738,7 +738,7 @@ export interface StagedBatch extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L449)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L450)
 
 ### StagedBlocks (interface)
 
@@ -759,7 +759,7 @@ export interface StagedBlocks {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L588)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L589)
 
 ### StagedCreate (interface)
 
@@ -776,7 +776,7 @@ export interface StagedCreate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L430)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L431)
 
 ### StagedUpdate (interface)
 
@@ -791,7 +791,7 @@ export interface StagedUpdate extends StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L457)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L458)
 
 ### StagedWrite (interface)
 
@@ -808,7 +808,7 @@ export interface StagedWrite {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L440)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L441)
 
 ## Diffs
 
@@ -839,7 +839,7 @@ export interface RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L404)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L405)
 
 ### CreateDiff (interface)
 
@@ -854,7 +854,7 @@ export interface CreateDiff extends RepoDiff {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L419)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L420)
 
 ### RecordOperation (type alias)
 
@@ -894,7 +894,7 @@ type RecordOperation =
     }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L374)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L375)
 
 ## Errors
 
@@ -930,7 +930,7 @@ export class SigningError extends Data.TaggedError("RepoSigningError")<{
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L86)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L87)
 
 ### SigningReason
 
@@ -946,7 +946,7 @@ declare const SigningReason: Data.TaggedEnum.Constructor<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L80)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L81)
 
 ### SigningReason (type alias)
 
@@ -963,7 +963,7 @@ type SigningReason = Data.TaggedEnum<{
 }>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L71)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/SignedRepo.ts#L72)
 
 ### VerificationError (class)
 
