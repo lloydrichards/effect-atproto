@@ -13,4 +13,12 @@ const build = LexiconGenerator.readDirectory("lexicons").pipe(
 );
 ```
 
-Provide your platform’s FileSystem and Path services to read a directory, or pass decoded `Document` values directly to `generate`. The generated module only needs Effect and the SDK at runtime.
+Provide your platform’s FileSystem and Path services to read a directory, or pass decoded `Document` values directly to `generate`. By default the generated module only needs Effect and the SDK at runtime.
+
+Generated schemas preserve `enum` and `const` as literal types and require the canonical `$type` tag on direct references to records.
+
+Register application validation for `x-` properties with `LexiconGenerator.check` and `generate(sources, { extensions })`. Ship the referenced Effect Schema filter factories alongside the generated module.
+
+Use `generate(sources, { representation: "native" })` to decode JSON bytes and CID links into `Uint8Array` and `LexCbor.CidLink`, including blob references and nested extra fields. The default keeps JSON wire objects.
+
+Pass `{ fragments: true }` to export reusable object and string schemas by canonical reference, including bundles with no records or endpoints.

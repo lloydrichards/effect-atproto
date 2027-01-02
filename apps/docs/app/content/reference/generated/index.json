@@ -239,13 +239,13 @@
     "title": "Lexicon",
     "packageName": "effect-atproto",
     "slug": "reference/lexicon",
-    "description": "Build Effect schemas for records and unions identified by a Lexicon $type. Use typedObject to declare a variant and openUnion to support variants that other clients may add. Define a record and its key rule with collection. Validate JSON wire values with JsonObject or JsonValue.",
+    "description": "Build Effect schemas for records and unions identified by a Lexicon $type. Use typedObject to declare a variant and openUnion to support variants that other clients may add. Define a record and its key rule with collection. Validate JSON wire values with JsonObject or JsonValue. Use NativeValue to decode bytes and CID links recursively.",
     "symbols": [
       {
         "title": "collection",
         "id": "collection",
         "category": "Schemas",
-        "description": "Bind a collection NSID to a key rule and a record with a required $type. Pass fields to preserve extra fields with typedObject, or pass record to supply the entire record codec."
+        "description": "Bind a collection NSID to a key rule and a record with a required $type. Pass fields to preserve extra fields with typedObject, or pass record to supply a custom codec. Pass a tagged object as tagged to reuse its literal discriminator and field metadata."
       },
       {
         "title": "Collection (type alias)",
@@ -266,10 +266,28 @@
         "description": "Check whether a value is a definition created by collection."
       },
       {
+        "title": "object",
+        "id": "object",
+        "category": "Schemas",
+        "description": "Build an open Lexicon object. Declared fields run their own codecs once. Use JsonValue or NativeValue for the remaining keys."
+      },
+      {
+        "title": "ObjectCodec (interface)",
+        "id": "objectcodec-interface",
+        "category": "Schemas",
+        "description": "A schema returned by object. Access declared codecs through schema.fields. Additional keys use the supplied value codec."
+      },
+      {
         "title": "openUnion",
         "id": "openunion",
         "category": "Schemas",
         "description": "Accept future typed objects while requiring known tags to satisfy their member schemas. Use typedObject for the members and Schema.Union when you want to reject unknown tags."
+      },
+      {
+        "title": "jsonOpenUnion",
+        "id": "jsonopenunion",
+        "category": "Schemas",
+        "description": "Combine tagged JSON objects into an openUnion whose future members also enforce the AT Protocol JSON data model."
       },
       {
         "title": "typedObject",
@@ -299,13 +317,25 @@
         "title": "JsonValue",
         "id": "jsonvalue",
         "category": "JSON values",
-        "description": "Validate an AT Protocol JSON value, including nested lists, links, bytes and blobs. Numbers must be safe JavaScript integers. Decoding keeps the wire representation intact."
+        "description": "Validate an AT Protocol JSON value, including nested lists, links, bytes and blobs. Numbers must be safe JavaScript integers. Decoding keeps the wire representation intact. To bound recursive parsing, the SDK accepts up to 256 nested containers. Keys must be nonempty Unicode strings."
       },
       {
         "title": "JsonValue (type alias)",
         "id": "jsonvalue-type-alias",
         "category": "JSON values",
         "description": "A wire value checked by JsonValue. Links and bytes are still JSON objects. To turn the CID in a link into a native value, decode its $link field with LexCbor.CidLinkFromString."
+      },
+      {
+        "title": "JsonLink",
+        "id": "jsonlink",
+        "category": "JSON values",
+        "description": "Validate a JSON CID link while retaining its $link wrapper."
+      },
+      {
+        "title": "JsonLink (type alias)",
+        "id": "jsonlink-type-alias",
+        "category": "JSON values",
+        "description": "A validated JSON link checked by JsonLink."
       },
       {
         "title": "blob",
@@ -318,6 +348,90 @@
         "id": "blobref-type-alias",
         "category": "JSON values",
         "description": "A JSON reference to a file stored by the PDS. Pass ref.$link to Sync.getBlob with the account DID to fetch the bytes."
+      },
+      {
+        "title": "BlobOptions (interface)",
+        "id": "bloboptions-interface",
+        "category": "JSON values",
+        "description": "Restrict accepted MIME types and set an inclusive byte limit for blob or nativeBlob."
+      },
+      {
+        "title": "NativeValue",
+        "id": "nativevalue",
+        "category": "Native values",
+        "description": "Convert a validated JsonValue recursively, including bytes, CID links and blob references. Encode to restore JSON wire objects."
+      },
+      {
+        "title": "NativeValue (type alias)",
+        "id": "nativevalue-type-alias",
+        "category": "Native values",
+        "description": "A decoded NativeValue. Bytes and links use the same representations as LexCbor.from, including inside lists and extension fields."
+      },
+      {
+        "title": "NativeArray (interface)",
+        "id": "nativearray-interface",
+        "category": "Native values",
+        "description": "A list of decoded NativeValue entries. The named interface preserves recursive element types in downstream declarations."
+      },
+      {
+        "title": "NativeObject",
+        "id": "nativeobject",
+        "category": "Native values",
+        "description": "Decode a Lexicon unknown field. The root must be an ordinary map. Its fields can contain any NativeValue."
+      },
+      {
+        "title": "NativeObject (interface)",
+        "id": "nativeobject-interface",
+        "category": "Native values",
+        "description": "An open map checked by NativeObject with decoded NativeValue fields."
+      },
+      {
+        "title": "NativeBytes",
+        "id": "nativebytes",
+        "category": "Native values",
+        "description": "Decode a JSON $bytes wrapper to a Uint8Array. Accept standard base64 with or without padding and emit padded base64 on encode."
+      },
+      {
+        "title": "NativeBytes (type alias)",
+        "id": "nativebytes-type-alias",
+        "category": "Native values",
+        "description": "A Uint8Array decoded by NativeBytes."
+      },
+      {
+        "title": "NativeLink",
+        "id": "nativelink",
+        "category": "Native values",
+        "description": "Decode a JSON $link wrapper to a LexCbor.CidLink. String fields with Lexicon format cid continue to use Syntax.Cid."
+      },
+      {
+        "title": "NativeLink (type alias)",
+        "id": "nativelink-type-alias",
+        "category": "Native values",
+        "description": "A CID link decoded by NativeLink."
+      },
+      {
+        "title": "nativeBlob",
+        "id": "nativeblob",
+        "category": "Native values",
+        "description": "Decode a BlobRef with a native raw CID in ref. The MIME and size limits apply to both JSON input and decoded values."
+      },
+      {
+        "title": "NativeBlobRef (type alias)",
+        "id": "nativeblobref-type-alias",
+        "category": "Native values",
+        "description": "A blob decoded by nativeBlob. Compare ref with another native link using ref.equals(other)."
+      },
+      {
+        "title": "nativeTypedObject",
+        "id": "nativetypedobject",
+        "category": "Native values",
+        "description": "Build a typedObject whose undeclared fields use NativeValue. Supply codecs such as NativeBytes for the declared fields."
+      },
+      {
+        "title": "nativeOpenUnion",
+        "id": "nativeopenunion",
+        "category": "Native values",
+        "description": "Combine nativeTypedObject members into an openUnion. Unknown variants decode their extension fields with NativeValue."
       }
     ]
   },
@@ -1283,7 +1397,7 @@
     "title": "LexiconGenerator",
     "packageName": "effect-atproto/lexicon-generator",
     "slug": "reference/lexicongenerator",
-    "description": "Generate TypeScript collections and XRPC descriptors from local Lexicon documents with generate. Use the generated module in your app.",
+    "description": "Generate TypeScript collections and XRPC descriptors from local Lexicon documents with generate. Register application validation with check.",
     "symbols": [
       {
         "title": "Document",
@@ -1325,7 +1439,31 @@
         "title": "generate",
         "id": "generate",
         "category": "Generation",
-        "description": "Compile named JSON sources and decoded documents into one TypeScript module. Include all referenced documents in the same call. Generation performs no file or network I/O."
+        "description": "Compile named JSON sources and decoded documents into one TypeScript module. Include all referenced documents in the same call. Generation performs no file or network I/O. Invalid GenerateOptions fail with a GenerationError at options or the binding name."
+      },
+      {
+        "title": "GenerateOptions (interface)",
+        "id": "generateoptions-interface",
+        "category": "Generation",
+        "description": "Choose which schemas generate exports, how they decode JSON and which application checks they apply."
+      },
+      {
+        "title": "check",
+        "id": "check",
+        "category": "Validation",
+        "description": "Bind an x- property to an Effect Schema filter factory. Supply a trusted module specifier relative to the generated file or a package name. The generator decodes the property with argument and passes the decoded value as a single argument. Use args to derive other JSON arguments. A thrown error in args fails generation at the extension."
+      },
+      {
+        "title": "Check (interface)",
+        "id": "check-interface",
+        "category": "Validation",
+        "description": "An application check created by check. During generation, resolve converts the extension value into JSON arguments for the named filter factory. Invalid arguments fail at the extension path."
+      },
+      {
+        "title": "CheckSite (interface)",
+        "id": "checksite-interface",
+        "category": "Validation",
+        "description": "The definition receiving a check. The path starts with the definition name and uses the same segments as the location on GenerationError. Object keys include $type only for records and tagged union members. Scalar sites have no declared keys."
       },
       {
         "title": "GenerationError (class)",

@@ -508,11 +508,113 @@ export const decodeStatus = status.record.pipe(Schema.decodeUnknownEffect);
 
 Pass all referenced documents in the same call. `readDirectory` reads JSON files recursively. For a single file, use `readSource(path)`. For imported JSON, use `Schema.decodeUnknownEffect(LexiconGenerator.Document)`. For JSON text, use `DocumentFromJsonString` or pass `{ name, contents }` directly to `generate` to keep a file name in diagnostics.
 
-`generate` needs no platform services. It checks reachable definitions, resolves references by document ID and emits `collections` for records and `endpoints` for XRPC operations. The generated module only imports Effect and the SDK.
+`generate` needs no platform services. It checks reachable definitions, resolves references by document ID and emits `collections` for records and `endpoints` for XRPC operations. By default, the generated module imports only Effect and the SDK.
 
-Generated JSON objects preserve additional fields when you decode and encode them, including nested references. For a referenced object, omit `$type` or use its canonical tag. Records and union variants require their tag. Query parameters keep only declared fields and apply defaults to omitted optional keys.
+Generated JSON objects preserve additional fields when you decode and encode them, including nested references. For a referenced object, omit `$type` or use its canonical tag. A direct reference to a record requires the record's NSID as `$type`, even when the reference ends in `#main`. Union variants also require their tag.
+
+Use `enum` for a closed set of strings or integers and `const` for a single string, integer or boolean. The generated types preserve those literals. `knownValues` is advisory. It leaves the string type open and adds no literal hints. The generator checks literal values against the field's bounds and format. Query parameters keep only declared fields and apply defaults to omitted optional keys. A default must satisfy the field's constraints and cannot appear alongside `const`.
 
 File reads and writes can fail with `PlatformError`. A `LexiconGenerationError` carries a `location` and a tagged `reason`. For example, `Effect.catchReason("LexiconGenerationError", "UnresolvedReference", ...)` gives the handler the missing `ref`. Invalid documents and malformed definitions retain their Schema error in `reason.cause`.
+
+### Export named fragments
+
+Pass `{ fragments: true }` to `generate` to export every object and string definition in the bundle. This works even when the documents contain no records or operations. Import `fragments` from the generated file and use `fragments["com.example.defs#item"]` as an Effect Schema. For an object or string named `main`, use the bare NSID. Records and operations stay in `collections` and `endpoints`. Empty maps are omitted.
+
+A fragment uses the same JSON codec as a direct field reference. It honors `representation: "native"` and application checks. A subscription's named objects are also available as JSON fragments, independently of the CBOR message schemas on its endpoint. Enabling fragment exports checks previously unused object and string definitions, so include their dependencies and register any extensions they use.
+
+### Decode bytes and links
+
+Pass `{ representation: "native" }` to `LexiconGenerator.generate` when application code needs binary data. The default `"json"` keeps the JSON objects. Both modes encode JSON. Query parameters, string fields with `format: "cid"` and CBOR subscription messages keep their existing types.
+
+| Lexicon field | JSON wire value          | Native value                 |
+| ------------- | ------------------------ | ---------------------------- |
+| `bytes`       | `{ $bytes: "AP8=" }`     | `Uint8Array.of(0, 255)`      |
+| `cid-link`    | `{ $link: cid }`         | `LexCbor.CidLink`            |
+| `blob`        | `ref` contains a `$link` | `ref` is a `LexCbor.CidLink` |
+| `unknown`     | An ordinary JSON map     | `Lexicon.NativeObject`       |
+
+The generated schema's `Type` describes the decoded fields and its `Encoded` type describes the wire fields. Native conversion reaches nested arrays, extra fields and future union variants. Byte limits count decoded bytes. Unpadded input is accepted and encoding adds standard base64 padding. Compare links with `.equals()` or use `.toString()` to get a canonical CID.
+
+For a standalone fragment containing binary data, generate a native schema and decode the JSON at the application boundary.
+
+```ts
+import { Effect } from "effect";
+import * as Generator from "effect-atproto/lexicon-generator";
+
+const build = Generator.readDirectory("lexicons").pipe(
+  Effect.flatMap((sources) =>
+    Generator.generate(sources, { fragments: true, representation: "native" }),
+  ),
+);
+```
+
+Write the result to `generated/Native.ts`. For a definition named `item-1` in `com.example.defs`, decode untrusted data with its generated schema.
+
+```ts
+import { Schema } from "effect";
+import { fragments } from "./generated/Native.js";
+
+const item = fragments["com.example.defs#item-1"];
+const decodeItem = Schema.decodeUnknownEffect(item);
+```
+
+A collection and every direct reference to its record share the same tagged schema and application checks. Handwritten collections can also pass a complete record codec as `Lexicon.collection(id, { key, tagged: codec })`. Use `Lexicon.object(fields, Lexicon.NativeValue)` or `Lexicon.object(fields, Lexicon.JsonValue)` to validate each declared field once and apply the value codec to extra fields.
+
+Map keys must be nonempty and strings must contain well-formed Unicode. Use the bare NSID for a main definition and a fragment such as `#variant-1` for a named variant. The wire tag cannot end in `#main`. A blob field requires the modern tagged shape with a raw CID and a concrete MIME type. The SDK limits generic values to 256 nested containers and independently limits chains of generated objects to 256. These are SDK safeguards.
+
+Use `collection.record` directly with JSON Repo operations. To write a native record block, use `LexCbor.from(Schema.toType(collection.record))`. Passing the JSON codec directly to `LexCbor.from` would store JSON byte and link wrappers as CBOR maps.
+
+### Validate application extensions
+
+Register the `x-` properties your application accepts. For example, a string field with `"x-pattern": "^[a-z]+$"` can require lowercase letters. An object with `"x-strict": true` can reject undeclared keys. Put the bindings in your build script and pass `{ extensions }` to `generate`.
+
+```ts
+import { Schema } from "effect";
+import * as Generator from "effect-atproto/lexicon-generator";
+
+export const extensions = {
+  "x-pattern": Generator.check({
+    on: "string",
+    argument: Schema.String,
+    from: "./checks.mjs",
+    name: "pattern",
+    args: (source) => [new RegExp(source, "u").source],
+  }),
+  "x-strict": Generator.check({
+    on: "object",
+    argument: Schema.Literal(true),
+    from: "./checks.mjs",
+    name: "strictKeys",
+    args: (_, site) => [site.declaredKeys],
+  }),
+};
+
+export const build = (sources: ReadonlyArray<Generator.Source>) =>
+  Generator.generate(sources, { extensions });
+```
+
+Ship these filter factories in `checks.mts` beside the generated file. The generated module imports the factories it uses. Type-check both files together to verify the factory names and signatures.
+
+```ts
+import { Schema } from "effect";
+
+export const pattern = (source: string) =>
+  Schema.isPattern(new RegExp(source, "u"));
+
+export const strictKeys = (keys: ReadonlyArray<string>) => {
+  const allowed = new Set(keys);
+  return Schema.makeFilter(
+    (value: object) => Object.keys(value).every((key) => allowed.has(key)),
+    { expected: "only declared keys" },
+  );
+};
+```
+
+The build script controls the imports. The Lexicon supplies JSON data. Use reviewed patterns because an expensive regular expression can stall validation. The generator decodes each argument and calls `args` during generation. Without `args`, the factory receives the decoded value. Throwing in `args` rejects the extension at its definition path. For a conditional rule, check that both field names appear in `site.declaredKeys` before returning them.
+
+Checks run on decode and encode, inside optional and nullable wrappers. Object checks see decoded values, including native extension fields. A check’s `site.mode` describes the transport. They can narrow accepted values on strings, integers, booleans and objects. They preserve the inferred type and all standard constraints. Object keys include the required `$type` for records and union members. A strict check on an ordinary reference can therefore reject an optional tag. Put a record check on its inner `record` object.
+
+Unregistered extensions and unsupported placements fail generation. Omit defaults on checked query parameters because the generator cannot run application filters to verify them. Untagged CBOR objects discard extra keys before validation, so they cannot use object checks. For a custom record shape, pass your schema as `record` to `Lexicon.collection`.
 
 ## Generate XRPC descriptors
 

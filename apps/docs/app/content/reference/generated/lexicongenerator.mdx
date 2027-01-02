@@ -1,7 +1,7 @@
 # LexiconGenerator
 
 Generate TypeScript collections and XRPC descriptors from local Lexicon
-documents with [`generate`](#generate). Use the generated module in your app.
+documents with [`generate`](#generate). Register application validation with [`check`](#check).
 
 ```ts
 import {
@@ -10,6 +10,10 @@ import {
   readSource,
   readDirectory,
   generate,
+  type GenerateOptions,
+  check,
+  type Check,
+  type CheckSite,
   GenerationError,
   type GenerationReason,
   type Source,
@@ -49,7 +53,7 @@ declare const Document: Schema.Struct<{
 }>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L38)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L40)
 
 ### Document (type alias)
 
@@ -70,7 +74,7 @@ type Document = {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L43)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L45)
 
 ### DocumentFromJsonString
 
@@ -92,7 +96,7 @@ declare const DocumentFromJsonString: Schema.fromJsonString<
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L48)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L50)
 
 ### Source (interface)
 
@@ -107,7 +111,7 @@ export interface Source {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L53)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L55)
 
 ## Generation
 
@@ -122,7 +126,7 @@ File system failures pass through as platform errors.
 declare const readSource: (name: string) => Effect.Effect<Source, PlatformError.PlatformError, FileSystem.FileSystem>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L62)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L64)
 
 ### readDirectory
 
@@ -137,26 +141,152 @@ declare const readDirectory: (
 ) => Effect.Effect<ReadonlyArray<Source>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L79)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L81)
 
 ### generate
 
 Compile named JSON sources and decoded documents into one TypeScript
 module. Include all referenced documents in the same call. Generation
-performs no file or network I/O.
+performs no file or network I/O. Invalid [`GenerateOptions`](#generateoptions-interface) fail
+with a [`GenerationError`](#generationerror-class) at `options` or the binding name.
 
 The module exports `collections` for records and `endpoints` for XRPC
-operations, each keyed by NSID and omitted when empty. It imports only
-Effect and public SDK modules. Format and write the returned text in
-your build script.
+operations, each keyed by NSID. With `fragments: true`, access standalone
+schemas by canonical reference, such as `fragments["com.example.defs#item"]`.
+A `main` object or string uses the bare NSID. Fragments use JSON field
+reference semantics, including the chosen representation and checks.
+Subscription messages retain their separate CBOR codecs. Empty maps are
+omitted. The module imports Effect, public SDK modules and any filter
+factories used by registered checks.
+The generator never loads those factories. Checks cannot validate query
+defaults or inspect untagged CBOR objects during generation, so these
+combinations are rejected.
 
 **Signature**
 
 ```ts
-declare const generate: (sources: ReadonlyArray<Source | Document>) => Effect.Effect<string, GenerationError>
+declare const generate: (
+  sources: ReadonlyArray<Source | Document>,
+  options?: GenerateOptions
+) => Effect.Effect<string, GenerationError>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L148)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L271)
+
+### GenerateOptions (interface)
+
+Choose which schemas [`generate`](#generate) exports, how they decode JSON
+and which application checks they apply.
+
+**Signature**
+
+```ts
+export interface GenerateOptions {
+  /**
+   * Export a `fragments` map of every object and string definition,
+   * including definitions unused by any endpoint or collection. This also
+   * allows a bundle containing only reusable definitions. Defaults to false.
+   */
+  readonly fragments?: boolean
+  /**
+   * Keep JSON wire objects by default. Use `"native"` to decode bytes and
+   * CID links in records, JSON bodies and fragments. Both modes encode
+   * JSON and leave query parameters and CBOR messages unchanged.
+   */
+  readonly representation?: "json" | "native"
+  /**
+   * Register application filters with {@link check}, keyed by `x-` property.
+   * No checks are registered by default. An unregistered extension on a
+   * reachable definition fails generation.
+   */
+  readonly extensions?: Readonly<Record<`x-${string}`, Check>>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L232)
+
+## Validation
+
+### check
+
+Bind an `x-` property to an Effect Schema filter factory. Supply a trusted
+module specifier relative to the generated file or a package name. The
+generator decodes the property with `argument` and passes the decoded
+value as a single argument. Use `args` to derive other JSON arguments.
+A thrown error in `args` fails generation at the extension.
+
+**Example** (Pass the declared keys to an application filter)
+
+```ts
+import { Schema } from "effect"
+import * as LexiconGenerator from "effect-atproto/lexicon-generator"
+
+const strict = LexiconGenerator.check({
+  on: "object",
+  argument: Schema.Literal(true),
+  from: "./checks.js",
+  name: "strictKeys",
+  args: (_, site) => [site.declaredKeys]
+})
+```
+
+**Signature**
+
+```ts
+declare const check: <A extends Schema.Json>(options: {
+  readonly on: CheckSite["kind"]
+  readonly argument: Schema.Decoder<A>
+  readonly from: string
+  readonly name: string
+  readonly args?: (value: A, site: CheckSite) => ReadonlyArray<Schema.Json>
+}) => Check
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L195)
+
+### Check (interface)
+
+An application check created by [`check`](#check). During generation,
+`resolve` converts the extension value into JSON arguments for the
+named filter factory. Invalid arguments fail at the extension path.
+
+**Signature**
+
+```ts
+export interface Check {
+  readonly on: CheckSite["kind"]
+  readonly from: string
+  readonly name: string
+  readonly resolve: (
+    value: Schema.Json,
+    site: CheckSite
+  ) => Effect.Effect<ReadonlyArray<Schema.Json>, Schema.SchemaError | Cause.UnknownError>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L160)
+
+### CheckSite (interface)
+
+The definition receiving a check. The path starts with the definition name
+and uses the same segments as the `location` on [`GenerationError`](#generationerror-class).
+Object keys include `$type` only for records and tagged union members.
+Scalar sites have no declared keys.
+
+**Signature**
+
+```ts
+export interface CheckSite {
+  readonly id: string
+  readonly path: ReadonlyArray<string>
+  readonly kind: "string" | "integer" | "boolean" | "object"
+  readonly mode: "json" | "cbor" | "params" | "param-item"
+  readonly tagged: boolean
+  readonly declaredKeys: ReadonlyArray<string>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L146)
 
 ## Errors
 
@@ -177,7 +307,7 @@ export class GenerationError extends Data.TaggedError(
 }> {}
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L127)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L129)
 
 ### GenerationReason (type alias)
 
@@ -200,4 +330,4 @@ type GenerationReason = Data.TaggedEnum<{
 }>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L102)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L104)
