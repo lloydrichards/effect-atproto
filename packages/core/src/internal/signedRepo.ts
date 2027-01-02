@@ -1,5 +1,6 @@
 import type * as Reference from "@atproto/repo";
-import { isMap, prepareWrite } from "./cbor.js";
+import { prepareWrite } from "./cbor.js";
+import { isMap } from "./dataModel.js";
 import {
   equivalent,
   isCidForBytes,

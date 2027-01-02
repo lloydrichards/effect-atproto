@@ -9,41 +9,14 @@ import {
   SchemaIssue,
 } from "effect";
 import type { CidLink } from "../LexCbor.js";
-import {
-  cidLength,
-  decodeCid,
-  isLink,
-  isClonedLink,
-  hasLinkMarker,
-} from "./cid.js";
+import { cidLength, decodeCid, isLink, isClonedLink } from "./cid.js";
+import { ObjectInput, Text, isMap, isText } from "./dataModel.js";
 
 const isInvalid = Schema.is(Schema.instanceOf(SchemaIssue.InvalidValue));
 
 const linkTag = 42;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-const ObjectInput = Schema.declare(Predicate.isObject);
-
-const InputMap = ObjectInput.check(
-  Schema.makeFilter(
-    (value) => {
-      const prototype: unknown = Object.getPrototypeOf(value);
-
-      return (
-        (prototype === Object.prototype || prototype === null) &&
-        !hasLinkMarker(value)
-      );
-    },
-    { message: "Expected an AT Protocol data map." },
-  ),
-);
-
-/** @internal */
-export const isMap = Schema.is(InputMap);
-
-// TextEncoder would silently replace an unpaired surrogate with U+FFFD.
-const Text = Schema.String.check(Schema.isPattern(/^[^\uD800-\uDFFF]*$/u));
 
 type Value =
   | typeof Scalar.Type
@@ -54,9 +27,6 @@ type Value =
 
 /** @internal Event encoding skips undefined fields. Value encoding rejects them. */
 export type ValueMap = { readonly [key in string]?: Value };
-
-/** @internal */
-export const isText = Schema.is(Text);
 
 const integerLimit = 1n << 63n;
 

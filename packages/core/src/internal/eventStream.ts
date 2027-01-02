@@ -1,12 +1,4 @@
 import {
-  decode,
-  encode,
-  isMap,
-  isText,
-  prepareMap,
-  readFirst,
-} from "./cbor.js";
-import {
   ByteSize,
   Data,
   Effect,
@@ -16,6 +8,9 @@ import {
   Schema,
 } from "effect";
 import type * as Xrpc from "../Xrpc.js";
+import { decode, encode, prepareMap, readFirst } from "./cbor.js";
+import { isMap, isText } from "./dataModel.js";
+import { decodeErrorEnvelope } from "./xrpc.js";
 
 /** @internal */
 export const maxFrameBytes = ByteSize.toNumberUnsafe(ByteSize.mebibytes(8));
@@ -30,14 +25,6 @@ const decodeHeader = Schema.decodeUnknownEffect(
 /** @internal */
 export const isMessageTag = Schema.is(
   Schema.TemplateLiteral(["#", Schema.String]),
-);
-
-/** @internal */
-export const decodeErrorEnvelope = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    error: Schema.String,
-    message: Schema.optionalKey(Schema.String),
-  }),
 );
 
 class FrameDecodingError extends Data.TaggedError("XrpcFrameDecodingError")<{

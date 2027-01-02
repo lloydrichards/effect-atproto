@@ -38,7 +38,8 @@ import {
   SchemaIssue,
   type Scope,
 } from "effect";
-import { isMap, prepareRecordValue } from "./internal/cbor.js";
+import { prepareRecordValue } from "./internal/cbor.js";
+import { isMap } from "./internal/dataModel.js";
 import type { SigningKey } from "./SigningKey.js";
 import type { subscribeRepos } from "./Sync.js";
 import * as Syntax from "./Syntax.js";
