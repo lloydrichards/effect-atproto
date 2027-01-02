@@ -177,6 +177,44 @@ it.each([
   expect(Schema.is(Lexicon.JsonObject)(wire)).toBe(false);
 });
 
+it("keeps the CID brand after decoding a plain JSON link", () => {
+  const wire = { $link: recordCid };
+  const link = fixtureValue(Schema.decodeResult(Lexicon.JsonLink)(wire));
+
+  expectTypeOf(link.$link).toEqualTypeOf<Syntax.Cid>();
+  expectTypeOf<typeof Lexicon.NativeLink.Encoded>().toEqualTypeOf<{
+    readonly $link: string;
+  }>();
+  expect(fixtureValue(Schema.encodeResult(Lexicon.JsonLink)(link))).toEqual(
+    wire,
+  );
+
+  for (const invalid of [{ ...wire, extra: 1 }, { $link: "invalid" }]) {
+    expect(Schema.decodeResult(Lexicon.JsonLink)(invalid)._tag).toBe("Failure");
+    expect(Schema.decodeResult(Lexicon.NativeLink)(invalid)._tag).toBe(
+      "Failure",
+    );
+  }
+});
+
+it("applies the fallback only to future members", () => {
+  const member = Lexicon.typedObject(known, { alt: Schema.String });
+  const native = Lexicon.openUnion([member], { fallback: Lexicon.NativeValue });
+  const json = Lexicon.openUnion([member], { fallback: Lexicon.JsonValue });
+  const decode = Schema.decodeResult(native);
+  const wire = { alt: "image", extra: { $bytes: "AA==" } };
+  const future = { ...wire, $type: "com.example.other" };
+
+  expect(fixtureValue(decode({ ...wire, $type: known }))["extra"]).toEqual(
+    wire.extra,
+  );
+  expect(fixtureValue(decode(future))["extra"]).toEqual(Uint8Array.of(0));
+  expect(fixtureValue(Schema.decodeResult(json)(future))).toEqual(future);
+  expect(
+    Schema.decodeResult(json)({ ...future, extra: { $bytes: "!" } })._tag,
+  ).toBe("Failure");
+});
+
 it("converts native extensions on future tags and preserves known field types", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -185,7 +223,9 @@ it("converts native extensions on future tags and preserves known field types", 
         link: Lexicon.NativeLink,
       });
 
-      const union = Lexicon.nativeOpenUnion([image]);
+      const union = Lexicon.openUnion([image], {
+        fallback: Lexicon.NativeValue,
+      });
 
       const wire = {
         $type: known,
@@ -300,17 +340,33 @@ it.each([
 
 it("distinguishes future wire fragments from malformed tags and known members", () => {
   const accepts = Schema.is(
-    Lexicon.nativeOpenUnion([
-      Lexicon.nativeTypedObject("com.example.embed#item-1", {
-        count: Schema.Int,
-      }),
-    ]),
+    Lexicon.openUnion(
+      [
+        Lexicon.nativeTypedObject("com.example.embed#item-1", {
+          count: Schema.Int,
+        }),
+      ],
+      { fallback: Lexicon.NativeValue },
+    ),
   );
 
   expect(accepts({ $type: "com.example.embed#item-2" })).toBe(true);
   expect(accepts({ $type: "com.example.embed#item-1" })).toBe(false);
   expect(accepts({ $type: "com.example.embed#main" })).toBe(false);
   expect(accepts({ $type: "test.synthetic" })).toBe(false);
+});
+
+it("requires field types to agree with the extra values", () => {
+  const fields = { data: Lexicon.NativeBytes };
+  // @ts-expect-error -- Uint8Array cannot satisfy a JSON index signature.
+  Lexicon.object(fields, Lexicon.JsonValue);
+  // @ts-expect-error -- A Date is outside the native value domain.
+  Lexicon.nativeTypedObject(known, { created: Schema.DateFromString });
+  const message = Lexicon.object(fields, Lexicon.NativeValue);
+  const value: typeof message.Type = { data: Uint8Array.of(0) };
+  expect(fixtureValue(Schema.encodeResult(message)(value))).toEqual({
+    data: { $bytes: "AA==" },
+  });
 });
 
 it("checks the original container on decode, guard and encode", () => {

@@ -36,7 +36,6 @@ const groups = {
       "object",
       "ObjectCodec",
       "openUnion",
-      "jsonOpenUnion",
       "typedObject",
       "TypedObject",
     ],
@@ -57,7 +56,6 @@ const groups = {
       "nativeBlob",
       "NativeBlobRef",
       "nativeTypedObject",
-      "nativeOpenUnion",
     ],
   },
   BrowserOAuth: {

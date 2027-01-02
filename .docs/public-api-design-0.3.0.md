@@ -7,7 +7,7 @@ These decisions govern the public declarations, examples and tests for
 
 ## Values and operation contracts
 
-1. Brand validated `Syntax.Cid`, `Syntax.Tid`, `AtUri.Record` and `Post.Text`. Keep the wire representation a string. Reserve brands for distinctions that change what a caller can safely pass.
+1. Brand validated `Syntax.Cid`, `Syntax.Tid`, `AtUri.Record` and `Post.Text`. Keep the wire representation a string. Reserve brands for distinctions that change what a caller can safely pass. When a schema validates an existing branded domain type, preserve that brand in its decoded value wherever practical. For example, `Lexicon.JsonLink` accepts a plain string in the wire wrapper and exposes `Syntax.Cid` on the decoded `$link`.
 2. Accept structural `LexCbor.CidLinkInput` from other libraries. Return checked `LexCbor.CidLink` with version 1, raw or DAG-CBOR codec and SHA-256 multihash.
 3. Brand the checked future discriminator in `Lexicon.openUnion`. Check the specific union's known tags in both directions. Preserve extension fields. Use a member schema to narrow a value.
 4. Use named options for repository and snapshot operations. Require an explicit `previous` option for verification and recovery. Keep missing single deletes successful with `None` and missing batch deletes typed failures.

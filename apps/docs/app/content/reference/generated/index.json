@@ -269,7 +269,7 @@
         "title": "object",
         "id": "object",
         "category": "Schemas",
-        "description": "Build an open Lexicon object. Declared fields run their own codecs once. Use JsonValue or NativeValue for the remaining keys."
+        "description": "Build an open Lexicon object. Declared fields run their own codecs once. Use JsonValue or NativeValue for the remaining keys. A string index signature also covers declared keys. Pair native fields such as NativeBytes with NativeValue."
       },
       {
         "title": "ObjectCodec (interface)",
@@ -282,12 +282,6 @@
         "id": "openunion",
         "category": "Schemas",
         "description": "Accept future typed objects while requiring known tags to satisfy their member schemas. Use typedObject for the members and Schema.Union when you want to reject unknown tags."
-      },
-      {
-        "title": "jsonOpenUnion",
-        "id": "jsonopenunion",
-        "category": "Schemas",
-        "description": "Combine tagged JSON objects into an openUnion whose future members also enforce the AT Protocol JSON data model."
       },
       {
         "title": "typedObject",
@@ -329,7 +323,7 @@
         "title": "JsonLink",
         "id": "jsonlink",
         "category": "JSON values",
-        "description": "Validate a JSON CID link while retaining its $link wrapper."
+        "description": "Validate a JSON CID link. The decoded $link retains the Syntax.Cid brand and the wire wrapper accepts a plain string."
       },
       {
         "title": "JsonLink (type alias)",
@@ -425,13 +419,7 @@
         "title": "nativeTypedObject",
         "id": "nativetypedobject",
         "category": "Native values",
-        "description": "Build a typedObject whose undeclared fields use NativeValue. Supply codecs such as NativeBytes for the declared fields."
-      },
-      {
-        "title": "nativeOpenUnion",
-        "id": "nativeopenunion",
-        "category": "Native values",
-        "description": "Combine nativeTypedObject members into an openUnion. Unknown variants decode their extension fields with NativeValue."
+        "description": "Build a typedObject whose undeclared fields use NativeValue. Supply codecs such as NativeBytes for the declared fields. Use openUnion([member], { fallback: NativeValue }) to apply the same policy to future variants."
       }
     ]
   },
@@ -1451,7 +1439,7 @@
         "title": "check",
         "id": "check",
         "category": "Validation",
-        "description": "Bind an x- property to an Effect Schema filter factory. Supply a trusted module specifier relative to the generated file or a package name. The generator decodes the property with argument and passes the decoded value as a single argument. Use args to derive other JSON arguments. A thrown error in args fails generation at the extension."
+        "description": "Bind an x- property to an Effect Schema filter factory. Supply a trusted module specifier relative to the generated file or a package name. The generator decodes the property with argument and passes the decoded value as a single argument. Use args to derive other JSON arguments. Return Result.succeed(args) or Result.fail(message) from args. A failure reports your message at the extension path. Use a message safe to display. Unexpected exceptions produce a generic diagnostic."
       },
       {
         "title": "Check (interface)",

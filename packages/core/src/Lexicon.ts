@@ -134,8 +134,11 @@ type Member = Schema.Top & {
  *
  * **Details**
  *
- * An unknown tag must still be a valid Lexicon discriminator. Its fields
- * are preserved for the enclosing JSON or CBOR codec to validate.
+ * Each known member keeps its own checks and transformations. For an
+ * unknown tag, the default preserves fields for the enclosing transport.
+ * Set `fallback` to {@link JsonValue} to validate future fields as JSON
+ * or {@link NativeValue} to decode native bytes, links and blobs. Pair
+ * the latter with {@link nativeTypedObject} for consistent extra fields.
  * Future tags are checked against this union when decoding and encoding.
  * Use `Schema.is(member)` to narrow values to a specific variant.
  * Duplicate tags throw when constructing the union.
@@ -156,11 +159,36 @@ type Member = Schema.Top & {
  */
 export function openUnion<const Members extends ReadonlyArray<Member>>(
   members: Members,
+): Schema.Union<
+  readonly [
+    ...Members,
+    Schema.StructWithRest<
+      Schema.Struct<ReturnType<typeof futureFields>>,
+      readonly [typeof extensions]
+    >,
+  ]
+>;
+export function openUnion<
+  const Members extends ReadonlyArray<Member>,
+  R extends Rest,
+>(
+  members: Members,
+  options: { readonly fallback: R },
+): Schema.Union<
+  readonly [...Members, ObjectCodec<ReturnType<typeof futureFields>, R>]
+>;
+export function openUnion(
+  members: ReadonlyArray<Member>,
+  options?: { readonly fallback: Rest },
 ) {
-  return Schema.Union([
-    ...members,
-    Schema.StructWithRest(Schema.Struct(futureFields(members)), [extensions]),
-  ]);
+  const fields = futureFields(members);
+
+  const future =
+    options === undefined
+      ? Schema.StructWithRest(Schema.Struct(fields), [extensions])
+      : makeObject(fields, options.fallback);
+
+  return Schema.Union([...members, future]);
 }
 
 function futureFields(members: ReadonlyArray<Member>) {
@@ -423,10 +451,15 @@ const isBytes = (
   Rec.has<string, Schema.Json>(value, "$bytes") &&
   isStandardBase64(value["$bytes"]);
 
-const isLink = (value: Schema.JsonObject): value is { readonly $link: Cid } =>
+const isLinkWrapper = (
+  value: Schema.JsonObject,
+): value is { readonly $link: string } =>
   Rec.keys<string, Schema.Json>(value).length === 1 &&
   Rec.has<string, Schema.Json>(value, "$link") &&
-  isCid(value["$link"]);
+  typeof value["$link"] === "string";
+
+const isLink = (value: Schema.JsonObject): value is { readonly $link: Cid } =>
+  isLinkWrapper(value) && isCid(value.$link);
 
 /**
  * A JSON reference to a file stored by the PDS. Pass `ref.$link` to
@@ -644,13 +677,23 @@ export const NativeBytes: Schema.Codec<
  */
 export type NativeBytes = typeof NativeBytes.Type;
 
-/**
- * Validate a JSON CID link while retaining its `$link` wrapper.
- */
-export const JsonLink = Schema.declare<{ readonly $link: string }>(
+const linkWrapper = Schema.declare<{ readonly $link: string }>(
   (value) =>
-    Predicate.hasProperty(value, "$link") && isJsonMap(value) && isLink(value),
+    Predicate.hasProperty(value, "$link") &&
+    isJsonMap(value) &&
+    isLinkWrapper(value),
   { expected: "a Lexicon CID link" },
+);
+
+/**
+ * Validate a JSON CID link. The decoded `$link` retains the {@link Syntax.Cid}
+ * brand and the wire wrapper accepts a plain string.
+ */
+export const JsonLink = linkWrapper.pipe(
+  Schema.refine(
+    (value): value is { readonly $link: Cid } => isCid(value.$link),
+    { expected: "a Lexicon CID link" },
+  ),
 );
 
 /**
@@ -662,12 +705,13 @@ export type JsonLink = typeof JsonLink.Type;
  * Decode a JSON `$link` wrapper to a {@link LexCbor.CidLink}. String
  * fields with Lexicon format `cid` continue to use {@link Syntax.Cid}.
  */
-export const NativeLink: Schema.Codec<CidLink, JsonLink> = JsonLink.pipe(
-  Schema.decodeTo(CidLinkFromString, {
-    decode: SchemaGetter.transform(({ $link }) => $link),
-    encode: SchemaGetter.transform(($link) => ({ $link })),
-  }),
-);
+export const NativeLink: Schema.Codec<CidLink, typeof JsonLink.Encoded> =
+  linkWrapper.pipe(
+    Schema.decodeTo(CidLinkFromString, {
+      decode: SchemaGetter.transform(({ $link }) => $link),
+      encode: SchemaGetter.transform(($link) => ({ $link })),
+    }),
+  );
 
 /**
  * A CID link decoded by {@link NativeLink}.
@@ -688,7 +732,7 @@ export function nativeBlob(
   options: BlobOptions = {},
 ): Schema.Codec<
   NativeBlobRef,
-  Omit<BlobRef, "ref"> & { readonly ref: JsonLink }
+  Omit<BlobRef, "ref"> & { readonly ref: typeof JsonLink.Encoded }
 > {
   const accepts = blobLimits(options);
 
@@ -701,7 +745,9 @@ export function nativeBlob(
 
   const matches = Schema.is(fields);
 
-  return Schema.declare<Omit<BlobRef, "ref"> & { readonly ref: JsonLink }>(
+  return Schema.declare<
+    Omit<BlobRef, "ref"> & { readonly ref: typeof JsonLink.Encoded }
+  >(
     (value) =>
       Predicate.hasProperty(value, "$type") &&
       isJsonMap(value) &&
@@ -861,35 +907,22 @@ export const NativeObject: Schema.Codec<NativeObject, Schema.JsonObject> =
 /**
  * Build a {@link typedObject} whose undeclared fields use {@link NativeValue}.
  * Supply codecs such as {@link NativeBytes} for the declared fields.
+ * Use `openUnion([member], { fallback: NativeValue })` to apply the same
+ * policy to future variants.
  */
 export function nativeTypedObject<
   const Tag extends string,
   const Fields extends Schema.Struct.Fields,
->(tag: Tag, fields: Fields) {
+>(tag: Tag, fields: Fields & Compatible<Fields, typeof NativeValue>) {
   if (!validTag(tag) || "$type" in fields)
     return invalidDefinition("Expected one canonical Lexicon $type.");
 
-  return object({ ...fields, $type: Schema.Literal(tag) }, NativeValue);
-}
+  const tagged: Fields & { readonly $type: Schema.Literal<Tag> } = {
+    ...fields,
+    $type: Schema.Literal(tag),
+  };
 
-/**
- * Combine {@link nativeTypedObject} members into an {@link openUnion}.
- * Unknown variants decode their extension fields with {@link NativeValue}.
- */
-export function nativeOpenUnion<const Members extends ReadonlyArray<Member>>(
-  members: Members,
-) {
-  return Schema.Union([...members, object(futureFields(members), NativeValue)]);
-}
-
-/**
- * Combine tagged JSON objects into an {@link openUnion} whose future
- * members also enforce the AT Protocol JSON data model.
- */
-export function jsonOpenUnion<const Members extends ReadonlyArray<Member>>(
-  members: Members,
-) {
-  return Schema.Union([...members, object(futureFields(members), JsonValue)]);
+  return makeObject(tagged, NativeValue);
 }
 
 type Rest = typeof JsonValue | typeof NativeValue;
@@ -920,16 +953,37 @@ export interface ObjectCodec<
   readonly schema: Schema.Struct<Fields>;
 }
 
+type Compatible<
+  Fields extends Schema.Struct.Fields,
+  R extends Rest,
+> = RequireValid<
+  Schema.StructWithRest.ValidateRecords<
+    Schema.Struct<Fields>,
+    readonly [Schema.$Record<Schema.String, R>]
+  >
+>;
+
+type RequireValid<Check> = Check extends true ? unknown : Check;
+
 const nesting = Symbol("Lexicon object depth");
 
 /**
  * Build an open Lexicon object. Declared fields run their own codecs once.
  * Use {@link JsonValue} or {@link NativeValue} for the remaining keys.
+ * A string index signature also covers declared keys. Pair native fields
+ * such as {@link NativeBytes} with {@link NativeValue}.
  */
 export function object<
   const Fields extends Schema.Struct.Fields,
   R extends Rest,
->(fields: Fields, rest: R): ObjectCodec<Fields, R> {
+>(fields: Fields, rest: R & Compatible<Fields, R>): ObjectCodec<Fields, R> {
+  return makeObject(fields, rest);
+}
+
+function makeObject<const Fields extends Schema.Struct.Fields, R extends Rest>(
+  fields: Fields,
+  rest: R,
+): ObjectCodec<Fields, R> {
   const schema = Schema.Struct(fields);
 
   const extra = Schema.String.check(

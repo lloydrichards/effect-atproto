@@ -171,7 +171,7 @@ declare const generate: (
 ) => Effect.Effect<string, GenerationError>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L271)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L279)
 
 ### GenerateOptions (interface)
 
@@ -203,7 +203,7 @@ export interface GenerateOptions {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L232)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L240)
 
 ## Validation
 
@@ -213,12 +213,14 @@ Bind an `x-` property to an Effect Schema filter factory. Supply a trusted
 module specifier relative to the generated file or a package name. The
 generator decodes the property with `argument` and passes the decoded
 value as a single argument. Use `args` to derive other JSON arguments.
-A thrown error in `args` fails generation at the extension.
+Return `Result.succeed(args)` or `Result.fail(message)` from `args`.
+A failure reports your message at the extension path. Use a message
+safe to display. Unexpected exceptions produce a generic diagnostic.
 
 **Example** (Pass the declared keys to an application filter)
 
 ```ts
-import { Schema } from "effect"
+import { Result, Schema } from "effect"
 import * as LexiconGenerator from "effect-atproto/lexicon-generator"
 
 const strict = LexiconGenerator.check({
@@ -226,7 +228,7 @@ const strict = LexiconGenerator.check({
   argument: Schema.Literal(true),
   from: "./checks.js",
   name: "strictKeys",
-  args: (_, site) => [site.declaredKeys]
+  args: (_, site) => Result.succeed([site.declaredKeys])
 })
 ```
 
@@ -238,11 +240,11 @@ declare const check: <A extends Schema.Json>(options: {
   readonly argument: Schema.Decoder<A>
   readonly from: string
   readonly name: string
-  readonly args?: (value: A, site: CheckSite) => ReadonlyArray<Schema.Json>
+  readonly args?: (value: A, site: CheckSite) => Result.Result<ReadonlyArray<Schema.Json>, string>
 }) => Check
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L195)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/LexiconGenerator.ts#L197)
 
 ### Check (interface)
 
@@ -260,7 +262,7 @@ export interface Check {
   readonly resolve: (
     value: Schema.Json,
     site: CheckSite
-  ) => Effect.Effect<ReadonlyArray<Schema.Json>, Schema.SchemaError | Cause.UnknownError>
+  ) => Effect.Effect<ReadonlyArray<Schema.Json>, Schema.SchemaError | Cause.UnknownError | string>
 }
 ```
 
