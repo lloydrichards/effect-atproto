@@ -129,6 +129,10 @@ import { generate, readDirectory, readSource } from "effect-atproto/lexicon-gene
 
 globalThis.fetch = () => { throw new Error("Unexpected network access during generation"); };
 await import("./generate.mjs");
+for (const options of [{ fragments: "false" }, { representation: "Native" }, { fragment: true }]) {
+  const failure = await Effect.runPromise(Effect.flip(generate([], options)));
+  assert.equal(failure.location, "options");
+}
 await Effect.runPromise(Effect.gen(function* () {
   const missing = yield* Effect.flip(readSource("missing.json"));
   assert.equal(missing.reason._tag, "NotFound");
@@ -148,13 +152,30 @@ cd "$consumer_dir/client"
 # Compile the generated definitions using only public SDK imports.
 mkdir generated
 cp ../generator/Thread.ts generated/
-cp "$fixtures/examples.json" .
+cp "$fixtures/examples.json" "$fixtures/checked.json" "$fixtures/checkedNote.json" "$fixtures/fragments.json" .
+cp example-GUIDE-pattern.mts generated/checks.mts
 node --input-type=module - "${1:-}" <<'EOF'
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { build, extensions } from "./example-GUIDE-extensions.mts";
 import { Effect, Schema } from "effect";
 import { Document, generate } from "effect-atproto/lexicon-generator";
 import examples from "./examples.json" with { type: "json" };
+const checked = ["checked.json", "checkedNote.json"].map(name => ({ name, contents: readFileSync(name, "utf8") }));
+writeFileSync("generated/Checked.ts", await Effect.runPromise(build(checked)));
+const definitions = { name: "fragments.json", contents: readFileSync("fragments.json", "utf8") };
+writeFileSync("generated/Fragments.ts", await Effect.runPromise(generate([definitions], { fragments: true, extensions })));
 const decode = Schema.decodeUnknownEffect(Document);
+const native = await Effect.runPromise(Effect.forEach(examples.Operations, doc => decode(doc)).pipe(
+  Effect.flatMap(docs => generate([...docs, ...checked, definitions], { fragments: true, representation: "native", extensions })),
+));
+writeFileSync("generated/Native.ts", native);
+const binary = {
+  lexicon: 1, id: "com.example.binary",
+  defs: { main: { type: "record", key: "tid", record: {
+    type: "object", required: ["value"], properties: { value: { type: "bytes" } },
+  } } },
+};
+writeFileSync("generated/Binary.ts", await Effect.runPromise(generate([binary], { representation: "native" })));
 const compare = process.argv[2] === "--discovery";
 if (compare) mkdirSync("inputs");
 for (const [name, documents] of Object.entries(examples)) {
@@ -168,6 +189,40 @@ EOF
 cp "$package_dir/test/check.mts" generated/
 "$tsc" --declaration --strict --noUnusedLocals --module NodeNext --target es2022 --lib esnext,dom,dom.iterable generated/*.ts generated/check.mts
 node generated/check.mjs
+
+# Compile a second consumer with only the emitted declarations in scope.
+mkdir declarations
+cp generated/*.d.ts generated/checks.d.mts declarations/
+cat > declarations/consumer.mts <<'EOF'
+import { collections } from "./Binary.js";
+import { endpoints, fragments } from "./Native.js";
+
+const item = fragments["com.example.defs#item-1"];
+export const goodItem: typeof item.Type = { mode: "post", child: { mode: "reply", signature: new Uint8Array() } };
+// @ts-expect-error The string fragment retains its literal union in recursive fields.
+export const wrongMode: typeof item.Type = { mode: "post", child: { mode: "unknown" } };
+// @ts-expect-error The main object uses the bare NSID.
+export const wrongKey = fragments["com.example.object#main"];
+// @ts-expect-error Collections have their own map.
+export const wrongRecord = fragments["com.example.checkedNote"];
+// @ts-expect-error The wire side requires JSON byte wrappers.
+export const wrongItem: typeof item.Encoded = { mode: "reply", signature: new Uint8Array() };
+
+const binary = collections["com.example.binary"].record;
+const query = endpoints["com.example.query"].output.schema;
+const data = { $type: "com.example.binary", value: new Uint8Array([1]) } as const;
+const extra = [{ bytes: new Uint8Array([2]) }];
+
+export const good: typeof binary.Type = { ...data, extra };
+export const goodQuery: typeof query.Type = { label: null, extra };
+// @ts-expect-error A recursive extension cannot contain a function.
+export const bad: typeof binary.Type = { ...data, extra: [() => true] };
+// @ts-expect-error An emitted endpoint must retain the recursive constraint too.
+export const badQuery: typeof query.Type = { label: null, extra: [[() => true]] };
+// @ts-expect-error JSON bytes must retain the wrapper on the encoded side.
+export const badWire: typeof binary.Encoded = data;
+EOF
+"$tsc" --noEmit --strict --exactOptionalPropertyTypes --module NodeNext --target es2022 --lib esnext,dom,dom.iterable declarations/consumer.mts
 
 if [[ ${1:-} == --discovery ]]; then
   # Give the official builder its own module resolution, outside the packed client.

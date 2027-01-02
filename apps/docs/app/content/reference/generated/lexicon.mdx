@@ -4,7 +4,8 @@ Build Effect schemas for records and unions identified by a Lexicon
 `$type`. Use [`typedObject`](#typedobject) to declare a variant and
 [`openUnion`](#openunion) to support variants that other clients may add.
 Define a record and its key rule with [`collection`](#collection). Validate
-JSON wire values with [`JsonObject`](#jsonobject) or [`JsonValue`](#jsonvalue).
+JSON wire values with [`JsonObject`](#jsonobject) or [`JsonValue`](#jsonvalue). Use
+[`NativeValue`](#nativevalue) to decode bytes and CID links recursively.
 
 ```ts
 import { Lexicon } from "effect-atproto";
@@ -38,7 +39,8 @@ for (const embed of embeds) {
 
 Bind a collection NSID to a key rule and a record with a required
 `$type`. Pass `fields` to preserve extra fields with [`typedObject`](#typedobject),
-or pass `record` to supply the entire record codec.
+or pass `record` to supply a custom codec. Pass a tagged [`object`](#object)
+as `tagged` to reuse its literal discriminator and field metadata.
 
 **Details**
 
@@ -77,9 +79,26 @@ const { getRecord } = Repo.endpoints(profile)
 
 ```ts
 declare const collection: {
+  <
+    const Id extends string,
+    Key extends KeyRule,
+    S extends Member &
+      RequiredSchema & {
+        readonly Type: { readonly $type: NoInfer<Id> }
+        readonly Encoded: { readonly $type: NoInfer<Id> }
+      }
+  >(
+    nsid: Id & (Types.IsUnion<Id> extends true ? never : unknown),
+    options: {
+      readonly key: Key
+      readonly tagged: S & (Types.IsUnion<S> extends true ? never : unknown)
+      readonly fields?: never
+      readonly record?: never
+    }
+  ): CollectionDefinition<Id, Key, S>
   <const Id extends string, Key extends KeyRule, const Fields extends Schema.Struct.Fields>(
     nsid: Id & (Types.IsUnion<Id> extends true ? never : unknown),
-    options: { readonly key: Key; readonly fields: Fields; readonly record?: never }
+    options: { readonly key: Key; readonly fields: Fields; readonly tagged?: never; readonly record?: never }
   ): Collection<Id, Key, Fields>
   <
     const Id extends string,
@@ -90,13 +109,14 @@ declare const collection: {
     options: {
       readonly key: Key
       readonly record: S & (Types.IsUnion<S> extends true ? never : unknown)
+      readonly tagged?: never
       readonly fields?: never
     }
   ): CollectionDefinition<Id, Key, Schema.compose<S, typeof extensions>>
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L319)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L350)
 
 ### Collection (type alias)
 
@@ -117,7 +137,7 @@ type Collection<Id extends string, Key extends KeyRule, Fields extends Schema.St
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L236)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L247)
 
 ### CollectionDefinition (interface)
 
@@ -138,7 +158,7 @@ export interface CollectionDefinition<
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L207)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L218)
 
 ### isCollection
 
@@ -150,7 +170,45 @@ Check whether a value is a definition created by [`collection`](#collection).
 declare const isCollection: (value: unknown) => value is CollectionDefinition
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L220)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L231)
+
+### object
+
+Build an open Lexicon object. Declared fields run their own codecs once.
+Use [`JsonValue`](#jsonvalue) or [`NativeValue`](#nativevalue) for the remaining keys.
+
+**Signature**
+
+```ts
+declare const object: <const Fields extends Schema.Struct.Fields, R extends Rest>(
+  fields: Fields,
+  rest: R
+) => ObjectCodec<Fields, R>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L929)
+
+### ObjectCodec (interface)
+
+A schema returned by [`object`](#object). Access declared codecs through
+`schema.fields`. Additional keys use the supplied value codec.
+
+**Signature**
+
+```ts
+export interface ObjectCodec<Fields extends Schema.Struct.Fields, R extends Rest> extends Schema.Bottom<
+  ObjectSchema<Fields, R>["Type"],
+  ObjectSchema<Fields, R>["Encoded"],
+  ObjectSchema<Fields, R>["DecodingServices"],
+  ObjectSchema<Fields, R>["EncodingServices"],
+  SchemaAST.Declaration,
+  ObjectCodec<Fields, R>
+> {
+  readonly schema: Schema.Struct<Fields>
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L909)
 
 ### openUnion
 
@@ -194,7 +252,30 @@ declare const openUnion: <const Members extends ReadonlyArray<Member>>(
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L148)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L157)
+
+### jsonOpenUnion
+
+Combine tagged JSON objects into an [`openUnion`](#openunion) whose future
+members also enforce the AT Protocol JSON data model.
+
+**Signature**
+
+```ts
+declare const jsonOpenUnion: <const Members extends ReadonlyArray<Member>>(
+  members: Members
+) => Schema.Union<
+  readonly [
+    ...Members,
+    ObjectCodec<
+      { readonly $type: Schema.brand<Schema.String, "~effect-atproto/core/Lexicon/FutureTag"> },
+      Schema.Codec<Schema.Json, Schema.Json, never, never>
+    >
+  ]
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L889)
 
 ### typedObject
 
@@ -234,7 +315,7 @@ declare const typedObject: <const Tag extends string, const Fields extends Schem
 ) => TypedObject<Tag, Fields>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L102)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L111)
 
 ### TypedObject (type alias)
 
@@ -251,7 +332,7 @@ type TypedObject<Tag extends string, Fields extends Schema.Struct.Fields> = Sche
 >
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L66)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L75)
 
 ## JSON values
 
@@ -284,7 +365,7 @@ console.log(accepts(bytes)) // false
 declare const JsonObject: Schema.refine<Schema.JsonObject, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L568)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L598)
 
 ### JsonObject (type alias)
 
@@ -297,20 +378,22 @@ need with a more specific schema before using them.
 type JsonObject = Schema.JsonObject
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L583)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L613)
 
 ### JsonValue
 
 Validate an AT Protocol JSON value, including nested lists, links, bytes
 and blobs. Numbers must be safe JavaScript integers. Decoding keeps the
-wire representation intact.
+wire representation intact. To bound recursive parsing, the SDK accepts
+up to 256 nested containers. Keys must be nonempty Unicode strings.
 
 **Details**
 
 A `$bytes` or `$link` object has exactly one field. Bytes use standard
 base64 with optional padding. A link contains a [`Syntax.Cid`](/docs/reference/syntax#cid)
 string. A blob has `$type` set to `"blob"`, a raw CID link in `ref`,
-a nonempty `mimeType` and a nonnegative integer `size`.
+a concrete `mimeType` and a nonnegative integer `size`. Legacy blob
+references without `$type` are ordinary maps when read as JSON values.
 
 **Example** (Check a blob reference before sending it)
 
@@ -332,7 +415,7 @@ const blob = Schema.decodeUnknownSync(Lexicon.JsonValue)({
 declare const JsonValue: Schema.Codec<Schema.Json, Schema.Json, never, never>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L533)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L563)
 
 ### JsonValue (type alias)
 
@@ -346,7 +429,33 @@ its `$link` field with [`LexCbor.CidLinkFromString`](/docs/reference/lexcbor#cid
 type JsonValue = string | number | boolean | Schema.JsonArray | Schema.JsonObject | null
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L544)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L574)
+
+### JsonLink
+
+Validate a JSON CID link while retaining its `$link` wrapper.
+
+**Signature**
+
+```ts
+declare const JsonLink: Schema.declare<{ readonly $link: string }, { readonly $link: string }>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L650)
+
+### JsonLink (type alias)
+
+A validated JSON link checked by [`JsonLink`](#jsonlink).
+
+**Signature**
+
+```ts
+type JsonLink = {
+    readonly $link: string;
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L659)
 
 ### blob
 
@@ -366,16 +475,12 @@ const accepts = Schema.is(Lexicon.blob({ accept: ["image/*"], maxSize: ByteSize.
 **Signature**
 
 ```ts
-declare const blob: ({
-  accept,
-  maxSize
-}?: {
-  readonly accept?: ReadonlyArray<string>
-  readonly maxSize?: ByteSize.Input
-}) => Schema.refine<BlobRef, Schema.Codec<Schema.Json, Schema.Json, never, never>>
+declare const blob: (
+  options?: BlobOptions
+) => Schema.refine<BlobRef, Schema.Codec<Schema.Json, Schema.Json, never, never>>
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L427)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L472)
 
 ### BlobRef (type alias)
 
@@ -393,7 +498,222 @@ type BlobRef = {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L391)
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L435)
+
+### BlobOptions (interface)
+
+Restrict accepted MIME types and set an inclusive byte limit for
+[`blob`](#blob) or [`nativeBlob`](#nativeblob).
+
+**Signature**
+
+```ts
+export interface BlobOptions {
+  readonly accept?: ReadonlyArray<string>
+  readonly maxSize?: ByteSize.Input
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L488)
+
+## Native values
+
+### NativeValue
+
+Convert a validated [`JsonValue`](#jsonvalue) recursively, including bytes,
+CID links and blob references. Encode to restore JSON wire objects.
+
+**Example** (Read binary data in an extension field)
+
+```ts
+import { Schema } from "effect"
+import { Lexicon } from "effect-atproto"
+
+const data = Schema.decodeSync(Lexicon.NativeObject)({
+  signature: { $bytes: "AP8=" }
+})
+const wire = Schema.encodeSync(Lexicon.NativeObject)(data)
+```
+
+**Signature**
+
+```ts
+declare const NativeValue: Schema.Codec<Value, Schema.Json, never, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L837)
+
+### NativeValue (type alias)
+
+A decoded [`NativeValue`](#nativevalue). Bytes and links use the same representations
+as [`LexCbor.from`](/docs/reference/lexcbor#from), including inside lists and extension fields.
+
+**Signature**
+
+```ts
+type NativeValue = string | number | boolean | CidLink | Uint8Array<ArrayBufferLike> | NativeArray | NativeObject | null
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L732)
+
+### NativeArray (interface)
+
+A list of decoded [`NativeValue`](#nativevalue) entries. The named interface
+preserves recursive element types in downstream declarations.
+
+**Signature**
+
+```ts
+export interface NativeArray extends ReadonlyArray<NativeValue> {
+  readonly [index: number]: NativeValue
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L738)
+
+### NativeObject
+
+Decode a Lexicon `unknown` field. The root must be an ordinary map.
+Its fields can contain any [`NativeValue`](#nativevalue).
+
+**Signature**
+
+```ts
+declare const NativeObject: Schema.Codec<NativeObject, Schema.JsonObject, never, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L850)
+
+### NativeObject (interface)
+
+An open map checked by [`NativeObject`](#nativeobject) with decoded [`NativeValue`](#nativevalue) fields.
+
+**Signature**
+
+```ts
+export interface NativeObject {
+  readonly [key: string]: NativeValue
+}
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L745)
+
+### NativeBytes
+
+Decode a JSON `$bytes` wrapper to a Uint8Array. Accept standard base64
+with or without padding and emit padded base64 on encode.
+
+**Signature**
+
+```ts
+declare const NativeBytes: Schema.Codec<Uint8Array<ArrayBufferLike>, { readonly $bytes: string }, never, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L624)
+
+### NativeBytes (type alias)
+
+A Uint8Array decoded by [`NativeBytes`](#nativebytes).
+
+**Signature**
+
+```ts
+type NativeBytes = Uint8Array<ArrayBufferLike>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L645)
+
+### NativeLink
+
+Decode a JSON `$link` wrapper to a [`LexCbor.CidLink`](/docs/reference/lexcbor#cidlink). String
+fields with Lexicon format `cid` continue to use [`Syntax.Cid`](/docs/reference/syntax#cid).
+
+**Signature**
+
+```ts
+declare const NativeLink: Schema.Codec<CidLink, { readonly $link: string }, never, never>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L665)
+
+### NativeLink (type alias)
+
+A CID link decoded by [`NativeLink`](#nativelink).
+
+**Signature**
+
+```ts
+type NativeLink = CidLink
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L675)
+
+### nativeBlob
+
+Decode a [`BlobRef`](#blobref-type-alias) with a native raw CID in `ref`. The MIME and
+size limits apply to both JSON input and decoded values.
+
+**Signature**
+
+```ts
+declare const nativeBlob: (
+  options?: BlobOptions
+) => Schema.Codec<NativeBlobRef, Omit<BlobRef, "ref"> & { readonly ref: JsonLink }>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L687)
+
+### NativeBlobRef (type alias)
+
+A blob decoded by [`nativeBlob`](#nativeblob). Compare `ref` with another native
+link using `ref.equals(other)`.
+
+**Signature**
+
+```ts
+type NativeBlobRef = Omit<BlobRef, "ref"> & { readonly ref: CidLink }
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L681)
+
+### nativeTypedObject
+
+Build a [`typedObject`](#typedobject) whose undeclared fields use [`NativeValue`](#nativevalue).
+Supply codecs such as [`NativeBytes`](#nativebytes) for the declared fields.
+
+**Signature**
+
+```ts
+declare const nativeTypedObject: <const Tag extends string, const Fields extends Schema.Struct.Fields>(
+  tag: Tag,
+  fields: Fields
+) => ObjectCodec<Fields & { readonly $type: Schema.Literal<Tag> }, Schema.Codec<Value, Schema.Json, never, never>>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L865)
+
+### nativeOpenUnion
+
+Combine [`nativeTypedObject`](#nativetypedobject) members into an [`openUnion`](#openunion).
+Unknown variants decode their extension fields with [`NativeValue`](#nativevalue).
+
+**Signature**
+
+```ts
+declare const nativeOpenUnion: <const Members extends ReadonlyArray<Member>>(
+  members: Members
+) => Schema.Union<
+  readonly [
+    ...Members,
+    ObjectCodec<
+      { readonly $type: Schema.brand<Schema.String, "~effect-atproto/core/Lexicon/FutureTag"> },
+      Schema.Codec<Value, Schema.Json, never, never>
+    >
+  ]
+>
+```
+
+[Source](https://github.com/lloydrichards/effect-atproto/blob/main/packages/core/src/Lexicon.ts#L879)
 
 ## Related guides
 

@@ -10,9 +10,15 @@ import {
 import { LexCbor, Repo, XrpcServer } from "effect-atproto";
 import * as LexiconGenerator from "effect-atproto/lexicon-generator";
 import { endpoints } from "./Operations.js";
+import * as Native from "./Native.js";
+import * as Definitions from "./Fragments.js";
+import {
+  collections as checkedRecords,
+  endpoints as checkedQueries,
+} from "./Checked.js";
 import { endpoints as threads } from "./Thread.js";
 import { endpoints as bodyless } from "./Bodyless.js";
-import { collections } from "./Collections.js";
+import { collections, endpoints as notes } from "./Collections.js";
 import { collections as follows } from "./Follow.js";
 import { collections as statusphere } from "../Statusphere.js";
 
@@ -22,6 +28,20 @@ function check(ok: boolean, contract: string): asserts ok {
 
 // A downstream package must be able to emit declarations for recursive endpoints.
 export const query = endpoints["com.example.query"];
+
+const defaults = Schema.decodeUnknownResult(query.params)({});
+
+check(Result.isSuccess(defaults), "Decode omitted query parameters");
+
+defaults.success satisfies { limit: 5 | 10 | 20; order: "new" | "old" };
+
+check(
+  defaults.success.limit === 10 &&
+    defaults.success.order === "new" &&
+    !Schema.is(query.params)({ ...defaults.success, limit: 11 }) &&
+    !Schema.is(query.params)({ ...defaults.success, order: "other" }),
+  "Closed integer and string enums apply to query parameters with defaults",
+);
 
 const getItem = endpoints["com.example.getItem"];
 const output = getItem.output.schema;
@@ -263,6 +283,63 @@ check(nsid("com.example.entry") && !nsid("self"), "NSID record key");
 check(tid("3jzfcijpj2z2a") && !tid("self"), "TID record key");
 
 const note = collections["com.example.note"];
+const noteBody = notes["com.example.getNote"].output.schema;
+
+const featured = {
+  $type: note.nsid,
+  text: "Featured",
+  version: 0,
+  draft: false,
+  kind: "note",
+  extra: { count: 1 },
+} satisfies typeof noteBody.Type;
+
+const decodedEntry = Schema.decodeUnknownResult(entry.record)({
+  ...record,
+  featured,
+});
+
+check(
+  Result.isSuccess(decodedEntry) &&
+    decodedEntry.success.featured?.$type === note.nsid &&
+    Schema.is(noteBody)(featured),
+  "A direct record reference works in an XRPC body and a nested field",
+);
+
+const roundTripEntry = Schema.encodeResult(entry.record)(
+  decodedEntry.success,
+).pipe(Result.flatMap(Schema.decodeUnknownResult(entry.record)));
+
+check(
+  Result.isSuccess(roundTripEntry) &&
+    Schema.is(Schema.Struct({ count: Schema.Literal(1) }))(
+      roundTripEntry.success.featured?.extra,
+    ),
+  "A referenced record retains JSON extensions",
+);
+
+for (const invalid of [
+  { text: "Missing tag" },
+  { ...featured, $type: "com.example.note#main" },
+  { $type: note.nsid },
+  { ...featured, version: 1 },
+  { ...featured, draft: true },
+  { ...featured, kind: "reply" },
+  { ...featured, extra: { $bytes: "invalid!" } },
+  { ...featured, extra: 1.5 },
+  { ...featured, $link: "invalid" },
+  { ...featured, text: "\ud800" },
+  { ...featured, nested: { "": 1 } },
+]) {
+  check(
+    !Schema.is(noteBody)(invalid) &&
+      !valid({ ...record, featured: invalid }) &&
+      Result.isFailure(Schema.decodeUnknownResult(note.record)(invalid)) &&
+      Result.isFailure(Schema.encodeUnknownResult(note.record)(invalid)),
+    "Direct record references require the canonical tag, valid fields and AT JSON",
+  );
+}
+
 const create = Repo.endpoints(note).createRecord;
 
 const noteInput = {
@@ -354,3 +431,223 @@ check(
 const atLimit = "😊" + Text.repeat("\u0301", 14);
 
 check(canPost(atLimit) && !canPost(atLimit + "\u0301"), "32 UTF-8 bytes");
+
+// The guide's application filters run inside ordinary presence and tag rules.
+const checkedQuery = checkedQueries["com.example.checked"];
+
+const modes = Schema.decodeUnknownResult(checkedQuery.params)({
+  "x-mode": "a",
+});
+
+check(Result.isSuccess(modes), "An x- property name remains a query field");
+
+modes.success satisfies { "x-mode"?: "a" | "b" };
+
+check(
+  !Schema.is(checkedQuery.params)({ "x-mode": "b" }),
+  "Application filters narrow a query enum",
+);
+
+const checkedBody = checkedQuery.output.schema;
+const treeTag = "com.example.checked#tree";
+const checkedNote = checkedRecords["com.example.checkedNote"];
+const noteValue = { $type: checkedNote.nsid, text: 'a"b' };
+
+const validBody = {
+  tree: { name: null, children: [{ name: "child" }] },
+  choice: { $type: treeTag },
+  note: noteValue,
+  extra: true,
+};
+
+check(
+  Schema.is(checkedBody)(validBody) &&
+    Schema.is(checkedNote.record)(noteValue) &&
+    !Schema.is(checkedNote.record)({ ...noteValue, extra: true }),
+  "Checks allow nullable fields, required tags and unchecked outer extensions",
+);
+
+for (const invalid of [
+  { tree: { children: [{ name: "1" }] } },
+  { tree: { $type: treeTag } },
+  { choice: { $type: treeTag, extra: true } },
+  { choice: { $type: "com.example.checked#tree-1" } },
+  { note: { ...noteValue, extra: true } },
+  { note: { ...noteValue, text: "ab" } },
+]) {
+  check(
+    Result.isFailure(Schema.decodeUnknownResult(checkedBody)(invalid)) &&
+      Result.isFailure(Schema.encodeUnknownResult(checkedBody)(invalid)),
+    "Checks reject invalid recursive objects and tagged references in both directions",
+  );
+}
+
+export const nativeQuery = Native.endpoints["com.example.query"];
+export const nativeNote = Native.collections["com.example.checkedNote"];
+const nativeBody = Native.endpoints["com.example.checked"].output.schema;
+const bytes = { $bytes: "AP8=" };
+
+const taggedTree = { $type: "com.example.checked#tree-1", count: 2 };
+
+check(
+  Schema.is(checkedBody)({ choice: taggedTree }) &&
+    Schema.is(nativeBody)({ choice: taggedTree }) &&
+    !Schema.is(nativeBody)({ choice: { $type: taggedTree.$type } }),
+  "Keep hyphens in wire tags and validate known variants",
+);
+
+let deepTree: Schema.Json = {};
+
+for (let depth = 0; depth < 500; depth++) deepTree = { children: [deepTree] };
+
+check(
+  Result.isFailure(Schema.decodeUnknownResult(nativeBody)({ tree: deepTree })),
+  "Report a schema failure for excessively deep declared references",
+);
+
+const wireNote = {
+  ...noteValue,
+  bytes,
+  link: { $link: cid.toString() },
+  file,
+  data: { bytes },
+};
+
+const native = Schema.decodeUnknownResult(nativeBody)({
+  note: wireNote,
+  choice: { $type: "com.example.future#variant-1", bytes },
+  extra: { bytes },
+});
+
+check(
+  Result.isSuccess(native) && native.success.note !== undefined,
+  "Decode a native record reference",
+);
+
+const decodedNote = native.success.note;
+
+decodedNote satisfies {
+  bytes?: Uint8Array;
+  link?: LexCbor.CidLink;
+  file?: { ref: LexCbor.CidLink };
+};
+
+check(
+  decodedNote.bytes?.[1] === 255 &&
+    decodedNote.link?.equals(cid) === true &&
+    decodedNote.file?.ref.toString() === file.ref.$link &&
+    Predicate.isUint8Array(decodedNote.data?.["bytes"]) &&
+    Predicate.isUint8Array(native.success.choice?.["bytes"]) &&
+    Schema.is(nativeNote.record.schema.fields.bytes)(decodedNote.bytes) &&
+    Schema.is(nativeNote.record)(decodedNote) &&
+    Schema.is(checkedNote.record)(wireNote) &&
+    !Schema.is(nativeNote.record)({ ...decodedNote, extra: true }) &&
+    !Schema.is(nativeNote.record)({
+      ...decodedNote,
+      bytes: new Uint8Array(3),
+    }) &&
+    !Schema.is(nativeBody)({ ...native.success, note: wireNote }),
+  "Native field metadata, bounds, checked records and future tags",
+);
+
+const encodedNote = Schema.encodeResult(nativeNote.record)(decodedNote);
+
+check(Result.isSuccess(encodedNote), "Encode native record");
+
+encodedNote.success satisfies {
+  bytes?: { $bytes: string };
+  link?: { $link: string };
+};
+
+check(
+  encodedNote.success.bytes?.$bytes === bytes.$bytes &&
+    encodedNote.success.link?.$link === cid.toString() &&
+    encodedNote.success.file?.ref.$link === file.ref.$link,
+  "Restore JSON bytes and CID links",
+);
+
+const child = Schema.decodeUnknownResult(nativeQuery.output.schema)({
+  label: null,
+  children: [{ label: "child", signature: bytes }],
+});
+
+check(
+  Result.isSuccess(child) &&
+    child.success.children?.[0]?.signature?.[1] === 255 &&
+    Schema.is(Native.endpoints["com.example.stream"].message["#commit"])({
+      blocks,
+      op: { cid },
+    }),
+  "Recursive native bytes and unchanged CBOR subscriptions",
+);
+
+for (const invalid of [
+  { ...wireNote, extra: true },
+  { ...wireNote, bytes: { $bytes: "" } },
+  { ...wireNote, file: { ...file, mimeType: "image" } },
+]) {
+  check(
+    Result.isFailure(Schema.decodeUnknownResult(nativeNote.record)(invalid)) &&
+      Result.isFailure(
+        Schema.decodeUnknownResult(nativeBody)({ note: invalid }),
+      ),
+    "The collection and its reference enforce the same checks",
+  );
+}
+
+const malformed = Uint8Array.of(42);
+
+check(
+  !Schema.is(nativeBody)(malformed) &&
+    Result.isFailure(Schema.decodeUnknownResult(nativeBody)(malformed)) &&
+    Result.isFailure(Schema.encodeUnknownResult(nativeBody)(malformed)),
+  "An all-optional generated object rejects a byte array",
+);
+
+const fragments = Definitions.fragments;
+const item = fragments["com.example.defs#item-1"];
+const label = fragments["com.example.defs#label"];
+
+const exampleItem = {
+  mode: "post",
+  child: { mode: "reply", signature: bytes },
+};
+
+check(
+  !("endpoints" in Definitions) &&
+    !("collections" in Definitions) &&
+    Schema.is(fragments["com.example.defs#mode"])("post") &&
+    !Schema.is(fragments["com.example.defs#mode"])("unknown") &&
+    Schema.is(item)(exampleItem) &&
+    Schema.is(item)({ ...exampleItem, $type: "com.example.defs#item-1" }) &&
+    !Schema.is(item)({ ...exampleItem, $type: "com.example.defs#mode" }) &&
+    Schema.is(label)("abc") &&
+    !Schema.is(label)("123"),
+  "Export standalone definitions with canonical names, literal choices and checks",
+);
+
+const nativeItem = Native.fragments["com.example.defs#item-1"];
+const decodedItem = Schema.decodeUnknownResult(nativeItem)(exampleItem);
+
+check(
+  Result.isSuccess(decodedItem) &&
+    decodedItem.success.child?.signature?.[1] === 255 &&
+    Schema.is(Native.fragments["com.example.object"])(child.success) &&
+    !Schema.is(Native.fragments["com.example.checked#tree"])({ extra: true }) &&
+    Schema.is(Native.fragments["com.example.checked#tree-1"])({ count: 1 }),
+  "Use the native JSON representation and the direct reference checks for fragments",
+);
+
+const jsonCommit = Schema.decodeUnknownResult(
+  Native.fragments["com.example.stream#commit"],
+)({
+  blocks: bytes,
+  op: { cid: { $link: cid.toString() } },
+});
+
+check(
+  Result.isSuccess(jsonCommit) &&
+    jsonCommit.success.blocks[1] === 255 &&
+    jsonCommit.success.op.cid?.equals(cid) === true,
+  "Expose a subscription fragment as a JSON codec independently of its CBOR message",
+);
