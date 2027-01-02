@@ -1,0 +1,17 @@
+{
+  "lexicon": 1,
+  "id": "com.example.defs",
+  "defs": {
+    "item-1": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "ref", "ref": "#mode" },
+        "child": { "type": "ref", "ref": "#item-1" },
+        "signature": { "type": "bytes" }
+      }
+    },
+    "mode": { "type": "string", "enum": ["post", "reply"] },
+    "label": { "type": "string", "x-pattern": "^[a-z]+$" }
+  }
+}

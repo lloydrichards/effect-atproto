@@ -1,0 +1,43 @@
+{
+  "lexicon": 1,
+  "id": "com.example.checked",
+  "defs": {
+    "main": {
+      "type": "query",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "x-mode": { "type": "string", "enum": ["a", "b"], "x-pattern": "^a$" }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "tree": { "type": "ref", "ref": "#tree" },
+            "choice": { "type": "union", "refs": ["#tree", "#tree-1"] },
+            "note": { "type": "ref", "ref": "com.example.checkedNote" }
+          }
+        }
+      }
+    },
+    "tree-1": {
+      "type": "object",
+      "required": ["count"],
+      "properties": { "count": { "type": "integer" } }
+    },
+    "tree": {
+      "type": "object",
+      "x-strict": true,
+      "nullable": ["name"],
+      "properties": {
+        "name": { "type": "string", "x-pattern": "^[a-z]+$" },
+        "children": {
+          "type": "array",
+          "items": { "type": "ref", "ref": "#tree" }
+        }
+      }
+    }
+  }
+}

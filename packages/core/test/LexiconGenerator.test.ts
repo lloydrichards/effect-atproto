@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import {
   Document,
   DocumentFromJsonString,
+  check as extension,
   generate,
 } from "../src/LexiconGenerator.js";
 import { check } from "./support/properties.js";
@@ -50,10 +51,57 @@ it("generates the same module from reordered sources and decoded documents", () 
       }),
   ).pipe(Effect.runPromise));
 
+it("checks unused definitions only when their fragments are requested", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const input = source(
+        "com.example.notes",
+        `{"main":{"type":"query"},"unused":{"type":"object","properties":{
+          "note":{"type":"ref","ref":"#missing"}
+        }}}`,
+      );
+
+      yield* generate([input]);
+
+      const error = yield* Effect.flip(generate([input], { fragments: true }));
+
+      expect(error.location).toBe("com.example.notes#unused.note");
+      expect(error.reason).toEqual({
+        _tag: "UnresolvedReference",
+        ref: "#missing",
+      });
+    }),
+  ));
+
+it("orders standalone fragments independently of file and definition order", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const label = source("com.example.label", '{"main":{"type":"string"}}');
+
+      const first =
+        '"first":{"type":"object","properties":{"label":{"type":"ref","ref":"com.example.label"}}}';
+
+      const last = '"last":{"type":"string","const":"end"}';
+
+      const defs = (a: string, b: string) =>
+        source("com.example.defs", `{${a},${b}}`);
+
+      const left = yield* generate([label, defs(first, last)], {
+        fragments: true,
+      });
+
+      const right = yield* generate([defs(last, first), label], {
+        fragments: true,
+      });
+
+      expect(left).toBe(right);
+    }),
+  ));
+
 it("rejects an invalid definition name alongside a valid main definition", () => {
   const input = source(
     "com.example.query",
-    '{"main":{"type":"query"},"bad-name":{"type":"string"}}',
+    '{"main":{"type":"query"},"bad#name":{"type":"string"}}',
   );
 
   expect(Schema.decodeResult(DocumentFromJsonString)(input.contents)._tag).toBe(
@@ -167,7 +215,16 @@ it.each([
     ),
 );
 
-it("rejects a query default that violates the generated bounds", () =>
+// https://atproto.com/specs/lexicon#field-type-definitions
+it.each([
+  ['{"type":"integer","maximum":10,"default":50}', "default"],
+  ['{"type":"integer","enum":[0,1],"default":2}', "default"],
+  ['{"type":"string","enum":["new"],"const":"old"}', "const"],
+  ['{"type":"boolean","const":false,"default":false}', "const and default"],
+  ['{"type":"integer","minimum":1,"enum":[0,1]}', "enum member"],
+  ['{"type":"string","format":"did","const":"alice"}', "const"],
+  ['{"type":"string","maxLength":1,"enum":["a","é"]}', "enum member"],
+])("reports contradictory constraints on %s at the field", (field, message) =>
   Effect.runPromise(
     Effect.gen(function* () {
       const error = yield* Effect.flip(
@@ -176,7 +233,7 @@ it("rejects a query default that violates the generated bounds", () =>
             "com.example.query",
             `{"main":{
           "type":"query","parameters":{"type":"params","properties":{
-            "limit":{"type":"integer","maximum":10,"default":50}
+            "limit":${field}
           }}
         }}`,
           ),
@@ -185,9 +242,26 @@ it("rejects a query default that violates the generated bounds", () =>
 
       expect(error.location).toBe("com.example.query#main.parameters.limit");
       expect(error.reason._tag).toBe("UnsupportedDefinition");
-      expect(error.message).toContain("default does not satisfy its schema");
+      expect(error.message).toContain(message);
     }),
-  ));
+  ),
+);
+
+it.each([
+  '{"type":"integer","enum":[]}',
+  '{"type":"string","enum":["one",2]}',
+  '{"type":"integer","const":1.5}',
+  '{"type":"boolean","enum":[true]}',
+])("rejects malformed literals in %s", (field) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const body = `{"type":"object","properties":{"value":${field}}}`;
+      const error = yield* Effect.flip(generate([operation(body)]));
+      expect(error.location).toBe("com.example.query#main.output.value");
+      expect(error.reason._tag).toBe("InvalidDefinition");
+    }),
+  ),
+);
 
 it.each([
   ['{"type":"union","closed":true,"refs":[]}', "closed union"],
@@ -218,3 +292,120 @@ it.each([
     }),
   ),
 );
+
+const pattern = extension({
+  on: "string",
+  argument: Schema.String,
+  from: "./checks.js",
+  name: "pattern",
+  args: (value) => [new RegExp(value, "u").source],
+});
+
+const checkedParam = (field: string) =>
+  source(
+    "com.example.search",
+    `{"main":{"type":"query","parameters":{"type":"params","properties":{"q":${field}}}}}`,
+  );
+
+it.each([
+  ['{"type":"string","x-other":1}', "x-other", "Unregistered"],
+  ['{"type":"integer","x-pattern":"."}', "x-pattern", "string definition"],
+  ['{"type":"string","x-pattern":1}', "x-pattern", "Invalid extension"],
+  ['{"type":"string","x-pattern":"["}', "x-pattern", "Invalid extension"],
+  ['{"type":"string","default":"ok","x-pattern":"."}', "x-pattern", "default"],
+])("locates invalid extension use on %s", (field, key, message) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        generate([checkedParam(field)], {
+          extensions: { "x-pattern": pattern },
+        }),
+      );
+
+      expect(error.location).toBe(
+        `com.example.search#main.parameters.q.${key}`,
+      );
+      expect(error.message).toContain(message);
+    }),
+  ),
+);
+
+it("keeps standard fields strict and requires explicit registration", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const field = checkedParam('{"type":"string","x-pattern":"."}');
+
+      const typo = checkedParam(
+        '{"type":"string","x-pattern":".","minLenght":2}',
+      );
+
+      const extensions = { "x-pattern": pattern };
+
+      const unknown = yield* Effect.flip(generate([field]));
+      const malformed = yield* Effect.flip(generate([typo], { extensions }));
+
+      expect(unknown.location).toBe(
+        "com.example.search#main.parameters.q.x-pattern",
+      );
+      expect(malformed.reason._tag).toBe("InvalidDefinition");
+    }),
+  ));
+
+it("rejects malformed bindings and non-JSON factory arguments", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const field = checkedParam('{"type":"string","x-pattern":"."}');
+
+      const invalid = yield* Effect.flip(
+        generate([field], {
+          extensions: { "x-pattern": { ...pattern, name: "filter()" } },
+        }),
+      );
+
+      const nonJson = yield* Effect.flip(
+        generate([field], {
+          extensions: {
+            "x-pattern": {
+              ...pattern,
+              resolve: () => Effect.succeed([Infinity]),
+            },
+          },
+        }),
+      );
+
+      expect(invalid.location).toBe("extensions.x-pattern");
+      expect(nonJson.location).toBe(
+        "com.example.search#main.parameters.q.x-pattern",
+      );
+      expect(nonJson.reason._tag).toBe("InvalidDefinition");
+    }),
+  ));
+
+it("rejects object checks where CBOR drops extra keys", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const subscription = source(
+        "com.example.stream",
+        `{
+          "main":{"type":"subscription","message":{"schema":{"type":"union","refs":["#event"]}}},
+          "event":{"type":"object","properties":{},"x-strict":true}
+        }`,
+      );
+
+      const error = yield* Effect.flip(
+        generate([subscription], {
+          extensions: {
+            "x-strict": extension({
+              on: "object",
+              from: "./checks.js",
+              name: "strictKeys",
+              argument: Schema.Boolean,
+            }),
+          },
+        }),
+      );
+
+      expect(error.location).toBe("com.example.stream#event.x-strict");
+      expect(error.message).toContain("CBOR");
+    }),
+  ));

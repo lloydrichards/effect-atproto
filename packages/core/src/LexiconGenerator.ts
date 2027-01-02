@@ -1,6 +1,6 @@
 /**
  * Generate TypeScript collections and XRPC descriptors from local Lexicon
- * documents with {@link generate}. Use the generated module in your app.
+ * documents with {@link generate}. Register application validation with {@link check}.
  *
  * ## Quickstart
  *
@@ -18,12 +18,14 @@
 
 import {
   Array as Arr,
+  Cause,
   Data,
   Effect,
   FileSystem,
   Formatter,
   Path,
   type PlatformError,
+  Result,
   Schema,
   String as Text,
 } from "effect";
@@ -136,21 +138,144 @@ export class GenerationError extends Data.TaggedError(
 }
 
 /**
+ * The definition receiving a check. The path starts with the definition name
+ * and uses the same segments as the `location` on {@link GenerationError}.
+ * Object keys include `$type` only for records and tagged union members.
+ * Scalar sites have no declared keys.
+ */
+export interface CheckSite {
+  readonly id: string;
+  readonly path: ReadonlyArray<string>;
+  readonly kind: "string" | "integer" | "boolean" | "object";
+  readonly mode: "json" | "cbor" | "params" | "param-item";
+  readonly tagged: boolean;
+  readonly declaredKeys: ReadonlyArray<string>;
+}
+
+/**
+ * An application check created by {@link check}. During generation,
+ * `resolve` converts the extension value into JSON arguments for the
+ * named filter factory. Invalid arguments fail at the extension path.
+ */
+export interface Check {
+  readonly on: CheckSite["kind"];
+  readonly from: string;
+  readonly name: string;
+  readonly resolve: (
+    value: Schema.Json,
+    site: CheckSite,
+  ) => Effect.Effect<
+    ReadonlyArray<Schema.Json>,
+    Schema.SchemaError | Cause.UnknownError
+  >;
+}
+
+/**
+ * Bind an `x-` property to an Effect Schema filter factory. Supply a trusted
+ * module specifier relative to the generated file or a package name. The
+ * generator decodes the property with `argument` and passes the decoded
+ * value as a single argument. Use `args` to derive other JSON arguments.
+ * A thrown error in `args` fails generation at the extension.
+ *
+ * **Example** (Pass the declared keys to an application filter)
+ *
+ * ```ts
+ * import { Schema } from "effect";
+ * import * as LexiconGenerator from "effect-atproto/lexicon-generator";
+ *
+ * const strict = LexiconGenerator.check({
+ *   on: "object",
+ *   argument: Schema.Literal(true),
+ *   from: "./checks.js",
+ *   name: "strictKeys",
+ *   args: (_, site) => [site.declaredKeys],
+ * });
+ * ```
+ */
+export const check = <A extends Schema.Json>(options: {
+  readonly on: CheckSite["kind"];
+  readonly argument: Schema.Decoder<A>;
+  readonly from: string;
+  readonly name: string;
+  readonly args?: (value: A, site: CheckSite) => ReadonlyArray<Schema.Json>;
+}): Check => ({
+  on: options.on,
+  from: options.from,
+  name: options.name,
+  resolve: Effect.fnUntraced(function* (value, site) {
+    if (!Schema.isSchema(options.argument))
+      return yield* new Cause.UnknownError(
+        options.argument,
+        "Expected a Schema decoder.",
+      );
+
+    const decoded = yield* Schema.decodeEffect(options.argument)(value, {
+      onExcessProperty: "error",
+    });
+
+    const { args } = options;
+
+    if (args === undefined) return [decoded];
+
+    return yield* Effect.fromResult(
+      Result.try({
+        try: () => args(decoded, site),
+        catch: (cause) => new Cause.UnknownError(cause),
+      }),
+    );
+  }),
+});
+
+/**
+ * Choose which schemas {@link generate} exports, how they decode JSON
+ * and which application checks they apply.
+ */
+export interface GenerateOptions {
+  /**
+   * Export a `fragments` map of every object and string definition,
+   * including definitions unused by any endpoint or collection. This also
+   * allows a bundle containing only reusable definitions. Defaults to false.
+   */
+  readonly fragments?: boolean;
+  /**
+   * Keep JSON wire objects by default. Use `"native"` to decode bytes and
+   * CID links in records, JSON bodies and fragments. Both modes encode
+   * JSON and leave query parameters and CBOR messages unchanged.
+   */
+  readonly representation?: "json" | "native";
+  /**
+   * Register application filters with {@link check}, keyed by `x-` property.
+   * No checks are registered by default. An unregistered extension on a
+   * reachable definition fails generation.
+   */
+  readonly extensions?: Readonly<Record<`x-${string}`, Check>>;
+}
+
+/**
  * Compile named JSON sources and decoded documents into one TypeScript
  * module. Include all referenced documents in the same call. Generation
- * performs no file or network I/O.
+ * performs no file or network I/O. Invalid {@link GenerateOptions} fail
+ * with a {@link GenerationError} at `options` or the binding name.
  *
  * The module exports `collections` for records and `endpoints` for XRPC
- * operations, each keyed by NSID and omitted when empty. It imports only
- * Effect and public SDK modules. Format and write the returned text in
- * your build script.
+ * operations, each keyed by NSID. With `fragments: true`, access standalone
+ * schemas by canonical reference, such as `fragments["com.example.defs#item"]`.
+ * A `main` object or string uses the bare NSID. Fragments use JSON field
+ * reference semantics, including the chosen representation and checks.
+ * Subscription messages retain their separate CBOR codecs. Empty maps are
+ * omitted. The module imports Effect, public SDK modules and any filter
+ * factories used by registered checks.
+ * The generator never loads those factories. Checks cannot validate query
+ * defaults or inspect untagged CBOR objects during generation, so these
+ * combinations are rejected.
  */
 export const generate: (
   sources: ReadonlyArray<Source | Document>,
+  options?: GenerateOptions,
 ) => Effect.Effect<string, GenerationError> = Effect.fn(
   "LexiconGenerator.generate",
-)(function* (sources: ReadonlyArray<Source | Document>) {
-  return yield* compile(sources, "package").pipe(
+)((sources, options) =>
+  compile(sources, "package", options).pipe(
     Effect.mapError((issue) => new GenerationError(issue)),
-  );
-});
+  ),
+);
