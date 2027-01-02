@@ -1,5 +1,62 @@
 # effect-atproto
 
+## 0.4.0
+
+### Minor Changes
+
+- 2c4411c: Use `SignedRepo.Repository.openBlocks` to read a record or stage a signed batch from a trusted local head without loading a full CAR. The scoped view checks each fetched block against its CID. Use `view.recordIndex` to compare stored paths and CIDs with the repository tree without reading record bodies.
+
+  ```ts
+  const read = Effect.scoped(
+    SignedRepo.Repository.use((repository) =>
+      repository
+        .openBlocks({ did, root, get })
+        .pipe(Effect.flatMap((view) => view.getRecord({ collection, rkey }))),
+    ),
+  );
+  ```
+
+- 0b93ce0: Use `Sessions` from `effect-atproto/oauth` to begin login, complete a callback, restore a bound account and sign out. Provide the Layer from `effect-atproto/oauth/browser` or `effect-atproto/oauth/node` with the corresponding optional OAuth SDK peer. Node applications supply a protected fetch transport and a `Store` Layer.
+
+  Restore a bound `Account` with `sessions.restore(id)`. The browser and Node adapters block writes if refresh changes the PDS. For a custom `XrpcClient.fromSession` transport, verify the destination before every send, including retries.
+
+  Choose a service proxy and labelers per authenticated XRPC call while keeping the request on the account’s PDS.
+
+  ```ts
+  const profile = account.client.query(getProfile, {
+    params: { actor: account.did },
+    routing: {
+      proxy: { did: "did:web:api.bsky.app", service: "bsky_appview" },
+      labelers: [{ did: "did:web:mod.example.com", redact: true }],
+    },
+  });
+  ```
+
+- 701d5ee: Generate TypeScript record collections and XRPC descriptors from local Lexicons with `effect-atproto/lexicon-generator`.
+
+  ```ts
+  import { Effect } from "effect";
+  import * as LexiconGenerator from "effect-atproto/lexicon-generator";
+
+  const build = LexiconGenerator.readDirectory("lexicons").pipe(
+    Effect.flatMap(LexiconGenerator.generate),
+  );
+  ```
+
+  Provide your platform’s FileSystem and Path services to read a directory, or pass decoded `Document` values directly to `generate`. By default the generated module only needs Effect and the SDK at runtime.
+
+  Generated schemas preserve `enum` and `const` as literal types and require the canonical `$type` tag on direct references to records.
+
+  Register application validation for `x-` properties with `LexiconGenerator.check` and `generate(sources, { extensions })`. Return `Result.succeed(args)` or `Result.fail(message)` from an optional argument mapper. Ship the referenced Effect Schema filter factories alongside the generated module.
+
+  Use `generate(sources, { representation: "native" })` to decode JSON bytes and CID links into `Uint8Array` and `LexCbor.CidLink`, including blob references and nested extra fields. The default keeps JSON wire objects and retains the `Syntax.Cid` brand on decoded links. For handwritten schemas, `Lexicon.object` checks that declared fields fit the index signature. Set `Lexicon.openUnion(members, { fallback: Lexicon.NativeValue })` to decode future variants while preserving each known member’s codec.
+
+  Pass `{ fragments: true }` to export reusable object and string schemas by canonical reference, including bundles with no records or endpoints.
+
+### Patch Changes
+
+- 5e92728: Use subpath imports such as `effect-atproto/XrpcClient`, `effect-atproto/Sync` and `effect-atproto/Lexicon` so esbuild can omit unused subscription and CBOR code from HTTP clients.
+
 ## 0.3.0
 
 ### Minor Changes
