@@ -9,11 +9,15 @@ import {
   Record as Rec,
   Formatter,
   Option,
+  Predicate,
   Schema,
   String as Text,
 } from "effect";
 import type {
+  Check,
+  CheckSite,
   Document,
+  GenerateOptions,
   GenerationReason,
   Source,
 } from "../LexiconGenerator.js";
@@ -50,6 +54,7 @@ const strict = { onExcessProperty: "error" } as const;
 const envelope = Schema.Struct(DocumentFields);
 const parseText = Schema.decodeEffect(Schema.fromJsonString(envelope));
 const parseDocument = Schema.decodeEffect(envelope);
+const parseArguments = Schema.decodeEffect(Schema.Array(Schema.Json));
 const parseNode = Schema.decodeUnknownEffect(Node);
 const parseOperation = Schema.decodeUnknownEffect(Operation);
 const isNsid = Schema.is(Syntax.Nsid);
@@ -71,6 +76,9 @@ interface ReferenceEntry {
 
 interface Context {
   readonly target: Target;
+  readonly native: boolean;
+  readonly extensions: ReadonlyMap<string, Check>;
+  readonly factories: Map<string, string>;
   readonly documents: ReadonlyMap<string, Document>;
   readonly imports: Set<string>;
   readonly references: Map<string, ReferenceEntry>;
@@ -150,16 +158,23 @@ function stringSchema(
   if (Text.startsWith(schema, "Syntax.")) ctx.imports.add("Syntax");
 
   const checks = byteLengthBounds(node.minLength, node.maxLength);
+
+  if (ctx.target === "package") {
+    ctx.imports.add("wellFormed");
+    checks.push("wellFormed");
+  }
+
   const { minGraphemes: min, maxGraphemes: max } = node;
 
-  if (checks.length > 0) ctx.imports.add("utf8");
+  if (node.minLength !== undefined || node.maxLength !== undefined)
+    ctx.imports.add("utf8");
 
   if (min !== undefined || max !== undefined) {
     ctx.imports.add("Iterable");
     ctx.imports.add("Number as Num");
     const range = min === max ? min : `${min ?? 0}–${max ?? "∞"}`;
 
-    checks.push(`Schema.makeFilter((value) => value.isWellFormed() &&
+    checks.push(`Schema.makeFilter((value) =>
       Num.between(Iterable.size(graphemes.segment(value)), {
         minimum: ${min ?? 0}, maximum: ${max ?? Infinity}
       }), { description: "${range} grapheme${range === 1 ? "" : "s"}" })`);
@@ -172,7 +187,98 @@ function stringSchema(
 
 type ObjectMode = "json" | "cbor";
 
-type Mode = ObjectMode | "params" | "param-item";
+type Mode = CheckSite["mode"];
+
+const isJsonArray = (value: Schema.Json): value is Schema.JsonArray =>
+  Arr.isArray(value);
+
+// Computed keys keep "__proto__" a data property in emitted object literals.
+function argumentLiteral(value: Schema.Json): string {
+  if (!Predicate.isObjectKeyword(value)) return Formatter.formatJson(value);
+
+  if (isJsonArray(value))
+    return `[${Arr.join(Arr.map(value, argumentLiteral), ", ")}]`;
+
+  return fieldMap(
+    Arr.map(
+      Rec.toEntries(value),
+      ([name, item]) => `${key(name)}: ${argumentLiteral(item)}`,
+    ),
+  );
+}
+
+type CheckNode = Extract<Node, { readonly type: CheckSite["kind"] }>;
+
+const extensionChecks = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  node: CheckNode,
+  { mode, tagged = false }: { mode: Mode; tagged?: boolean },
+) {
+  const data: Readonly<Record<string, Schema.Json>> = node;
+
+  const entries = Arr.filter(Rec.toEntries(data), ([name]) =>
+    Text.startsWith(name, "x-"),
+  );
+
+  if (entries.length === 0) return [];
+
+  const declaredKeys = node.type === "object" ? Rec.keys(node.properties) : [];
+
+  if (tagged) declaredKeys.push("$type");
+
+  const site: CheckSite = {
+    id: at.document.id,
+    path: at.path,
+    kind: node.type,
+    mode,
+    tagged,
+    declaredKeys,
+  };
+
+  return yield* Effect.forEach(entries, ([name, value]) =>
+    Effect.gen(function* () {
+      const position = child(at, name);
+      const binding = ctx.extensions.get(name);
+
+      if (binding === undefined)
+        return yield* failure(position, "Unregistered Lexicon extension.");
+
+      if (binding.on !== node.type)
+        return yield* failure(position, `Expected a ${binding.on} definition.`);
+
+      if ("default" in node)
+        return yield* failure(
+          position,
+          "Cannot verify a default with an application check.",
+        );
+
+      if (mode === "cbor" && node.type === "object" && !tagged)
+        return yield* failure(
+          position,
+          "Untagged CBOR objects discard extra fields before checks run.",
+        );
+
+      const args = yield* binding.resolve(value, site).pipe(
+        Effect.flatMap(parseArguments),
+        Effect.catch((cause) =>
+          failure(
+            position,
+            "Invalid extension arguments.",
+            Schema.isSchemaError(cause) ? cause : undefined,
+          ),
+        ),
+      );
+
+      const alias =
+        ctx.factories.get(binding.from) ?? `Checks${ctx.factories.size}`;
+
+      ctx.factories.set(binding.from, alias);
+
+      return `${alias}.${binding.name}(${Arr.join(Arr.map(args, argumentLiteral), ", ")})`;
+    }),
+  );
+});
 
 const readRecord = Effect.fnUntraced(function* (at: Position) {
   const node = yield* Schema.decodeUnknownEffect(RecordNode)(
@@ -218,16 +324,13 @@ const reference = Effect.fnUntraced(function* (
     path: [name],
   };
 
-  if (
-    kind === "union" &&
-    name === "main" &&
-    definition?.["type"] === "record"
-  ) {
+  if (name === "main" && definition?.["type"] === "record") {
     const node = yield* readRecord(position);
 
     return {
       position: child(position, "record"),
       tag: id,
+      tagged: true,
       definition: node.record,
     };
   }
@@ -238,12 +341,13 @@ const reference = Effect.fnUntraced(function* (
   )
     return yield* failure(
       at,
-      `Reference ${literal(ref)} must target an object${kind === "field" ? " or string" : ""} definition.`,
+      `Reference ${literal(ref)} must target an object${kind === "field" ? ", record or string" : " or record"} definition.`,
     );
 
   return {
     position,
     tag: name === "main" ? id : canonical,
+    tagged: kind === "union",
     definition,
   };
 });
@@ -254,8 +358,10 @@ function suspend(
   ctx: Context,
   expression: string,
   members: ReadonlyArray<ReferenceEntry>,
-  open = false,
+  open?: string,
 ) {
+  ctx.imports.add("Schema");
+
   for (const member of members) {
     if (member.suspended) continue;
 
@@ -271,8 +377,7 @@ function suspend(
   const types = (side: "Type" | "Encoded") => {
     const alternatives = Arr.map(members, ({ name }) => `${side}_${name}`);
 
-    if (open)
-      alternatives.push(`ReturnType<typeof Lexicon.openUnion<[]>>["${side}"]`);
+    if (open) alternatives.push(`ReturnType<typeof ${open}<[]>>["${side}"]`);
 
     return Arr.join(alternatives, " | ");
   };
@@ -280,24 +385,46 @@ function suspend(
   return `Schema.suspend((): Schema.Codec<${types("Type")}, ${types("Encoded")}> => ${expression})`;
 }
 
-function referenceSchemaType(name: string, mode: ObjectMode, tag?: string) {
+const restSchema = (ctx: Context) =>
+  ctx.native ? "Lexicon.NativeValue" : "Lexicon.JsonValue";
+
+function referenceSchemaType(
+  ctx: Context,
+  name: string,
+  mode: ObjectMode,
+  tag?: string,
+) {
   const fields = `typeof fields_${name}`;
 
-  if (tag !== undefined)
-    return `Lexicon.TypedObject<${literal(tag)}, ${fields}>`;
+  if (mode === "json")
+    return `Lexicon.ObjectCodec<${fields}, typeof ${restSchema(ctx)}>`;
 
-  const schema = `Schema.Struct<${fields}>`;
+  return tag === undefined
+    ? `Schema.Struct<${fields}>`
+    : `Lexicon.TypedObject<${literal(tag)}, ${fields}>`;
+}
 
-  return mode === "json"
-    ? `Schema.StructWithRest<${schema}, readonly [typeof extensions]>`
-    : schema;
+function referenceName(prefix: string, position: Position) {
+  const nsid = Text.replace(
+    Text.replace(position.document.id, /\./g, "_"),
+    /-/g,
+    "$",
+  );
+
+  const fragment = Text.replace(position.path[0] ?? "main", /-/g, "$");
+
+  return `${prefix}_${nsid}__${fragment}`;
 }
 
 const emitReference = Effect.fnUntraced(function* (
   ctx: Context,
-  { position, tag, definition }: Effect.Success<ReturnType<typeof reference>>,
+  {
+    position,
+    tag,
+    definition,
+    tagged,
+  }: Effect.Success<ReturnType<typeof reference>>,
   mode: ObjectMode,
-  tagged: boolean,
 ) {
   const prefix = tagged ? `tag_${mode}` : mode;
   const cacheKey = `${prefix}:${tag}`;
@@ -306,59 +433,64 @@ const emitReference = Effect.fnUntraced(function* (
   if (existing !== undefined) return existing;
 
   const node = yield* readNode(position, definition);
+  const name = referenceName(prefix, position);
+  const entry = { name, pending: node.type === "object", suspended: false };
 
-  if (node.type !== "object")
-    return {
-      name: yield* emit(ctx, position, node, mode),
-      pending: false,
-      suspended: false,
-    };
+  ctx.references.set(cacheKey, entry);
 
-  const open = mode === "json" && ctx.target === "package" && !tagged;
+  if (node.type !== "object") {
+    ctx.declarations.push(
+      `const ${name} = ${yield* emit(ctx, position, node, mode)};`,
+    );
 
-  if ((tagged || open) && Rec.has(node.properties, "$type"))
+    return entry;
+  }
+
+  const json = mode === "json" && ctx.target === "package";
+
+  if ((tagged || json) && Rec.has(node.properties, "$type"))
     return yield* failure(
       position,
       "Expected an object without an explicit $type.",
     );
 
-  const nsid = Text.replace(
-    Text.replace(position.document.id, /\./g, "_"),
-    /-/g,
-    "$",
-  );
-
-  const name = `${prefix}_${nsid}__${position.path[0]}`;
-  const entry = { name, pending: true, suspended: false };
-
-  ctx.references.set(cacheKey, entry);
-  ctx.imports.add("Schema");
+  if (json || !tagged) ctx.imports.add("Schema");
 
   const properties = yield* emitFields(ctx, position, node, mode);
   entry.pending = false;
 
-  if (open)
+  if (json) {
+    const tagSchema = `Schema.Literal(${literal(tag)})`;
     properties.push(
-      `$type: Schema.optionalKey(Schema.Literal(${literal(tag)}))`,
+      `$type: ${tagged ? tagSchema : `Schema.optionalKey(${tagSchema})`}`,
     );
+  }
 
   const fields = fieldMap(properties);
 
   const build = (value: string) =>
-    tagged
+    tagged && !json
       ? `Lexicon.typedObject(${literal(tag)}, ${value})`
       : struct(ctx, value, mode);
 
+  const checks = yield* extensionChecks(ctx, position, node, { mode, tagged });
+
   // Export the schema type so downstream declarations can name it instead of expanding every reference.
   if (ctx.target === "package") {
-    const schema = referenceSchemaType(name, mode, tagged ? tag : undefined);
+    const schema = referenceSchemaType(
+      ctx,
+      name,
+      mode,
+      tagged ? tag : undefined,
+    );
 
     ctx.declarations.push(
       `const fields_${name} = ${fields} as const;`,
       `export type ${name} = ${schema};`,
-      `const ${name}: ${name} = ${build("fields_" + name)};`,
+      `const ${name}: ${name} = ${checked(build("fields_" + name), checks)};`,
     );
-  } else ctx.declarations.push(`const ${name} = ${build(fields)};`);
+  } else
+    ctx.declarations.push(`const ${name} = ${checked(build(fields), checks)};`);
 
   return entry;
 });
@@ -370,9 +502,10 @@ const resolveReference = Effect.fnUntraced(function* (
   mode: ObjectMode,
 ): Effect.fn.Return<string, Diagnostic> {
   const target = yield* reference(ctx, at, ref, kind);
-  const entry = yield* emitReference(ctx, target, mode, false);
+  const entry = yield* emitReference(ctx, target, mode);
+  const schema = entry.pending ? suspend(ctx, entry.name, [entry]) : entry.name;
 
-  return entry.pending ? suspend(ctx, entry.name, [entry]) : entry.name;
+  return target.tagged ? taggedSchema(ctx, schema, mode) : schema;
 });
 
 const emitUnion = Effect.fnUntraced(function* (
@@ -385,6 +518,9 @@ const emitUnion = Effect.fnUntraced(function* (
     return yield* failure(at, "A closed union must have a reference.");
 
   const tags = new Set<string>();
+
+  if (node.closed) ctx.imports.add("Schema");
+
   ctx.imports.add("Lexicon");
 
   const members = yield* Effect.forEach(node.refs, (ref) =>
@@ -399,29 +535,32 @@ const emitUnion = Effect.fnUntraced(function* (
 
       tags.add(target.tag);
 
-      return yield* emitReference(ctx, target, mode, true);
+      return yield* emitReference(ctx, target, mode);
     }),
   );
 
   const names = Arr.map(members, (entry) => entry.name);
-  const expression = `${node.closed ? "Schema.Union" : "Lexicon.openUnion"}([${Arr.join(names, ", ")}])`;
+
+  const open =
+    mode === "json" && ctx.target === "package"
+      ? `Lexicon.${ctx.native ? "nativeOpenUnion" : "jsonOpenUnion"}`
+      : "Lexicon.openUnion";
+
+  const expression = `${node.closed ? "Schema.Union" : open}([${Arr.join(names, ", ")}])`;
 
   const union = Arr.some(members, (entry) => entry.pending)
-    ? suspend(ctx, expression, members, !node.closed)
+    ? suspend(ctx, expression, members, node.closed ? undefined : open)
     : expression;
 
-  if (mode === "cbor") return union;
+  return taggedSchema(ctx, union, mode);
+});
+
+function taggedSchema(ctx: Context, schema: string, mode: ObjectMode) {
+  if (mode === "cbor" || ctx.target === "package") return schema;
   ctx.imports.add("Schema");
 
-  if (ctx.target === "internal")
-    return `Lexicon.JsonObject.pipe(Schema.decodeTo(${union}))`;
-
-  // Tagged variants also serve CBOR and therefore allow unknown extensions.
-  // In a JSON object every field, including a union, must satisfy its JSON index.
-  ctx.imports.add("jsonVariant");
-
-  return `jsonVariant(${union})`;
-});
+  return `Lexicon.JsonObject.pipe(Schema.decodeTo(${schema}))`;
+}
 
 const emitArray = Effect.fnUntraced(function* (
   ctx: Context,
@@ -449,7 +588,13 @@ function bytesSchema(
   node: Extract<Node, { readonly type: "bytes" }>,
   mode: ObjectMode,
 ) {
-  ctx.imports.add("Schema");
+  if (
+    mode === "cbor" ||
+    !ctx.native ||
+    node.minLength !== undefined ||
+    node.maxLength !== undefined
+  )
+    ctx.imports.add("Schema");
 
   if (mode === "cbor")
     return checked(
@@ -458,6 +603,13 @@ function bytesSchema(
     );
 
   ctx.imports.add("Lexicon");
+
+  if (ctx.native)
+    return checked(
+      "Lexicon.NativeBytes",
+      lengthBounds(node.minLength, node.maxLength),
+    );
+
   ctx.imports.add("jsonBytes");
 
   if (node.minLength === undefined && node.maxLength === undefined)
@@ -469,7 +621,19 @@ function bytesSchema(
   return `jsonBytes.check(Schema.makeFilter(({ $bytes }) =>
     Num.between(Math.floor(Text.replace($bytes, /={1,2}$/, "").length * 3 / 4), {
       minimum: ${node.minLength ?? 0}, maximum: ${node.maxLength ?? Infinity}
-    }), { description: "byte length within Lexicon bounds" }))`;
+    }), { expected: "a byte string of length ${node.minLength ?? 0}–${node.maxLength ?? "∞"}" }))`;
+}
+
+function linkSchema(ctx: Context, mode: ObjectMode) {
+  if (mode === "cbor") {
+    ctx.imports.add("LexCbor");
+
+    return "LexCbor.CidLink";
+  }
+
+  ctx.imports.add("Lexicon");
+
+  return ctx.native ? "Lexicon.NativeLink" : "Lexicon.JsonLink";
 }
 
 function jsonField(
@@ -478,28 +642,29 @@ function jsonField(
 ) {
   ctx.imports.add("Lexicon");
 
-  if (node.type === "unknown") return "Lexicon.JsonObject";
+  if (node.type === "unknown")
+    return ctx.native ? "Lexicon.NativeObject" : "Lexicon.JsonObject";
 
   const { accept, maxSize } = node;
 
-  return `Lexicon.blob(${Formatter.formatJson({ accept, maxSize })})`;
+  return `Lexicon.${ctx.native ? "nativeBlob" : "blob"}(${Formatter.formatJson({ accept, maxSize })})`;
 }
 
 function emitObject(
   ctx: Context,
   at: Position,
   node: Extract<Node, { readonly type: "union" | "object" | "ref" }>,
-  mode: ObjectMode,
+  { mode, kind }: { mode: ObjectMode; kind: "field" | "object" },
 ) {
   if (node.type === "ref")
-    return resolveReference(ctx, at, { ref: node.ref, kind: "object" }, mode);
+    return resolveReference(ctx, at, { ref: node.ref, kind }, mode);
 
   return node.type === "union"
     ? emitUnion(ctx, at, node, mode)
     : emitStruct(ctx, at, node, mode);
 }
 
-const emit = Effect.fnUntraced(function* (
+const emitBase = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
   node: Node,
@@ -515,41 +680,46 @@ const emit = Effect.fnUntraced(function* (
     case "boolean":
       ctx.imports.add("Schema");
 
-      return "Schema.Boolean";
+      return yield* emitScalar(
+        at,
+        node,
+        () => true,
+        () => "Schema.Boolean",
+      );
     case "integer":
       ctx.imports.add("Schema");
 
-      return checked("Schema.Int", numericBounds(node.minimum, node.maximum));
+      return yield* emitScalar(
+        at,
+        node,
+        (value) => within(value, node.minimum, node.maximum),
+        () => checked("Schema.Int", numericBounds(node.minimum, node.maximum)),
+      );
     case "string":
-      return stringSchema(ctx, node);
+      if (node.const !== undefined || node.enum !== undefined)
+        ctx.imports.add("Schema");
+
+      return yield* emitScalar(
+        at,
+        node,
+        (value) => validString(node, value),
+        () => stringSchema(ctx, node),
+      );
     case "array":
       if (mode !== "param-item") return yield* emitArray(ctx, at, node, mode);
       break;
     case "ref":
-      if (mode === "json" || mode === "cbor")
-        return yield* resolveReference(
-          ctx,
-          at,
-          { ref: node.ref, kind: "field" },
-          mode,
-        );
-      break;
     case "union":
     case "object":
       if (mode === "json" || mode === "cbor")
-        return yield* emitObject(ctx, at, node, mode);
+        return yield* emitObject(ctx, at, node, { mode, kind: "field" });
       break;
     case "bytes":
       if (mode === "json" || mode === "cbor")
         return bytesSchema(ctx, node, mode);
       break;
     case "cid-link":
-      if (mode === "cbor") {
-        ctx.imports.add("LexCbor");
-
-        return "LexCbor.CidLink";
-      }
-
+      if (mode === "json" || mode === "cbor") return linkSchema(ctx, mode);
       break;
     case "blob":
     case "unknown":
@@ -557,12 +727,27 @@ const emit = Effect.fnUntraced(function* (
       break;
   }
 
-  const context =
-    mode === "json" || mode === "cbor"
-      ? `${mode} payloads`
-      : "query parameters";
+  const context = mode === "cbor" ? `${mode} payloads` : "query parameters";
 
   return yield* failure(at, `Unsupported ${node.type} in ${context}.`);
+});
+
+const emit = Effect.fnUntraced(function* (
+  ctx: Context,
+  at: Position,
+  node: Node,
+  mode: Mode,
+): Effect.fn.Return<string, Diagnostic> {
+  const base = yield* emitBase(ctx, at, node, mode);
+
+  if (
+    node.type === "boolean" ||
+    node.type === "integer" ||
+    node.type === "string"
+  )
+    return checked(base, yield* extensionChecks(ctx, at, node, { mode }));
+
+  return base;
 });
 
 const readNode = (at: Position, source: Schema.JsonObject) =>
@@ -592,33 +777,66 @@ const within = (value: number, minimum?: number, maximum?: number) =>
   (minimum === undefined || value >= minimum) &&
   (maximum === undefined || value <= maximum);
 
+const utf8 = new TextEncoder();
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-function validDefault(
-  node: Extract<Node, { readonly default?: string | number | boolean }>,
+function validString(
+  node: Extract<Node, { readonly type: "string" }>,
+  value: string,
 ) {
-  if (node.type === "boolean") return true;
-
-  if (node.default === undefined) return false;
-
-  if (node.type === "integer")
-    return within(node.default, node.minimum, node.maximum);
-
   return (
-    Text.isWellFormed(node.default) &&
+    Text.isWellFormed(value) &&
+    within(utf8.encode(value).byteLength, node.minLength, node.maxLength) &&
     within(
-      new TextEncoder().encode(node.default).byteLength,
-      node.minLength,
-      node.maxLength,
-    ) &&
-    within(
-      Iterable.size(graphemes.segment(node.default)),
+      Iterable.size(graphemes.segment(value)),
       node.minGraphemes,
       node.maxGraphemes,
     ) &&
-    (node.format === undefined || formats[node.format][1](node.default))
+    (node.format === undefined || formats[node.format][1](value))
   );
 }
+
+const emitScalar = Effect.fnUntraced(function* <
+  A extends string | number | boolean,
+>(
+  at: Position,
+  node: {
+    readonly enum?: ReadonlyArray<A>;
+    readonly const?: A;
+    readonly default?: A;
+  },
+  valid: (value: A) => boolean,
+  base: () => string,
+) {
+  const values = node.enum;
+
+  // Literal schemas replace the base schema, so check every choice before emitting it.
+  if (values !== undefined && Arr.some(values, (value) => !valid(value)))
+    return yield* failure(at, "An enum member does not satisfy its schema.");
+
+  const accepts = (value: A) =>
+    values === undefined ? valid(value) : Arr.contains(values, value);
+
+  if (node.const !== undefined) {
+    if (node.default !== undefined)
+      return yield* failure(at, "A field cannot have both const and default.");
+
+    if (!accepts(node.const))
+      return yield* failure(at, "The const value does not satisfy its schema.");
+
+    return `Schema.Literal(${literal(node.const)})`;
+  }
+
+  if (node.default !== undefined && !accepts(node.default))
+    return yield* failure(
+      at,
+      "Query parameter default does not satisfy its schema.",
+    );
+
+  return values === undefined
+    ? base()
+    : `Schema.Literals(${Formatter.formatJson(values)})`;
+});
 
 function withPresence(
   node: Node,
@@ -637,7 +855,8 @@ function withPresence(
     ctx.imports.add("Effect");
 
     const value =
-      literal(defaultValue) + (node.type === "string" ? " as const" : "");
+      literal(defaultValue) +
+      (node.type === "string" || "enum" in node ? " as const" : "");
 
     return `${expression}.pipe(Schema.withDecodingDefaultKey(Effect.succeed(${value})), Schema.withConstructorDefault(Effect.succeed(${value})))`;
   }
@@ -670,21 +889,20 @@ const emitFields = Effect.fnUntraced(function* (
     ([name, source]) =>
       Effect.gen(function* () {
         const position = child(at, name);
+
+        if (name.length === 0 || !Text.isWellFormed(name))
+          return yield* failure(
+            position,
+            "Expected a nonempty Unicode property name.",
+          );
+
         const node = yield* readNode(position, source);
 
-        if (mode === "params" && "default" in node) {
-          if (required.has(name))
-            return yield* failure(
-              position,
-              "Defaults are supported only on optional query parameters.",
-            );
-
-          if (!validDefault(node))
-            return yield* failure(
-              position,
-              "Query parameter default does not satisfy its schema.",
-            );
-        }
+        if (mode === "params" && "default" in node && required.has(name))
+          return yield* failure(
+            position,
+            "Defaults are supported only on optional query parameters.",
+          );
 
         const expression = yield* emit(ctx, position, node, mode);
 
@@ -717,22 +935,27 @@ function struct(ctx: Context, fields: string, mode: Mode) {
   if (ctx.target !== "package" || mode !== "json") return schema;
 
   ctx.imports.add("Lexicon");
-  ctx.imports.add("extensions");
 
-  return `Schema.StructWithRest(${schema}, [extensions]).check(jsonObject)`;
+  return `Lexicon.object(${fields}, ${restSchema(ctx)})`;
 }
 
 const emitStruct = Effect.fnUntraced(function* (
   ctx: Context,
   at: Position,
-  object: ObjectFields,
+  object:
+    | Extract<Node, { readonly type: "object" }>
+    | (ObjectFields & { readonly type: "params" }),
   mode: ObjectMode | "params",
 ): Effect.fn.Return<string, Diagnostic> {
-  ctx.imports.add("Schema");
+  if (mode !== "json" || ctx.target === "internal") ctx.imports.add("Schema");
 
   const fields = yield* emitFields(ctx, at, object, mode);
 
-  return struct(ctx, fieldMap(fields), mode);
+  const base = struct(ctx, fieldMap(fields), mode);
+
+  return object.type === "params"
+    ? base
+    : checked(base, yield* extensionChecks(ctx, at, object, { mode }));
 });
 
 const emitRecord = Effect.fnUntraced(function* (
@@ -768,14 +991,25 @@ const emitRecord = Effect.fnUntraced(function* (
 
   ctx.imports.add("Lexicon");
 
-  const fields = yield* emitFields(
-    ctx,
-    child(at, "record"),
-    node.record,
-    "json",
+  const position = child(at, "record");
+
+  const id = literal(document.id);
+
+  if (ctx.target === "package") {
+    const record = yield* emitReference(
+      ctx,
+      { position, definition: node.record, tag: document.id, tagged: true },
+      "json",
+    );
+
+    return `${key(document.id)}: Lexicon.collection(${id}, {key: ${rule}, tagged: ${record.name}})`;
+  }
+
+  const fields = fieldMap(
+    yield* emitFields(ctx, position, node.record, "json"),
   );
 
-  return `${key(document.id)}: Lexicon.collection(${literal(document.id)}, {key: ${rule}, fields: ${fieldMap(fields)}})`;
+  return `${key(document.id)}: Lexicon.collection(${id}, {key: ${rule}, fields: ${fields}})`;
 });
 
 type SubscriptionUnion = Extract<
@@ -889,7 +1123,10 @@ const emitOperation = Effect.fnUntraced(function* (
               "A JSON body must use an object, an object reference or a union in this generator.",
             );
 
-          const schema = yield* emitObject(ctx, position, node, "json");
+          const schema = yield* emitObject(ctx, position, node, {
+            mode: "json",
+            kind: "object",
+          });
 
           fields.push(`${role}: Xrpc.json(${schema})`);
 
@@ -912,41 +1149,25 @@ const emitOperation = Effect.fnUntraced(function* (
 
 type Target = "package" | "internal";
 
-function jsonSchemas(imports: ReadonlySet<string>) {
-  const lines: Array<string> = [];
+function emitFragments(ctx: Context, document: Document) {
+  const names = Arr.filter(Rec.keys(document.defs), (name) => {
+    const kind = document.defs[name]?.["type"];
 
-  if (imports.has("extensions"))
-    lines.push(
-      "",
-      "const extensions = Schema.Record(Schema.String, Lexicon.JsonValue);",
-      "const jsonObject = Schema.makeFilter(Schema.is(Lexicon.JsonObject));",
-    );
+    return kind === "object" || kind === "string";
+  });
 
-  if (imports.has("jsonVariant"))
-    lines.push(
-      "",
-      "const jsonVariant = <S extends Schema.Constraint>(schema: S) => {",
-      "  const accepts = Schema.is(schema);",
-      "  return Lexicon.JsonObject.pipe(",
-      '    Schema.refine((value): value is S["Type"] & Lexicon.JsonObject => accepts(value)),',
-      "  );",
-      "};",
-    );
+  return Effect.forEach(Arr.sort(names, Text.Order), (name) =>
+    Effect.gen(function* () {
+      const at = { document, path: [name] };
+      const target = yield* reference(ctx, at, `#${name}`, "field");
+      const schema = yield* emitReference(ctx, target, "json");
 
-  if (imports.has("jsonBytes"))
-    lines.push(
-      "",
-      "const jsonBytes = Lexicon.JsonValue.pipe(Schema.refine(Schema.is(Schema.Struct({ $bytes: Schema.String }))));",
-    );
-
-  return lines;
+      return `${key(target.tag)}: ${schema.name}`;
+    }),
+  );
 }
 
-function moduleSource(
-  { target, imports, declarations }: Context,
-  operations: ReadonlyArray<string>,
-  collections: ReadonlyArray<string>,
-) {
+function moduleHeader({ target, imports, factories }: Context) {
   const lines = [
     "// Generated by effect-atproto/lexicon-generator. Edit the source Lexicons instead.",
   ];
@@ -973,16 +1194,52 @@ function moduleSource(
     ),
   );
 
+  lines.push(
+    ...Arr.map(
+      Arr.fromIterable(factories),
+      ([from, alias]) => `import * as ${alias} from ${literal(from)};`,
+    ),
+  );
+
   if (imports.has("utf8")) lines.push("", "const utf8 = new TextEncoder();");
 
-  lines.push(...jsonSchemas(imports));
+  if (imports.has("wellFormed"))
+    lines.push(
+      "",
+      'const wellFormed = Schema.isPattern(/^[^\\uD800-\\uDFFF]*$/u, { description: "well-formed Unicode" });',
+    );
+
+  if (imports.has("jsonBytes"))
+    lines.push("", "const jsonBytes = Schema.toEncoded(Lexicon.NativeBytes);");
 
   if (imports.has("Iterable"))
     lines.push(
+      "",
       'const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });',
     );
 
+  return lines;
+}
+
+function moduleSource(
+  ctx: Context,
+  operations: ReadonlyArray<string>,
+  collections: ReadonlyArray<string>,
+  fragments: ReadonlyArray<string>,
+) {
+  const { target, declarations } = ctx;
+  const lines = moduleHeader(ctx);
+
   if (declarations.length > 0) lines.push("", Arr.join(declarations, "\n\n"));
+
+  if (fragments.length > 0)
+    lines.push(
+      "",
+      "/** Object and string schemas keyed by canonical Lexicon reference. */",
+      "export const fragments = {",
+      Arr.join(fragments, ",\n"),
+      "} as const;",
+    );
 
   if (collections.length > 0)
     lines.push(
@@ -1009,11 +1266,58 @@ function moduleSource(
   return Arr.join(lines, "\n") + "\n";
 }
 
+const parseOptions = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    fragments: Schema.optionalKey(Schema.Boolean),
+    representation: Schema.optionalKey(Schema.Literals(["json", "native"])),
+    extensions: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Unknown),
+    ),
+  }),
+);
+
+const validCheck = Schema.is(
+  Schema.Struct({
+    on: Schema.Literals(["boolean", "string", "integer", "object"]),
+    from: Schema.String.check(Schema.isPattern(/\S/)),
+    name: Schema.String.check(Schema.isPattern(/^[A-Za-z_$][A-Za-z0-9_$]*$/)),
+    resolve: Schema.declare(Predicate.isFunction),
+  }),
+);
+
 /** @internal */
 export const compile = Effect.fnUntraced(function* (
   sources: ReadonlyArray<Source | Document>,
   target: Target,
+  options: GenerateOptions = {},
 ): Effect.fn.Return<string, Diagnostic> {
+  yield* parseOptions(options, strict).pipe(
+    Effect.mapError((cause) => ({
+      location: "options",
+      reason: reasons.InvalidDefinition({
+        detail: "Invalid generator options.",
+        cause,
+      }),
+    })),
+  );
+
+  const extensions = new Map<string, Check>(
+    Rec.toEntries(options.extensions ?? {}),
+  );
+
+  const invalid = Arr.findFirst(
+    extensions,
+    ([name, binding]) => !/^x-.+$/.test(name) || !validCheck(binding),
+  );
+
+  if (Option.isSome(invalid))
+    return yield* Effect.fail({
+      location: `extensions.${invalid.value[0]}`,
+      reason: reasons.UnsupportedDefinition({
+        detail: "Invalid extension binding.",
+      }),
+    });
+
   const documents = new Map<string, Document>();
 
   yield* Effect.forEach(
@@ -1051,6 +1355,9 @@ export const compile = Effect.fnUntraced(function* (
 
   const ctx: Context = {
     target,
+    native: options.representation === "native",
+    extensions,
+    factories: new Map(),
     documents,
     imports,
     references: new Map(),
@@ -1059,16 +1366,22 @@ export const compile = Effect.fnUntraced(function* (
 
   const operations: Array<string> = [];
   const collections: Array<string> = [];
+  const fragments: Array<string> = [];
 
   yield* Effect.forEach(
     sorted,
     (id) =>
       Effect.gen(function* () {
         const document = documents.get(id);
-        const main = document?.defs["main"];
+
+        if (document === undefined) return;
+
+        if (target === "package" && options.fragments)
+          fragments.push(...(yield* emitFragments(ctx, document)));
+
+        const main = document.defs["main"];
 
         if (
-          document === undefined ||
           main === undefined ||
           main["type"] === "object" ||
           main["type"] === "string"
@@ -1082,15 +1395,20 @@ export const compile = Effect.fnUntraced(function* (
     { discard: true },
   );
 
-  if (operations.length === 0 && collections.length === 0)
+  if (
+    operations.length === 0 &&
+    collections.length === 0 &&
+    fragments.length === 0
+  )
     return yield* Effect.fail({
       location: "lexicons",
       reason: reasons.UnsupportedDefinition({
-        detail: "No XRPC operations or records to generate.",
+        detail:
+          "No XRPC operations, records or selected fragments to generate.",
       }),
     });
 
   if (operations.length > 0) imports.add("Xrpc");
 
-  return moduleSource(ctx, operations, collections);
+  return moduleSource(ctx, operations, collections, fragments);
 });

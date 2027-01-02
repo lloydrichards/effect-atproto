@@ -4,31 +4,48 @@ import * as Lexicon from "effect-atproto/Lexicon";
 import * as Syntax from "effect-atproto/Syntax";
 
 const utf8 = new TextEncoder();
+
+const wellFormed = Schema.isPattern(/^[^\uD800-\uDFFF]*$/u, {
+  description: "well-formed Unicode",
+});
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+const fields_tag_json_dev_lloydrichards_statusphere_status__main = {
+  status: Schema.String.check(
+    Schema.makeFilter((value) => utf8.encode(value).byteLength <= 32, {
+      description: "at most 32 UTF-8 bytes",
+    }),
+    wellFormed,
+    Schema.makeFilter(
+      (value) =>
+        Num.between(Iterable.size(graphemes.segment(value)), {
+          minimum: 1,
+          maximum: 1,
+        }),
+      { description: "1 grapheme" },
+    ),
+  ),
+  createdAt: Syntax.Datetime.check(wellFormed),
+  $type: Schema.Literal("dev.lloydrichards.statusphere.status"),
+} as const;
+
+export type tag_json_dev_lloydrichards_statusphere_status__main =
+  Lexicon.ObjectCodec<
+    typeof fields_tag_json_dev_lloydrichards_statusphere_status__main,
+    typeof Lexicon.JsonValue
+  >;
+
+const tag_json_dev_lloydrichards_statusphere_status__main: tag_json_dev_lloydrichards_statusphere_status__main =
+  Lexicon.object(
+    fields_tag_json_dev_lloydrichards_statusphere_status__main,
+    Lexicon.JsonValue,
+  );
 
 /** Record collections generated from the bundled Lexicons. */
 export const collections = {
   "dev.lloydrichards.statusphere.status": Lexicon.collection(
     "dev.lloydrichards.statusphere.status",
-    {
-      key: "tid",
-      fields: {
-        status: Schema.String.check(
-          Schema.makeFilter((value) => utf8.encode(value).byteLength <= 32, {
-            description: "at most 32 UTF-8 bytes",
-          }),
-          Schema.makeFilter(
-            (value) =>
-              value.isWellFormed() &&
-              Num.between(Iterable.size(graphemes.segment(value)), {
-                minimum: 1,
-                maximum: 1,
-              }),
-            { description: "1 grapheme" },
-          ),
-        ),
-        createdAt: Syntax.Datetime,
-      },
-    },
+    { key: "tid", tagged: tag_json_dev_lloydrichards_statusphere_status__main },
   ),
 };

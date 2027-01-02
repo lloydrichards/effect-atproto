@@ -16,7 +16,15 @@ const ObjectFields = {
   required: Schema.optionalKey(Schema.Array(Schema.String)),
 };
 
-const ObjectNode = Schema.Struct({
+const metadata = Schema.Record(
+  Schema.TemplateLiteral(["x-", Schema.String]),
+  Schema.Json,
+);
+
+const extensible = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
+  Schema.StructWithRest(Schema.Struct(fields), [metadata]);
+
+const ObjectNode = extensible({
   ...Kind("object"),
   ...ObjectFields,
   nullable: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -37,17 +45,20 @@ export const RecordNode = Schema.Struct({
 
 /** @internal */
 export const Node = Schema.Union([
-  Schema.Struct({
+  extensible({
     ...Kind("boolean"),
+    const: Schema.optionalKey(Schema.Boolean),
     default: Schema.optionalKey(Schema.Boolean),
   }),
-  Schema.Struct({
+  extensible({
     ...Kind("integer"),
     minimum: Schema.optionalKey(Schema.Int),
     maximum: Schema.optionalKey(Schema.Int),
+    const: Schema.optionalKey(Schema.Int),
+    enum: Schema.optionalKey(Schema.NonEmptyArray(Schema.Int)),
     default: Schema.optionalKey(Schema.Int),
   }),
-  Schema.Struct({
+  extensible({
     ...Kind("string"),
     ...Bounds,
     minGraphemes: Schema.optionalKey(Schema.Natural),
@@ -68,6 +79,8 @@ export const Node = Schema.Union([
       ]),
     ),
     knownValues: Schema.optionalKey(Schema.Array(Schema.String)),
+    const: Schema.optionalKey(Schema.String),
+    enum: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
     default: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
@@ -152,7 +165,7 @@ export const DocumentFields = {
   defs: Schema.Record(Schema.String, Schema.JsonObject).check(
     Schema.isMinProperties(1),
     Schema.isPropertyNames(
-      Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]*$/)),
+      Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_-]*$/)),
     ),
   ),
 };

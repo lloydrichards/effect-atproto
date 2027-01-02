@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "com.example.checkedNote",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "x-strict": true,
+        "properties": {
+          "bytes": { "type": "bytes", "minLength": 1, "maxLength": 2 },
+          "link": { "type": "cid-link" },
+          "file": { "type": "blob", "accept": ["image/*"], "maxSize": 2000000 },
+          "data": { "type": "unknown" },
+          "text": { "type": "string", "x-pattern": "^a\"b$" }
+        }
+      }
+    }
+  }
+}
