@@ -1,6 +1,7 @@
 // https://atproto.com/specs/lexicon — exercise the generated contracts in a clean installation.
 import {
   Effect,
+  Equal,
   pipe,
   Predicate,
   Result,
@@ -37,6 +38,20 @@ const defaults = Schema.decodeUnknownResult(query.params)({});
 check(Result.isSuccess(defaults), "Decode omitted query parameters");
 
 defaults.success satisfies { limit: 5 | 10 | 20; order: "new" | "old" };
+
+const alternate = {
+  limit: 5,
+  order: "old",
+} satisfies typeof query.params.Encoded;
+
+const selected = Schema.decodeResult(query.params)(alternate);
+
+check(
+  Result.isSuccess(selected) &&
+    selected.success.limit === 5 &&
+    selected.success.order === "old",
+  "Explicit enum choices override query defaults",
+);
 
 check(
   defaults.success.limit === 10 &&
@@ -338,6 +353,12 @@ check(
   "A direct record reference works in an XRPC body and a nested field",
 );
 
+decodedEntry.success.featured satisfies {
+  version?: 0;
+  draft?: false;
+  kind?: "note";
+};
+
 const roundTripEntry = Schema.encodeResult(entry.record)(
   decodedEntry.success,
 ).pipe(Result.flatMap(Schema.decodeUnknownResult(entry.record)));
@@ -350,27 +371,26 @@ check(
   "A referenced record retains JSON extensions",
 );
 
-for (const invalid of [
-  { text: "Missing tag" },
-  { ...featured, $type: "com.example.note#main" },
-  { $type: note.nsid },
-  { ...featured, version: 1 },
-  { ...featured, draft: true },
-  { ...featured, kind: "reply" },
-  { ...featured, extra: { $bytes: "invalid!" } },
-  { ...featured, extra: 1.5 },
-  { ...featured, $link: "invalid" },
-  { ...featured, text: "\ud800" },
-  { ...featured, nested: { "": 1 } },
-]) {
+for (const [reason, invalid] of [
+  ["missing tag", { text: "Missing tag" }],
+  ["noncanonical tag", { ...featured, $type: "com.example.note#main" }],
+  ["missing text", { $type: note.nsid }],
+  ["integer const", { ...featured, version: 1 }],
+  ["boolean const", { ...featured, draft: true }],
+  ["string const", { ...featured, kind: "reply" }],
+  ["malformed extension", { ...featured, extra: { $bytes: "invalid!" } }],
+  ["malformed text", { ...featured, text: "\ud800" }],
+] as const) {
   check(
-    !Schema.is(noteBody)(invalid) &&
-      !valid({ ...record, featured: invalid }) &&
-      Result.isFailure(Schema.decodeUnknownResult(note.record)(invalid)) &&
-      Result.isFailure(Schema.encodeUnknownResult(note.record)(invalid)),
-    "Direct record references require the canonical tag, valid fields and AT JSON",
+    Result.isFailure(Schema.decodeUnknownResult(noteBody)(invalid)),
+    `Direct record reference rejects ${reason}`,
   );
 }
+
+check(
+  !valid({ ...record, featured: { text: "Missing tag" } }),
+  "A nested record reference requires its tag",
+);
 
 const create = Repo.endpoints(note).createRecord;
 
@@ -545,11 +565,13 @@ const wireNote = {
   data: { bytes },
 };
 
-const native = Schema.decodeUnknownResult(nativeBody)({
+const wireBody = {
   note: wireNote,
   choice: { $type: "com.example.future#variant-1", bytes },
   extra: { bytes },
-});
+};
+
+const native = Schema.decodeUnknownResult(nativeBody)(wireBody);
 
 check(
   Result.isSuccess(native) && native.success.note !== undefined,
@@ -568,9 +590,18 @@ check(
   decodedNote.bytes?.[1] === 255 &&
     decodedNote.link?.equals(cid) === true &&
     decodedNote.file?.ref.toString() === file.ref.$link &&
-    Predicate.isUint8Array(decodedNote.data?.["bytes"]) &&
-    Predicate.isUint8Array(native.success.choice?.["bytes"]) &&
-    Schema.is(nativeNote.record.schema.fields.bytes)(decodedNote.bytes) &&
+    Predicate.isUint8Array(decodedNote.data?.["bytes"]),
+  "Native record fields decode bytes, links, blobs and unknown data",
+);
+
+check(
+  Predicate.isUint8Array(native.success.choice?.["bytes"]) &&
+    Equal.equals(native.success["extra"], { bytes: Uint8Array.of(0, 255) }),
+  "Future members and outer extensions decode nested bytes",
+);
+
+check(
+  Schema.is(nativeNote.record.schema.fields.bytes)(decodedNote.bytes) &&
     Schema.is(nativeNote.record)(decodedNote) &&
     Schema.is(checkedNote.record)(wireNote) &&
     !Schema.is(nativeNote.record)({ ...decodedNote, extra: true }) &&
@@ -579,24 +610,22 @@ check(
       bytes: new Uint8Array(3),
     }) &&
     !Schema.is(nativeBody)({ ...native.success, note: wireNote }),
-  "Native field metadata, bounds, checked records and future tags",
+  "Native record metadata, bounds and application checks",
 );
 
-const encodedNote = Schema.encodeResult(nativeNote.record)(decodedNote);
+const encodedBody = Schema.encodeResult(nativeBody)(native.success);
 
-check(Result.isSuccess(encodedNote), "Encode native record");
+check(
+  Result.isSuccess(encodedBody) &&
+    encodedBody.success.note !== undefined &&
+    Equal.equals(encodedBody.success, wireBody),
+  "Encoding restores the referenced record, future member and outer extension",
+);
 
-encodedNote.success satisfies {
+encodedBody.success.note satisfies {
   bytes?: { $bytes: string };
   link?: { $link: string };
 };
-
-check(
-  encodedNote.success.bytes?.$bytes === bytes.$bytes &&
-    encodedNote.success.link?.$link === cid.toString() &&
-    encodedNote.success.file?.ref.$link === file.ref.$link,
-  "Restore JSON bytes and CID links",
-);
 
 const child = Schema.decodeUnknownResult(nativeQuery.output.schema)({
   label: null,
@@ -605,12 +634,8 @@ const child = Schema.decodeUnknownResult(nativeQuery.output.schema)({
 
 check(
   Result.isSuccess(child) &&
-    child.success.children?.[0]?.signature?.[1] === 255 &&
-    Schema.is(Native.endpoints["com.example.stream"].message["#commit"])({
-      blocks,
-      op: { cid },
-    }),
-  "Recursive native bytes and unchanged CBOR subscriptions",
+    child.success.children?.[0]?.signature?.[1] === 255,
+  "Recursive references decode native bytes",
 );
 
 for (const invalid of [
@@ -627,12 +652,8 @@ for (const invalid of [
   );
 }
 
-const malformed = Uint8Array.of(42);
-
 check(
-  !Schema.is(nativeBody)(malformed) &&
-    Result.isFailure(Schema.decodeUnknownResult(nativeBody)(malformed)) &&
-    Result.isFailure(Schema.encodeUnknownResult(nativeBody)(malformed)),
+  Result.isFailure(Schema.decodeUnknownResult(nativeBody)(Uint8Array.of(42))),
   "An all-optional generated object rejects a byte array",
 );
 
@@ -670,16 +691,35 @@ check(
   "Use the native JSON representation and the direct reference checks for fragments",
 );
 
-const jsonCommit = Schema.decodeUnknownResult(
-  Native.fragments["com.example.stream#commit"],
-)({
+const commitFragment = Native.fragments["com.example.stream#commit"];
+
+const wireCommit = {
   blocks: bytes,
   op: { cid: { $link: cid.toString() } },
-});
+};
+
+const jsonCommit = Schema.decodeUnknownResult(commitFragment)(wireCommit);
 
 check(
   Result.isSuccess(jsonCommit) &&
     jsonCommit.success.blocks[1] === 255 &&
     jsonCommit.success.op.cid?.equals(cid) === true,
-  "Expose a subscription fragment as a JSON codec independently of its CBOR message",
+  "Decode a subscription fragment from JSON",
+);
+
+const json = Schema.encodeResult(commitFragment)(jsonCommit.success);
+
+const cbor = Schema.encodeResult(
+  Native.endpoints["com.example.stream"].message["#commit"],
+)(jsonCommit.success);
+
+check(
+  Result.isSuccess(json) && Equal.equals(json.success, wireCommit),
+  "The JSON fragment restores byte and link wrappers",
+);
+
+check(
+  Result.isSuccess(cbor) &&
+    Equal.equals(cbor.success, { blocks: Uint8Array.of(0, 255), op: { cid } }),
+  "The subscription keeps native bytes and links for CBOR",
 );

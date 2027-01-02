@@ -1,7 +1,14 @@
 // https://atproto.com/specs/lexicon — open unions and optional nullable fields.
 import { Effect, Equal, Schema } from "effect";
 import { expect, expectTypeOf, it } from "vitest";
-import { check, extension, fixtureValue } from "./support/properties.js";
+import {
+  block as payloadBlock,
+  check,
+  extension,
+  fixtureValue,
+  identify,
+  parseLink,
+} from "./support/properties.js";
 import { LexCbor, Lexicon, Syntax } from "../src/index.js";
 
 const known = "com.example.embed#image";
@@ -103,6 +110,12 @@ it("validates collection definitions and enforces record key syntax alongside th
       fields: { $type: Schema.String },
     }),
   ).toThrow();
+  const tagged = Lexicon.nativeTypedObject("com.example.other", {});
+
+  expect(() =>
+    // @ts-expect-error -- The tagged codec must match the collection NSID.
+    Lexicon.collection("com.example.entry", { key: "tid", tagged }),
+  ).toThrow("Expected the collection NSID as $type.");
 });
 
 // https://atproto.com/specs/data-model — wire values and Lexicon unknown roots.
@@ -164,6 +177,23 @@ it.each([null, 1, ["a", "b"], { $link: recordCid }, { $bytes: "AP8" }, blob])(
   },
 );
 
+it.each([{ $link: recordCid }, { $bytes: "AQ==" }, blob])(
+  "accepts %j as a nested value and requires its native form on encode",
+  (value) => {
+    const decoded = fixtureValue(
+      Schema.decodeResult(Lexicon.NativeObject)({ value }),
+    );
+
+    const accepts = Schema.is(Lexicon.NativeObject);
+    const encode = Schema.encodeUnknownResult(Lexicon.NativeObject);
+
+    expect(accepts(decoded["value"])).toBe(false);
+    expect(accepts(decoded)).toBe(true);
+    expect(fixtureValue(encode(decoded))).toEqual({ value });
+    expect(encode({ value })._tag).toBe("Failure");
+  },
+);
+
 it.each([
   { nested: [Number.MAX_SAFE_INTEGER + 1] },
   { nested: new Uint8Array([1, 2]) },
@@ -215,18 +245,52 @@ it("applies the fallback only to future members", () => {
   ).toBe("Failure");
 });
 
-it("converts native extensions on future tags and preserves known field types", () =>
+const nativeImage = Lexicon.nativeTypedObject(known, {
+  bytes: Lexicon.NativeBytes.check(Schema.isMinLength(1)),
+  link: Lexicon.NativeLink,
+});
+
+const nativeUnion = Lexicon.openUnion([nativeImage], {
+  fallback: Lexicon.NativeValue,
+});
+
+it("preserves native extension data on known and future members when editing bytes", () =>
+  check(
+    Schema.Struct({
+      $type: Schema.Literals([known, "com.example.future"]),
+      extra: extension,
+      payload: payloadBlock,
+    }),
+    ({ $type, extra, payload }) =>
+      Effect.gen(function* () {
+        const link = yield* identify(payload);
+        const $bytes = btoa(String.fromCharCode(...payload.bytes));
+
+        const wire = {
+          $type,
+          bytes: { $bytes: "AQ==" },
+          link: { $link: link.toString() },
+          data: [{ extra, bytes: { $bytes } }],
+        };
+
+        const decoded = yield* Schema.decodeEffect(nativeUnion)(wire);
+
+        const edited = yield* Schema.encodeEffect(nativeUnion)({
+          ...decoded,
+          bytes: Uint8Array.of(2),
+        });
+
+        return (
+          Equal.equals(decoded["link"], link) &&
+          Equal.equals(decoded["data"], [{ extra, bytes: payload.bytes }]) &&
+          Equal.equals(edited, { ...wire, bytes: { $bytes: "Ag==" } })
+        );
+      }),
+  ).pipe(Effect.runPromise));
+
+it("normalizes unpadded bytes and enforces known member constraints", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const image = Lexicon.nativeTypedObject(known, {
-        bytes: Lexicon.NativeBytes.check(Schema.isMinLength(1)),
-        link: Lexicon.NativeLink,
-      });
-
-      const union = Lexicon.openUnion([image], {
-        fallback: Lexicon.NativeValue,
-      });
-
       const wire = {
         $type: known,
         bytes: { $bytes: "AP8" },
@@ -234,34 +298,28 @@ it("converts native extensions on future tags and preserves known field types", 
         extra: [blob, { data: { $bytes: "" } }],
       };
 
-      const value = yield* Schema.decodeUnknownEffect(image)(wire);
+      const value = yield* Schema.decodeUnknownEffect(nativeImage)(wire);
 
       expectTypeOf(value.bytes).toEqualTypeOf<Uint8Array>();
       expect(value.bytes).toEqual(Uint8Array.of(0, 255));
       expect(value.link.toString()).toBe(recordCid);
-      expect(Schema.is(Schema.toType(union))(value)).toBe(true);
-
-      const future = yield* Schema.decodeEffect(union)({
+      expect(Schema.is(Schema.toType(nativeUnion))(value)).toBe(true);
+      expect(value["extra"]).toEqual([
+        { ...blob, ref: parseLink(rawCid) },
+        { data: new Uint8Array() },
+      ]);
+      expect(yield* Schema.encodeEffect(nativeUnion)(value)).toEqual({
         ...wire,
-        $type: "com.example.other",
-      });
-
-      expect(future["extra"]).toEqual(value["extra"]);
-      expect(future["bytes"]).toEqual(value.bytes);
-      expect(future["link"]).toEqual(value.link);
-
-      expect(yield* Schema.encodeEffect(union)(future)).toEqual({
-        ...wire,
-        $type: "com.example.other",
         bytes: { $bytes: "AP8=" },
       });
 
       const empty = { ...value, bytes: new Uint8Array() };
 
-      expect(Schema.is(union)(empty)).toBe(false);
-      expect(Schema.encodeResult(union)(empty)._tag).toBe("Failure");
+      expect(Schema.is(nativeUnion)(empty)).toBe(false);
+      expect(Schema.encodeResult(nativeUnion)(empty)._tag).toBe("Failure");
       expect(
-        Schema.decodeResult(union)({ ...wire, bytes: { $bytes: "" } })._tag,
+        Schema.decodeResult(nativeUnion)({ ...wire, bytes: { $bytes: "" } })
+          ._tag,
       ).toBe("Failure");
     }),
   ));
@@ -299,10 +357,9 @@ it("enforces raw links and blob limits on both sides of a native codec", () =>
         Schema.encodeUnknownResult(Lexicon.NativeValue)(disguised)._tag,
       ).toBe("Failure");
       expect(Schema.is(file)({ ...decoded, ref: link })).toBe(false);
-      expect(Schema.is(Lexicon.NativeObject)(decoded)).toBe(false);
-      expect(Schema.is(Lexicon.NativeObject)(link)).toBe(false);
-      expect(Schema.is(Lexicon.NativeObject)(new Uint8Array())).toBe(false);
-      expect(Schema.is(Lexicon.NativeObject)({ decoded, link })).toBe(true);
+      expect(Schema.encodeResult(file)({ ...decoded, ref: link })._tag).toBe(
+        "Failure",
+      );
     }),
   ));
 
@@ -311,18 +368,25 @@ it.each([
   { $link: recordCid, extra: true },
   { $bytes: "AQ", extra: true },
   { $bytes: "A" },
-  { $type: "" },
   { ...blob, ref: { $link: recordCid } },
   { ...blob, extra: true },
-  { nested: 1.5 },
-])("rejects malformed native extensions %j", (value) => {
+])("rejects malformed wire extensions on decode %j", (value) => {
   expect(Schema.decodeResult(Lexicon.NativeObject)({ value })._tag).toBe(
     "Failure",
   );
-  expect(Schema.encodeUnknownResult(Lexicon.NativeObject)({ value })._tag).toBe(
-    "Failure",
-  );
 });
+
+it.each([{ $type: "" }, { nested: 1.5 }])(
+  "rejects invalid extension data in both directions %j",
+  (value) => {
+    expect(Schema.decodeResult(Lexicon.NativeObject)({ value })._tag).toBe(
+      "Failure",
+    );
+    expect(
+      Schema.encodeUnknownResult(Lexicon.NativeObject)({ value })._tag,
+    ).toBe("Failure");
+  },
+);
 
 // https://atproto.com/specs/data-model and https://atproto.com/specs/lexicon
 it.each([
@@ -389,6 +453,15 @@ it("checks the original container on decode, guard and encode", () => {
   expect(Schema.encodeUnknownResult(Lexicon.NativeValue)(sparse)._tag).toBe(
     "Failure",
   );
+});
+
+it("accepts up to 256 nested JSON containers", () => {
+  let data: Schema.Json = 0;
+
+  for (let i = 0; i < 256; i++) data = { child: data };
+
+  expect(Schema.is(Lexicon.JsonValue)(data)).toBe(true);
+  expect(Schema.is(Lexicon.JsonValue)({ child: data })).toBe(false);
 });
 
 it("returns a schema failure for excessively deep extensions", () =>

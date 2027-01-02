@@ -1,8 +1,17 @@
-import { Array as Arr, Effect, Record as Rec, Result, Schema } from "effect";
+import {
+  Array as Arr,
+  Effect,
+  Formatter,
+  Record as Rec,
+  Result,
+  Schema,
+} from "effect";
 import { expect, it } from "vitest";
 import {
   Document,
   DocumentFromJsonString,
+  type CheckSite,
+  type GenerateOptions,
   check as extension,
   generate,
 } from "../src/LexiconGenerator.js";
@@ -74,29 +83,43 @@ it("checks unused definitions only when their fragments are requested", () =>
   ));
 
 it("orders standalone fragments independently of file and definition order", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const label = source("com.example.label", '{"main":{"type":"string"}}');
+  check(
+    Schema.Array(Schema.Literals(["object", "string"])).check(
+      Schema.isMaxLength(4),
+    ),
+    (types) =>
+      Effect.gen(function* () {
+        const label = source("com.example.label", '{"main":{"type":"string"}}');
 
-      const first =
-        '"first":{"type":"object","properties":{"label":{"type":"ref","ref":"com.example.label"}}}';
+        const item = {
+          type: "object",
+          properties: { label: { type: "ref", ref: "com.example.label" } },
+        };
 
-      const last = '"last":{"type":"string","const":"end"}';
+        const end = { type: "string", const: "end" };
 
-      const defs = (a: string, b: string) =>
-        source("com.example.defs", `{${a},${b}}`);
+        const entries = Arr.map(
+          ["object", "string", ...types],
+          (type, i) => ["item" + i, type === "object" ? item : end] as const,
+        );
 
-      const left = yield* generate([label, defs(first, last)], {
-        fragments: true,
-      });
+        const defs = (items: typeof entries) =>
+          source(
+            "com.example.defs",
+            Formatter.formatJson(Rec.fromEntries(items)),
+          );
 
-      const right = yield* generate([defs(last, first), label], {
-        fragments: true,
-      });
+        const left = yield* generate([label, defs(entries)], {
+          fragments: true,
+        });
 
-      expect(left).toBe(right);
-    }),
-  ));
+        const right = yield* generate([defs(Arr.reverse(entries)), label], {
+          fragments: true,
+        });
+
+        return left === right;
+      }),
+  ).pipe(Effect.runPromise));
 
 it("rejects an invalid definition name alongside a valid main definition", () => {
   const input = source(
@@ -293,48 +316,79 @@ it.each([
   ),
 );
 
-const pattern = extension({
+const patternOptions = {
   on: "string",
   argument: Schema.String,
   from: "./checks.js",
   name: "pattern",
+} as const;
+
+const pattern = extension({
+  ...patternOptions,
   args: (value) => Result.succeed([new RegExp(value, "u").source]),
 });
 
-const checkedParam = (field: string) =>
-  source(
+const registered = { extensions: { "x-pattern": pattern } };
+
+const rejectParam = (field: string, options: GenerateOptions = registered) => {
+  const query = source(
     "com.example.search",
     `{"main":{"type":"query","parameters":{"type":"params","properties":{"q":${field}}}}}`,
   );
 
+  return Effect.flip(generate([query], options));
+};
+
 it.each([
+  ['{"type":"string","x-pattern":"."}', "x-pattern", "Unregistered", {}],
   ['{"type":"string","x-other":1}', "x-other", "Unregistered"],
   ['{"type":"integer","x-pattern":"."}', "x-pattern", "string definition"],
-  ['{"type":"string","x-pattern":1}', "x-pattern", "Invalid extension"],
-  ['{"type":"string","x-pattern":"["}', "x-pattern", "Invalid extension"],
   ['{"type":"string","default":"ok","x-pattern":"."}', "x-pattern", "default"],
-])("locates invalid extension use on %s", (field, key, message) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        generate([checkedParam(field)], {
-          extensions: { "x-pattern": pattern },
-        }),
-      );
+] as const)(
+  "locates invalid extension use on %s",
+  (field, key, message, options = registered) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const error = yield* rejectParam(field, options);
 
-      expect(error.location).toBe(
-        `com.example.search#main.parameters.q.${key}`,
-      );
-      expect(error.message).toContain(message);
-    }),
-  ),
+        expect(error.location).toBe(
+          `com.example.search#main.parameters.q.${key}`,
+        );
+        expect(error.reason._tag).toBe("UnsupportedDefinition");
+        expect(error.message).toContain(message);
+      }),
+    ),
 );
 
-it("reports a rule's intentional failure at the extension path", () =>
+it("distinguishes decoder errors from unexpected callback exceptions", () =>
   Effect.runPromise(
     Effect.gen(function* () {
+      const invalid = yield* rejectParam('{"type":"string","x-pattern":1}');
+      const thrown = yield* rejectParam('{"type":"string","x-pattern":"["}');
+
+      expect(invalid.location).toBe(
+        "com.example.search#main.parameters.q.x-pattern",
+      );
+      expect(invalid.reason._tag).toBe("InvalidDefinition");
+      expect(invalid.reason).toHaveProperty(
+        "cause",
+        expect.any(Schema.SchemaError),
+      );
+      expect(thrown.location).toBe(invalid.location);
+      expect(thrown.reason).toEqual({
+        _tag: "UnsupportedDefinition",
+        detail: "Invalid extension arguments.",
+      });
+    }),
+  ));
+
+it("passes the object site to a rule and reports its failure at the extension path", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const received: Array<CheckSite> = [];
+
       const doc = operation(
-        '{"type":"object","properties":{},"x-field":"minutes"}',
+        '{"type":"object","properties":{"hours":{"type":"integer"}},"x-field":"minutes"}',
       );
 
       const field = extension({
@@ -342,16 +396,27 @@ it("reports a rule's intentional failure at the extension path", () =>
         argument: Schema.String,
         from: "./checks.js",
         name: "required",
-        args: (key, site) =>
-          site.declaredKeys.includes(key)
+        args: (key, site) => {
+          received.push(site);
+
+          return site.declaredKeys.includes(key)
             ? Result.succeed([key])
-            : Result.fail("Expected a declared field."),
+            : Result.fail("Expected a declared field.");
+        },
       });
 
       const error = yield* Effect.flip(
         generate([doc], { extensions: { "x-field": field } }),
       );
 
+      expect(received).toContainEqual({
+        id: "com.example.query",
+        path: ["main", "output"],
+        kind: "object",
+        mode: "json",
+        tagged: false,
+        declaredKeys: ["hours"],
+      });
       expect(error.location).toBe("com.example.query#main.output.x-field");
       expect(error.reason).toMatchObject({
         _tag: "UnsupportedDefinition",
@@ -360,23 +425,13 @@ it("reports a rule's intentional failure at the extension path", () =>
     }),
   ));
 
-it("keeps standard fields strict and requires explicit registration", () =>
+it("keeps standard fields strict alongside a registered extension", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const field = checkedParam('{"type":"string","x-pattern":"."}');
-
-      const typo = checkedParam(
+      const malformed = yield* rejectParam(
         '{"type":"string","x-pattern":".","minLenght":2}',
       );
 
-      const extensions = { "x-pattern": pattern };
-
-      const unknown = yield* Effect.flip(generate([field]));
-      const malformed = yield* Effect.flip(generate([typo], { extensions }));
-
-      expect(unknown.location).toBe(
-        "com.example.search#main.parameters.q.x-pattern",
-      );
       expect(malformed.reason._tag).toBe("InvalidDefinition");
     }),
   ));
@@ -384,24 +439,20 @@ it("keeps standard fields strict and requires explicit registration", () =>
 it("rejects malformed bindings and non-JSON factory arguments", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const field = checkedParam('{"type":"string","x-pattern":"."}');
+      const field = '{"type":"string","x-pattern":"."}';
 
-      const invalid = yield* Effect.flip(
-        generate([field], {
-          extensions: { "x-pattern": { ...pattern, name: "filter()" } },
-        }),
-      );
+      const invalid = yield* rejectParam(field, {
+        extensions: { "x-pattern": { ...pattern, name: "filter()" } },
+      });
 
-      const nonJson = yield* Effect.flip(
-        generate([field], {
-          extensions: {
-            "x-pattern": {
-              ...pattern,
-              resolve: () => Effect.succeed([Infinity]),
-            },
-          },
-        }),
-      );
+      const nonJson = yield* rejectParam(field, {
+        extensions: {
+          "x-pattern": extension({
+            ...patternOptions,
+            args: () => Result.succeed([Infinity]),
+          }),
+        },
+      });
 
       expect(invalid.location).toBe("extensions.x-pattern");
       expect(nonJson.location).toBe(
