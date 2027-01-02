@@ -560,6 +560,10 @@ const decodeItem = Schema.decodeUnknownEffect(item);
 
 A collection and every direct reference to its record share the same tagged schema and application checks. Handwritten collections can also pass a complete record codec as `Lexicon.collection(id, { key, tagged: codec })`. Use `Lexicon.object(fields, Lexicon.NativeValue)` or `Lexicon.object(fields, Lexicon.JsonValue)` to validate each declared field once and apply the value codec to extra fields.
 
+Choose extra values compatible with every field. For example, pair `Lexicon.NativeBytes` with `Lexicon.NativeValue`. A decoded `Lexicon.JsonLink` preserves the `Syntax.Cid` brand on `$link`. Its wire input accepts a plain string.
+
+`Lexicon.openUnion(members, { fallback: Lexicon.NativeValue })` decodes extra fields on future variants as native values. Use `Lexicon.nativeTypedObject` for matching behavior on known members. Each member keeps its own codec. Choose `Lexicon.JsonValue` for JSON validation on future variants or omit the options to leave validation of extra fields to the enclosing transport.
+
 Map keys must be nonempty and strings must contain well-formed Unicode. Use the bare NSID for a main definition and a fragment such as `#variant-1` for a named variant. The wire tag cannot end in `#main`. A blob field requires the modern tagged shape with a raw CID and a concrete MIME type. The SDK limits generic values to 256 nested containers and independently limits chains of generated objects to 256. These are SDK safeguards.
 
 Use `collection.record` directly with JSON Repo operations. To write a native record block, use `LexCbor.from(Schema.toType(collection.record))`. Passing the JSON codec directly to `LexCbor.from` would store JSON byte and link wrappers as CBOR maps.
@@ -569,7 +573,7 @@ Use `collection.record` directly with JSON Repo operations. To write a native re
 Register the `x-` properties your application accepts. For example, a string field with `"x-pattern": "^[a-z]+$"` can require lowercase letters. An object with `"x-strict": true` can reject undeclared keys. Put the bindings in your build script and pass `{ extensions }` to `generate`.
 
 ```ts
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import * as Generator from "effect-atproto/lexicon-generator";
 
 export const extensions = {
@@ -578,14 +582,18 @@ export const extensions = {
     argument: Schema.String,
     from: "./checks.mjs",
     name: "pattern",
-    args: (source) => [new RegExp(source, "u").source],
+    args: (source) =>
+      Result.try({
+        try: () => [new RegExp(source, "u").source],
+        catch: () => "Expected a valid Unicode regular expression.",
+      }),
   }),
   "x-strict": Generator.check({
     on: "object",
     argument: Schema.Literal(true),
     from: "./checks.mjs",
     name: "strictKeys",
-    args: (_, site) => [site.declaredKeys],
+    args: (_, site) => Result.succeed([site.declaredKeys]),
   }),
 };
 
@@ -610,7 +618,7 @@ export const strictKeys = (keys: ReadonlyArray<string>) => {
 };
 ```
 
-The build script controls the imports. The Lexicon supplies JSON data. Use reviewed patterns because an expensive regular expression can stall validation. The generator decodes each argument and calls `args` during generation. Without `args`, the factory receives the decoded value. Throwing in `args` rejects the extension at its definition path. For a conditional rule, check that both field names appear in `site.declaredKeys` before returning them.
+The build script controls the imports. The Lexicon supplies JSON data. Use reviewed patterns because an expensive regular expression can stall validation. The generator decodes each argument and calls `args` during generation. Without `args`, the factory receives the decoded value. Return `Result.succeed(args)` to supply factory arguments or `Result.fail(message)` to explain a problem at the extension path. Choose a message safe to display. Unexpected exceptions get a generic diagnostic. For a conditional rule, check that both field names appear in `site.declaredKeys` before returning them.
 
 Checks run on decode and encode, inside optional and nullable wrappers. Object checks see decoded values, including native extension fields. A check’s `site.mode` describes the transport. They can narrow accepted values on strings, integers, booleans and objects. They preserve the inferred type and all standard constraints. Object keys include the required `$type` for records and union members. A strict check on an ordinary reference can therefore reject an optional tag. Put a record check on its inner `record` object.
 

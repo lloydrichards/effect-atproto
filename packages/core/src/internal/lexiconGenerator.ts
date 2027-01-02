@@ -264,7 +264,7 @@ const extensionChecks = Effect.fnUntraced(function* (
         Effect.catch((cause) =>
           failure(
             position,
-            "Invalid extension arguments.",
+            Predicate.isString(cause) ? cause : "Invalid extension arguments.",
             Schema.isSchemaError(cause) ? cause : undefined,
           ),
         ),
@@ -358,7 +358,7 @@ function suspend(
   ctx: Context,
   expression: string,
   members: ReadonlyArray<ReferenceEntry>,
-  open?: string,
+  future?: string,
 ) {
   ctx.imports.add("Schema");
 
@@ -377,7 +377,7 @@ function suspend(
   const types = (side: "Type" | "Encoded") => {
     const alternatives = Arr.map(members, ({ name }) => `${side}_${name}`);
 
-    if (open) alternatives.push(`ReturnType<typeof ${open}<[]>>["${side}"]`);
+    if (future) alternatives.push(`ReturnType<typeof ${future}>["${side}"]`);
 
     return Arr.join(alternatives, " | ");
   };
@@ -541,16 +541,27 @@ const emitUnion = Effect.fnUntraced(function* (
 
   const names = Arr.map(members, (entry) => entry.name);
 
-  const open =
-    mode === "json" && ctx.target === "package"
-      ? `Lexicon.${ctx.native ? "nativeOpenUnion" : "jsonOpenUnion"}`
-      : "Lexicon.openUnion";
+  const fallback =
+    !node.closed && mode === "json" && ctx.target === "package"
+      ? restSchema(ctx)
+      : undefined;
 
-  const expression = `${node.closed ? "Schema.Union" : open}([${Arr.join(names, ", ")}])`;
+  const options = fallback ? `, { fallback: ${fallback} }` : "";
+  const expression = `${node.closed ? "Schema.Union" : "Lexicon.openUnion"}([${Arr.join(names, ", ")}]${options})`;
 
-  const union = Arr.some(members, (entry) => entry.pending)
-    ? suspend(ctx, expression, members, node.closed ? undefined : open)
-    : expression;
+  if (!Arr.some(members, (entry) => entry.pending))
+    return taggedSchema(ctx, expression, mode);
+
+  const future = fallback
+    ? `Lexicon.openUnion<[], typeof ${fallback}>`
+    : "Lexicon.openUnion<[]>";
+
+  const union = suspend(
+    ctx,
+    expression,
+    members,
+    node.closed ? undefined : future,
+  );
 
   return taggedSchema(ctx, union, mode);
 });

@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Record as Rec, Schema } from "effect";
+import { Array as Arr, Effect, Record as Rec, Result, Schema } from "effect";
 import { expect, it } from "vitest";
 import {
   Document,
@@ -298,7 +298,7 @@ const pattern = extension({
   argument: Schema.String,
   from: "./checks.js",
   name: "pattern",
-  args: (value) => [new RegExp(value, "u").source],
+  args: (value) => Result.succeed([new RegExp(value, "u").source]),
 });
 
 const checkedParam = (field: string) =>
@@ -329,6 +329,36 @@ it.each([
     }),
   ),
 );
+
+it("reports a rule's intentional failure at the extension path", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const doc = operation(
+        '{"type":"object","properties":{},"x-field":"minutes"}',
+      );
+
+      const field = extension({
+        on: "object",
+        argument: Schema.String,
+        from: "./checks.js",
+        name: "required",
+        args: (key, site) =>
+          site.declaredKeys.includes(key)
+            ? Result.succeed([key])
+            : Result.fail("Expected a declared field."),
+      });
+
+      const error = yield* Effect.flip(
+        generate([doc], { extensions: { "x-field": field } }),
+      );
+
+      expect(error.location).toBe("com.example.query#main.output.x-field");
+      expect(error.reason).toMatchObject({
+        _tag: "UnsupportedDefinition",
+        detail: "Expected a declared field.",
+      });
+    }),
+  ));
 
 it("keeps standard fields strict and requires explicit registration", () =>
   Effect.runPromise(

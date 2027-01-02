@@ -166,7 +166,7 @@ export interface Check {
     site: CheckSite,
   ) => Effect.Effect<
     ReadonlyArray<Schema.Json>,
-    Schema.SchemaError | Cause.UnknownError
+    Schema.SchemaError | Cause.UnknownError | string
   >;
 }
 
@@ -175,12 +175,14 @@ export interface Check {
  * module specifier relative to the generated file or a package name. The
  * generator decodes the property with `argument` and passes the decoded
  * value as a single argument. Use `args` to derive other JSON arguments.
- * A thrown error in `args` fails generation at the extension.
+ * Return `Result.succeed(args)` or `Result.fail(message)` from `args`.
+ * A failure reports your message at the extension path. Use a message
+ * safe to display. Unexpected exceptions produce a generic diagnostic.
  *
  * **Example** (Pass the declared keys to an application filter)
  *
  * ```ts
- * import { Schema } from "effect";
+ * import { Result, Schema } from "effect";
  * import * as LexiconGenerator from "effect-atproto/lexicon-generator";
  *
  * const strict = LexiconGenerator.check({
@@ -188,7 +190,7 @@ export interface Check {
  *   argument: Schema.Literal(true),
  *   from: "./checks.js",
  *   name: "strictKeys",
- *   args: (_, site) => [site.declaredKeys],
+ *   args: (_, site) => Result.succeed([site.declaredKeys]),
  * });
  * ```
  */
@@ -197,7 +199,10 @@ export const check = <A extends Schema.Json>(options: {
   readonly argument: Schema.Decoder<A>;
   readonly from: string;
   readonly name: string;
-  readonly args?: (value: A, site: CheckSite) => ReadonlyArray<Schema.Json>;
+  readonly args?: (
+    value: A,
+    site: CheckSite,
+  ) => Result.Result<ReadonlyArray<Schema.Json>, string>;
 }): Check => ({
   on: options.on,
   from: options.from,
@@ -217,12 +222,14 @@ export const check = <A extends Schema.Json>(options: {
 
     if (args === undefined) return [decoded];
 
-    return yield* Effect.fromResult(
+    const result = yield* Effect.fromResult(
       Result.try({
         try: () => args(decoded, site),
         catch: (cause) => new Cause.UnknownError(cause),
       }),
     );
+
+    return yield* Effect.fromResult(result);
   }),
 });
 
